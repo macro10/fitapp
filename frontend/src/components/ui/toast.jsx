@@ -23,10 +23,10 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: "border bg-background text-foreground",
+        default: "border bg-raised text-raised-foreground",
         destructive: "destructive group border-destructive bg-destructive text-destructive-foreground",
-        success: "border-green-500 bg-green-50 text-green-900 dark:bg-green-900 dark:text-green-50",
-        warning: "border-yellow-500 bg-yellow-50 text-yellow-900 dark:bg-yellow-900 dark:text-yellow-50",
+        success: "success group border-primary/50 bg-raised text-raised-foreground",
+        warning: "warning group border-yellow-500 bg-yellow-50 text-yellow-900 dark:bg-yellow-900 dark:text-yellow-50",
       },
     },
     defaultVariants: { variant: "default" },
@@ -60,7 +60,7 @@ const ToastClose = React.forwardRef(({ className, ...props }, ref) => (
     className={cn(
       "absolute right-2 top-2 rounded-md p-1.5 text-foreground/50 opacity-70 ring-offset-background transition-opacity hover:text-foreground hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 group-hover:opacity-100",
       "group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600",
-      "group-[.success]:text-green-700 group-[.success]:hover:text-green-900",
+      "group-[.success]:text-primary group-[.success]:hover:text-foreground",
       "group-[.warning]:text-yellow-700 group-[.warning]:hover:text-yellow-900",
       className
     )}

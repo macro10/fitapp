@@ -18,7 +18,7 @@ import { getWeeklyFrequencyAnalytics } from '../../../api';
 const getAccentColor = () => {
   if (typeof window === 'undefined') return '#22c55e';
   const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue('--accent')
+    .getPropertyValue('--primary')
     .trim();
   return raw ? `hsl(${raw})` : '#22c55e';
 };
@@ -142,7 +142,7 @@ const WeeklyFrequencyChart = ({ onHover, onStats }) => {
 
   return (
     <div
-      className="weekly-frequency-chart w-full select-none outline-none focus:outline-none focus-visible:outline-none [-webkit-tap-highlight-color:transparent] text-zinc-700 dark:text-zinc-200"
+      className="weekly-frequency-chart w-full select-none outline-none focus:outline-none focus-visible:outline-none [-webkit-tap-highlight-color:transparent] text-foreground/80"
       role="img"
       aria-label="Weekly workout sessions over the last six months"
     >

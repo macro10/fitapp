@@ -19,12 +19,12 @@ export function Toaster() {
           <Toast key={id} className={cn("group", className)} {...props}>
             <div className="grid gap-1">
               {title && (
-                <ToastTitle className="group-[.success]:text-green-900 group-[.warning]:text-yellow-900">
+                <ToastTitle className="group-[.warning]:text-yellow-900">
                   {title}
                 </ToastTitle>
               )}
               {description && (
-                <ToastDescription className="group-[.success]:text-green-800/90 group-[.warning]:text-yellow-800/90">
+                <ToastDescription className="group-[.warning]:text-yellow-800/90">
                   {description}
                 </ToastDescription>
               )}

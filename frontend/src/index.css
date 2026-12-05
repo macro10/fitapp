@@ -4,59 +4,63 @@
 @tailwind utilities;
 
 @layer base {
-  /* Light mode */
+  /*
+   * Design tokens. Neutral palette + one emerald accent (--primary).
+   * Surfaces: page (--background) < card (--card) < raised (--raised / --popover).
+   * Emerald is reserved for primary buttons, active states, progress and PRs.
+   * --accent is the neutral hover/selection surface (shadcn convention), NOT the brand color.
+   */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 220 14% 96%;         /* page: tinted so white cards separate */
+    --foreground: 222 22% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 22% 11%;
+    --raised: 0 0% 100%;
+    --raised-foreground: 222 22% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 142 46% 96%;          /* very light teal tint */
-    --secondary-foreground: 142 50% 22%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 158 64% 45%;          /* your original emerald */
-    --accent-foreground: 0 0% 100%;     /* white on accent */
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --popover-foreground: 222 22% 11%;
+    --primary: 160 70% 26%;            /* emerald, 6:1 vs white */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 92%;
+    --secondary-foreground: 222 22% 11%;
+    --muted: 220 14% 92%;
+    --muted-foreground: 220 9% 40%;
+    --accent: 220 14% 92%;
+    --accent-foreground: 222 22% 11%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 87%;
+    --input: 220 13% 80%;
+    --ring: 160 70% 26%;
+    --card-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06), 0 1px 3px 0 rgb(15 23 42 / 0.08);
+    --raised-shadow: 0 10px 30px -8px rgb(15 23 42 / 0.25);
     --radius: 0.5rem;
   }
- 
-  /* Dark mode - use toast green for accent */
+
   .dark {
-    --background: 220 18% 9%;
-    --foreground: 210 40% 98%;
-
-    --card: 220 18% 12%;
-    --card-foreground: 210 40% 98%;
-
-    --popover: 220 18% 12%;
-    --popover-foreground: 210 40% 98%;
-
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-
-    --secondary: 142 28% 18%;
-    --secondary-foreground: 0 0% 100%;
-
-    --muted: 220 14% 20%;
-    --muted-foreground: 215 20.2% 65.1%;
-
-    --accent: 142 70% 48%;          /* Tailwind green-500-ish */
-    --accent-foreground: 0 0% 100%;
-
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 220 14% 18%;
-    --input: 220 14% 18%;
-    --ring: 220 10% 70%;
+    --background: 224 14% 7%;          /* page */
+    --foreground: 210 20% 96%;
+    --card: 224 12% 11%;
+    --card-foreground: 210 20% 96%;
+    --raised: 224 11% 15%;
+    --raised-foreground: 210 20% 96%;
+    --popover: 224 11% 15%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 158 58% 48%;            /* emerald, desaturated for dark */
+    --primary-foreground: 160 40% 8%;
+    --secondary: 224 10% 18%;
+    --secondary-foreground: 210 20% 96%;
+    --muted: 224 10% 18%;
+    --muted-foreground: 220 9% 64%;
+    --accent: 224 10% 18%;
+    --accent-foreground: 210 20% 96%;
+    --destructive: 0 68% 50%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 224 10% 20%;
+    --input: 224 10% 26%;
+    --ring: 158 58% 48%;
+    --card-shadow: 0 0 #0000;
+    --raised-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.6);
   }
 }
  
@@ -113,3 +117,10 @@
 /* Hide horizontal scrollbar but keep scrollability */
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+@layer utilities {
+  /* Tabular numerals for weights, reps, timers, volume: digits keep equal width so values don't jitter. */
+  .num { font-variant-numeric: tabular-nums lining-nums; }
+  .shadow-card { box-shadow: var(--card-shadow); }
+  .shadow-raised { box-shadow: var(--raised-shadow); }
+}

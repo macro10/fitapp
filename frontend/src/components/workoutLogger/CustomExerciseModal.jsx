@@ -60,7 +60,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
       <div
         role="dialog"
         aria-modal="true"
-        className="relative w-[92vw] max-w-lg rounded-2xl border border-border/60 bg-background/80 shadow-2xl ring-1 ring-white/10 supports-[backdrop-filter]:bg-background/60
+        className="relative w-[92vw] max-w-lg rounded-2xl border border-border bg-raised text-raised-foreground shadow-raised
                    transition-all duration-200 ease-out translate-y-0 opacity-100"
       >
         <button

@@ -6,7 +6,7 @@ export default function VolumeProgressCard() {
   return (
     <Card className="relative rounded-2xl border bg-card/60 ring-1 ring-border/50 pb-4">
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent"
         aria-hidden
       />
       <CardHeader className="pb-0">

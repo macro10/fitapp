@@ -47,7 +47,7 @@ export const CompletedExercises = ({ workoutExercises, exercises, loading = fals
                 )}
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground">
+                <span className="text-sm text-muted-foreground num">
                   {exercise.sets} {exercise.sets === 1 ? 'set' : 'sets'}
                 </span>
                 {onRemove && (

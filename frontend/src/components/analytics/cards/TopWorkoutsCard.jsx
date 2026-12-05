@@ -30,7 +30,7 @@ function AnalyticsItemSkeleton() {
 function StatPill({ icon: Icon, value, label }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/10 px-2.5 py-1 text-xs text-foreground/80">
-      {Icon ? <Icon className="h-3.5 w-3.5 text-accent" /> : null}
+      {Icon ? <Icon className="h-3.5 w-3.5 text-primary" /> : null}
       <span className="font-semibold tabular-nums">{value}</span>
       {label ? <span className="text-foreground/60">{label}</span> : null}
     </span>
@@ -83,7 +83,7 @@ export default function TopWorkoutsCard() {
   return (
     <Card className="relative rounded-2xl border bg-card/60 ring-1 ring-border/50">
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent"
         aria-hidden
       />
       <CardHeader>
@@ -124,7 +124,7 @@ export default function TopWorkoutsCard() {
               <div key={workout.id} role="listitem">
                 <button
                   type="button"
-                  className="group relative w-full text-left rounded-xl transition-all duration-200 hover:bg-muted/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                  className="group relative w-full text-left rounded-xl transition-all duration-200 hover:bg-muted/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                   onClick={() => {
                     window.location.href = `/#go=workout&wid=${workout.id}`;
                   }}
@@ -132,7 +132,7 @@ export default function TopWorkoutsCard() {
                 >
                   {/* subtle left rail accent on hover/focus */}
                   <div
-                    className="pointer-events-none absolute left-0 top-2 bottom-2 w-px bg-gradient-to-b from-transparent via-accent/50 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    className="pointer-events-none absolute left-0 top-2 bottom-2 w-px bg-gradient-to-b from-transparent via-primary/50 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
                     aria-hidden
                   />
                   <div className="py-5 px-2 sm:px-3 group-hover:translate-x-[1px]">

@@ -36,7 +36,7 @@ const ReviewStep = ({ exercise, sets, onConfirm, onBack, onRemoveSet }) => {
                 <div className="flex justify-between items-center">
                   <span>Set {index + 1}</span>
                   <div className="flex items-center gap-3">
-                    <span>{set.reps} reps @ {set.weight} lbs</span>
+                    <span className="num">{set.reps} reps @ {set.weight} lbs</span>
                     {onRemoveSet && (
                       <Button
                         variant="ghostDestructive"
