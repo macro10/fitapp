@@ -1,15 +1,13 @@
 import { useState } from "react";
+import { useMinuteClock } from "../hooks/useMinuteClock";
 import { useNavigate } from "react-router-dom";
-import { Card, CardHeader, CardTitle } from "./ui/card";
-import { Button } from "./ui/button";
+import { ChevronDown, PlayIcon, Trash2Icon } from "lucide-react";
 import { SwipeableRow } from "./ui/swipeable-row";
-import { Trash2Icon, PlayIcon } from "lucide-react";
+import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet } from "./ui/sheet";
+import { cn } from "../lib/utils";
 import { pruneEmptyDrafts, deleteDraft, draftExerciseCount, draftDisplayName } from "../utils/workoutDrafts";
-import { formatShortDate } from "../utils/formatDate";
-
-const formatTime = (iso) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+import { formatElapsed } from "../utils/workoutWeeks";
 
 function DeleteDraftDialog({ open, onOpenChange, onConfirm, name }) {
   return (
@@ -26,54 +24,57 @@ function DeleteDraftDialog({ open, onOpenChange, onConfirm, name }) {
   );
 }
 
-function DraftWorkoutCard({ draft, onResume, onDelete }) {
+/** One draft: tap to resume, swipe or ⋯ → delete (with confirm). `primary` = the banner. */
+function DraftRow({ draft, now, primary, onResume, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = draftDisplayName(draft);
+  const elapsed = formatElapsed(draft.createdAt, now);
   const count = draftExerciseCount(draft);
 
   return (
     <div data-testid="draft-card">
-      <SwipeableRow onDelete={() => setConfirmOpen(true)} className="mb-4 rounded-2xl">
-        <Card className="group relative rounded-2xl border border-primary/40 bg-card shadow-card transition-all hover:shadow-xl ring-1 ring-primary/30">
-          <CardHeader className="py-4">
-            <div className="flex items-start">
-              <button
-                type="button"
-                className="flex-1 text-left"
-                onClick={() => onResume(draft.id)}
-                aria-label={`Resume ${name}`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <CardTitle className="text-base font-semibold tracking-tight">{name}</CardTitle>
-                    <p className="text-sm text-foreground/70">
-                      Started {formatShortDate(draft.createdAt)}, {formatTime(draft.createdAt)}
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary border border-primary/40">
-                    <PlayIcon className="h-3 w-3" />
-                    In progress
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/10 px-2.5 py-1 text-xs text-foreground/80">
-                    <span className="font-semibold tabular-nums">{count}</span>
-                    <span className="text-foreground/60">ex</span>
-                  </span>
-                </div>
-              </button>
-              <Button
-                variant="ghostDestructive"
-                size="icon"
-                className="h-9 w-9 ml-2"
-                onClick={(e) => { e.stopPropagation(); setConfirmOpen(true); }}
-                aria-label={`Delete in-progress ${name}`}
-              >
-                <Trash2Icon className="h-5 w-5" />
-              </Button>
-            </div>
-          </CardHeader>
-        </Card>
+      <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-2xl">
+        <div
+          className={cn(
+            "flex items-center gap-1 rounded-2xl pr-1",
+            primary
+              ? "border border-primary/40 bg-primary/10 ring-1 ring-primary/20"
+              : "border bg-card"
+          )}
+        >
+          <button
+            type="button"
+            className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left"
+            onClick={() => onResume(draft.id)}
+            aria-label={`Resume ${name}`}
+          >
+            <span
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                primary ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/80"
+              )}
+              aria-hidden
+            >
+              <PlayIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 text-sm font-semibold">
+                <span className="truncate">
+                  {primary && <span className="text-primary">Resume </span>}
+                  {name}
+                </span>
+                {primary && elapsed && <span className="shrink-0 whitespace-pre text-muted-foreground num">{` · ${elapsed}`}</span>}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground num">
+                {primary || !elapsed ? "" : `${elapsed} · `}{count} {count === 1 ? "exercise" : "exercises"}
+              </span>
+            </span>
+          </button>
+          <ActionMenu
+            label={`More actions for ${name}`}
+            items={[{ label: "Delete draft", icon: Trash2Icon, destructive: true, onSelect: () => setConfirmOpen(true) }]}
+          />
+        </div>
       </SwipeableRow>
       <DeleteDraftDialog
         open={confirmOpen}
@@ -85,10 +86,15 @@ function DraftWorkoutCard({ draft, onResume, onDelete }) {
   );
 }
 
-/** In-progress workouts (drafts) as resumable cards, newest first. Empty drafts are dropped. */
+/**
+ * In-progress workouts (drafts): the newest as a "Resume" banner, the rest collapsed
+ * under an "N more drafts" row. Empty drafts are dropped.
+ */
 export default function DraftWorkoutList() {
   const navigate = useNavigate();
+  const now = useMinuteClock();
   const [drafts, setDrafts] = useState(() => pruneEmptyDrafts());
+  const [expanded, setExpanded] = useState(false);
 
   if (drafts.length === 0) return null;
 
@@ -96,17 +102,33 @@ export default function DraftWorkoutList() {
     deleteDraft(id);
     setDrafts((prev) => prev.filter((d) => d.id !== id));
   };
+  const resume = (id) => navigate(`/log/${encodeURIComponent(id)}`);
+
+  const [first, ...rest] = drafts;
 
   return (
-    <section aria-label="In-progress workouts" className="mb-4">
-      {drafts.map((d) => (
-        <DraftWorkoutCard
-          key={d.id}
-          draft={d}
-          onResume={(id) => navigate(`/log/${encodeURIComponent(id)}`)}
-          onDelete={handleDelete}
-        />
-      ))}
+    <section aria-label="In-progress workouts" className="mb-5 space-y-2">
+      <DraftRow draft={first} now={now} primary onResume={resume} onDelete={handleDelete} />
+      {rest.length > 0 && (
+        <>
+          <button
+            type="button"
+            className="flex h-11 w-full items-center justify-between rounded-xl px-4 text-sm text-muted-foreground hover:bg-accent"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            <span>{rest.length} more {rest.length === 1 ? "draft" : "drafts"}</span>
+            <ChevronDown className={cn("h-4 w-4 transition-transform", expanded && "rotate-180")} aria-hidden />
+          </button>
+          {expanded && (
+            <div className="space-y-2">
+              {rest.map((d) => (
+                <DraftRow key={d.id} draft={d} now={now} onResume={resume} onDelete={handleDelete} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

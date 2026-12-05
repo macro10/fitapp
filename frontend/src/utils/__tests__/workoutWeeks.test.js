@@ -1,0 +1,78 @@
+import {
+  groupWorkoutsByWeek, weekHeaderText, relativeDay, formatElapsed, weekStart,
+} from '../workoutWeeks';
+
+// Local-time dates so tests don't depend on the machine's timezone.
+const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min);
+const iso = (...args) => at(...args).toISOString();
+// Saturday Dec 5 2026, noon
+const NOW = at(2026, 12, 5);
+
+describe('weekStart', () => {
+  test('is the Monday of the week (Sunday belongs to the previous Monday)', () => {
+    expect(weekStart(at(2026, 12, 5))).toEqual(at(2026, 11, 30, 0));
+    expect(weekStart(at(2026, 12, 6, 23))).toEqual(at(2026, 11, 30, 0));
+    expect(weekStart(at(2026, 11, 30, 0, 5))).toEqual(at(2026, 11, 30, 0));
+  });
+});
+
+describe('groupWorkoutsByWeek', () => {
+  const workouts = [
+    { id: 1, date: iso(2026, 12, 3), total_volume: 14000 },
+    { id: 2, date: iso(2026, 12, 5, 8), total_volume: 1900 },
+    { id: 3, date: iso(2026, 11, 30, 7), total_volume: 6200 },
+    { id: 4, date: iso(2026, 11, 29), total_volume: 5000 }, // Sunday → last week
+    { id: 5, date: iso(2026, 11, 18), total_volume: '800.5' },
+    { id: 6, date: iso(2025, 12, 30), total_volume: null },
+    { id: 7, date: 'garbage', total_volume: 99 },
+  ];
+
+  test('groups by Mon–Sun week, newest first, with count and volume', () => {
+    const groups = groupWorkoutsByWeek(workouts, NOW);
+    expect(groups.map((g) => g.label)).toEqual([
+      'This week', 'Last week', 'Week of Nov 16', 'Week of Dec 29, 2025',
+    ]);
+    expect(groups[0].workouts.map((w) => w.id)).toEqual([2, 1, 3]);
+    expect(groups[0].count).toBe(3);
+    expect(groups[0].volume).toBe(22100);
+    expect(groups[2].volume).toBe(800.5);
+    expect(groups[3].volume).toBe(0);
+  });
+
+  test('header text', () => {
+    const groups = groupWorkoutsByWeek(workouts, NOW);
+    expect(weekHeaderText(groups[0])).toBe('This week · 3 workouts · 22.1k');
+    expect(weekHeaderText(groups[1])).toBe('Last week · 1 workout · 5.0k');
+  });
+
+  test('empty / missing input', () => {
+    expect(groupWorkoutsByWeek([], NOW)).toEqual([]);
+    expect(groupWorkoutsByWeek(undefined, NOW)).toEqual([]);
+  });
+});
+
+describe('relativeDay', () => {
+  test.each([
+    [at(2026, 12, 5, 1), 'Today'],
+    [at(2026, 12, 4, 23), 'Yesterday'],
+    [at(2026, 12, 3), 'Thu'],
+    [at(2026, 11, 29), 'Sun'],
+    [at(2026, 11, 28), 'Nov 28'],
+    [at(2025, 11, 28), 'Nov 28, 2025'],
+    [at(2026, 12, 6), 'Dec 6'], // future: a date, not 'Today'
+  ])('%s → %s', (d, expected) => {
+    expect(relativeDay(d.toISOString(), NOW)).toBe(expected);
+  });
+  test('invalid → empty', () => expect(relativeDay('nope', NOW)).toBe(''));
+});
+
+describe('formatElapsed', () => {
+  test.each([
+    [0, 'now'],
+    [23 * 60e3, '23m'],
+    [65 * 60e3, '1h 05m'],
+    [3 * 86400e3 + 5, '3d'],
+  ])('%d ms → %s', (ms, expected) => {
+    expect(formatElapsed(new Date(NOW - ms).toISOString(), NOW)).toBe(expected);
+  });
+});

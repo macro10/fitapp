@@ -5,6 +5,8 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => localStorage.getItem("token") || null);
+  // No endpoint returns the username, so it's remembered from the login form.
+  const [username, setUsername] = useState(() => localStorage.getItem("username") || null);
 
   // keep axios auth header in sync
   useEffect(() => {
@@ -14,6 +16,8 @@ export function AuthProvider({ children }) {
     } else {
       localStorage.removeItem("token");
       localStorage.removeItem("refresh");
+      localStorage.removeItem("username");
+      setUsername(null);
       delete api.defaults.headers.common["Authorization"];
     }
   }, [user]);
@@ -23,7 +27,9 @@ export function AuthProvider({ children }) {
     const { access, refresh } = res.data;
     localStorage.setItem("token", access);
     localStorage.setItem("refresh", refresh);
+    localStorage.setItem("username", username);
     api.defaults.headers.common["Authorization"] = `Bearer ${access}`;
+    setUsername(username);
     setUser(access);
   };
 
@@ -40,12 +46,13 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user,
+      username,
       isAuthenticated: !!user,
       login,
       register,
       logout,
     }),
-    [user]
+    [user, username]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

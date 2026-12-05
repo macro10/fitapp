@@ -1,0 +1,83 @@
+// Home list helpers: group completed workouts by ISO week (Mon–Sun, local time) with
+// header stats, short relative-day labels for rows, and draft elapsed time.
+import { formatShortDate } from './formatDate';
+import { formatVolume } from './workoutDetail';
+
+const DAY_MS = 86400000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** Local midnight of the Monday that starts the week containing `date`. */
+export function weekStart(date) {
+  const d = startOfDay(new Date(date));
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+const ymd = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Calendar days from `date` to `now` (local), e.g. 0 = same day, 1 = yesterday. */
+const daysAgo = (date, now) =>
+  Math.round((startOfDay(now) - startOfDay(new Date(date))) / DAY_MS);
+
+/** "This week" / "Last week" / "Week of Nov 24" (year added when not the current year). */
+export function weekLabel(start, now = new Date()) {
+  const diffWeeks = Math.round((weekStart(now) - start) / (7 * DAY_MS));
+  if (diffWeeks === 0) return 'This week';
+  if (diffWeeks === 1) return 'Last week';
+  return `Week of ${formatShortDate(ymd(start), now)}`;
+}
+
+/** "This week · 3 workouts · 22.1k" */
+export function weekHeaderText(group) {
+  const n = group.count;
+  return `${group.label} · ${n} ${n === 1 ? 'workout' : 'workouts'} · ${formatVolume(group.volume)}`;
+}
+
+/**
+ * Workouts (any order) → week groups, newest week first, workouts newest first within a week:
+ * [{ key, label, count, volume, workouts }]. Missing/invalid dates are skipped.
+ */
+export function groupWorkoutsByWeek(workouts, now = new Date()) {
+  const groups = new Map();
+  const valid = (workouts || []).filter((w) => w && w.date != null && !Number.isNaN(new Date(w.date).getTime()));
+  const sorted = [...valid].sort((a, b) => new Date(b.date) - new Date(a.date));
+  for (const w of sorted) {
+    const start = weekStart(w.date);
+    const key = ymd(start);
+    if (!groups.has(key)) {
+      groups.set(key, { key, label: weekLabel(start, now), count: 0, volume: 0, workouts: [] });
+    }
+    const g = groups.get(key);
+    g.workouts.push(w);
+    g.count += 1;
+    g.volume += Number(w.total_volume) || 0;
+  }
+  return [...groups.values()];
+}
+
+/** Row label: "Today", "Yesterday", weekday within the last 6 days, else "Nov 28". */
+export function relativeDay(date, now = new Date()) {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const n = daysAgo(d, now);
+  if (n < 0) return formatShortDate(ymd(d), now);
+  if (n === 0) return 'Today';
+  if (n === 1) return 'Yesterday';
+  if (n < 7) return WEEKDAYS[d.getDay()];
+  return formatShortDate(ymd(d), now);
+}
+
+/** Time since `start`: "now", "23m", "1h 05m", "3d". */
+export function formatElapsed(start, now = new Date()) {
+  const ms = new Date(now) - new Date(start);
+  if (Number.isNaN(ms)) return '';
+  const mins = Math.max(0, Math.floor(ms / 60000));
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ${String(mins % 60).padStart(2, '0')}m`;
+  return `${Math.floor(hours / 24)}d`;
+}
