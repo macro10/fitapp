@@ -197,6 +197,10 @@ The project uses ESLint (configured via react-scripts):
 npm run lint
 ```
 
+### Parallel worktrees
+Agent work runs in wt worktree slots under `~/Repos/worktrees/fa-fitapp-s<N>`, one branch per ticket.
+Slot branches merge into the integration branch `mchaletrotter/fitapp-auto`, not `main`.
+
 ## Project Structure
 
 ```
