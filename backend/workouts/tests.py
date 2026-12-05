@@ -133,6 +133,21 @@ class WorkoutTemplateAPITests(APITestCase):
         self.assertFalse(WorkoutTemplate.objects.filter(pk=t.id).exists())
         self.assertFalse(TemplateExercise.objects.filter(template_id=t.id).exists())
 
+    def test_delete_template_keeps_workouts_logged_from_it(self):
+        t = self._make_template(self.user, name="Bench Day")
+        workout = Workout.objects.create(user=self.user, name="Chest Workout", total_volume=3000)
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.bench, sets=3,
+            reps_per_set=[10, 10, 10], weights_per_set=[100, 100, 100],
+        )
+
+        self.assertEqual(self.client.delete(f"{self.url}{t.id}/").status_code, 204)
+
+        workout.refresh_from_db()
+        self.assertEqual(workout.name, "Chest Workout")
+        self.assertEqual(workout.performed_exercises.count(), 1)
+        self.assertTrue(Exercise.objects.filter(pk=self.bench.id).exists())
+
     def test_other_users_template_is_404_for_detail_and_delete(self):
         t = self._make_template(self.other)
 
