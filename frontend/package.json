@@ -59,11 +59,18 @@
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^5.17.0",
+    "@testing-library/react": "^14.3.1",
     "@types/node": "^24.0.4",
     "autoprefixer": "^10.4.16",
     "postcss": "^8.4.31",
     "tailwindcss": "^3.3.5",
     "tailwindcss-animate": "^1.0.7"
   },
-  "homepage": "."
+  "homepage": ".",
+  "jest": {
+    "moduleNameMapper": {
+      "^axios$": "axios/dist/node/axios.cjs",
+      "^@ncdai/react-wheel-picker/style\\.css$": "<rootDir>/src/test/styleStub.js"
+    }
+  }
 }
