@@ -29,8 +29,10 @@ test('shows no cards when there are no drafts or only empty ones', () => {
   expect(getDraft('empty')).toBeNull();
 });
 
-test('shows non-empty drafts newest first, marked In progress, with name and exercise count', () => {
+test('newest draft is a Resume banner; the rest collapse under "N more drafts"', () => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-02T10:23:00Z'));
   saveDraft({ ...newDraft('old', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] });
+  saveDraft({ ...newDraft('mid', new Date('2026-12-01T12:00:00Z')), name: 'Back Workout', exercises: [ex('d')] });
   saveDraft({
     ...newDraft('new', new Date('2026-12-02T10:00:00Z')),
     name: 'Chest Workout',
@@ -39,12 +41,29 @@ test('shows non-empty drafts newest first, marked In progress, with name and exe
   });
   renderHome();
   const cards = screen.getAllByTestId('draft-card');
-  expect(cards).toHaveLength(2);
-  expect(within(cards[0]).getByText('Chest Workout')).toBeInTheDocument();
-  expect(within(cards[0]).getByText('3')).toBeInTheDocument();
-  expect(within(cards[0]).getByText('In progress')).toBeInTheDocument();
-  expect(within(cards[0]).getByText(/Started Dec 2/)).toBeInTheDocument();
-  expect(within(cards[1]).getByText('Leg Workout')).toBeInTheDocument();
+  expect(cards).toHaveLength(1);
+  expect(within(cards[0]).getByRole('button', { name: /resume chest workout/i })).toHaveTextContent('Resume Chest Workout · 23m');
+  expect(within(cards[0]).getByText(/3 exercises/)).toBeInTheDocument();
+  expect(screen.queryByText('Leg Workout')).not.toBeInTheDocument();
+
+  const toggle = screen.getByRole('button', { name: /2 more drafts/i });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const all = screen.getAllByTestId('draft-card');
+  expect(all).toHaveLength(3);
+  expect(within(all[1]).getByText('Back Workout')).toBeInTheDocument();
+  expect(within(all[2]).getByText('Leg Workout')).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test('an extra (collapsed) draft is resumable once expanded', () => {
+  saveDraft({ ...newDraft('a', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] });
+  saveDraft({ ...newDraft('b', new Date('2026-12-02T10:00:00Z')), name: 'Chest Workout', exercises: [ex('b')] });
+  renderHome();
+  fireEvent.click(screen.getByRole('button', { name: /1 more draft/i }));
+  fireEvent.click(screen.getByRole('button', { name: /resume leg workout/i }));
+  expect(screen.getByText('logger page a')).toBeInTheDocument();
 });
 
 test('a custom-named draft with no exercises still shows', () => {
@@ -66,13 +85,18 @@ test('tapping a card opens that draft in the logger', () => {
   expect(screen.getByText('logger page abc')).toBeInTheDocument();
 });
 
-test('delete asks for in-app confirmation and removes only that draft', () => {
+test('delete via ⋯ asks for in-app confirmation and removes only that draft', () => {
   const confirmSpy = jest.spyOn(window, 'confirm');
   saveDraft({ ...newDraft('a', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] });
   saveDraft({ ...newDraft('b', new Date('2026-12-02T10:00:00Z')), name: 'Chest Workout', exercises: [ex('b')] });
   renderHome();
 
-  fireEvent.click(screen.getByRole('button', { name: /delete in-progress leg workout/i }));
+  fireEvent.click(screen.getByRole('button', { name: /1 more draft/i }));
+  const openDelete = () => {
+    fireEvent.click(screen.getByRole('button', { name: /more actions for leg workout/i }));
+    fireEvent.click(screen.getByRole('button', { name: /delete draft/i }));
+  };
+  openDelete();
   const dialog = screen.getByRole('alertdialog');
   // destructive above, safe action bottom-most
   expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete', 'Keep']);
@@ -80,7 +104,7 @@ test('delete asks for in-app confirmation and removes only that draft', () => {
   fireEvent.click(within(dialog).getByRole('button', { name: /keep/i }));
   expect(getDraft('a')).not.toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: /delete in-progress leg workout/i }));
+  openDelete();
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^delete$/i }));
 
   expect(getDraft('a')).toBeNull();

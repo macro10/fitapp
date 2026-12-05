@@ -3,50 +3,41 @@ import { cn } from "../../lib/utils";
 import { HomeIcon, BarChart2Icon, PlusIcon } from "lucide-react";
 import { Button } from "./button";
 
+export const START_WORKOUT_PATH = "/workout/exercise-selector";
+
+/**
+ * Fixed bottom chrome: a full-width "Start workout" bar above the
+ * Home / Progress tabs. Layout pads the page by the chrome's height, so nothing overlaps.
+ */
 export function BottomNav() {
   const location = useLocation();
   const navigate = useNavigate();
-  
+
+  const tab = (to, Icon, label) => (
+    <Link
+      to={to}
+      aria-current={location.pathname === to ? "page" : undefined}
+      className={cn(
+        "flex h-full flex-col items-center justify-center gap-1 transition-colors",
+        location.pathname === to ? "text-primary" : "text-muted-foreground"
+      )}
+    >
+      <Icon className="h-6 w-6" />
+      <span className="text-xs font-medium">{label}</span>
+    </Link>
+  );
+
   return (
-    <div className="fixed bottom-0 left-0 right-0 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
-      <nav className="container mx-auto max-w-3xl px-4 relative">
-        <div className="grid grid-cols-2 relative h-16">
-          <div className="relative flex items-center justify-center">
-            <Link
-              to="/"
-              className={cn(
-                "flex flex-col items-center gap-1 py-2 rounded-lg transition-colors absolute",
-                "left-1/2 -translate-x-1/2",
-                location.pathname === "/" ? "text-primary" : "text-muted-foreground"
-              )}
-            >
-              <HomeIcon className="h-6 w-6" />
-              <span className="text-xs font-medium">Home</span>
-            </Link>
-          </div>
-          <div className="relative flex items-center justify-center">
-            <Link
-              to="/analytics"
-              className={cn(
-                "flex flex-col items-center gap-1 py-2 rounded-lg transition-colors absolute",
-                "left-1/2 -translate-x-1/2",
-                location.pathname === "/analytics" ? "text-primary" : "text-muted-foreground"
-              )}
-            >
-              <BarChart2Icon className="h-6 w-6" />
-              <span className="text-xs font-medium">Progress</span>
-            </Link>
-          </div>
-          <div className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 top-0">
-            <Button
-              className="h-14 w-14 rounded-full shadow-lg"
-              onClick={() => navigate("/workout/exercise-selector")}
-              aria-label="Create new workout"
-            >
-              <PlusIcon className="h-7 w-7" />
-            </Button>
-          </div>
-        </div>
+    <div className="fixed bottom-0 left-0 right-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
+      <div className="container mx-auto max-w-3xl px-4 pt-3">
+        <Button className="h-12 w-full rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
+          <PlusIcon className="mr-1 h-5 w-5" />
+          Start workout
+        </Button>
+      </div>
+      <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-2 px-4">
+        {tab("/", HomeIcon, "Home")}
+        {tab("/analytics", BarChart2Icon, "Progress")}
       </nav>
     </div>
   );
