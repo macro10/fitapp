@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within, waitFor, act } from '@testing-librar
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
+import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft, draftFromTemplate } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
@@ -47,6 +48,12 @@ const renderAt = (path) =>
     </MemoryRouter>
   );
 
+const openDiscard = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Workout actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /discard workout/i }));
+};
+const rowTexts = () => screen.queryAllByTestId('workout-exercise').map((r) => r.textContent);
+
 const seed = () => {
   saveDraft({ ...newDraft('a'), exercises: [pe('x', 1)] });
   saveDraft({
@@ -60,6 +67,8 @@ const seed = () => {
 };
 
 beforeEach(() => {
+  // toasts are module state (one at a time): replace any left over from an earlier test
+  act(() => { toast({ title: '' }).dismiss(); });
   localStorage.clear();
   createWorkoutWithExercises.mockReset();
   getExerciseHistory.mockResolvedValue([]);
@@ -84,24 +93,16 @@ test('resuming a draft at the exercise list shows its completed exercises', asyn
   expect(await screen.findByText('Bench Press')).toBeInTheDocument();
 });
 
-test('Home and Progress leave the logger and keep the draft', () => {
+test('← on the workout screen goes Home and keeps the draft', () => {
   seed();
   renderAt('/log/b');
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
-  fireEvent.click(screen.getByRole('button', { name: /^home$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /back to home/i }));
   expect(screen.getByText('home')).toBeInTheDocument();
   const d = getDraft('b');
   expect(d.name).toBe('My Legs');
   expect(d.current.sets).toHaveLength(1);
   expect(d.restTimerStart).toBe(1234);
-});
-
-test('Progress button navigates to analytics and keeps the draft', () => {
-  seed();
-  renderAt('/log/a');
-  fireEvent.click(screen.getByRole('button', { name: /^progress$/i }));
-  expect(screen.getByText('progress')).toBeInTheDocument();
-  expect(getDraft('a')).not.toBeNull();
 });
 
 test('edits in one draft do not leak into another', () => {
@@ -116,7 +117,7 @@ test('Discard deletes only this draft and does not rewrite it afterwards', async
   seed();
   renderAt('/log/b');
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
-  fireEvent.click(screen.getByTitle('Discard workout'));
+  openDiscard();
   const sheet = screen.getByRole('alertdialog');
   // safe action is bottom-most, destructive above it
   const buttons = within(sheet).getAllByRole('button');
@@ -132,7 +133,7 @@ test('Keep logging closes the discard sheet and keeps the draft', async () => {
   seed();
   renderAt('/log/b');
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
-  fireEvent.click(screen.getByTitle('Discard workout'));
+  openDiscard();
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /keep logging/i }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   expect(getDraft('b')).not.toBeNull();
@@ -178,25 +179,41 @@ describe('started from a template', () => {
   };
   const seedTemplate = (extra = {}) => saveDraft({ ...draftFromTemplate(template, 't'), ...extra });
 
-  test('preloads the queue in template order with target sets', () => {
+  test('preloads the queue in template order, titled with the template name', () => {
     seedTemplate();
     renderAt('/log/t');
-    const rows = screen.getAllByTestId('queued-exercise');
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/Bench Press.*3 target sets/),
-      expect.stringMatching(/Squat.*4 target sets/),
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Queued.*Bench Press.*0\/3 sets/),
+      expect.stringMatching(/Queued.*Squat.*0\/4 sets/),
     ]);
-    // nothing logged yet: no finish, auto-name untouched
-    expect(screen.queryByRole('button', { name: /finish workout/i })).toBeNull();
-    expect(screen.getByDisplayValue('Untitled Workout')).toBeInTheDocument();
+    // nothing logged yet: Finish disabled; title is the template's
+    expect(screen.getByRole('button', { name: /finish workout/i })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Workout name' })).toHaveValue('Push Pull');
   });
 
-  test('skipping removes a queued exercise from the draft', () => {
+  test('skipping via ⋯ removes a queued exercise; Undo puts it back in place', async () => {
+    seedTemplate();
+    renderAt('/log/t');
+    fireEvent.click(screen.getByRole('button', { name: 'Bench Press actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Skip exercise' }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Squat/)]);
+    expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([2]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Bench Press/), expect.stringMatching(/Squat/)]);
+    expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([1, 2]);
+  });
+
+  test('skipping via swipe action removes a queued exercise', async () => {
     seedTemplate();
     renderAt('/log/t');
     fireEvent.click(screen.getByRole('button', { name: 'Skip Squat' }));
-    expect(screen.getAllByTestId('queued-exercise')).toHaveLength(1);
-    expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([1]);
+    await waitFor(() => expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([1]));
+  });
+
+  test('old default-named template drafts take the template name', () => {
+    saveDraft({ ...draftFromTemplate(template, 't'), name: 'Untitled Workout', isCustomName: false });
+    renderAt('/log/t');
+    expect(screen.getByRole('textbox', { name: 'Workout name' })).toHaveValue('Push Pull');
   });
 
   test('tapping a queued exercise starts logging it; extra exercises can still be added', () => {
@@ -209,7 +226,7 @@ describe('started from a template', () => {
     expect(getDraft('t').current.exercise.id).toBe(1);
   });
 
-  test('finishing with a partial queue saves only logged exercises, auto-named', async () => {
+  test('finishing with a partial queue saves only logged exercises, keeping the template name', async () => {
     seedTemplate({
       current: { exercise: mockExercises[0], sets: [{ id: 's1', reps: 8, weight: 100 }], step: 2 },
     });
@@ -225,7 +242,7 @@ describe('started from a template', () => {
     const [, saved, name] = createWorkoutWithExercises.mock.calls[0];
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ exercise: 1, sets: 1, reps_per_set: [8], weights_per_set: [100] });
-    expect(name).toBe('Chest Workout');
+    expect(name).toBe('Push Pull');
     expect(getDraft('t')).toBeNull();
   });
 });
@@ -387,7 +404,7 @@ describe('exercise screen', () => {
     expect(loggedSets()[1]).toBe('5 × 100 lb');
   });
 
-  test('a queued exercise in progress is not listed again in the queue', () => {
+  test('a queued exercise in progress is not listed again in the queue', async () => {
     saveDraft({
       ...draftFromTemplate({ name: 'T', exercises: [
         { exercise: mockExercises[0], order: 0, target_sets: 3 },
@@ -397,11 +414,12 @@ describe('exercise screen', () => {
     });
     renderAt('/log/q');
     expect(screen.getByRole('button', { name: 'Continue Bench Press' })).toBeInTheDocument();
-    expect(screen.getAllByTestId('queued-exercise').map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/Squat/),
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/In progress.*Bench Press.*1\/3 sets/),
+      expect.stringMatching(/Queued.*Squat/),
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Skip Squat' }));
-    expect(getDraft('q').queue.map((q) => q.exercise.id)).toEqual([1]);
+    await waitFor(() => expect(getDraft('q').queue.map((q) => q.exercise.id)).toEqual([1]));
   });
 
   test('History opens the history view for the exercise', async () => {
@@ -586,5 +604,212 @@ describe('exercise screen', () => {
       expect(weightValue()).toBe('105');
       expect(screen.getByRole('button', { name: 'Increase weight by 5' })).toBeInTheDocument();
     });
+  });
+});
+
+describe('workout screen', () => {
+  const NOW = new Date('2026-12-05T12:00:00Z').getTime();
+  const bench = {
+    id: 'd1', exercise: 1, sets: 3, reps_per_set: [10, 8, 8], weights_per_set: [145, 155, 165],
+  };
+  const squat = { id: 'd2', exercise: 2, sets: 1, reps_per_set: [5], weights_per_set: [200] };
+  const row = { id: 'q1', exercise: { id: 3, name: 'Renegade Row', muscle_group: 'back' }, target_sets: 4 };
+  const seedFull = (extra = {}) => saveDraft({
+    ...newDraft('w', new Date(NOW - (23 * 60 + 14) * 1000)),
+    exercises: [bench],
+    current: { exercise: mockExercises[1], sets: [{ id: 's1', reps: 5, weight: 225 }], step: 0 },
+    queue: [row],
+    ...extra,
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  test('one list: done rows with set summary + volume, in-progress, queued', () => {
+    seedFull();
+    renderAt('/log/w');
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Done:Bench Press3 × 145–1654\.0k lb/),
+      expect.stringMatching(/In progress:Squat1 set/),
+      expect.stringMatching(/Queued:Renegade Row0\/4 sets/),
+    ]);
+  });
+
+  test('subtitle: elapsed since draft start, done/total, running volume', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    seedFull();
+    renderAt('/log/w');
+    // 4010 done + 1125 in progress
+    expect(screen.getByText('23:14 · 1/3 done · 5.1k vol')).toBeInTheDocument();
+    act(() => { jest.advanceTimersByTime(1000); });
+    expect(screen.getByText('23:15 · 1/3 done · 5.1k vol')).toBeInTheDocument();
+  });
+
+  test('tapping a queued row opens its exercise screen', () => {
+    seedFull({ current: undefined });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Log Renegade Row' }));
+    expect(screen.getByRole('heading', { name: 'Renegade Row' })).toBeInTheDocument();
+    expect(screen.getByText('Set 1 of 4')).toBeInTheDocument();
+  });
+
+  test('remove a done exercise via ⋯; Undo restores it at its position', async () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Bench Press actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove exercise' }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Squat/)]);
+    expect(getDraft('w').exercises.map((e) => e.id)).toEqual(['d2']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(getDraft('w').exercises.map((e) => e.id)).toEqual(['d1', 'd2']);
+    expect(rowTexts()).toEqual([expect.stringMatching(/Bench Press/), expect.stringMatching(/Squat/)]);
+  });
+
+  test('remove a done exercise via the swipe action', async () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Squat' }));
+    await waitFor(() => expect(getDraft('w').exercises.map((e) => e.id)).toEqual(['d1']));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  test('tapping a done row reopens it with its sets; Done puts it back in place', () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Bench Press' }));
+    expect(screen.getByRole('heading', { name: 'Bench Press' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('logged-set').map((r) => r.textContent))
+      .toEqual(['10 × 145 lb', '8 × 155 lb', '8 × 165 lb']);
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 4' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Done:Bench Press4 ×/),
+      expect.stringMatching(/Done:Squat/),
+    ]);
+    const saved = getDraft('w').exercises;
+    expect(saved.map((e) => e.exercise)).toEqual([1, 2]);
+    expect(saved[0].sets).toBe(4);
+  });
+
+  test('a reopened exercise stepped out of keeps its place and is saved there on Finish', async () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    createWorkoutWithExercises.mockResolvedValue({ id: 8 });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/In progress:Bench Press3 sets/),
+      expect.stringMatching(/Done:Squat/),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /finish workout/i }));
+    await screen.findByText('home');
+    const [, saved] = createWorkoutWithExercises.mock.calls[0];
+    expect(saved.map((e) => e.exercise)).toEqual([1, 2]);
+  });
+
+  test('a reopened exercise emptied of sets is removed with Undo', async () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Bench Press' }));
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Delete set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Done:Squat/)]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(getDraft('w').exercises.map((e) => e.id)).toEqual(['d1', 'd2']);
+  });
+
+  test('a reopened in-progress exercise keeps its place when an earlier row is removed', () => {
+    const deadlift = { id: 'd3', exercise: 3, sets: 1, reps_per_set: [3], weights_per_set: [300] };
+    seedFull({ exercises: [bench, squat, deadlift], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Squat' }));
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bench Press actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove exercise' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue Squat' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(getDraft('w').exercises.map((e) => e.exercise)).toEqual([2, 3]);
+  });
+
+  test('reopening and re-saving an exercise keeps a queued copy of it', () => {
+    const benchAgain = { id: 'q2', exercise: mockExercises[0], target_sets: 3 };
+    seedFull({ exercises: [bench], current: undefined, queue: [benchAgain] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(getDraft('w').queue.map((q) => q.id)).toEqual(['q2']);
+  });
+
+  test('reopen + Done on an auto-named workout shows no rename toast', async () => {
+    seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    await act(async () => {});
+    expect(screen.queryByText(/Renamed to/)).toBeNull();
+  });
+
+  test('Finish is disabled until a set is logged', () => {
+    renderAt('/log/fresh');
+    expect(screen.getByRole('button', { name: /finish workout/i })).toBeDisabled();
+    expect(screen.getByText(/No exercises yet/)).toBeInTheDocument();
+  });
+
+  test('Finish is enabled with only an in-progress set', () => {
+    seedFull({ exercises: [], queue: [] });
+    renderAt('/log/w');
+    expect(screen.getByRole('button', { name: /finish workout/i })).toBeEnabled();
+  });
+
+  test('labeled Add exercise button opens the selector', () => {
+    seedFull();
+    renderAt('/log/w');
+    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }));
+    expect(screen.getByText('selector')).toBeInTheDocument();
+  });
+
+  test('same layout on first load and after returning from an exercise', () => {
+    seedFull();
+    renderAt('/log/w');
+    const before = { rows: rowTexts(), add: !!screen.getByRole('button', { name: 'Add exercise' }) };
+    fireEvent.click(screen.getByRole('button', { name: 'Continue Squat' }));
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    expect({ rows: rowTexts(), add: !!screen.getByRole('button', { name: 'Add exercise' }) }).toEqual(before);
+    expect(screen.getByRole('button', { name: /finish workout/i })).toBeEnabled();
+  });
+
+  test('auto-rename after adding an exercise shows a toast', async () => {
+    saveDraft({ ...newDraft('r'), exercises: [pe('x', 1)] });
+    renderAt({ pathname: '/log/r', state: { selectedExercise: mockExercises[1] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(screen.getByRole('textbox', { name: 'Workout name' })).toHaveValue('Chest and Leg Workout');
+    expect(await screen.findByText('Renamed to Chest and Leg Workout')).toBeInTheDocument();
+  });
+
+  test('no rename toast on first load', async () => {
+    saveDraft({ ...newDraft('r'), exercises: [pe('x', 1)] });
+    renderAt('/log/r');
+    expect(screen.getByRole('textbox', { name: 'Workout name' })).toHaveValue('Chest Workout');
+    expect(screen.queryByText(/Renamed to/)).toBeNull();
+  });
+
+  test('a custom title is never auto-renamed', () => {
+    saveDraft({ ...newDraft('r'), exercises: [pe('x', 1)] });
+    renderAt({ pathname: '/log/r', state: { selectedExercise: mockExercises[1] } });
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Workout name' }), { target: { value: 'Push' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }));
+    expect(getDraft('r').name).toBe('Push');
+    expect(getDraft('r').isCustomName).toBe(true);
+  });
+
+  test('Discard via ⋯ confirms, deletes the draft and returns Home', async () => {
+    seedFull();
+    renderAt('/log/w');
+    openDiscard();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /discard workout/i }));
+    await screen.findByText('home');
+    expect(getDraft('w')).toBeNull();
   });
 });

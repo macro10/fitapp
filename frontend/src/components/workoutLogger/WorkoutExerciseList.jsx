@@ -1,0 +1,83 @@
+// The workout screen's single exercise list: done, in-progress and queued (template) rows.
+// Each row opens its exercise screen; done/queued rows can be removed/skipped by swipe or ⋯.
+import { CheckCircle2, ChevronRight, Circle, CircleDot, MinusCircle, SkipForward } from "lucide-react";
+import { ActionMenu } from "../ui/action-menu";
+import { Skeleton } from "../ui/skeleton";
+import { SwipeableRow } from "../ui/swipeable-row";
+
+const STATE = {
+  done: { icon: CheckCircle2, iconClass: "text-primary", label: "Done", open: "Edit" },
+  inProgress: { icon: CircleDot, iconClass: "text-primary", label: "In progress", open: "Continue" },
+  queued: { icon: Circle, iconClass: "text-muted-foreground", label: "Queued", open: "Log" },
+};
+
+/**
+ * `rows`: [{ key, state: 'done'|'inProgress'|'queued', name (null while loading),
+ *            detail, volume?, onOpen, onRemove? }]
+ */
+export function WorkoutExerciseList({ rows }) {
+  if (!rows.length) return null;
+  return (
+    <ul className="divide-y overflow-hidden rounded-xl border bg-card" aria-label="Exercises">
+      {rows.map((row) => (
+        <li key={row.key} data-testid="workout-exercise">
+          {row.onRemove ? (
+            <SwipeableRow
+              onDelete={row.onRemove}
+              actionLabel={row.state === "queued" ? `Skip ${row.name ?? "exercise"}` : `Remove ${row.name ?? "exercise"}`}
+            >
+              <Row row={row} />
+            </SwipeableRow>
+          ) : (
+            <Row row={row} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Row({ row }) {
+  const { icon: Icon, iconClass, label, open } = STATE[row.state];
+  const name = row.name ?? "exercise";
+  const removeLabel = row.state === "queued" ? "Skip" : "Remove";
+  return (
+    <div className="flex min-h-[56px] items-center bg-card pr-1">
+      <button
+        type="button"
+        onClick={row.onOpen}
+        disabled={!row.onOpen}
+        aria-label={`${open} ${name}`}
+        className="flex min-h-[56px] min-w-0 flex-1 items-center gap-3 py-2 pl-4 pr-2 text-left transition-colors hover:bg-accent/30 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <Icon className={`h-5 w-5 shrink-0 ${iconClass}`} aria-hidden="true" />
+        <span className="sr-only">{label}:</span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {row.name ?? <Skeleton className="h-5 w-32" />}
+        </span>
+        <span className="flex shrink-0 flex-col items-end text-right leading-tight">
+          <span className={`text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
+            {row.detail}
+          </span>
+          {row.volume && (
+            <span className="text-xs text-muted-foreground num">{row.volume}</span>
+          )}
+        </span>
+        {row.state !== "done" && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+      </button>
+      {row.onRemove ? (
+        <ActionMenu
+          label={`${name} actions`}
+          items={[{
+            label: `${removeLabel} exercise`,
+            icon: row.state === "queued" ? SkipForward : MinusCircle,
+            onSelect: row.onRemove,
+            destructive: row.state !== "queued",
+          }]}
+        />
+      ) : (
+        <span className="w-11 shrink-0" aria-hidden="true" />
+      )}
+    </div>
+  );
+}

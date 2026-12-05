@@ -13,6 +13,7 @@ import {
   migrateLegacyDraft,
   pruneEmptyDrafts,
   draftFromTemplate,
+  withTemplateTitle,
   draftDisplayName,
 } from '../workoutDrafts';
 
@@ -162,14 +163,31 @@ describe('draftFromTemplate', () => {
     ],
   };
 
-  test('queues template exercises in order with target sets, nothing logged, auto-named', () => {
+  test('queues template exercises in order with target sets, nothing logged, titled by template', () => {
     const d = draftFromTemplate(template, 'tid');
     expect(d.id).toBe('tid');
     expect(d.queue.map((q) => [q.exercise.id, q.target_sets])).toEqual([[10, 3], [20, 2]]);
     expect(d.queue.every((q) => q.id)).toBe(true);
     expect(d.exercises).toEqual([]);
+    expect(d.isCustomName).toBe(true);
+    expect(d.name).toBe('Push');
+  });
+
+  test('a nameless template keeps the auto-name', () => {
+    const d = draftFromTemplate({ name: '  ', exercises: [] });
     expect(d.isCustomName).toBe(false);
     expect(d.name).toBe('Untitled Workout');
+  });
+
+  test('withTemplateTitle titles old default-named template drafts only', () => {
+    const old = { ...newDraft('o'), templateName: 'Push' };
+    expect(withTemplateTitle(old)).toMatchObject({ name: 'Push', isCustomName: true });
+    const renamed = { ...old, name: 'Chest Workout' };
+    expect(withTemplateTitle(renamed)).toBe(renamed);
+    const custom = { ...old, name: 'Mine', isCustomName: true };
+    expect(withTemplateTitle(custom)).toBe(custom);
+    const plain = newDraft('p');
+    expect(withTemplateTitle(plain)).toBe(plain);
   });
 
   test('a draft with only a queue is worth resuming', () => {

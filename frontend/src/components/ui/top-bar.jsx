@@ -5,8 +5,19 @@ import { cn } from "../../lib/utils";
 /**
  * Full-bleed screen header: back button, title (+ optional subtitle), optional right slot
  * (e.g. a ⋯ menu). Safe-area aware at the top.
+ * With `onTitleChange` the title is an inline-editable input (`titleLabel` names it).
  */
-export function TopBar({ title, subtitle, onBack, backLabel = "Back", right, className }) {
+export function TopBar({
+  title,
+  subtitle,
+  onBack,
+  backLabel = "Back",
+  right,
+  className,
+  onTitleChange,
+  titleLabel = "Title",
+  titlePlaceholder,
+}) {
   return (
     <header
       className={cn(
@@ -27,7 +38,17 @@ export function TopBar({ title, subtitle, onBack, backLabel = "Back", right, cla
         </Button>
       )}
       <div className="min-w-0 flex-1 px-1">
-        <h1 className="truncate text-lg font-semibold leading-tight">{title}</h1>
+        {onTitleChange ? (
+          <input
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+            aria-label={titleLabel}
+            placeholder={titlePlaceholder}
+            className="-mx-1 w-full truncate rounded-md bg-transparent px-1 text-lg font-semibold leading-tight hover:bg-accent/40 focus:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        ) : (
+          <h1 className="truncate text-lg font-semibold leading-tight">{title}</h1>
+        )}
         {subtitle && (
           <p className="truncate text-sm text-muted-foreground num">{subtitle}</p>
         )}

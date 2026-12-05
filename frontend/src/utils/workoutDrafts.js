@@ -8,7 +8,7 @@
 //   current: { exercise, sets, step, targetSets }, // exercise being logged (targetSets from a template)
 //   restTimerStart,                    // ms timestamp or null
 //   queue: [{ id, exercise, target_sets }], // exercises queued from a template, not yet logged
-//   templateName,                      // set when started from a template (Home card label only)
+//   templateName,                      // set when started from a template; also the default title
 // }
 
 import { STEPS } from '../constants/workout';
@@ -46,14 +46,17 @@ export function newDraft(id = makeId(), now = new Date()) {
 /**
  * New draft whose queue is pre-loaded from a workout template (API shape:
  * { exercises: [{ exercise: {id, name, ...}, order, target_sets }] }), in template order.
+ * Titled with the template name, counted as a custom name so auto-naming never replaces it.
  */
 export function draftFromTemplate(template, id = makeId(), now = new Date()) {
   const items = [...(template?.exercises || [])]
     .filter((t) => t && t.exercise)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const templateName = (template?.name || '').trim() || null;
   return {
     ...newDraft(id, now),
-    templateName: template?.name || null,
+    ...(templateName ? { name: templateName, isCustomName: true } : {}),
+    templateName,
     queue: items.map((t) => ({ id: makeId(), exercise: t.exercise, target_sets: t.target_sets })),
   };
 }
@@ -73,13 +76,26 @@ const writeAll = (drafts) => {
   else localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
 };
 
-/** True when a draft has nothing worth resuming: no exercises, no sets, no queue, default name. */
+/**
+ * Drafts saved before template titles: still default-named → take the template name
+ * (as a custom name). Anything else is returned unchanged.
+ */
+export function withTemplateTitle(draft) {
+  if (!draft?.templateName || draft.isCustomName) return draft;
+  if ((draft.name || DEFAULT_WORKOUT_NAME) !== DEFAULT_WORKOUT_NAME) return draft;
+  return { ...draft, name: draft.templateName, isCustomName: true };
+}
+
+/**
+ * True when a draft has nothing worth resuming: no exercises, no sets, no queue, and no
+ * name of the user's own (the default or the template's name doesn't count).
+ */
 export function isDraftEmpty(draft) {
   if (!draft) return true;
   const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
   const hasSets = (draft.current?.sets || []).length > 0;
   const hasCustomName = !!draft.isCustomName && (draft.name || '').trim() !== '' &&
-    draft.name !== DEFAULT_WORKOUT_NAME;
+    draft.name !== DEFAULT_WORKOUT_NAME && draft.name !== draft.templateName;
   return !hasExercises && !hasSets && !hasCustomName;
 }
 

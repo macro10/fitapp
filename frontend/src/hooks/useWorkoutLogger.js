@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { createWorkoutWithExercises } from "../api";
 import { useNavigate } from "react-router-dom";
 import { useExercises } from "../contexts/ExerciseContext";
+import { toast } from "./use-toast";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import {
   DEFAULT_WORKOUT_NAME,
@@ -11,6 +12,7 @@ import {
   deleteDraft,
   isDraftEmpty,
   makeId,
+  withTemplateTitle,
 } from "../utils/workoutDrafts";
 
 // Volume helpers (mirrors WorkoutListPage.jsx)
@@ -78,7 +80,7 @@ const generateWorkoutName = (workoutExercises, exerciseMap) => {
 // Load a draft by id, or start a fresh one under that id.
 const loadDraft = (draftId) => {
   const saved = getDraft(draftId);
-  return saved ? { ...newDraft(draftId), ...saved } : newDraft(draftId);
+  return saved ? withTemplateTitle({ ...newDraft(draftId), ...saved }) : newDraft(draftId);
 };
 
 /**
@@ -99,13 +101,21 @@ export const useWorkoutLogger = (draftId) => {
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
 
-  // Keep the auto-generated name in sync with the exercises
+  // Keep the auto-generated name in sync with the exercises. The first sync after load is
+  // silent; later renames caused by adding a new exercise (count above any seen so far) show a
+  // toast. Renames from removals, reopen/Done round-trips and Undo restores stay silent (they
+  // also mustn't replace the Undo toast — only one toast shows at a time).
+  const maxCountRef = useRef(null);
   useEffect(() => {
-    if (!draft.isCustomName && Object.keys(exerciseMap).length > 0) {
-      const smartName = generateWorkoutName(draft.exercises, exerciseMap);
-      if (smartName !== draft.name) {
-        setDraft(prev => ({ ...prev, name: smartName }));
-      }
+    if (draft.isCustomName || Object.keys(exerciseMap).length === 0) return;
+    const count = draft.exercises.length;
+    const prevMax = maxCountRef.current;
+    maxCountRef.current = Math.max(prevMax ?? count, count);
+    const smartName = generateWorkoutName(draft.exercises, exerciseMap);
+    if (smartName === draft.name) return;
+    setDraft(prev => ({ ...prev, name: smartName }));
+    if (prevMax !== null && count > prevMax && smartName !== DEFAULT_WORKOUT_NAME) {
+      toast({ title: `Renamed to ${smartName}`, description: "Tap the title to change it.", duration: 2500 });
     }
   }, [draft.exercises, draft.name, exerciseMap, draft.isCustomName]);
 
@@ -123,7 +133,8 @@ export const useWorkoutLogger = (draftId) => {
     setDraft(prev => ({ ...prev, name, isCustomName: true }));
   };
 
-  const addExerciseToWorkout = (exerciseData) => {
+  // `atIndex` (optional): put it back at that position (an exercise reopened from the list).
+  const addExerciseToWorkout = (exerciseData, atIndex = null) => {
     const formattedExercise = {
       id: makeId(),
       exercise: exerciseData.exercise,
@@ -132,12 +143,15 @@ export const useWorkoutLogger = (draftId) => {
       weights_per_set: exerciseData.weights_per_set,
     };
     setDraft(prev => {
-      // Logging a queued (template) exercise takes it off the queue
+      // Logging a queued (template) exercise takes it off the queue (a reopened one already left it)
       const queue = prev.queue || [];
-      const qi = queue.findIndex(q => q.exercise?.id === exerciseData.exercise);
+      const qi = atIndex != null ? -1 : queue.findIndex(q => q.exercise?.id === exerciseData.exercise);
+      const at = atIndex == null
+        ? prev.exercises.length
+        : Math.min(Math.max(atIndex, 0), prev.exercises.length);
       return {
         ...prev,
-        exercises: [...prev.exercises, formattedExercise],
+        exercises: [...prev.exercises.slice(0, at), formattedExercise, ...prev.exercises.slice(at)],
         queue: qi === -1 ? queue : queue.filter((_, i) => i !== qi),
       };
     });
@@ -148,8 +162,27 @@ export const useWorkoutLogger = (draftId) => {
     setDraft(prev => ({ ...prev, queue: (prev.queue || []).filter((_, i) => i !== index) }));
   };
 
+  // Undo of a skip: put the queued item back where it was (no-op if it's already there).
+  const insertQueuedAt = (item, index) => {
+    setDraft(prev => {
+      const queue = prev.queue || [];
+      if (queue.some(q => q.id === item.id)) return prev;
+      const at = Math.min(Math.max(index, 0), queue.length);
+      return { ...prev, queue: [...queue.slice(0, at), item, ...queue.slice(at)] };
+    });
+  };
+
   const removeExerciseAtIndex = (index) => {
     setDraft(prev => ({ ...prev, exercises: prev.exercises.filter((_, i) => i !== index) }));
+  };
+
+  // Undo of a removal: put the completed exercise back where it was (no-op if present).
+  const insertExerciseAt = (entry, index) => {
+    setDraft(prev => {
+      if (prev.exercises.some(e => e.id === entry.id)) return prev;
+      const at = Math.min(Math.max(index, 0), prev.exercises.length);
+      return { ...prev, exercises: [...prev.exercises.slice(0, at), entry, ...prev.exercises.slice(at)] };
+    });
   };
 
   const setCurrentExerciseState = useCallback((current) => {
@@ -165,13 +198,16 @@ export const useWorkoutLogger = (draftId) => {
     deleteDraft(draft.id);
   };
 
-  // `pending`: an in-progress exercise (with sets) not yet completed; saved along with the rest.
-  const handleFinishWorkout = async (pending = null) => {
+  // `pending`: an in-progress exercise (with sets) not yet completed; saved along with the rest,
+  // at `pendingIndex` if given (a reopened completed exercise), else last.
+  const handleFinishWorkout = async (pending = null, pendingIndex = null) => {
     try {
       setSaving(true);
-      const exercises = pending
-        ? [...draft.exercises, { id: makeId(), ...pending }]
-        : draft.exercises;
+      let exercises = draft.exercises;
+      if (pending) {
+        const at = pendingIndex == null ? exercises.length : Math.min(Math.max(pendingIndex, 0), exercises.length);
+        exercises = [...exercises.slice(0, at), { id: makeId(), ...pending }, ...exercises.slice(at)];
+      }
       const name = pending && !draft.isCustomName && Object.keys(exerciseMap).length > 0
         ? generateWorkoutName(exercises, exerciseMap)
         : draft.name;
@@ -202,8 +238,10 @@ export const useWorkoutLogger = (draftId) => {
   return {
     draftId: draft.id,
     draftCreatedAt: draft.createdAt,
+    startedAt: draft.startedAt || draft.createdAt,
     workoutExercises: draft.exercises,
     workoutName: draft.name,
+    templateName: draft.templateName || null,
     setWorkoutName,
     initialCurrentExercise: draft.current,
     setCurrentExerciseState,
@@ -212,8 +250,10 @@ export const useWorkoutLogger = (draftId) => {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    insertExerciseAt,
     queue: draft.queue || [],
     removeQueuedAtIndex,
+    insertQueuedAt,
     handleFinishWorkout,
     clearWorkout,
     isSaving: saving,

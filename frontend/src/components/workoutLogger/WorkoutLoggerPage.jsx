@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ExerciseScreen } from "./ExerciseScreen";
-import { CompletedExercises } from "./CompletedExercises";
-import { QueuedExercises } from "./QueuedExercises";
+import { WorkoutExerciseList } from "./WorkoutExerciseList";
 import { CancelWorkoutDialog } from "./CancelWorkoutDialog";
 import { STEPS } from '../../constants/workout';
 
@@ -16,25 +15,29 @@ import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory from '../../hooks/useExerciseSessionHistory';
 import { prefillSet } from '../../utils/setEntry';
 
-// UI Component imports
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardDescription,
-} from "../ui/card";
+import { DEFAULT_WORKOUT_NAME } from '../../utils/workoutDrafts';
+import { exerciseVolume, formatVolume } from '../../utils/workoutDetail';
+import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
 
+// UI Component imports
 import { Button } from "../ui/button";
 import { Alert, AlertDescription } from "../ui/alert";
-import { Input } from "../ui/input";
+import { TopBar } from "../ui/top-bar";
+import { BottomActionBar } from "../ui/bottom-action-bar";
+import { ActionMenu } from "../ui/action-menu";
+import { undoToast } from "../ui/undo-toast";
 
-import {
-  X,
-  Plus,
-  ChevronRight,
-  HomeIcon,
-  BarChart2Icon,
-} from "lucide-react";
+import { Plus, Trash2Icon } from "lucide-react";
+
+// Current time, re-rendering every second (drives the elapsed clock).
+function useNow(intervalMs = 1000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
 
 export default function WorkoutLoggerPage() {
   const { draftId } = useParams();
@@ -49,15 +52,15 @@ function WorkoutLogger({ draftId }) {
   const { user } = useAuth();
   const {
     exercises,
-    loading: exercisesLoading,
+    exerciseMap,
+    error: exercisesError,
     loadExercises,
   } = useExercises();
-
-  const [loading, setLoading] = useState(true);
 
   const {
     workoutExercises,
     workoutName,
+    templateName,
     setWorkoutName,
     initialCurrentExercise,
     setCurrentExerciseState,
@@ -66,8 +69,11 @@ function WorkoutLogger({ draftId }) {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    insertExerciseAt,
     queue,
     removeQueuedAtIndex,
+    insertQueuedAt,
+    startedAt,
     handleFinishWorkout,
     clearWorkout,
     isSaving,
@@ -78,6 +84,9 @@ function WorkoutLogger({ draftId }) {
     sets,
     step,
     targetSets,
+    returnIndex,
+    returnEntry,
+    adjustReturnIndex,
     handleExerciseSelect,
     handleSetComplete,
     updateSet,
@@ -89,7 +98,7 @@ function WorkoutLogger({ draftId }) {
 
   const hasUnsavedWork = workoutExercises.length > 0 || queue.length > 0 ||
     (currentExercise && sets.length > 0) || 
-    (workoutName !== "Untitled Workout");
+    (workoutName !== DEFAULT_WORKOUT_NAME && workoutName !== templateName);
 
   const handleCancelConfirm = () => {
     clearWorkout();
@@ -115,12 +124,6 @@ function WorkoutLogger({ draftId }) {
     loadExercises().catch(() => {});
   }, [user, navigate, loadExercises]);
 
-  useEffect(() => {
-    // local spinner to smooth UI on first mount
-    const t = setTimeout(() => setLoading(false), 100);
-    return () => clearTimeout(t);
-  }, []);
-
   // An exercise stepped out of (←) with sets logged; resumable from the workout screen.
   const inProgress = currentExercise && sets.length > 0 ? currentExercise : null;
 
@@ -143,7 +146,7 @@ function WorkoutLogger({ draftId }) {
       setStep(STEPS.LOG_SETS);
       return;
     }
-    if (inProgress) addExerciseToWorkout(toExerciseData());
+    if (inProgress) addExerciseToWorkout(toExerciseData(), returnIndex);
     resetExerciseState();
     const target = queue.find((q) => q.exercise?.id === exercise.id)?.target_sets ?? null;
     setRestTimerStart(null); // timer starts at this exercise's first set
@@ -159,15 +162,51 @@ function WorkoutLogger({ draftId }) {
     }
   }, [location, navigate]);
 
+  // Reopen a completed exercise to amend it: it moves back into the exercise screen with its
+  // sets and returns to the same list position on Done.
+  const openCompleted = (index) => {
+    const entry = workoutExercises[index];
+    const exercise = entry && exerciseMap?.[entry.exercise];
+    if (!exercise) return; // rows can't be opened until exercises have loaded
+    let at = index;
+    if (inProgress) {
+      addExerciseToWorkout(toExerciseData(), returnIndex);
+      if (returnIndex != null && returnIndex <= index) at += 1; // it lands before this one
+    }
+    removeExerciseAtIndex(at);
+    resetExerciseState();
+    setRestTimerStart(null);
+    const n = entry.sets ?? (entry.reps_per_set || []).length;
+    const loggedSets = Array.from({ length: n }, (_, i) => ({
+      reps: entry.reps_per_set?.[i] ?? 0,
+      weight: entry.weights_per_set?.[i] ?? 0,
+    }));
+    handleExerciseSelect(exercise, null, { sets: loggedSets, returnIndex: at, returnEntry: entry });
+  };
+
+  // A reopened exercise left with zero sets is removed from the workout, with Undo.
+  const closeEmptyExercise = () => {
+    if (returnEntry && returnIndex != null) {
+      const entry = returnEntry;
+      const index = returnIndex;
+      undoToast({
+        title: `${currentExercise?.name ?? "Exercise"} removed`,
+        onUndo: () => insertExerciseAt(entry, index),
+      });
+    }
+    resetExerciseState();
+  };
+
   // Done: add the exercise to the workout (nothing if no sets) and return to the workout.
   const handleExerciseDone = () => {
-    if (sets.length > 0) addExerciseToWorkout(toExerciseData());
+    if (sets.length === 0) return closeEmptyExercise();
+    addExerciseToWorkout(toExerciseData(), returnIndex);
     resetExerciseState();
   };
 
   // ←: back to the workout, keeping any logged sets in progress.
   const handleExerciseBack = () => {
-    if (sets.length === 0) resetExerciseState();
+    if (sets.length === 0) closeEmptyExercise();
     else setStep(STEPS.SELECT_EXERCISE);
   };
 
@@ -213,114 +252,201 @@ function WorkoutLogger({ draftId }) {
   }
 
   return (
-    <div className="min-h-screen pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
-      <div className="container mx-auto p-4">
-        <div className="max-w-2xl mx-auto">
-          {/* Leave without losing the workout: it stays as an in-progress card on Home */}
-          <nav className="flex items-center justify-between mb-3" aria-label="Leave workout">
-            <Button variant="ghost" size="sm" disabled={isSaving} onClick={() => navigate("/")}>
-              <HomeIcon className="h-4 w-4 mr-2" />
-              Home
-            </Button>
-            <Button variant="ghost" size="sm" disabled={isSaving} onClick={() => navigate("/analytics")}>
-              <BarChart2Icon className="h-4 w-4 mr-2" />
-              Progress
-            </Button>
-          </nav>
-          <Card className="mb-6">
-            <CardHeader>
-              <div className="flex justify-between items-center gap-3">
-                <div className="flex items-center gap-2 flex-grow">
-                <Input
-                    value={workoutName}
-                    onChange={(e) => setWorkoutName(e.target.value)}
-                    className="font-bold text-2xl md:text-2xl h-12 border rounded-md focus-visible:ring-1 focus-visible:ring-offset-0"
-                    placeholder="Untitled Workout"
-                />
-                </div>
-                <Button
-                  variant="ghostDestructive"
-                  size="icon"
-                  onClick={handleCancelWorkout}
-                  title="Discard workout"
-                  className="text-muted-foreground hover:text-destructive transition-colors ml-2"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-              <CardDescription>
-                {new Date().toLocaleDateString(undefined, {
-                  weekday: 'long',
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric'
-                })}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {error && (
-                <Alert variant="destructive" className="mb-4">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
+    <WorkoutScreen
+      draftId={draftId}
+      workoutName={workoutName}
+      setWorkoutName={setWorkoutName}
+      startedAt={startedAt}
+      error={error}
+      isSaving={isSaving}
+      exercisesReady={exercises?.length > 0}
+      namesResolved={exercises?.length > 0 || !!exercisesError}
+      exerciseMap={exerciseMap}
+      workoutExercises={workoutExercises}
+      inProgress={inProgress}
+      inProgressSets={sets}
+      inProgressTarget={targetSets}
+      inProgressIndex={returnIndex}
+      adjustInProgressIndex={adjustReturnIndex}
+      visibleQueue={visibleQueue}
+      onOpenCompleted={openCompleted}
+      onResume={() => setStep(STEPS.LOG_SETS)}
+      onStartQueued={startExercise}
+      removeExerciseAtIndex={removeExerciseAtIndex}
+      insertExerciseAt={insertExerciseAt}
+      removeQueuedAtIndex={removeQueuedAtIndex}
+      insertQueuedAt={insertQueuedAt}
+      onFinish={() => handleFinishWorkout(inProgress ? toExerciseData() : null, returnIndex)}
+      onDiscard={handleCancelWorkout}
+      showCancelDialog={showCancelDialog}
+      setShowCancelDialog={setShowCancelDialog}
+      onDiscardConfirm={handleCancelConfirm}
+    />
+  );
+}
 
-              <div className="space-y-4">
-                  <CompletedExercises
-                    workoutExercises={workoutExercises}
-                    exercises={exercises}
-                    loading={loading || exercisesLoading}
-                    onRemove={removeExerciseAtIndex}
-                  />
-                  {inProgress && (
-                    <button
-                      type="button"
-                      onClick={() => setStep(STEPS.LOG_SETS)}
-                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-primary/50 bg-card p-4 text-left hover:bg-accent/30 transition-colors"
-                      aria-label={`Continue ${inProgress.name}`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{inProgress.name}</span>
-                        <span className="text-sm text-muted-foreground num">
-                          In progress · {sets.length} {sets.length === 1 ? "set" : "sets"}
-                        </span>
-                      </span>
-                      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
-                    </button>
-                  )}
-                  <QueuedExercises
-                    queue={visibleQueue.map(({ item }) => item)}
-                    onStart={startExercise}
-                    onSkip={(i) => removeQueuedAtIndex(visibleQueue[i].index)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}`)}
-                    className="w-full flex items-center justify-center p-6 rounded-lg border bg-muted/5 hover:bg-accent/50 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                    aria-label="Add exercise"
-                  >
-                    <Plus className="h-6 w-6 text-muted-foreground" />
-                  </button>
-                  {(workoutExercises.length > 0 || inProgress) && (
-                    <Button
-                      className="w-full h-12 rounded-xl"
-                      onClick={() => handleFinishWorkout(inProgress ? toExerciseData() : null)}
-                      disabled={loading || exercisesLoading || isSaving || !exercises?.length}
-                    >
-                      {isSaving ? "Saving..." : "Finish Workout"}
-                    </Button>
-                  )}
-              </div>
+function WorkoutScreen({
+  draftId,
+  workoutName,
+  setWorkoutName,
+  startedAt,
+  error,
+  isSaving,
+  exercisesReady,
+  namesResolved,
+  exerciseMap,
+  workoutExercises,
+  inProgress,
+  inProgressSets,
+  inProgressTarget,
+  inProgressIndex,
+  adjustInProgressIndex,
+  visibleQueue,
+  onOpenCompleted,
+  onResume,
+  onStartQueued,
+  removeExerciseAtIndex,
+  insertExerciseAt,
+  removeQueuedAtIndex,
+  insertQueuedAt,
+  onFinish,
+  onDiscard,
+  showCancelDialog,
+  setShowCancelDialog,
+  onDiscardConfirm,
+}) {
+  const navigate = useNavigate();
+  const now = useNow();
 
-            </CardContent>
-          </Card>
+  // Undo toasts belong to this draft; drop them if the logger goes away.
+  const undoRef = useRef(null);
+  useEffect(() => () => undoRef.current?.dismiss(), []);
 
-          <CancelWorkoutDialog
-            open={showCancelDialog}
-            onOpenChange={setShowCancelDialog}
-            onConfirm={handleCancelConfirm}
+  const nameOf = (id) => exerciseMap?.[id]?.name ?? (namesResolved ? "Unknown Exercise" : null);
+
+  const removeCompleted = (index) => {
+    const entry = workoutExercises[index];
+    if (!entry) return;
+    // A reopened in-progress exercise sits before workoutExercises[inProgressIndex]; keep it there.
+    const wasBefore = inProgress && inProgressIndex != null && index < inProgressIndex;
+    removeExerciseAtIndex(index);
+    if (wasBefore) adjustInProgressIndex((r) => r - 1);
+    undoRef.current = undoToast({
+      title: `${nameOf(entry.exercise) ?? "Exercise"} removed`,
+      onUndo: () => {
+        insertExerciseAt(entry, index);
+        adjustInProgressIndex((r) => (index < r || (index === r && wasBefore) ? r + 1 : r));
+      },
+    });
+  };
+
+  const skipQueued = (queueIndex) => {
+    const item = visibleQueue.find((q) => q.index === queueIndex)?.item;
+    if (!item) return;
+    removeQueuedAtIndex(queueIndex);
+    undoRef.current = undoToast({
+      title: `${item.exercise?.name ?? "Exercise"} skipped`,
+      onUndo: () => insertQueuedAt(item, queueIndex),
+    });
+  };
+
+  const doneRows = workoutExercises.map((entry, index) => ({
+    key: entry.id ?? `done-${index}`,
+    state: "done",
+    name: nameOf(entry.exercise),
+    detail: formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
+    volume: `${formatVolume(exerciseVolume(entry))} lb`,
+    onOpen: exerciseMap?.[entry.exercise] ? () => onOpenCompleted(index) : undefined,
+    onRemove: () => removeCompleted(index),
+  }));
+  const inProgressRow = inProgress && {
+    key: "in-progress",
+    state: "inProgress",
+    name: inProgress.name,
+    detail: inProgressTarget
+      ? `${inProgressSets.length}/${inProgressTarget} sets`
+      : `${inProgressSets.length} ${inProgressSets.length === 1 ? "set" : "sets"}`,
+    onOpen: onResume,
+  };
+  const queuedRows = visibleQueue.map(({ item, index }) => ({
+    key: item.id ?? `queued-${index}`,
+    state: "queued",
+    name: item.exercise?.name || "Unknown Exercise",
+    detail: `0/${item.target_sets} sets`,
+    onOpen: () => onStartQueued(item.exercise),
+    onRemove: () => skipQueued(index),
+  }));
+  // A reopened completed exercise keeps its place in the list while in progress.
+  const rows = [...doneRows];
+  if (inProgressRow) {
+    const at = inProgressIndex == null ? rows.length : Math.min(inProgressIndex, rows.length);
+    rows.splice(at, 0, inProgressRow);
+  }
+  rows.push(...queuedRows);
+
+  const doneCount = doneRows.length;
+  const totalCount = rows.length;
+  const totalSets = workoutExercises.reduce((n, e) => n + (e.sets || 0), 0) +
+    (inProgress ? inProgressSets.length : 0);
+  const volume = workoutExercises.reduce((v, e) => v + exerciseVolume(e), 0) +
+    (inProgress ? setsVolume(inProgressSets) : 0);
+  const elapsed = formatElapsed(now - new Date(startedAt).getTime());
+  const subtitle = totalCount
+    ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume)} vol`
+    : `${elapsed} · No exercises yet`;
+
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-background">
+      <TopBar
+        title={workoutName}
+        onTitleChange={setWorkoutName}
+        titleLabel="Workout name"
+        titlePlaceholder={DEFAULT_WORKOUT_NAME}
+        subtitle={subtitle}
+        onBack={() => navigate("/")}
+        backLabel="Back to Home"
+        right={
+          <ActionMenu
+            label="Workout actions"
+            items={[{ label: "Discard workout", icon: Trash2Icon, onSelect: onDiscard, destructive: true }]}
           />
-        </div>
-      </div>
+        }
+      />
+
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 px-4 py-4">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <WorkoutExerciseList rows={rows} />
+        <Button
+          variant="outline"
+          className="h-12 w-full rounded-xl"
+          onClick={() => navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}`)}
+        >
+          <Plus className="h-5 w-5" />
+          Add exercise
+        </Button>
+      </main>
+
+      <BottomActionBar
+        primary={
+          <Button
+            className="h-12 rounded-xl text-base"
+            onClick={onFinish}
+            disabled={isSaving || totalSets === 0 || !exercisesReady}
+          >
+            {isSaving ? "Saving..." : "Finish workout"}
+          </Button>
+        }
+      />
+
+      <CancelWorkoutDialog
+        open={showCancelDialog}
+        onOpenChange={setShowCancelDialog}
+        onConfirm={onDiscardConfirm}
+      />
     </div>
   );
 }

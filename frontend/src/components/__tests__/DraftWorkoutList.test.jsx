@@ -94,7 +94,7 @@ test('delete via ⋯ asks for in-app confirmation and removes only that draft', 
   fireEvent.click(screen.getByRole('button', { name: /1 more draft/i }));
   const openDelete = () => {
     fireEvent.click(screen.getByRole('button', { name: /more actions for leg workout/i }));
-    fireEvent.click(screen.getByRole('button', { name: /delete draft/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /delete draft/i }));
   };
   openDelete();
   const dialog = screen.getByRole('alertdialog');
