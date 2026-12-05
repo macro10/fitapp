@@ -1,0 +1,77 @@
+import {
+  formatHistoryRow,
+  formatHistoryRows,
+  sessionVolume,
+  topSetWeight,
+  HISTORY_ROW_LIMIT,
+} from '../exerciseHistory';
+
+const NOW = new Date(2026, 11, 5);
+
+describe('topSetWeight', () => {
+  it('is the max weight across sets', () => {
+    expect(topSetWeight({ reps_per_set: [10, 8, 6], weights_per_set: [135, 155, 145] })).toBe(155);
+  });
+
+  it('keeps decimals and coerces strings', () => {
+    expect(topSetWeight({ reps_per_set: [5, 5], weights_per_set: ['135', '137.5'] })).toBe(137.5);
+  });
+
+  it('is null when no weight was recorded', () => {
+    expect(topSetWeight({ reps_per_set: [12], weights_per_set: null })).toBeNull();
+  });
+});
+
+describe('sessionVolume', () => {
+  it('sums reps × weight per set', () => {
+    expect(sessionVolume({ reps_per_set: [10, 8, 8], weights_per_set: [135, 135, 135] })).toBe(3510);
+  });
+
+  it('pairs by index with mixed weights', () => {
+    expect(sessionVolume({ reps_per_set: [10, 5], weights_per_set: [100, 137.5] })).toBe(1687.5);
+  });
+
+  it('counts sets without weight as 0 and skips invalid reps', () => {
+    expect(sessionVolume({ reps_per_set: [10, null, 8], weights_per_set: [100, 200] })).toBe(1000);
+    expect(sessionVolume({})).toBe(0);
+  });
+});
+
+describe('formatHistoryRow', () => {
+  it('formats date, per-set reps@weight, top set and volume', () => {
+    const row = formatHistoryRow(
+      { id: 3, date: '2026-11-28T10:00:00Z', reps_per_set: [10, 8, 8], weights_per_set: [135, 145, 145] },
+      NOW
+    );
+    expect(row).toEqual({ id: 3, date: 'Nov 28', sets: '10@135, 8@145, 8@145', topSet: '145', volume: '3,670' });
+  });
+
+  it('adds the year for older sessions and shows bare reps without weight', () => {
+    const row = formatHistoryRow({ id: 1, date: '2025-01-02', reps_per_set: [12, 12], weights_per_set: [] }, NOW);
+    expect(row.date).toBe('Jan 2, 2025');
+    expect(row.sets).toBe('12, 12');
+    expect(row.topSet).toBe('—');
+    expect(row.volume).toBe('0');
+  });
+});
+
+describe('formatHistoryRows', () => {
+  it('keeps order (newest first) and caps at 20', () => {
+    const sessions = Array.from({ length: 25 }, (_, i) => ({
+      id: i,
+      date: '2026-11-01',
+      reps_per_set: [1],
+      weights_per_set: [i],
+    }));
+    const rows = formatHistoryRows(sessions, NOW);
+    expect(HISTORY_ROW_LIMIT).toBe(20);
+    expect(rows).toHaveLength(20);
+    expect(rows[0].id).toBe(0);
+    expect(rows[19].id).toBe(19);
+  });
+
+  it('is empty for no / bad input', () => {
+    expect(formatHistoryRows([], NOW)).toEqual([]);
+    expect(formatHistoryRows(undefined, NOW)).toEqual([]);
+  });
+});

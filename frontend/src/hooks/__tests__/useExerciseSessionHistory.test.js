@@ -69,6 +69,16 @@ describe('useExerciseSessionHistory', () => {
     await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
     expect(result.current.lastSessionLine).toBeNull();
     expect(result.current.sessions).toEqual([]);
+    await waitFor(() => expect(result.current.error).toBe(true));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('reports loading until the fetch settles', async () => {
+    getExerciseHistory.mockResolvedValue([]);
+    const { result } = renderHook(() => useExerciseSessionHistory(7));
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe(false);
   });
 
   it('never shows the previous exercise\'s line after switching', async () => {

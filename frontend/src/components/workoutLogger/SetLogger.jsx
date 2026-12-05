@@ -1,9 +1,10 @@
 // frontend/src/components/workoutLogger/SetLogger.jsx
 import { useState, useEffect } from "react";
 import { Button } from "../ui/button";
-import { Plus, Loader2, ArrowLeftRight } from "lucide-react";
+import { Plus, Loader2, ArrowLeftRight, History } from "lucide-react";
 import { WheelPicker, WheelPickerWrapper } from "../../components/ui/wheel-picker";
 import { RestTimer } from "./RestTimer";
+import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
 import * as SwitchPrimitives from "@radix-ui/react-switch";
 
 // Helper function to create arrays of options
@@ -20,7 +21,7 @@ const createOptions = (length, add = 0, step = 1) =>
 const repOptions = createOptions(30, 1); // 1-30 reps
 const weightOptions = createOptions(101, 0, 5); // 0-500 in steps of 5
 
-export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45", restTimerStart = null, onRestTimerStart, lastSessionLine = null }) => {
+export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45", restTimerStart = null, onRestTimerStart, lastSessionLine = null, exerciseName, historySessions = [], historyLoading = false, historyError = false }) => {
   const parseDefaultWeight = (dw) => {
     const w = parseFloat(dw);
     if (Number.isNaN(w)) {
@@ -38,6 +39,7 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
   const [weight, setWeight] = useState(initialBaseWeight);
   const [isLoading, setIsLoading] = useState(false);
   const [smallPlate, setSmallPlate] = useState(initialSmall);
+  const [historyOpen, setHistoryOpen] = useState(false);
   
   
   // Update state when defaults change
@@ -68,8 +70,27 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
         <h2 className="text-lg font-semibold animate-in fade-in slide-in-from-bottom-2 duration-300">
           Set {setNumber}
         </h2>
-        <RestTimer startTime={restTimerStart} onStart={onRestTimerStart} />
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-lg"
+            onClick={() => setHistoryOpen(true)}
+          >
+            <History className="h-4 w-4 mr-1" />
+            History
+          </Button>
+          <RestTimer startTime={restTimerStart} onStart={onRestTimerStart} />
+        </div>
       </div>
+      <ExerciseHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        exerciseName={exerciseName}
+        sessions={historySessions}
+        loading={historyLoading}
+        error={historyError}
+      />
 
       <div className="flex gap-4">
         <div className="flex-1">
