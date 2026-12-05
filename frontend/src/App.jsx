@@ -44,8 +44,9 @@ function App() {
 
               <Route path="/auth" element={<AuthPage />} />
               
+              <Route path="/log" element={<Navigate to="/" replace />} />
               <Route
-                path="/log"
+                path="/log/:draftId"
                 element={
                   <RequireAuth>
                     <WorkoutLoggerPage />

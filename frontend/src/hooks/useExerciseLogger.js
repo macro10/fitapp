@@ -1,52 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { STEPS } from '../constants/workout';
+import { makeId } from '../utils/workoutDrafts';
 
-const CURRENT_EXERCISE_STORAGE_KEY = 'inProgressExercise';
-const makeId = () =>
-  (typeof crypto !== 'undefined' && crypto.randomUUID)
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+/**
+ * State for the exercise currently being logged within a draft.
+ * Seeded from `initial` (the draft's saved `current`); every change is reported via
+ * `onChange({ exercise, sets, step })` so the draft owner can persist it.
+ */
+export const useExerciseLogger = (initial, onChange) => {
+  const [currentExercise, setCurrentExercise] = useState(initial?.exercise ?? null);
+  const [sets, setSets] = useState(() =>
+    (initial?.sets || []).map(s => (s && s.id == null ? { ...s, id: makeId() } : s))
+  );
+  const [step, setStep] = useState(initial?.step ?? STEPS.SELECT_EXERCISE);
 
-export const useExerciseLogger = () => {
-  // Initialize state from localStorage if it exists
-  const [currentState, setCurrentState] = useState(() => {
-    const saved = localStorage.getItem(CURRENT_EXERCISE_STORAGE_KEY);
-    if (saved) {
-      return JSON.parse(saved);
-    }
-    return {
-      exercise: null,
-      sets: [],
-      step: STEPS.SELECT_EXERCISE
-    };
-  });
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const [currentExercise, setCurrentExercise] = useState(currentState.exercise);
-  const [sets, setSets] = useState(currentState.sets);
-  const [step, setStep] = useState(currentState.step);
-
-  // Save current exercise state to localStorage whenever it changes
   useEffect(() => {
-    const stateToSave = {
-      exercise: currentExercise,
-      sets,
-      step
-    };
-    
-    if (currentExercise || sets.length > 0) {
-      localStorage.setItem(CURRENT_EXERCISE_STORAGE_KEY, JSON.stringify(stateToSave));
-    } else {
-      localStorage.removeItem(CURRENT_EXERCISE_STORAGE_KEY);
-    }
+    if (onChangeRef.current) onChangeRef.current({ exercise: currentExercise, sets, step });
   }, [currentExercise, sets, step]);
-
-  // One-time migration: add IDs to any existing sets without one
-  useEffect(() => {
-    if (Array.isArray(currentState.sets) && currentState.sets.some(s => s && s.id == null)) {
-      setSets(currentState.sets.map(s => (s && s.id == null ? { ...s, id: makeId() } : s)));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handleExerciseSelect = (exercise) => {
     setCurrentExercise(exercise);
@@ -65,7 +38,6 @@ export const useExerciseLogger = () => {
     setCurrentExercise(null);
     setSets([]);
     setStep(STEPS.SELECT_EXERCISE);
-    localStorage.removeItem(CURRENT_EXERCISE_STORAGE_KEY);
   };
 
   const getHeaderTitle = () => {
