@@ -1,6 +1,7 @@
 # backend/workouts/migrations/0006_populate_exercises.py
 
 import requests
+from django.conf import settings
 from django.db import migrations
 
 def get_exercises():
@@ -34,6 +35,9 @@ def map_muscle_to_group(muscle):
     return mapping.get(muscle.lower(), 'core')
 
 def populate_exercises(apps, schema_editor):
+    if not getattr(settings, 'POPULATE_EXERCISES_FROM_NETWORK', True):
+        return  # test runs: no network; tests create the exercises they need
+
     Exercise = apps.get_model('workouts', 'Exercise')
     
     # Clear existing exercises
