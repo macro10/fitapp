@@ -103,7 +103,7 @@ function WorkoutLogger({ draftId }) {
   } = useCancelWorkout(hasUnsavedWork, handleCancelConfirm);
 
   const { getExerciseDefaults } = useExerciseHistory();
-  const { lastSessionLine } = useExerciseSessionHistory(currentExercise?.id);
+  const { sessions: historySessions, loading: historyLoading, error: historyError, lastSessionLine } = useExerciseSessionHistory(currentExercise?.id);
 
   useEffect(() => {
     if (!user) {
@@ -240,6 +240,10 @@ function WorkoutLogger({ draftId }) {
                     restTimerStart={restTimerStart}
                     onRestTimerStart={setRestTimerStart}
                     lastSessionLine={lastSessionLine}
+                    exerciseName={currentExercise?.name}
+                    historySessions={historySessions}
+                    historyLoading={historyLoading}
+                    historyError={historyError}
                     onBack={() => {
                       if (sets.length === 0) {
                         setStep(STEPS.SELECT_EXERCISE);

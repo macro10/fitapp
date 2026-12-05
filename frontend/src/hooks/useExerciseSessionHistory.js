@@ -27,31 +27,34 @@ export function formatLastSession(session, now = new Date()) {
 
 /**
  * Fetches the user's past sessions of one exercise (newest first).
- * Failures are swallowed: the result is just empty.
+ * Failures leave sessions empty and set `error`; `loading` is true until the fetch settles.
  */
 const useExerciseSessionHistory = (exerciseId) => {
   // Sessions are tagged with the id they were fetched for, so a switch to another
   // exercise never shows the previous exercise's history, even for one render.
-  const [state, setState] = useState({ exerciseId: null, sessions: [] });
+  const [state, setState] = useState({ exerciseId: null, sessions: [], error: false });
 
   useEffect(() => {
     if (exerciseId === null || exerciseId === undefined) return undefined;
     let cancelled = false;
     getExerciseHistory(exerciseId)
       .then((data) => {
-        if (!cancelled) setState({ exerciseId, sessions: Array.isArray(data) ? data : [] });
+        if (!cancelled) setState({ exerciseId, sessions: Array.isArray(data) ? data : [], error: false });
       })
       .catch(() => {
-        if (!cancelled) setState({ exerciseId, sessions: [] });
+        if (!cancelled) setState({ exerciseId, sessions: [], error: true });
       });
     return () => {
       cancelled = true;
     };
   }, [exerciseId]);
 
-  const sessions = state.exerciseId === exerciseId && exerciseId != null ? state.sessions : [];
+  const current = exerciseId != null && state.exerciseId === exerciseId;
+  const sessions = current ? state.sessions : [];
   return {
     sessions,
+    loading: exerciseId != null && !current,
+    error: current && state.error,
     lastSessionLine: formatLastSession(sessions[0]),
   };
 };
