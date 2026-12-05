@@ -14,6 +14,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory from '../../hooks/useExerciseSessionHistory';
+import { prefillSet } from '../../utils/setEntry';
 
 // UI Component imports
 import {
@@ -79,6 +80,7 @@ function WorkoutLogger({ draftId }) {
     targetSets,
     handleExerciseSelect,
     handleSetComplete,
+    updateSet,
     removeSetAtIndex,
     insertSetAt,
     resetExerciseState,
@@ -174,12 +176,17 @@ function WorkoutLogger({ draftId }) {
     setRestTimerStart(Date.now());
   };
 
+  // Wheel prefill for the next set: last session's same-index set → its last set →
+  // this session's last set / history defaults.
   const wheelDefaults = () => {
-    if (sets.length > 0) {
-      const lastSet = sets[sets.length - 1];
-      return { defaultReps: String(lastSet.reps), defaultWeight: String(lastSet.weight) };
-    }
-    return getExerciseDefaults(currentExercise.id);
+    const fallback = sets.length > 0
+      ? { defaultReps: String(sets[sets.length - 1].reps), defaultWeight: String(sets[sets.length - 1].weight) }
+      : getExerciseDefaults(currentExercise.id);
+    const p = prefillSet(historySessions[0], sets.length, {
+      reps: Number(fallback.defaultReps),
+      weight: Number(fallback.defaultWeight),
+    });
+    return { defaultReps: String(p.reps), defaultWeight: String(p.weight) };
   };
 
   if (step === STEPS.LOG_SETS && currentExercise) {
@@ -189,6 +196,7 @@ function WorkoutLogger({ draftId }) {
         sets={sets}
         targetSets={targetSets}
         onLogSet={handleLogSet}
+        onUpdateSet={updateSet}
         onRemoveSet={removeSetAtIndex}
         onRestoreSet={(set, index) => insertSetAt(set, index, currentExercise.id)}
         onDone={handleExerciseDone}
@@ -196,6 +204,7 @@ function WorkoutLogger({ draftId }) {
         restTimerStart={restTimerStart}
         lastSessionLine={lastSessionLine}
         historySessions={historySessions}
+        lastSession={historySessions[0]}
         historyLoading={historyLoading}
         historyError={historyError}
         {...wheelDefaults()}

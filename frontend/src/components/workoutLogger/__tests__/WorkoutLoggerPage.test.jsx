@@ -412,4 +412,179 @@ describe('exercise screen', () => {
     expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
     expect(await within(dialog).findByTestId('history-empty')).toBeInTheDocument();
   });
+
+  describe('editing a logged set', () => {
+    const weightValue = () => screen.getByTestId('weight-value').textContent;
+
+    test('tap a set loads it into the wheels; Update changes only that set', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit set 2' }));
+      expect(screen.getByText('Editing set 2')).toBeInTheDocument();
+      expect(weightValue()).toBe('105');
+      expect(screen.queryByRole('button', { name: /^log set/i })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Update set 2' }));
+      expect(loggedSets()).toEqual(['10 × 100 lb', '8 × 110 lb', '6 × 110 lb']);
+      expect(getDraft('e').current.sets.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
+      expect(getDraft('e').current.sets[1]).toMatchObject({ reps: 8, weight: 110 });
+      // back to logging the next set
+      expect(screen.getByRole('button', { name: 'Log set 4' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^done$/i })).toBeInTheDocument();
+    });
+
+    test('Update does not restart the rest timer', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 }, { restTimerStart: 1234 });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit set 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Update set 1' }));
+      expect(getDraft('e').restTimerStart).toBe(1234);
+    });
+
+    test('cancel edit returns to logging the next set without changes', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit set 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+      expect(loggedSets()).toEqual(['10 × 100 lb', '8 × 105 lb', '6 × 110 lb']);
+      expect(screen.getByText('Set 4')).toBeInTheDocument();
+      expect(weightValue()).toBe('110'); // prefill for the next set again
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 4' }));
+      expect(loggedSets()).toHaveLength(4);
+    });
+
+    test('deleting the set being edited leaves edit mode', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit set 3' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete set 3' }));
+      expect(screen.getByRole('button', { name: 'Log set 3' })).toBeInTheDocument();
+    });
+  });
+
+  describe('prefill and last-session values', () => {
+    const lastSession = { id: 9, date: '2026-12-01', reps_per_set: [10, 8], weights_per_set: [145, 150] };
+
+    test("wheels prefill from last session's same set, then its last set", async () => {
+      getExerciseHistory.mockResolvedValue([lastSession]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      renderAt('/log/e');
+      await waitFor(() => expect(screen.getByTestId('weight-value').textContent).toBe('145'));
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+      expect(screen.getByTestId('weight-value').textContent).toBe('150');
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 3' }));
+      expect(loggedSets()).toEqual(['10 × 145 lb', '8 × 150 lb', '8 × 150 lb']);
+      // ghost values per row; none past last session's sets
+      expect(screen.getAllByTestId('last-set').map((e) => e.textContent)).toEqual(['(last 10×145)', '(last 8×150)']);
+    });
+
+    test('history arriving late does not overwrite wheels the user already changed', async () => {
+      let resolve;
+      getExerciseHistory.mockReturnValue(new Promise((r) => { resolve = r; }));
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      await act(async () => { resolve([lastSession]); });
+      expect(screen.getByTestId('weight-value').textContent).toBe('50');
+    });
+
+    test('no ghost values without history', async () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 });
+      renderAt('/log/e');
+      await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+      expect(screen.queryAllByTestId('last-set')).toHaveLength(0);
+    });
+  });
+
+  describe('weight entry', () => {
+    const weightValue = () => screen.getByTestId('weight-value').textContent;
+    const stepRadio = (name) => within(screen.getByRole('radiogroup', { name: 'Weight step' })).getByRole('radio', { name });
+    const wheelHas = (label) => within(screen.getByTestId('weight-wheel')).queryAllByText(label, { exact: true }).length > 0;
+    const typeWeight = (v) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Type weight' }));
+      const input = screen.getByRole('spinbutton', { name: 'Weight (lb)' });
+      fireEvent.change(input, { target: { value: v } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+
+    test('step control, −/+ and the wheel agree (5 and 2.5)', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
+      renderAt('/log/e');
+      expect(stepRadio('5')).toHaveAttribute('aria-checked', 'true');
+      expect(wheelHas('105')).toBe(true);
+      expect(wheelHas('102.5')).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      expect(weightValue()).toBe('105');
+
+      fireEvent.click(stepRadio('2.5'));
+      expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
+      expect(wheelHas('102.5')).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
+      expect(weightValue()).toBe('107.5');
+      fireEvent.click(screen.getByRole('button', { name: 'Decrease weight by 2.5' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Decrease weight by 2.5' }));
+      expect(weightValue()).toBe('102.5');
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
+      expect(loggedSets()[1]).toBe('5 × 102.5 lb');
+    });
+
+    test('typed weight is used, snapped to 2.5, and switches the step to fit', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
+      renderAt('/log/e');
+      typeWeight('225');
+      expect(weightValue()).toBe('225');
+      expect(stepRadio('5')).toHaveAttribute('aria-checked', 'true');
+      typeWeight('141.3');
+      expect(weightValue()).toBe('142.5');
+      expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
+      expect(loggedSets()[1]).toBe('5 × 142.5 lb');
+    });
+
+    test('Escape abandons a typed weight', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Type weight' }));
+      const input = screen.getByRole('spinbutton', { name: 'Weight (lb)' });
+      fireEvent.change(input, { target: { value: '300' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      fireEvent.blur(input);
+      expect(weightValue()).toBe('100');
+    });
+
+    test('deleting a set keeps a weight the user dialed in for the next set', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: sets3 });
+      renderAt('/log/e');
+      typeWeight('202.5');
+      fireEvent.click(screen.getByRole('button', { name: 'Delete set 1' }));
+      expect(weightValue()).toBe('202.5');
+    });
+
+    test('a set can be logged again after deleting the one just logged', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [sets3[0]] });
+      renderAt('/log/e');
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete set 2' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
+      expect(loggedSets()).toHaveLength(2);
+    });
+
+    test('invalid typed weight keeps the previous value', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
+      renderAt('/log/e');
+      typeWeight('');
+      expect(weightValue()).toBe('100');
+    });
+
+    test('switching to 5 snaps an off-grid weight onto the 5 lb wheel', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 102.5 }] });
+      renderAt('/log/e');
+      expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(stepRadio('5'));
+      expect(weightValue()).toBe('105');
+      expect(screen.getByRole('button', { name: 'Increase weight by 5' })).toBeInTheDocument();
+    });
+  });
 });

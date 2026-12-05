@@ -1,8 +1,8 @@
-// Merged exercise screen: header with exercise + set progress, logged sets list, wheels,
-// and a sticky bottom bar (rest timer, History, "Log set N", Done).
+// Merged exercise screen: header with exercise + set progress, logged sets list (tap to edit),
+// wheels with typed weight / ±step / 2.5|5 step control, and a sticky bottom bar
+// (rest timer, History, "Log set N" / "Update set N", Done / Cancel edit).
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Check, History, X } from "lucide-react";
-import * as SwitchPrimitives from "@radix-ui/react-switch";
+import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
@@ -11,97 +11,168 @@ import { undoToast } from "../ui/undo-toast";
 import { WheelPicker, WheelPickerWrapper } from "../ui/wheel-picker";
 import { RestTimer } from "./RestTimer";
 import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
+import { cn } from "../../lib/utils";
+import {
+  MAX_REPS,
+  MAX_WEIGHT,
+  WEIGHT_STEPS,
+  clampReps,
+  lastSetLabel,
+  nudgeWeight,
+  snapWeight,
+  stepFor,
+} from "../../utils/setEntry";
 
-const createOptions = (length, add = 0, step = 1) =>
-  Array.from({ length }, (_, i) => {
-    const value = (i * step) + add;
-    return { label: value.toString(), value: value.toString() };
+const fmt = (n) => String(Number(n));
+const options = (count, step, start = 0) =>
+  Array.from({ length: count }, (_, i) => {
+    const v = fmt(start + i * step);
+    return { label: v, value: v };
   });
 
-const repOptions = createOptions(30, 1); // 1-30 reps
-const weightOptions = createOptions(101, 0, 5); // 0-500 in steps of 5
+const repOptions = options(MAX_REPS, 1, 1); // 1–30
+const weightOptionsByStep = Object.fromEntries(
+  WEIGHT_STEPS.map((step) => [step, options(MAX_WEIGHT / step + 1, step)])
+);
 
-// Split a weight into the wheel's 5-lb base and the +2.5 toggle, snapped to what the
-// wheel can show (0–500 by 5, plus 2.5) so the logged value always matches the display.
-const splitWeight = (w) => {
-  const n = parseFloat(w);
-  if (Number.isNaN(n)) return { base: "45", small: false };
-  const halves = Math.round(Math.min(Math.max(n, 0), 502.5) / 2.5); // in 2.5-lb steps
-  const base = Math.floor(halves / 2) * 5;
-  return { base: base.toString(), small: halves % 2 === 1 };
-};
+// The set the wheels show for these defaults (snapped to what the wheels can display).
+const seededValue = (reps, weight) => ({
+  reps: clampReps(reps) ?? 10,
+  weight: snapWeight(weight) ?? 45,
+});
 
-// The set the wheels show when seeded from these defaults.
-const seededValue = (reps, weight) => {
-  const w = splitWeight(weight);
-  return { reps: Number(reps), weight: Number(w.base) + (w.small ? 2.5 : 0) };
-};
+const Label = ({ children, ...props }) => (
+  <span className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground" {...props}>
+    {children}
+  </span>
+);
 
-/** Reps/weight wheels. Uncontrolled: remount (key) to re-seed from new defaults. */
-function SetWheels({ defaultReps, defaultWeight, onChange }) {
-  const initial = splitWeight(defaultWeight);
-  const [reps, setReps] = useState(String(defaultReps));
-  const [base, setBase] = useState(initial.base);
-  const [small, setSmall] = useState(initial.small);
+/** Weight readout: tap to type a number. Commits on Enter/blur, Escape cancels. */
+function WeightValue({ weight, onCommit }) {
+  const [draft, setDraft] = useState(null);
+  // Enter/Escape unmount the input, which can fire blur too: settle each edit once.
+  const settledRef = useRef(false);
+  const open = () => { settledRef.current = false; setDraft(fmt(weight)); };
+  if (draft !== null) {
+    const settle = (save) => {
+      if (settledRef.current) return;
+      settledRef.current = true;
+      const w = save ? snapWeight(draft) : null;
+      if (w !== null) onCommit(w);
+      setDraft(null);
+    };
+    return (
+      <input
+        autoFocus
+        type="number"
+        inputMode="decimal"
+        min={0}
+        max={MAX_WEIGHT}
+        step="any"
+        aria-label="Weight (lb)"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => settle(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") settle(true);
+          if (e.key === "Escape") settle(false);
+        }}
+        className="h-11 w-24 rounded-md border bg-background px-2 text-center text-lg font-semibold num focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label="Type weight"
+      onClick={open}
+      className="flex h-11 min-w-[6rem] items-center justify-center gap-1.5 rounded-md border border-dashed px-2 text-lg font-semibold num hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span data-testid="weight-value">{fmt(weight)}</span>
+      <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+    </button>
+  );
+}
 
-  const report = (next) => {
-    const v = { reps, base, small, ...next };
-    onChange({ reps: Number(v.reps), weight: Number(v.base) + (v.small ? 2.5 : 0) });
+/** Reps + weight wheels (controlled). The weight wheel's step is the 2.5 | 5 control's value. */
+function SetWheels({ value, step, onChange, onStepChange }) {
+  const setWeight = (w) => {
+    if (w % step !== 0) onStepChange(stepFor(w, step));
+    onChange({ ...value, weight: w });
+  };
+  const chooseStep = (s) => {
+    onStepChange(s);
+    if (value.weight % s !== 0) onChange({ ...value, weight: snapWeight(value.weight, s) });
   };
 
   return (
-    <div className="flex gap-4">
-      <div className="flex-1">
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Reps
-        </label>
-        <div className="rounded-lg border bg-background">
-          <WheelPickerWrapper className="w-full">
-            <WheelPicker
-              options={repOptions}
-              defaultValue={reps}
-              onValueChange={(v) => { setReps(v); report({ reps: v }); }}
-              infinite={false}
-            />
-          </WheelPickerWrapper>
-        </div>
-      </div>
-      <div className="flex-1">
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Weight (lb)
-        </label>
-        <div className="relative overflow-hidden rounded-lg border bg-background">
-          <WheelPickerWrapper className="w-full border-0 rounded-b-none">
-            <WheelPicker
-              options={weightOptions}
-              defaultValue={base}
-              onValueChange={(v) => { setBase(v); report({ base: v }); }}
-              infinite={false}
-            />
-          </WheelPickerWrapper>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0">
-            <div className="h-6 bg-gradient-to-t from-background/95 to-transparent" />
-            <SwitchPrimitives.Root
-              checked={small}
-              onCheckedChange={(v) => { setSmall(v); report({ small: v }); }}
-              aria-label="Add 2.5 lb"
-              className="pointer-events-auto absolute inset-x-0 bottom-0 h-6 border-t border-border bg-background/95 backdrop-blur-sm
-              focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
-              transition-[background-color,box-shadow] duration-300 ease-[cubic-bezier(.2,.7,.2,1)]"
-            >
-              <SwitchPrimitives.Thumb
-                className="absolute top-0 left-0 h-full w-1/2 rounded-none flex items-center justify-center gap-1 font-medium text-sm num
-                transition-[transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(.2,.7,.2,1)]
-                data-[state=checked]:translate-x-full data-[state=unchecked]:translate-x-0
-                data-[state=checked]:bg-primary data-[state=unchecked]:bg-muted
-                data-[state=checked]:text-primary-foreground data-[state=unchecked]:text-foreground shadow-sm"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-                2.5
-              </SwitchPrimitives.Thumb>
-            </SwitchPrimitives.Root>
+    <div className="space-y-3">
+      <div className="flex gap-4">
+        <div className="flex-1">
+          <Label id="reps-label">Reps</Label>
+          <div className="rounded-lg border bg-background" aria-labelledby="reps-label">
+            <WheelPickerWrapper className="w-full">
+              <WheelPicker
+                options={repOptions}
+                value={fmt(value.reps)}
+                onValueChange={(v) => onChange({ ...value, reps: Number(v) })}
+                infinite={false}
+              />
+            </WheelPickerWrapper>
           </div>
         </div>
+        <div className="flex-1">
+          <Label id="weight-label">Weight (lb)</Label>
+          <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
+            <WheelPickerWrapper className="w-full">
+              <WheelPicker
+                options={weightOptionsByStep[step]}
+                value={fmt(value.weight)}
+                onValueChange={(v) => setWeight(Number(v))}
+                infinite={false}
+              />
+            </WheelPickerWrapper>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          className="h-11 min-w-[3.5rem] num"
+          aria-label={`Decrease weight by ${fmt(step)}`}
+          onClick={() => setWeight(nudgeWeight(value.weight, -step))}
+        >
+          <Minus className="h-4 w-4" />{fmt(step)}
+        </Button>
+        <WeightValue weight={value.weight} onCommit={setWeight} />
+        <div role="radiogroup" aria-label="Weight step" className="flex overflow-hidden rounded-md border">
+          {WEIGHT_STEPS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={step === s}
+              onClick={() => chooseStep(s)}
+              className={cn(
+                "h-11 min-w-[2.75rem] px-2 text-sm font-medium num transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                step === s ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
+              )}
+            >
+              {fmt(s)}
+            </button>
+          ))}
+        </div>
+        <Button
+          variant="outline"
+          className="h-11 min-w-[3.5rem] num"
+          aria-label={`Increase weight by ${fmt(step)}`}
+          onClick={() => setWeight(nudgeWeight(value.weight, step))}
+        >
+          <Plus className="h-4 w-4" />{fmt(step)}
+        </Button>
       </div>
     </div>
   );
@@ -112,12 +183,14 @@ export function ExerciseScreen({
   sets,
   targetSets = null,
   onLogSet,
+  onUpdateSet,
   onRemoveSet,
   onRestoreSet,
   onDone,
   onBack,
   restTimerStart = null,
   lastSessionLine = null,
+  lastSession = null,
   historySessions = [],
   historyLoading = false,
   historyError = false,
@@ -126,39 +199,92 @@ export function ExerciseScreen({
 }) {
   const setNumber = sets.length + 1;
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [value, setValue] = useState(() => seededValue(defaultReps, defaultWeight));
+  const seed = seededValue(defaultReps, defaultWeight);
+  const [value, setValue] = useState(seed);
+  const [step, setStep] = useState(() => stepFor(seed.weight, 5));
+  // True once the user changed the wheels for the next set; a late prefill
+  // (history loading) or a delete/undo must not overwrite their values.
+  const [dirty, setDirty] = useState(false);
+  const changeValue = (v) => {
+    if (v.reps === value.reps && v.weight === value.weight) return;
+    setValue(v);
+    if (!editing) setDirty(true);
+  };
 
-  // Wheels re-seed after each log/delete; keep `value` in step with what they show.
+  // Editing a logged set: tracked by id so deletes/undos elsewhere can't retarget it.
+  const [editingId, setEditingId] = useState(null);
+  const editingIndex = editingId == null ? -1 : sets.findIndex((s) => s.id === editingId);
+  const editing = editingIndex >= 0;
+
+  const loadValue = (v) => {
+    setValue(v);
+    setStep((s) => stepFor(v.weight, s));
+    setDirty(false);
+  };
+
+  // Wheels re-seed for the next set after each log, and when the prefill changes
+  // while untouched; never while editing.
   const wheelsKey = `${sets.length}:${defaultReps}:${defaultWeight}`;
-  const [seededKey, setSeededKey] = useState(wheelsKey);
-  if (seededKey !== wheelsKey) {
-    setSeededKey(wheelsKey);
-    setValue(seededValue(defaultReps, defaultWeight));
+  const [seeded, setSeeded] = useState({ key: wheelsKey, count: sets.length });
+  if (seeded.key !== wheelsKey) {
+    const logged = sets.length > seeded.count;
+    setSeeded({ key: wheelsKey, count: sets.length });
+    if (!editing && (logged || !dirty)) loadValue(seed);
+  }
+  // The edited set disappeared (deleted): drop back to logging the next set.
+  if (editingId != null && !editing) {
+    setEditingId(null);
+    loadValue(seed);
   }
 
-  // Guard double taps: one log per distinct set list.
+  // Guard double taps: one log per distinct set list; ignore a Log right after an Update.
   const setsMarker = sets.map((s) => s.id).join(",");
   const loggedForRef = useRef(null);
+  const updatedAtRef = useRef(0);
 
   // An Undo must not outlive this screen (it would restore into another exercise).
   const undoRef = useRef(null);
   useEffect(() => () => undoRef.current?.dismiss(), []);
 
-  const subtitle = targetSets && setNumber <= targetSets
-    ? `Set ${setNumber} of ${targetSets}`
-    : `Set ${setNumber}`;
+  const subtitle = editing
+    ? `Editing set ${editingIndex + 1}`
+    : targetSets && setNumber <= targetSets
+      ? `Set ${setNumber} of ${targetSets}`
+      : `Set ${setNumber}`;
+
+  const valid = value.reps && Number.isFinite(value.weight);
 
   const handleLog = () => {
-    if (!value.reps || Number.isNaN(value.weight)) return;
+    if (!valid) return;
     if (loggedForRef.current === setsMarker) return;
+    if (Date.now() - updatedAtRef.current < 400) return;
     loggedForRef.current = setsMarker;
     onLogSet({ reps: value.reps, weight: value.weight });
+  };
+
+  const startEdit = (set) => {
+    if (set.id === editingId) return;
+    setEditingId(set.id);
+    loadValue({ reps: clampReps(set.reps) ?? 10, weight: snapWeight(set.weight) ?? 45 });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    loadValue(seed);
+  };
+
+  const handleUpdate = () => {
+    if (!valid || !editing) return;
+    onUpdateSet(editingId, { reps: value.reps, weight: value.weight });
+    updatedAtRef.current = Date.now();
+    cancelEdit();
   };
 
   const handleRemove = (index) => {
     const removed = sets[index];
     if (!removed) return;
     onRemoveSet(index);
+    loggedForRef.current = null; // the list may return to a pre-log state
     undoRef.current = undoToast({
       title: `Set ${index + 1} deleted`,
       description: `${removed.reps} × ${removed.weight} lb`,
@@ -178,38 +304,59 @@ export function ExerciseScreen({
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
-            {sets.map((set, index) => (
-              <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
-                <SwipeableRow onDelete={() => handleRemove(index)} actionLabel="Delete">
-                  <div className="flex min-h-[44px] items-center gap-3 bg-card py-1 pl-4 pr-1">
-                    <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
-                    <span className="flex-1 font-medium num" data-testid="logged-set">
-                      {set.reps} × {set.weight} lb
-                    </span>
-                    <Check className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11 text-muted-foreground hover:text-destructive"
-                      aria-label={`Delete set ${index + 1}`}
-                      onClick={(e) => { e.stopPropagation(); handleRemove(index); }}
+            {sets.map((set, index) => {
+              const last = lastSetLabel(lastSession, index);
+              const isEditing = set.id === editingId;
+              return (
+                <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
+                  <SwipeableRow onDelete={() => handleRemove(index)} actionLabel="Delete">
+                    <div
+                      className={cn(
+                        "flex min-h-[44px] items-center gap-1 bg-card pr-1 transition-colors",
+                        isEditing && "bg-primary/10"
+                      )}
                     >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </SwipeableRow>
-              </li>
-            ))}
+                      <button
+                        type="button"
+                        aria-label={`Edit set ${index + 1}`}
+                        aria-pressed={isEditing}
+                        onClick={() => startEdit(set)}
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 py-1 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
+                        <span className="font-medium num" data-testid="logged-set">
+                          {set.reps} × {set.weight} lb
+                        </span>
+                        {last && (
+                          <span className="truncate text-xs text-muted-foreground/70 num" data-testid="last-set">
+                            ({last})
+                          </span>
+                        )}
+                        <span className="ml-auto pr-2">
+                          {isEditing
+                            ? <Pencil className="h-4 w-4 text-primary" aria-hidden="true" />
+                            : <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
+                        </span>
+                      </button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 text-muted-foreground hover:text-destructive"
+                        aria-label={`Delete set ${index + 1}`}
+                        onClick={(e) => { e.stopPropagation(); handleRemove(index); }}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </SwipeableRow>
+                </li>
+              );
+            })}
           </ol>
         )}
 
         <div className="mt-auto space-y-3">
-          <SetWheels
-            key={wheelsKey}
-            defaultReps={defaultReps}
-            defaultWeight={defaultWeight}
-            onChange={setValue}
-          />
+          <SetWheels value={value} step={step} onChange={changeValue} onStepChange={setStep} />
           {lastSessionLine && (
             <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">
               {lastSessionLine}
@@ -220,14 +367,26 @@ export function ExerciseScreen({
 
       <BottomActionBar
         primary={
-          <Button className="h-12 rounded-xl text-base" onClick={handleLog}>
-            Log set {setNumber}
-          </Button>
+          editing ? (
+            <Button className="h-12 rounded-xl text-base" onClick={handleUpdate}>
+              Update set {editingIndex + 1}
+            </Button>
+          ) : (
+            <Button className="h-12 rounded-xl text-base" onClick={handleLog}>
+              Log set {setNumber}
+            </Button>
+          )
         }
         secondary={
-          <Button variant="outline" className="h-12 rounded-xl px-5" onClick={onDone}>
-            Done
-          </Button>
+          editing ? (
+            <Button variant="outline" className="h-12 rounded-xl px-5" aria-label="Cancel edit" onClick={cancelEdit}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="outline" className="h-12 rounded-xl px-5" onClick={onDone}>
+              Done
+            </Button>
+          )
         }
       >
         <div className="flex items-center justify-between gap-2">

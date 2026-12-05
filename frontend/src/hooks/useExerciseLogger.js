@@ -40,6 +40,11 @@ export const useExerciseLogger = (initial, onChange) => {
     setSets(prevSets => [...prevSets, { ...setData, id: makeId() }]);
   };
 
+  // Replace the reps/weight of the set with id `id`, keeping its id and position.
+  const updateSet = (id, setData) => {
+    setSets(prev => prev.map(s => (s.id === id ? { ...s, ...setData } : s)));
+  };
+
   const removeSetAtIndex = (index) => {
     setSets(prev => prev.filter((_, i) => i !== index));
   };
@@ -69,6 +74,7 @@ export const useExerciseLogger = (initial, onChange) => {
     targetSets,
     handleExerciseSelect,
     handleSetComplete,
+    updateSet,
     removeSetAtIndex,
     insertSetAt,
     resetExerciseState,
