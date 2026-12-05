@@ -74,6 +74,8 @@ test('delete asks for in-app confirmation and removes only that draft', () => {
 
   fireEvent.click(screen.getByRole('button', { name: /delete in-progress leg workout/i }));
   const dialog = screen.getByRole('alertdialog');
+  // destructive above, safe action bottom-most
+  expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete', 'Keep']);
   // Keep = no-op
   fireEvent.click(within(dialog).getByRole('button', { name: /keep/i }));
   expect(getDraft('a')).not.toBeNull();

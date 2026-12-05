@@ -4,16 +4,7 @@ import { Card, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { Trash2Icon, PlayIcon } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./ui/alert-dialog";
+import { ConfirmSheet } from "./ui/sheet";
 import { pruneEmptyDrafts, deleteDraft, draftExerciseCount, draftDisplayName } from "../utils/workoutDrafts";
 import { formatShortDate } from "../utils/formatDate";
 
@@ -22,30 +13,16 @@ const formatTime = (iso) =>
 
 function DeleteDraftDialog({ open, onOpenChange, onConfirm, name }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-md">
-        <AlertDialogHeader className="text-center space-y-2">
-          <div className="mx-auto h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <Trash2Icon className="h-5 w-5" />
-          </div>
-          <AlertDialogTitle>Delete in-progress “{name}”?</AlertDialogTitle>
-          <AlertDialogDescription className="max-w-[32ch] mx-auto">
-            The logged sets in this workout will be lost.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="gap-3">
-          <AlertDialogCancel autoFocus className="flex-1 h-12 rounded-xl">
-            Keep
-          </AlertDialogCancel>
-          <AlertDialogAction
-            className="flex-1 h-12 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            onClick={onConfirm}
-          >
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={Trash2Icon}
+      title={`Delete in-progress “${name}”?`}
+      description="The logged sets in this workout will be lost."
+      confirmLabel="Delete"
+      cancelLabel="Keep"
+      onConfirm={onConfirm}
+    />
   );
 }
 

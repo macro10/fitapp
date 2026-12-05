@@ -15,16 +15,7 @@ import DraftWorkoutList from "./DraftWorkoutList";
 import { SwipeableRow } from "./ui/swipeable-row";
 import SaveTemplateDialog from "./SaveTemplateDialog";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./ui/alert-dialog";
+import { ConfirmSheet } from "./ui/sheet";
 
 // First, let's add a helper function to calculate volume 
 const calculateExerciseVolume = (performedExercise) => {
@@ -133,35 +124,20 @@ const getISOWeekKey = (dateStr) => {
   return `${year}-W${String(weekNum).padStart(2, "0")}`;
 };
 
-// Replace the existing DeleteWorkoutDialog with this version
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   const displayName = (workoutName || "Untitled Workout").trim();
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-md">
-        <AlertDialogHeader className="text-center space-y-2">
-          <div className="mx-auto h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <Trash2Icon className="h-5 w-5" />
-          </div>
-          <AlertDialogTitle>Delete “{displayName}”?</AlertDialogTitle>
-          <AlertDialogDescription className="max-w-[32ch] mx-auto">
-            This action can’t be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="gap-3">
-          <AlertDialogCancel autoFocus className="flex-1 h-12 rounded-xl">
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction 
-            className="flex-1 h-12 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            onClick={onConfirm}
-          >
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={Trash2Icon}
+      title={`Delete “${displayName}”?`}
+      description="This action can’t be undone."
+      confirmLabel="Delete"
+      cancelLabel="Cancel"
+      onConfirm={onConfirm}
+    />
   );
 }
 

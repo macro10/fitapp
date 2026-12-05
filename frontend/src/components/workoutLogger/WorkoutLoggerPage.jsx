@@ -169,7 +169,7 @@ function WorkoutLogger({ draftId }) {
                   variant="ghostDestructive"
                   size="icon"
                   onClick={handleCancelWorkout}
-                  title="Cancel Workout"
+                  title="Discard workout"
                   className="text-muted-foreground hover:text-destructive transition-colors ml-2"
                 >
                   <X className="h-5 w-5" />
