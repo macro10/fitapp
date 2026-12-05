@@ -20,7 +20,7 @@ const createOptions = (length, add = 0, step = 1) =>
 const repOptions = createOptions(30, 1); // 1-30 reps
 const weightOptions = createOptions(101, 0, 5); // 0-500 in steps of 5
 
-export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45", restTimerStart = null, onRestTimerStart }) => {
+export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45", restTimerStart = null, onRestTimerStart, lastSessionLine = null }) => {
   const parseDefaultWeight = (dw) => {
     const w = parseFloat(dw);
     if (Number.isNaN(w)) {
@@ -126,6 +126,11 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
           
         </div>
       </div>
+      {lastSessionLine && (
+        <p className="text-sm text-muted-foreground text-center" data-testid="last-session-line">
+          {lastSessionLine}
+        </p>
+      )}
       <div className="flex gap-2">
         <Button 
           className="flex-1 h-12 rounded-xl"

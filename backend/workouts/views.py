@@ -9,6 +9,7 @@ from .serializers import (
     UserRegistrationSerializer,
     WorkoutSummarySerializer,
     WorkoutTemplateSerializer,
+    ExerciseHistorySessionSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -16,7 +17,7 @@ from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService
 from .services.workout_template_service import WorkoutTemplateService
 from .permissions.permissions import IsOwnerOfWorkout
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.utils.dateparse import parse_datetime
@@ -53,6 +54,30 @@ class ExerciseViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # Force custom, owned by creator
         serializer.save(owner=self.request.user, is_custom=True)
+
+    @action(detail=True, methods=['get'], serializer_class=ExerciseHistorySessionSerializer)
+    def history(self, request, pk=None):
+        """
+        The requesting user's past sessions of this exercise, newest first.
+        `?limit=` caps the count (default 20, max 100).
+        """
+        exercise = self.get_object()
+        limit = _parse_limit(request.query_params.get('limit'))
+        sessions = PerformedExerciseService.get_exercise_history(request.user, exercise.id, limit)
+        return Response(ExerciseHistorySessionSerializer(sessions, many=True).data)
+
+
+HISTORY_DEFAULT_LIMIT = 20
+HISTORY_MAX_LIMIT = 100
+
+
+def _parse_limit(raw):
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return HISTORY_DEFAULT_LIMIT
+    return max(1, min(value, HISTORY_MAX_LIMIT))
+
 
 class WorkoutViewSet(viewsets.ModelViewSet):
     """

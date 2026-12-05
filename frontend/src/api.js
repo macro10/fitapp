@@ -7,6 +7,13 @@ export const getExercises = async () => {
   return response.data
 }
 
+export const getExerciseHistory = async (exerciseId, limit = 20) => {
+  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/history/`, {
+    params: { limit },
+  })
+  return response.data
+}
+
 export const getWorkouts = async () => {
   const response = await api.get(`${API_BASE}/api/workouts/`)
   return response.data
