@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { makeId } from "../../utils/workoutDrafts";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -12,6 +13,9 @@ import { Search, ArrowLeft, Pencil } from "lucide-react";
 
 export default function ExerciseSelectorPage() {
   const navigate = useNavigate();
+  // ?draft=<id> when adding to an existing draft; otherwise selecting starts a new draft
+  const [searchParams] = useSearchParams();
+  const draftId = searchParams.get("draft");
   const { exercises = [], loading, loadExercises, setExercises } = useExercises();
 
   const [search, setSearch] = useState("");
@@ -99,7 +103,7 @@ export default function ExerciseSelectorPage() {
   };
 
   const handleSelect = (exercise) => {
-    navigate("/log", { state: { selectedExercise: exercise } });
+    navigate(`/log/${encodeURIComponent(draftId || makeId())}`, { state: { selectedExercise: exercise } });
   };
 
   const label = (g) => g ? g.charAt(0).toUpperCase() + g.slice(1) : "";

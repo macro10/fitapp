@@ -20,7 +20,7 @@ const createOptions = (length, add = 0, step = 1) =>
 const repOptions = createOptions(30, 1); // 1-30 reps
 const weightOptions = createOptions(101, 0, 5); // 0-500 in steps of 5
 
-export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45" }) => {
+export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", defaultWeight = "45", restTimerStart = null, onRestTimerStart }) => {
   const parseDefaultWeight = (dw) => {
     const w = parseFloat(dw);
     if (Number.isNaN(w)) {
@@ -57,7 +57,7 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
         reps: Number(reps), 
         weight: outWeight 
       });
-      localStorage.setItem("workout_rest_timer_start", Date.now().toString());
+      if (onRestTimerStart) onRestTimerStart(Date.now());
       setIsLoading(false);
     }
   };
@@ -68,7 +68,7 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
         <h2 className="text-lg font-semibold animate-in fade-in slide-in-from-bottom-2 duration-300">
           Set {setNumber}
         </h2>
-        <RestTimer />
+        <RestTimer startTime={restTimerStart} onStart={onRestTimerStart} />
       </div>
 
       <div className="flex gap-4">

@@ -11,7 +11,7 @@ import { CalendarIcon, DumbbellIcon, LogOutIcon, PlusIcon, Trash2Icon, ChevronDo
 import { useToast } from "../hooks/use-toast"
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "../lib/utils";
-import { WORKOUT_STORAGE_KEY, CURRENT_EXERCISE_STORAGE_KEY } from '../hooks/useWorkoutLogger';
+import DraftWorkoutList from "./DraftWorkoutList";
 import { SwipeableRow } from "./ui/swipeable-row";
 import SaveTemplateDialog from "./SaveTemplateDialog";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
@@ -475,19 +475,9 @@ export default function WorkoutListPage() {
   } = useWorkouts();
 
   useEffect(() => {
-    // Check for any in-progress workout data
-    const hasInProgressWorkout = localStorage.getItem(WORKOUT_STORAGE_KEY) || 
-                                localStorage.getItem(CURRENT_EXERCISE_STORAGE_KEY);
-    
-    if (hasInProgressWorkout) {
-      // If there's an in-progress workout or exercise, redirect to the logger
-      navigate("/log");
-      return;
-    }
-
-    // Otherwise proceed with fetching workouts (from cache, then revalidate)
+    // Fetch workouts (from cache, then revalidate)
     loadWorkouts().catch(() => {});
-  }, [user, navigate, loadWorkouts]);
+  }, [user, loadWorkouts]);
 
   useEffect(() => {
     // Expect hash like #go=workout&wid=123
@@ -616,6 +606,7 @@ export default function WorkoutListPage() {
           </Popover>
         </div>
 
+        <DraftWorkoutList />
         {renderContent()}
 
       </div>

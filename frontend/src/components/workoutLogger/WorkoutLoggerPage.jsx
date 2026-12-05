@@ -10,7 +10,7 @@ import { STEPS } from '../../constants/workout';
 import { useWorkoutLogger } from '../../hooks/useWorkoutLogger';
 import { useExerciseLogger } from '../../hooks/useExerciseLogger';
 import { useCancelWorkout } from '../../hooks/useCancelWorkout';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useExerciseHistory from '../../hooks/useExerciseHistory';
@@ -30,12 +30,20 @@ import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 
 import {
-  DumbbellIcon,
   X,
   Plus,
+  HomeIcon,
+  BarChart2Icon,
 } from "lucide-react";
 
 export default function WorkoutLoggerPage() {
+  const { draftId } = useParams();
+  if (!draftId) return <Navigate to="/" replace />;
+  // Remount per draft so all state is reloaded from that draft
+  return <WorkoutLogger key={draftId} draftId={draftId} />;
+}
+
+function WorkoutLogger({ draftId }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
@@ -51,13 +59,17 @@ export default function WorkoutLoggerPage() {
     workoutExercises,
     workoutName,
     setWorkoutName,
+    initialCurrentExercise,
+    setCurrentExerciseState,
+    restTimerStart,
+    setRestTimerStart,
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
     handleFinishWorkout,
     clearWorkout,
     isSaving,
-  } = useWorkoutLogger();
+  } = useWorkoutLogger(draftId);
 
   const {
     currentExercise,
@@ -68,7 +80,7 @@ export default function WorkoutLoggerPage() {
     removeSetAtIndex,
     resetExerciseState,
     setStep
-  } = useExerciseLogger();
+  } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState);
 
   const hasUnsavedWork = workoutExercises.length > 0 || 
     (currentExercise && sets.length > 0) || 
@@ -126,6 +138,17 @@ export default function WorkoutLoggerPage() {
     <div className="min-h-screen pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
       <div className="container mx-auto p-4">
         <div className="max-w-2xl mx-auto">
+          {/* Leave without losing the workout: it stays as an in-progress card on Home */}
+          <nav className="flex items-center justify-between mb-3" aria-label="Leave workout">
+            <Button variant="ghost" size="sm" disabled={isSaving} onClick={() => navigate("/")}>
+              <HomeIcon className="h-4 w-4 mr-2" />
+              Home
+            </Button>
+            <Button variant="ghost" size="sm" disabled={isSaving} onClick={() => navigate("/analytics")}>
+              <BarChart2Icon className="h-4 w-4 mr-2" />
+              Progress
+            </Button>
+          </nav>
           <Card className="mb-6">
             <CardHeader>
               <div className="flex justify-between items-center gap-3">
@@ -180,7 +203,7 @@ export default function WorkoutLoggerPage() {
                   />
                   <button
                     type="button"
-                    onClick={() => navigate('/workout/exercise-selector')}
+                    onClick={() => navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}`)}
                     className="w-full flex items-center justify-center p-6 rounded-lg border bg-muted/5 hover:bg-accent/50 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                     aria-label="Add exercise"
                   >
@@ -204,6 +227,8 @@ export default function WorkoutLoggerPage() {
                     key={sets.length}
                     setNumber={sets.length + 1}
                     onComplete={handleSetComplete}
+                    restTimerStart={restTimerStart}
+                    onRestTimerStart={setRestTimerStart}
                     onBack={() => {
                       if (sets.length === 0) {
                         setStep(STEPS.SELECT_EXERCISE);

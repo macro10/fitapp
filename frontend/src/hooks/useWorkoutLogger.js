@@ -1,12 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { createWorkoutWithExercises } from "../api";
 import { useNavigate } from "react-router-dom";
 import { useExercises } from "../contexts/ExerciseContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
-
-export const WORKOUT_STORAGE_KEY = 'inProgressWorkout';
-export const CURRENT_EXERCISE_STORAGE_KEY = 'inProgressExercise';
-export const REST_TIMER_KEY = 'workout_rest_timer_start'; // Add this constant
+import {
+  DEFAULT_WORKOUT_NAME,
+  getDraft,
+  newDraft,
+  saveDraft,
+  deleteDraft,
+  isDraftEmpty,
+  makeId,
+} from "../utils/workoutDrafts";
 
 // Volume helpers (mirrors WorkoutListPage.jsx)
 const calculateExerciseVolume = (performedExercise) => {
@@ -39,7 +44,7 @@ const getSingularForm = (muscleGroup) => {
 // Helper function to generate smart workout name
 const generateWorkoutName = (workoutExercises, exerciseMap) => {
   // If no exercises, return default name
-  if (!workoutExercises.length) return "Untitled Workout";
+  if (!workoutExercises.length) return DEFAULT_WORKOUT_NAME;
 
   // Count exercises by muscle group
   const muscleGroupCounts = workoutExercises.reduce((counts, exercise) => {
@@ -59,7 +64,7 @@ const generateWorkoutName = (workoutExercises, exerciseMap) => {
   const capitalize = (str) => str.charAt(0).toUpperCase() + str.slice(1);
 
   // Generate name based on number of muscle groups
-  if (sortedMuscleGroups.length === 0) return "Untitled Workout";
+  if (sortedMuscleGroups.length === 0) return DEFAULT_WORKOUT_NAME;
   if (sortedMuscleGroups.length === 1) {
     return `${capitalize(sortedMuscleGroups[0])} Workout`;
   }
@@ -70,37 +75,22 @@ const generateWorkoutName = (workoutExercises, exerciseMap) => {
   return `${capitalize(sortedMuscleGroups[0])} and ${capitalize(sortedMuscleGroups[1])} Workout`;
 };
 
-export const useWorkoutLogger = () => {
-  // Initialize state from localStorage with both exercises and name
-  const [workoutState, setWorkoutState] = useState(() => {
-    const saved = localStorage.getItem(WORKOUT_STORAGE_KEY);
-    if (!saved) {
-      return {
-        exercises: [],
-        name: "Untitled Workout",
-        isCustomName: false
-      };
-    }
-    
-    // Handle both old and new format
-    const parsedData = JSON.parse(saved);
-    if (Array.isArray(parsedData)) {
-      return {
-        exercises: parsedData,
-        name: "Untitled Workout",
-        isCustomName: false
-      };
-    }
-    return {
-      ...parsedData,
-      isCustomName: parsedData.isCustomName || false
-    };
-  });
+// Load a draft by id, or start a fresh one under that id.
+const loadDraft = (draftId) => {
+  const saved = getDraft(draftId);
+  return saved ? { ...newDraft(draftId), ...saved } : newDraft(draftId);
+};
 
-  const makeId = () =>
-    (typeof crypto !== 'undefined' && crypto.randomUUID)
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+/**
+ * State for one in-progress workout (draft), persisted to localStorage under its id.
+ * Drafts with nothing worth resuming are not stored. After finish/cancel the draft is
+ * deleted and further state changes are no longer written back.
+ */
+export const useWorkoutLogger = (draftId) => {
+  const [draft, setDraft] = useState(() => loadDraft(draftId));
+  // Set once the draft is finished/cancelled so later state changes don't re-save it.
+  // Callers remount (key by draft id) to switch drafts.
+  const closedRef = useRef(false);
 
   const { exerciseMap } = useExercises();
   const { upsertWorkout } = useWorkouts();
@@ -109,40 +99,28 @@ export const useWorkoutLogger = () => {
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
 
-  // Effect to update workout name when exercises change
+  // Keep the auto-generated name in sync with the exercises
   useEffect(() => {
-    if (!workoutState.isCustomName && Object.keys(exerciseMap).length > 0) {
-      const smartName = generateWorkoutName(workoutState.exercises, exerciseMap);
-      setWorkoutState(prev => ({
-        ...prev,
-        name: smartName
-      }));
+    if (!draft.isCustomName && Object.keys(exerciseMap).length > 0) {
+      const smartName = generateWorkoutName(draft.exercises, exerciseMap);
+      if (smartName !== draft.name) {
+        setDraft(prev => ({ ...prev, name: smartName }));
+      }
     }
-  }, [workoutState.exercises, exerciseMap, workoutState.isCustomName]);
+  }, [draft.exercises, draft.name, exerciseMap, draft.isCustomName]);
 
-  // Save state to localStorage
+  // Persist the draft, or drop it while there is nothing to resume (same rule as the Home cards)
   useEffect(() => {
-    localStorage.setItem(WORKOUT_STORAGE_KEY, JSON.stringify(workoutState));
-  }, [workoutState]);
-
-  // One-time migration: add IDs to any existing exercises without one
-  useEffect(() => {
-    setWorkoutState(prev => {
-      if (!Array.isArray(prev.exercises) || !prev.exercises.some(e => e && e.id == null)) return prev;
-      return {
-        ...prev,
-        exercises: prev.exercises.map(e => (e && e.id == null ? { ...e, id: makeId() } : e)),
-      };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (closedRef.current) return;
+    if (isDraftEmpty(draft)) {
+      deleteDraft(draft.id);
+    } else {
+      saveDraft(draft);
+    }
+  }, [draft]);
 
   const setWorkoutName = (name) => {
-    setWorkoutState(prev => ({
-      ...prev,
-      name,
-      isCustomName: true // Set flag when user manually changes name
-    }));
+    setDraft(prev => ({ ...prev, name, isCustomName: true }));
   };
 
   const addExerciseToWorkout = (exerciseData) => {
@@ -153,34 +131,39 @@ export const useWorkoutLogger = () => {
       reps_per_set: exerciseData.reps_per_set,
       weights_per_set: exerciseData.weights_per_set,
     };
-    setWorkoutState(prev => ({
-      ...prev,
-      exercises: [...prev.exercises, formattedExercise]
-    }));
+    setDraft(prev => ({ ...prev, exercises: [...prev.exercises, formattedExercise] }));
   };
 
   const removeExerciseAtIndex = (index) => {
-    setWorkoutState(prev => ({
-      ...prev,
-      exercises: prev.exercises.filter((_, i) => i !== index)
-    }));
+    setDraft(prev => ({ ...prev, exercises: prev.exercises.filter((_, i) => i !== index) }));
+  };
+
+  const setCurrentExerciseState = useCallback((current) => {
+    setDraft(prev => ({ ...prev, current }));
+  }, []);
+
+  const setRestTimerStart = useCallback((ts) => {
+    setDraft(prev => ({ ...prev, restTimerStart: ts }));
+  }, []);
+
+  const closeDraft = () => {
+    closedRef.current = true;
+    deleteDraft(draft.id);
   };
 
   const handleFinishWorkout = async () => {
     try {
       setSaving(true);
-      const totalVolume = Math.round(calculateTotalVolume(workoutState.exercises));
+      const totalVolume = Math.round(calculateTotalVolume(draft.exercises));
       const created = await createWorkoutWithExercises(
         new Date().toISOString(),
-        workoutState.exercises,
-        workoutState.name,
+        draft.exercises,
+        draft.name,
         totalVolume
       );
       // Optimistically upsert new workout into context (sorted, cached)
       upsertWorkout(created);
-      localStorage.removeItem(WORKOUT_STORAGE_KEY);
-      localStorage.removeItem(CURRENT_EXERCISE_STORAGE_KEY);
-      localStorage.removeItem(REST_TIMER_KEY);
+      closeDraft();
       navigate("/");
     } catch (err) {
       setError("Failed to save workout. Please try again.");
@@ -190,21 +173,21 @@ export const useWorkoutLogger = () => {
     }
   };
 
+  // Cancel: delete only this draft
   const clearWorkout = () => {
-    localStorage.removeItem(WORKOUT_STORAGE_KEY);
-    localStorage.removeItem(CURRENT_EXERCISE_STORAGE_KEY);
-    localStorage.removeItem(REST_TIMER_KEY); // Add this line
-    setWorkoutState({
-      exercises: [],
-      name: "Untitled Workout",
-      isCustomName: false
-    });
+    closeDraft();
   };
 
   return {
-    workoutExercises: workoutState.exercises,
-    workoutName: workoutState.name,
+    draftId: draft.id,
+    draftCreatedAt: draft.createdAt,
+    workoutExercises: draft.exercises,
+    workoutName: draft.name,
     setWorkoutName,
+    initialCurrentExercise: draft.current,
+    setCurrentExerciseState,
+    restTimerStart: draft.restTimerStart,
+    setRestTimerStart,
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
