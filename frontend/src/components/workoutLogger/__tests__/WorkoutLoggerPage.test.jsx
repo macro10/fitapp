@@ -2,9 +2,12 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { newDraft, saveDraft, getDraft, draftFromTemplate } from '../../../utils/workoutDrafts';
-import { createWorkoutWithExercises } from '../../../api';
+import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
-jest.mock('../../../api', () => ({ createWorkoutWithExercises: jest.fn() }));
+jest.mock('../../../api', () => ({
+  createWorkoutWithExercises: jest.fn(),
+  getExerciseHistory: jest.fn(),
+}));
 
 const mockExercises = [
   { id: 1, name: 'Bench Press', muscle_group: 'chest' },
@@ -57,6 +60,7 @@ const seed = () => {
 beforeEach(() => {
   localStorage.clear();
   createWorkoutWithExercises.mockReset();
+  getExerciseHistory.mockResolvedValue([]);
   mockUpsertWorkout.mockReset();
 });
 

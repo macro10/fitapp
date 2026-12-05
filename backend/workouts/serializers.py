@@ -121,3 +121,13 @@ class WorkoutTemplateSerializer(serializers.ModelSerializer):
             name=validated_data['name'],
             items=validated_data['exercises'],
         )
+
+
+class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
+    """One past session of an exercise, with its workout's date."""
+    workout_id = serializers.IntegerField(read_only=True)
+    date = serializers.DateTimeField(source='workout.date', read_only=True)
+
+    class Meta:
+        model = PerformedExercise
+        fields = ['id', 'workout_id', 'date', 'sets', 'reps_per_set', 'weights_per_set']

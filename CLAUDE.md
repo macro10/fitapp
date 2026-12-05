@@ -123,6 +123,7 @@ POST /api/register/           # Create account
 GET/POST    /api/workouts/
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
+GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first
 GET/POST    /api/performed-exercises/
 
 # Analytics

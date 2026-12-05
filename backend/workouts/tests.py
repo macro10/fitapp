@@ -185,3 +185,76 @@ class WorkoutTemplateAPITests(APITestCase):
         res = self.client.patch(f"{self.url}{t.id}/", {"name": "New"}, format="json")
 
         self.assertEqual(res.status_code, 405)
+
+
+class ExerciseHistoryApiTests(TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone as dt_tz
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.squat = Exercise.objects.create(name="Squat", muscle_group="legs")
+
+        def log(user, exercise, day, reps, weights):
+            workout = Workout.objects.create(
+                user=user, date=datetime(2026, 11, day, 12, tzinfo=dt_tz.utc)
+            )
+            return PerformedExercise.objects.create(
+                workout=workout, exercise=exercise, sets=len(reps),
+                reps_per_set=reps, weights_per_set=weights,
+            )
+
+        self.log = log
+        self.old = log(self.user, self.bench, 20, [10, 10], [125, 125])
+        self.newest = log(self.user, self.bench, 28, [10, 8, 8], [135, 135, 135])
+        self.middle = log(self.user, self.bench, 24, [8, 8], [130, 130])
+        log(self.other, self.bench, 29, [5], [225])
+        log(self.user, self.squat, 27, [5], [185])
+
+    def url(self, exercise, query=""):
+        return f"/api/exercises/{exercise.id}/history/{query}"
+
+    def test_unauthenticated_is_401(self):
+        self.assertEqual(self.client.get(self.url(self.bench)).status_code, 401)
+
+    def test_returns_only_users_sessions_for_exercise_newest_first(self):
+        self.client.force_authenticate(self.user)
+        resp = self.client.get(self.url(self.bench))
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual([s["id"] for s in data], [self.newest.id, self.middle.id, self.old.id])
+        self.assertEqual(data[0]["reps_per_set"], [10, 8, 8])
+        self.assertEqual(data[0]["weights_per_set"], [135, 135, 135])
+        self.assertTrue(data[0]["date"].startswith("2026-11-28"))
+
+    def test_other_user_sees_only_their_own(self):
+        self.client.force_authenticate(self.other)
+        data = self.client.get(self.url(self.bench)).json()
+
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["reps_per_set"], [5])
+
+    def test_no_history_returns_empty_list(self):
+        self.client.force_authenticate(self.other)
+        resp = self.client.get(self.url(self.squat))
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), [])
+
+    def test_limit_caps_results(self):
+        self.client.force_authenticate(self.user)
+        data = self.client.get(self.url(self.bench, "?limit=2")).json()
+
+        self.assertEqual([s["id"] for s in data], [self.newest.id, self.middle.id])
+
+    def test_default_limit_is_20(self):
+        for day in range(1, 26):
+            self.log(self.user, self.squat, day, [5], [185])
+        self.client.force_authenticate(self.user)
+
+        self.assertEqual(len(self.client.get(self.url(self.squat)).json()), 20)
+        self.assertEqual(len(self.client.get(self.url(self.squat, "?limit=abc")).json()), 20)

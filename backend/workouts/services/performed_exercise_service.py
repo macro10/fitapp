@@ -12,6 +12,17 @@ class PerformedExerciseService:
         return PerformedExercise.objects.filter(workout__user=user)
     
     @staticmethod
+    def get_exercise_history(user: User, exercise_id: int, limit: int) -> List[PerformedExercise]:
+        """
+        The user's sessions of one exercise, newest workout first, capped at `limit`
+        """
+        return list(
+            PerformedExercise.objects.filter(workout__user=user, exercise_id=exercise_id)
+            .select_related('workout')
+            .order_by('-workout__date', '-id')[:limit]
+        )
+
+    @staticmethod
     def create_performed_exercise(data: dict) -> PerformedExercise:
         """
         Create a new performed exercise for a workout

@@ -15,6 +15,7 @@ import { useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useExerciseHistory from '../../hooks/useExerciseHistory';
+import useExerciseSessionHistory from '../../hooks/useExerciseSessionHistory';
 
 // UI Component imports
 import {
@@ -102,6 +103,7 @@ function WorkoutLogger({ draftId }) {
   } = useCancelWorkout(hasUnsavedWork, handleCancelConfirm);
 
   const { getExerciseDefaults } = useExerciseHistory();
+  const { lastSessionLine } = useExerciseSessionHistory(currentExercise?.id);
 
   useEffect(() => {
     if (!user) {
@@ -237,6 +239,7 @@ function WorkoutLogger({ draftId }) {
                     onComplete={handleSetComplete}
                     restTimerStart={restTimerStart}
                     onRestTimerStart={setRestTimerStart}
+                    lastSessionLine={lastSessionLine}
                     onBack={() => {
                       if (sets.length === 0) {
                         setStep(STEPS.SELECT_EXERCISE);
