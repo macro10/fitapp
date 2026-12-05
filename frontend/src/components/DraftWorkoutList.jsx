@@ -14,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
-import { pruneEmptyDrafts, deleteDraft, draftExerciseCount, DEFAULT_WORKOUT_NAME } from "../utils/workoutDrafts";
+import { pruneEmptyDrafts, deleteDraft, draftExerciseCount, draftDisplayName } from "../utils/workoutDrafts";
 import { formatShortDate } from "../utils/formatDate";
 
 const formatTime = (iso) =>
@@ -51,7 +51,7 @@ function DeleteDraftDialog({ open, onOpenChange, onConfirm, name }) {
 
 function DraftWorkoutCard({ draft, onResume, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const name = (draft.name || "").trim() || DEFAULT_WORKOUT_NAME;
+  const name = draftDisplayName(draft);
   const count = draftExerciseCount(draft);
 
   return (

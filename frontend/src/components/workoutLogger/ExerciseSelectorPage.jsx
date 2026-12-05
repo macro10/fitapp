@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { makeId } from "../../utils/workoutDrafts";
+import { makeId, draftFromTemplate, saveDraft } from "../../utils/workoutDrafts";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Command, CommandEmpty, CommandGroup, CommandItem } from "../ui/command";
 import CustomExerciseModal from "./CustomExerciseModal";
+import TemplatePicker from "./TemplatePicker";
 import { createCustomExercise } from "../../api";
 import useExerciseRecency from "../../hooks/useExerciseRecency";
 
@@ -106,6 +107,15 @@ export default function ExerciseSelectorPage() {
     navigate(`/log/${encodeURIComponent(draftId || makeId())}`, { state: { selectedExercise: exercise } });
   };
 
+  // Starting from a template creates a new draft with the template's exercises queued
+  const pickingRef = useRef(false); // ignore double taps (each would create a draft)
+  const handleTemplatePick = (template) => {
+    if (pickingRef.current) return;
+    pickingRef.current = true;
+    const draft = saveDraft(draftFromTemplate(template));
+    navigate(`/log/${encodeURIComponent(draft.id)}`);
+  };
+
   const label = (g) => g ? g.charAt(0).toUpperCase() + g.slice(1) : "";
 
   return (
@@ -170,6 +180,8 @@ export default function ExerciseSelectorPage() {
           style={{ height: `calc(100dvh - ${topH}px - ${bottomH}px)` }}
           onScroll={onScrollLoadMore}
         >
+          {!draftId && <TemplatePicker onPick={handleTemplatePick} />}
+
           {/* Results */}
           <div className="pt-2">
             {loading ? (

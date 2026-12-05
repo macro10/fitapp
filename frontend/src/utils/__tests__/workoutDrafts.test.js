@@ -12,6 +12,8 @@ import {
   draftExerciseCount,
   migrateLegacyDraft,
   pruneEmptyDrafts,
+  draftFromTemplate,
+  draftDisplayName,
 } from '../workoutDrafts';
 
 const ex = (id, exercise = 1) => ({
@@ -149,4 +151,37 @@ describe('legacy migration', () => {
     localStorage.setItem(LEGACY_WORKOUT_KEY, JSON.stringify([ex('e1')]));
     expect(listDrafts()).toHaveLength(2);
   });
+});
+
+describe('draftFromTemplate', () => {
+  const template = {
+    name: 'Push',
+    exercises: [
+      { id: 2, exercise: { id: 20, name: 'B' }, order: 1, target_sets: 2 },
+      { id: 1, exercise: { id: 10, name: 'A' }, order: 0, target_sets: 3 },
+    ],
+  };
+
+  test('queues template exercises in order with target sets, nothing logged, auto-named', () => {
+    const d = draftFromTemplate(template, 'tid');
+    expect(d.id).toBe('tid');
+    expect(d.queue.map((q) => [q.exercise.id, q.target_sets])).toEqual([[10, 3], [20, 2]]);
+    expect(d.queue.every((q) => q.id)).toBe(true);
+    expect(d.exercises).toEqual([]);
+    expect(d.isCustomName).toBe(false);
+    expect(d.name).toBe('Untitled Workout');
+  });
+
+  test('a draft with only a queue is worth resuming', () => {
+    expect(isDraftEmpty(draftFromTemplate(template))).toBe(false);
+    expect(isDraftEmpty({ ...draftFromTemplate(template), queue: [] })).toBe(true);
+  });
+});
+
+test('template drafts count queued exercises and are labelled by template until named', () => {
+  const d = draftFromTemplate({ name: 'Push', exercises: [{ exercise: { id: 1 }, order: 0, target_sets: 3 }] });
+  expect(draftExerciseCount(d)).toBe(1);
+  expect(draftDisplayName(d)).toBe('Push');
+  expect(draftDisplayName({ ...d, name: 'Chest Workout' })).toBe('Chest Workout');
+  expect(draftDisplayName(newDraft())).toBe('Untitled Workout');
 });

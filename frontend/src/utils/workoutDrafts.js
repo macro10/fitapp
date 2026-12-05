@@ -7,6 +7,8 @@
 //   exercises: [...],                  // completed exercises
 //   current: { exercise, sets, step }, // exercise being logged
 //   restTimerStart,                    // ms timestamp or null
+//   queue: [{ id, exercise, target_sets }], // exercises queued from a template, not yet logged
+//   templateName,                      // set when started from a template (Home card label only)
 // }
 
 import { STEPS } from '../constants/workout';
@@ -37,6 +39,22 @@ export function newDraft(id = makeId(), now = new Date()) {
     exercises: [],
     current: emptyCurrent(),
     restTimerStart: null,
+    queue: [],
+  };
+}
+
+/**
+ * New draft whose queue is pre-loaded from a workout template (API shape:
+ * { exercises: [{ exercise: {id, name, ...}, order, target_sets }] }), in template order.
+ */
+export function draftFromTemplate(template, id = makeId(), now = new Date()) {
+  const items = [...(template?.exercises || [])]
+    .filter((t) => t && t.exercise)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return {
+    ...newDraft(id, now),
+    templateName: template?.name || null,
+    queue: items.map((t) => ({ id: makeId(), exercise: t.exercise, target_sets: t.target_sets })),
   };
 }
 
@@ -55,20 +73,28 @@ const writeAll = (drafts) => {
   else localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
 };
 
-/** True when a draft has nothing worth resuming: no exercises, no sets, default name. */
+/** True when a draft has nothing worth resuming: no exercises, no sets, no queue, default name. */
 export function isDraftEmpty(draft) {
   if (!draft) return true;
-  const hasExercises = (draft.exercises || []).length > 0;
+  const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
   const hasSets = (draft.current?.sets || []).length > 0;
   const hasCustomName = !!draft.isCustomName && (draft.name || '').trim() !== '' &&
     draft.name !== DEFAULT_WORKOUT_NAME;
   return !hasExercises && !hasSets && !hasCustomName;
 }
 
-/** Number of exercises in a draft, counting the in-progress one once it has sets. */
+/** Number of exercises in a draft: logged, the in-progress one once it has sets, and queued ones. */
 export function draftExerciseCount(draft) {
   const done = (draft?.exercises || []).length;
-  return done + ((draft?.current?.sets || []).length > 0 ? 1 : 0);
+  const queued = (draft?.queue || []).length;
+  return done + queued + ((draft?.current?.sets || []).length > 0 ? 1 : 0);
+}
+
+/** Label for a draft card: its name, or the template it came from while still default-named. */
+export function draftDisplayName(draft) {
+  const name = (draft?.name || '').trim();
+  if (name && name !== DEFAULT_WORKOUT_NAME) return name;
+  return draft?.templateName || DEFAULT_WORKOUT_NAME;
 }
 
 /**
