@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
-import { ReviewStep } from "./ReviewStep";
-import { StepIndicator } from "./StepIndicator";
-import { SetLogger } from "./SetLogger";
+import { useEffect, useRef, useState } from "react";
+import { ExerciseScreen } from "./ExerciseScreen";
 import { CompletedExercises } from "./CompletedExercises";
 import { QueuedExercises } from "./QueuedExercises";
 import { CancelWorkoutDialog } from "./CancelWorkoutDialog";
@@ -22,18 +20,17 @@ import {
   Card,
   CardContent,
   CardHeader,
-  CardTitle,
   CardDescription,
 } from "../ui/card";
 
 import { Button } from "../ui/button";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Input } from "../ui/input";
-import { Skeleton } from "../ui/skeleton";
 
 import {
   X,
   Plus,
+  ChevronRight,
   HomeIcon,
   BarChart2Icon,
 } from "lucide-react";
@@ -79,9 +76,11 @@ function WorkoutLogger({ draftId }) {
     currentExercise,
     sets,
     step,
+    targetSets,
     handleExerciseSelect,
     handleSetComplete,
     removeSetAtIndex,
+    insertSetAt,
     resetExerciseState,
     setStep
   } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState);
@@ -120,24 +119,89 @@ function WorkoutLogger({ draftId }) {
     return () => clearTimeout(t);
   }, []);
 
+  // An exercise stepped out of (←) with sets logged; resumable from the workout screen.
+  const inProgress = currentExercise && sets.length > 0 ? currentExercise : null;
+
+  // The in-progress exercise shows in its own row, not again in the queue.
+  const visibleQueue = queue
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => !inProgress || item.exercise?.id !== inProgress.id);
+
+  const toExerciseData = () => ({
+    exercise: currentExercise.id,
+    sets: sets.length,
+    reps_per_set: sets.map((s) => s.reps),
+    weights_per_set: sets.map((s) => s.weight),
+  });
+
+  // Open the exercise screen for `exercise`. Re-opening the in-progress one resumes it;
+  // starting a different one first completes the in-progress one so its sets aren't lost.
+  const startExercise = (exercise) => {
+    if (inProgress && inProgress.id === exercise.id) {
+      setStep(STEPS.LOG_SETS);
+      return;
+    }
+    if (inProgress) addExerciseToWorkout(toExerciseData());
+    resetExerciseState();
+    const target = queue.find((q) => q.exercise?.id === exercise.id)?.target_sets ?? null;
+    setRestTimerStart(null); // timer starts at this exercise's first set
+    handleExerciseSelect(exercise, target);
+  };
+  const startExerciseRef = useRef(startExercise);
+  startExerciseRef.current = startExercise;
+
   useEffect(() => {
     if (location.state?.selectedExercise) {
-      handleExerciseSelect(location.state.selectedExercise);
+      startExerciseRef.current(location.state.selectedExercise);
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location, handleExerciseSelect, navigate]);
+  }, [location, navigate]);
 
-  const handleExerciseComplete = () => {
-    const exerciseData = {
-      exercise: currentExercise.id,
-      sets: sets.length,
-      reps_per_set: sets.map((s) => s.reps),
-      weights_per_set: sets.map((s) => s.weight),
-    };
-
-    addExerciseToWorkout(exerciseData);
+  // Done: add the exercise to the workout (nothing if no sets) and return to the workout.
+  const handleExerciseDone = () => {
+    if (sets.length > 0) addExerciseToWorkout(toExerciseData());
     resetExerciseState();
   };
+
+  // ←: back to the workout, keeping any logged sets in progress.
+  const handleExerciseBack = () => {
+    if (sets.length === 0) resetExerciseState();
+    else setStep(STEPS.SELECT_EXERCISE);
+  };
+
+  const handleLogSet = (set) => {
+    handleSetComplete(set);
+    setRestTimerStart(Date.now());
+  };
+
+  const wheelDefaults = () => {
+    if (sets.length > 0) {
+      const lastSet = sets[sets.length - 1];
+      return { defaultReps: String(lastSet.reps), defaultWeight: String(lastSet.weight) };
+    }
+    return getExerciseDefaults(currentExercise.id);
+  };
+
+  if (step === STEPS.LOG_SETS && currentExercise) {
+    return (
+      <ExerciseScreen
+        exercise={currentExercise}
+        sets={sets}
+        targetSets={targetSets}
+        onLogSet={handleLogSet}
+        onRemoveSet={removeSetAtIndex}
+        onRestoreSet={(set, index) => insertSetAt(set, index, currentExercise.id)}
+        onDone={handleExerciseDone}
+        onBack={handleExerciseBack}
+        restTimerStart={restTimerStart}
+        lastSessionLine={lastSessionLine}
+        historySessions={historySessions}
+        historyLoading={historyLoading}
+        historyError={historyError}
+        {...wheelDefaults()}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
@@ -191,25 +255,33 @@ function WorkoutLogger({ draftId }) {
                 </Alert>
               )}
 
-              {currentExercise && (
-                <StepIndicator 
-                  currentStep={step - 1} 
-                  totalSteps={2}
-                />
-              )}
-
-              {step === STEPS.SELECT_EXERCISE && (
-                <div className="space-y-4">
+              <div className="space-y-4">
                   <CompletedExercises
                     workoutExercises={workoutExercises}
                     exercises={exercises}
                     loading={loading || exercisesLoading}
                     onRemove={removeExerciseAtIndex}
                   />
+                  {inProgress && (
+                    <button
+                      type="button"
+                      onClick={() => setStep(STEPS.LOG_SETS)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-primary/50 bg-card p-4 text-left hover:bg-accent/30 transition-colors"
+                      aria-label={`Continue ${inProgress.name}`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{inProgress.name}</span>
+                        <span className="text-sm text-muted-foreground num">
+                          In progress · {sets.length} {sets.length === 1 ? "set" : "sets"}
+                        </span>
+                      </span>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+                    </button>
+                  )}
                   <QueuedExercises
-                    queue={queue}
-                    onStart={handleExerciseSelect}
-                    onSkip={removeQueuedAtIndex}
+                    queue={visibleQueue.map(({ item }) => item)}
+                    onStart={startExercise}
+                    onSkip={(i) => removeQueuedAtIndex(visibleQueue[i].index)}
                   />
                   <button
                     type="button"
@@ -219,62 +291,17 @@ function WorkoutLogger({ draftId }) {
                   >
                     <Plus className="h-6 w-6 text-muted-foreground" />
                   </button>
-                  {workoutExercises.length > 0 && (
+                  {(workoutExercises.length > 0 || inProgress) && (
                     <Button
                       className="w-full h-12 rounded-xl"
-                      onClick={handleFinishWorkout}
+                      onClick={() => handleFinishWorkout(inProgress ? toExerciseData() : null)}
                       disabled={loading || exercisesLoading || isSaving || !exercises?.length}
                     >
                       {isSaving ? "Saving..." : "Finish Workout"}
                     </Button>
                   )}
-                </div>
-              )}
+              </div>
 
-              {step === STEPS.LOG_SETS && (
-                <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-                  <SetLogger
-                    key={sets.length}
-                    setNumber={sets.length + 1}
-                    onComplete={handleSetComplete}
-                    restTimerStart={restTimerStart}
-                    onRestTimerStart={setRestTimerStart}
-                    lastSessionLine={lastSessionLine}
-                    exerciseName={currentExercise?.name}
-                    historySessions={historySessions}
-                    historyLoading={historyLoading}
-                    historyError={historyError}
-                    onBack={() => {
-                      if (sets.length === 0) {
-                        setStep(STEPS.SELECT_EXERCISE);
-                      } else {
-                        setStep(STEPS.REVIEW);
-                      }
-                    }}
-                    {...(() => {
-                      const defaults = getExerciseDefaults(currentExercise.id);
-                      if (sets.length > 0) {
-                        const lastSet = sets[sets.length - 1];
-                        return {
-                          defaultReps: lastSet.reps.toString(),
-                          defaultWeight: lastSet.weight.toString()
-                        };
-                      }
-                      return defaults;
-                    })()}
-                  />
-                </div>
-              )}
-
-              {step === STEPS.REVIEW && (
-                <ReviewStep
-                  exercise={currentExercise}
-                  sets={sets}
-                  onConfirm={handleExerciseComplete}
-                  onBack={() => setStep(STEPS.LOG_SETS)}
-                  onRemoveSet={removeSetAtIndex}
-                />
-              )}
             </CardContent>
           </Card>
 

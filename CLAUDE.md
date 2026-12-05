@@ -64,8 +64,7 @@ fitapp/
 │   │   │   └── tabs/              # OverallProgressTab, MuscleGroupsTab
 │   │   ├── workoutLogger/         # Workout creation flow
 │   │   │   ├── ExerciseSelectorPage.jsx
-│   │   │   ├── SetLogger.jsx      # Reps/weight wheel pickers
-│   │   │   ├── ReviewStep.jsx
+│   │   │   ├── ExerciseScreen.jsx # Logged sets + reps/weight wheels + rest timer
 │   │   │   └── WorkoutLoggerPage.jsx
 │   │   └── ui/                    # Reusable components (shadcn/ui style)
 │   ├── contexts/                  # AuthContext, WorkoutContext, ExerciseContext
@@ -94,10 +93,9 @@ fitapp/
 
 ### Workout Logging Flow
 1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
-2. Select exercise → SetLogger (wheel pickers for reps/weight, rest timer)
-3. Add sets → ReviewStep (confirm/delete sets)
-4. Complete exercise → Back to workout summary
-5. Finish workout → Saved with auto-generated name
+2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
+3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
+4. Finish workout → Saved with auto-generated name
 
 ### Auto-Naming
 Workouts are automatically named based on muscle groups of exercises:
@@ -180,7 +178,7 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 
 **Modifying the workout logger flow:**
 - Main orchestration: `hooks/useWorkoutLogger.js`
-- Set input UI: `components/workoutLogger/SetLogger.jsx`
+- Exercise screen: `components/workoutLogger/ExerciseScreen.jsx` (shared `ui/top-bar`, `ui/bottom-action-bar`, `ui/undo-toast`)
 - Exercise selection: `components/workoutLogger/ExerciseSelectorPage.jsx`
 
 ## Known Limitations / TODOs

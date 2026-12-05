@@ -165,14 +165,21 @@ export const useWorkoutLogger = (draftId) => {
     deleteDraft(draft.id);
   };
 
-  const handleFinishWorkout = async () => {
+  // `pending`: an in-progress exercise (with sets) not yet completed; saved along with the rest.
+  const handleFinishWorkout = async (pending = null) => {
     try {
       setSaving(true);
-      const totalVolume = Math.round(calculateTotalVolume(draft.exercises));
+      const exercises = pending
+        ? [...draft.exercises, { id: makeId(), ...pending }]
+        : draft.exercises;
+      const name = pending && !draft.isCustomName && Object.keys(exerciseMap).length > 0
+        ? generateWorkoutName(exercises, exerciseMap)
+        : draft.name;
+      const totalVolume = Math.round(calculateTotalVolume(exercises));
       const created = await createWorkoutWithExercises(
         new Date().toISOString(),
-        draft.exercises,
-        draft.name,
+        exercises,
+        name,
         totalVolume
       );
       // Optimistically upsert new workout into context (sorted, cached)

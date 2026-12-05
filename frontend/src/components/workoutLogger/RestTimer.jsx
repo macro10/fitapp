@@ -1,34 +1,35 @@
 import { useState, useEffect } from "react";
 import { Timer } from "lucide-react";
 
-// Elapsed time since `startTime` (ms). If there is no start time yet, starts one now via `onStart`.
-// Without `onStart` it keeps its own start time.
-export function RestTimer({ startTime, onStart }) {
-  const [elapsedTime, setElapsedTime] = useState(0);
-  const [localStart, setLocalStart] = useState(null);
-  const start = startTime ?? localStart;
+const format = (secs) => {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+};
+
+// Count-up time since `startTime` (ms timestamp of the last logged set).
+// Neutral until the first set is logged (startTime null).
+export function RestTimer({ startTime }) {
+  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
-    if (start == null) {
-      if (onStart) onStart(Date.now());
-      else setLocalStart(Date.now());
-      return undefined;
-    }
-    const tick = () => setElapsedTime(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    if (startTime == null) return undefined;
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - startTime) / 1000)));
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [start, onStart]);
-
-  // Format time as MM:SS
-  const minutes = Math.floor(elapsedTime / 60);
-  const seconds = elapsedTime % 60;
-  const formattedTime = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+  }, [startTime]);
 
   return (
-    <div className="flex items-center gap-2 text-muted-foreground">
+    <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="rest-timer">
       <Timer className="h-4 w-4" />
-      <span className="num">{formattedTime}</span>
+      {startTime == null ? (
+        <span>Timer starts after set 1</span>
+      ) : (
+        <span>
+          <span className="num font-medium text-foreground">{format(elapsed)}</span> since last set
+        </span>
+      )}
     </div>
   );
 }
