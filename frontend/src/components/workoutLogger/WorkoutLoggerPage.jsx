@@ -3,6 +3,7 @@ import { ReviewStep } from "./ReviewStep";
 import { StepIndicator } from "./StepIndicator";
 import { SetLogger } from "./SetLogger";
 import { CompletedExercises } from "./CompletedExercises";
+import { QueuedExercises } from "./QueuedExercises";
 import { CancelWorkoutDialog } from "./CancelWorkoutDialog";
 import { STEPS } from '../../constants/workout';
 
@@ -66,6 +67,8 @@ function WorkoutLogger({ draftId }) {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    queue,
+    removeQueuedAtIndex,
     handleFinishWorkout,
     clearWorkout,
     isSaving,
@@ -82,7 +85,7 @@ function WorkoutLogger({ draftId }) {
     setStep
   } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState);
 
-  const hasUnsavedWork = workoutExercises.length > 0 || 
+  const hasUnsavedWork = workoutExercises.length > 0 || queue.length > 0 ||
     (currentExercise && sets.length > 0) || 
     (workoutName !== "Untitled Workout");
 
@@ -200,6 +203,11 @@ function WorkoutLogger({ draftId }) {
                     exercises={exercises}
                     loading={loading || exercisesLoading}
                     onRemove={removeExerciseAtIndex}
+                  />
+                  <QueuedExercises
+                    queue={queue}
+                    onStart={handleExerciseSelect}
+                    onSkip={removeQueuedAtIndex}
                   />
                   <button
                     type="button"

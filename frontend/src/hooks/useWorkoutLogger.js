@@ -131,7 +131,21 @@ export const useWorkoutLogger = (draftId) => {
       reps_per_set: exerciseData.reps_per_set,
       weights_per_set: exerciseData.weights_per_set,
     };
-    setDraft(prev => ({ ...prev, exercises: [...prev.exercises, formattedExercise] }));
+    setDraft(prev => {
+      // Logging a queued (template) exercise takes it off the queue
+      const queue = prev.queue || [];
+      const qi = queue.findIndex(q => q.exercise?.id === exerciseData.exercise);
+      return {
+        ...prev,
+        exercises: [...prev.exercises, formattedExercise],
+        queue: qi === -1 ? queue : queue.filter((_, i) => i !== qi),
+      };
+    });
+  };
+
+  // Skip/remove a queued template exercise
+  const removeQueuedAtIndex = (index) => {
+    setDraft(prev => ({ ...prev, queue: (prev.queue || []).filter((_, i) => i !== index) }));
   };
 
   const removeExerciseAtIndex = (index) => {
@@ -191,6 +205,8 @@ export const useWorkoutLogger = (draftId) => {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    queue: draft.queue || [],
+    removeQueuedAtIndex,
     handleFinishWorkout,
     clearWorkout,
     isSaving: saving,

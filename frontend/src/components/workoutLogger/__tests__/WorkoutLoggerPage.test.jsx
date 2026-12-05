@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
-import { newDraft, saveDraft, getDraft } from '../../../utils/workoutDrafts';
+import { newDraft, saveDraft, getDraft, draftFromTemplate } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises } from '../../../api';
 
 jest.mock('../../../api', () => ({ createWorkoutWithExercises: jest.fn() }));
@@ -140,4 +140,66 @@ test('opening a fresh draft id stores nothing until there is content', async () 
   renderAt('/log/fresh');
   await waitFor(() => expect(screen.getByDisplayValue('Untitled Workout')).toBeInTheDocument());
   expect(getDraft('fresh')).toBeNull();
+});
+
+describe('started from a template', () => {
+  const template = {
+    id: 7,
+    name: 'Push Pull',
+    exercises: [
+      { id: 21, exercise: mockExercises[1], order: 1, target_sets: 4 },
+      { id: 20, exercise: mockExercises[0], order: 0, target_sets: 3 },
+    ],
+  };
+  const seedTemplate = (extra = {}) => saveDraft({ ...draftFromTemplate(template, 't'), ...extra });
+
+  test('preloads the queue in template order with target sets', () => {
+    seedTemplate();
+    renderAt('/log/t');
+    const rows = screen.getAllByTestId('queued-exercise');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/Bench Press.*3 target sets/),
+      expect.stringMatching(/Squat.*4 target sets/),
+    ]);
+    // nothing logged yet: no finish, auto-name untouched
+    expect(screen.queryByRole('button', { name: /finish workout/i })).toBeNull();
+    expect(screen.getByDisplayValue('Untitled Workout')).toBeInTheDocument();
+  });
+
+  test('skipping removes a queued exercise from the draft', () => {
+    seedTemplate();
+    renderAt('/log/t');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip Squat' }));
+    expect(screen.getAllByTestId('queued-exercise')).toHaveLength(1);
+    expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([1]);
+  });
+
+  test('tapping a queued exercise starts logging it; extra exercises can still be added', () => {
+    seedTemplate();
+    renderAt('/log/t');
+    expect(screen.getByRole('button', { name: /add exercise/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Log Bench Press' }));
+    expect(screen.getByText('Set 1')).toBeInTheDocument();
+    expect(getDraft('t').current.exercise.id).toBe(1);
+  });
+
+  test('finishing with a partial queue saves only logged exercises, auto-named', async () => {
+    seedTemplate({
+      current: { exercise: mockExercises[0], sets: [{ id: 's1', reps: 8, weight: 100 }], step: 2 },
+    });
+    createWorkoutWithExercises.mockResolvedValue({ id: 5 });
+    renderAt('/log/t');
+    fireEvent.click(screen.getByRole('button', { name: /complete exercise/i }));
+    // logged exercise leaves the queue; Squat still queued
+    expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([2]);
+    const finish = screen.getByRole('button', { name: /finish workout/i });
+    await waitFor(() => expect(finish).toBeEnabled());
+    fireEvent.click(finish);
+    await screen.findByText('home');
+    const [, saved, name] = createWorkoutWithExercises.mock.calls[0];
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ exercise: 1, sets: 1, reps_per_set: [8], weights_per_set: [100] });
+    expect(name).toBe('Chest Workout');
+    expect(getDraft('t')).toBeNull();
+  });
 });
