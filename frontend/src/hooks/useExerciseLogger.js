@@ -19,6 +19,10 @@ export const useExerciseLogger = (initial, onChange) => {
   );
   const [step, setStep] = useState(() => normalizeStep(initial?.step ?? STEPS.SELECT_EXERCISE));
   const [targetSets, setTargetSets] = useState(initial?.targetSets ?? null);
+  // Set when a completed exercise was reopened: its position in the workout list.
+  const [returnIndex, setReturnIndex] = useState(initial?.returnIndex ?? null);
+  // The completed entry as it was before reopening (restorable if all its sets are deleted).
+  const [returnEntry, setReturnEntry] = useState(initial?.returnEntry ?? null);
 
   const exerciseIdRef = useRef(currentExercise?.id);
   exerciseIdRef.current = currentExercise?.id;
@@ -27,12 +31,17 @@ export const useExerciseLogger = (initial, onChange) => {
   onChangeRef.current = onChange;
 
   useEffect(() => {
-    if (onChangeRef.current) onChangeRef.current({ exercise: currentExercise, sets, step, targetSets });
-  }, [currentExercise, sets, step, targetSets]);
+    if (onChangeRef.current) onChangeRef.current({ exercise: currentExercise, sets, step, targetSets, returnIndex, returnEntry });
+  }, [currentExercise, sets, step, targetSets, returnIndex, returnEntry]);
 
-  const handleExerciseSelect = useCallback((exercise, target = null) => {
+  // `opts.sets` seeds already-logged sets, `opts.returnIndex` records the list position and
+  // `opts.returnEntry` the original entry (all used when reopening a completed exercise).
+  const handleExerciseSelect = useCallback((exercise, target = null, opts = {}) => {
     setCurrentExercise(exercise);
     setTargetSets(target ?? null);
+    setSets((opts.sets || []).map(s => (s.id == null ? { ...s, id: makeId() } : s)));
+    setReturnIndex(opts.returnIndex ?? null);
+    setReturnEntry(opts.returnEntry ?? null);
     setStep(STEPS.LOG_SETS);
   }, []);
 
@@ -64,7 +73,14 @@ export const useExerciseLogger = (initial, onChange) => {
     setCurrentExercise(null);
     setSets([]);
     setTargetSets(null);
+    setReturnIndex(null);
+    setReturnEntry(null);
     setStep(STEPS.SELECT_EXERCISE);
+  }, []);
+
+  // Keep a reopened exercise's list position in step with removals/restores of other rows.
+  const adjustReturnIndex = useCallback((fn) => {
+    setReturnIndex(prev => (prev == null ? prev : fn(prev)));
   }, []);
 
   return {
@@ -72,6 +88,9 @@ export const useExerciseLogger = (initial, onChange) => {
     sets,
     step,
     targetSets,
+    returnIndex,
+    returnEntry,
+    adjustReturnIndex,
     handleExerciseSelect,
     handleSetComplete,
     updateSet,

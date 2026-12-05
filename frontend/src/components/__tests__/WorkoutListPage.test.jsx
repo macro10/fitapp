@@ -99,14 +99,14 @@ test('tapping a row opens the workout detail page; no inline accordion', () => {
 test('⋯ → Delete workout asks for confirmation, then deletes', async () => {
   renderAt();
   fireEvent.click(screen.getByRole('button', { name: 'More actions for Leg Workout' }));
-  fireEvent.click(screen.getByRole('button', { name: /delete workout/i }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /delete workout/i }));
   const dialog = screen.getByRole('alertdialog');
   expect(dialog).toHaveTextContent('Delete “Leg Workout”?');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(mockDeleteWorkout).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: 'More actions for Leg Workout' }));
-  fireEvent.click(screen.getByRole('button', { name: /delete workout/i }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /delete workout/i }));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
   expect(mockDeleteWorkout).toHaveBeenCalledWith(3);
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Workout deleted' })));
