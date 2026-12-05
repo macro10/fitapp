@@ -149,9 +149,6 @@ export function WorkoutProvider({ children }) {
 
     try {
       await apiDeleteWorkout(workoutId);
-      pendingDeleteIds.current.delete(workoutId);
-      // Single foreground sync to confirm server state
-      await doFetch(false);
     } catch (e) {
       // rollback
       pendingDeleteIds.current.delete(workoutId);
@@ -159,6 +156,9 @@ export function WorkoutProvider({ children }) {
       writeCache(prev);
       throw e;
     }
+    pendingDeleteIds.current.delete(workoutId);
+    // Single sync to confirm server state; the delete itself already succeeded
+    await doFetch(false).catch(() => {});
   }, [workouts, writeCache, doFetch]);
 
   // Upsert newly-created workout (keeps sort) — unaffected by delete barrier

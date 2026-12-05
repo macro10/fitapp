@@ -21,3 +21,18 @@ export function formatShortDate(isoDateString, now = new Date()) {
   const base = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
   return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`;
 }
+
+/**
+ * Full date + time for a saved workout: "Thu, Dec 3, 2026 · 6:30 PM", in the
+ * America/New_York zone the Home list uses. '' for missing/invalid input.
+ */
+export function formatWorkoutDateTime(isoString, timeZone = 'America/New_York') {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = d.toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone,
+  });
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone });
+  return `${day} · ${time}`;
+}

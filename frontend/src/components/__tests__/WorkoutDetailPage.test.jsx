@@ -1,0 +1,212 @@
+import { StrictMode } from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import WorkoutDetailPage from '../WorkoutDetailPage';
+import WorkoutListPage from '../WorkoutListPage';
+import { getWorkoutDetail, createTemplate } from '../../api';
+import { getDraft } from '../../utils/workoutDrafts';
+
+jest.mock('../../api', () => ({
+  getWorkoutDetail: jest.fn(),
+  createTemplate: jest.fn(),
+}));
+
+const mockToast = jest.fn();
+jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
+
+const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest' };
+const row = { id: 5, name: 'Renegade Row', muscle_group: 'back' };
+
+const workout = {
+  id: 7,
+  name: 'Chest and Back Workout',
+  date: '2026-12-03T23:30:00Z',
+  total_volume: 4980,
+  performed_exercises: [
+    // logged second (higher id), exercise given by id only
+    { id: 31, exercise: 5, sets: 2, reps_per_set: [10, 10], weights_per_set: [50, 50] },
+    { id: 30, exercise: bench, sets: 3, reps_per_set: [8, 8, 6], weights_per_set: [145, 145, 155] },
+  ],
+};
+
+// Context values are module-level so tests can swap them; stable across renders.
+let mockWorkoutCtx;
+const mockDeleteWorkout = jest.fn();
+const mockExerciseCtx = { exerciseMap: { 1: bench, 5: row } };
+jest.mock('../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorkoutCtx }));
+jest.mock('../../contexts/ExerciseContext', () => ({ useExercises: () => mockExerciseCtx }));
+jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, logout: jest.fn() }) }));
+
+const setWorkouts = (workouts) => {
+  mockWorkoutCtx = {
+    workouts,
+    loading: false,
+    error: null,
+    loadWorkouts: () => Promise.resolve(),
+    deleteWorkout: mockDeleteWorkout,
+  };
+};
+
+function Probe({ label }) {
+  const { draftId } = useParams();
+  return <div>{label}{draftId ? `:${draftId}` : ''}</div>;
+}
+
+const renderAt = (entries, index = entries.length - 1, home = <Probe label="home" />) =>
+  render(
+    // StrictMode like the app: mount effects run twice in dev
+    <StrictMode>
+    <MemoryRouter initialEntries={entries} initialIndex={index}>
+      <Routes>
+        <Route path="/" element={home} />
+        <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
+        <Route path="/log/:draftId" element={<Probe label="logger" />} />
+      </Routes>
+    </MemoryRouter>
+    </StrictMode>
+  );
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  getWorkoutDetail.mockReset();
+  createTemplate.mockReset();
+  mockDeleteWorkout.mockReset();
+  mockToast.mockReset();
+  setWorkouts([workout]);
+});
+
+test('renders the workout from context: header, stats and grouped sets in logged order', () => {
+  renderAt(['/workouts/7']);
+  expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(screen.getByText(/Dec 3, 2026/)).toBeInTheDocument();
+  expect(screen.getByText('Volume').nextSibling).toHaveTextContent('5.0k');
+  expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('2');
+  expect(screen.getByText('Sets').nextSibling).toHaveTextContent('5');
+
+  const items = within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem')
+    .filter((li) => li.parentElement.getAttribute('aria-label') === 'Exercises');
+  expect(items[0]).toHaveTextContent('Bench Press');
+  expect(items[1]).toHaveTextContent('Renegade Row');
+
+  const benchSets = within(screen.getByRole('list', { name: 'Bench Press sets' })).getAllByRole('listitem');
+  expect(benchSets.map((li) => li.textContent)).toEqual(['8 × 145 ×2', '6 × 155']);
+  expect(getWorkoutDetail).not.toHaveBeenCalled();
+});
+
+test('direct load falls back to fetching the workout', async () => {
+  setWorkouts([]);
+  getWorkoutDetail.mockResolvedValue(workout);
+  renderAt(['/workouts/7']);
+  expect(screen.getByRole('status', { name: /loading workout/i })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(getWorkoutDetail).toHaveBeenCalledWith(7);
+});
+
+test('fetches details when the context only has the summary', async () => {
+  setWorkouts([{ id: 7, name: 'Chest and Back Workout', date: workout.date, total_volume: 4980 }]);
+  getWorkoutDetail.mockResolvedValue(workout);
+  renderAt(['/workouts/7']);
+  expect(await screen.findByRole('list', { name: 'Bench Press sets' })).toBeInTheDocument();
+});
+
+test('unknown id shows a not-found state', async () => {
+  setWorkouts([]);
+  getWorkoutDetail.mockRejectedValue({ response: { status: 404 } });
+  renderAt(['/workouts/999']);
+  expect(await screen.findByText('Workout not found')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /back to home/i }));
+  expect(screen.getByText('home')).toBeInTheDocument();
+});
+
+test('non-numeric id is not found without a request', () => {
+  renderAt(['/workouts/abc']);
+  expect(screen.getByText('Workout not found')).toBeInTheDocument();
+  expect(getWorkoutDetail).not.toHaveBeenCalled();
+});
+
+test('network error shows Retry, which refetches', async () => {
+  setWorkouts([]);
+  getWorkoutDetail.mockRejectedValue(new Error('offline'));
+  renderAt(['/workouts/7']);
+  const retry = await screen.findByRole('button', { name: /retry/i });
+  const callsBefore = getWorkoutDetail.mock.calls.length;
+  getWorkoutDetail.mockResolvedValue(workout);
+  fireEvent.click(retry);
+  expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(getWorkoutDetail.mock.calls.length).toBeGreaterThan(callsBefore);
+});
+
+test('Save as template opens the sheet and saves the exercises in order', async () => {
+  createTemplate.mockResolvedValue({ id: 3 });
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: /save as template/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /save template/i }));
+  await waitFor(() => expect(createTemplate).toHaveBeenCalledWith({
+    name: 'Chest and Back Workout',
+    exercises: [{ exercise_id: 1, target_sets: 3 }, { exercise_id: 5, target_sets: 2 }],
+  }));
+});
+
+test('Repeat workout starts a new draft with the exercises queued and opens it', () => {
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: /repeat workout/i }));
+  const text = screen.getByText(/^logger:/).textContent;
+  const draft = getDraft(text.replace('logger:', ''));
+  expect(draft.templateName).toBe('Chest and Back Workout');
+  expect(draft.exercises).toEqual([]);
+  expect(draft.queue.map((q) => [q.exercise.name, q.target_sets])).toEqual([
+    ['Bench Press', 3],
+    ['Renegade Row', 2],
+  ]);
+});
+
+test('Delete in the ⋯ menu confirms, deletes, toasts and returns Home', async () => {
+  mockDeleteWorkout.mockResolvedValue();
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  const sheet = await screen.findByRole('alertdialog');
+  expect(sheet).toHaveTextContent('Delete “Chest and Back Workout”?');
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Delete' }));
+  expect(await screen.findByText('home')).toBeInTheDocument();
+  expect(mockDeleteWorkout).toHaveBeenCalledWith(7);
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Workout deleted' }));
+});
+
+test('Delete can be cancelled; a failed delete stays on the page with an error toast', async () => {
+  mockDeleteWorkout.mockRejectedValue(new Error('boom'));
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+  expect(mockDeleteWorkout).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
+  expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  console.error.mockRestore();
+});
+
+test('Back on a direct load goes Home', () => {
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByText('home')).toBeInTheDocument();
+});
+
+test('opening a workout from Home and going back restores the Home scroll position', async () => {
+  const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  renderAt(['/'], 0, <WorkoutListPage />);
+  window.scrollY = 640;
+  fireEvent.click(screen.getByText('Chest and Back Workout'));
+  expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+
+  window.scrollY = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByText('FitApp')).toBeInTheDocument();
+  expect(scrollTo).toHaveBeenCalledWith(0, 640);
+  scrollTo.mockRestore();
+});
