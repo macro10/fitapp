@@ -1,0 +1,29 @@
+import { templateExercisesFromWorkout } from '../workoutTemplate';
+
+describe('templateExercisesFromWorkout', () => {
+  it('maps performed exercises to ordered exercise_id/target_sets', () => {
+    const workout = {
+      performed_exercises: [
+        { id: 12, exercise: { id: 3, name: 'Row' }, sets: 5 },
+        { id: 10, exercise: { id: 7, name: 'Squat' }, sets: 4 },
+        { id: 11, exercise: { id: 1, name: 'Bench' }, sets: 3 },
+      ],
+    };
+    expect(templateExercisesFromWorkout(workout)).toEqual([
+      { exercise_id: 7, target_sets: 4 },
+      { exercise_id: 1, target_sets: 3 },
+      { exercise_id: 3, target_sets: 5 },
+    ]);
+  });
+
+  it('accepts a bare exercise id', () => {
+    expect(
+      templateExercisesFromWorkout({ performed_exercises: [{ id: 1, exercise: 9, sets: 2 }] })
+    ).toEqual([{ exercise_id: 9, target_sets: 2 }]);
+  });
+
+  it('returns [] for missing or unloaded exercises', () => {
+    expect(templateExercisesFromWorkout(undefined)).toEqual([]);
+    expect(templateExercisesFromWorkout({})).toEqual([]);
+  });
+});

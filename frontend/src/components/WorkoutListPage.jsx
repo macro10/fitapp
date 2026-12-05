@@ -7,12 +7,14 @@ import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { Switch } from "./ui/switch";
-import { CalendarIcon, DumbbellIcon, LogOutIcon, PlusIcon, Trash2Icon, ChevronDown, X, Settings, Zap, Gauge, Bolt, Activity } from "lucide-react";
+import { CalendarIcon, DumbbellIcon, LogOutIcon, PlusIcon, Trash2Icon, ChevronDown, X, Settings, Zap, Gauge, Bolt, Activity, BookmarkPlus } from "lucide-react";
 import { useToast } from "../hooks/use-toast"
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "../lib/utils";
 import { WORKOUT_STORAGE_KEY, CURRENT_EXERCISE_STORAGE_KEY } from '../hooks/useWorkoutLogger';
 import { SwipeableRow } from "./ui/swipeable-row";
+import SaveTemplateDialog from "./SaveTemplateDialog";
+import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -187,6 +189,7 @@ function WeekDivider() {
 // Replace existing WorkoutItem with this version
 const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, onDelete }) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const isExpanded = expanded === workout.id;
   const [expandedExercises, setExpandedExercises] = useState({});
 
@@ -331,6 +334,19 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
                   ))}
                 </ul>
               )}
+              {templateExercisesFromWorkout(workout).length > 0 && (
+                <div className="mt-4 flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-xl"
+                    onClick={() => setTemplateDialogOpen(true)}
+                  >
+                    <BookmarkPlus className="h-4 w-4 mr-2" />
+                    Save as template
+                  </Button>
+                </div>
+              )}
             </CardContent>
           )}
         </Card>
@@ -341,6 +357,12 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
         onOpenChange={setDeleteDialogOpen}
         onConfirm={() => onDelete(workout.id)}
         workoutName={workout.name}
+      />
+
+      <SaveTemplateDialog
+        open={templateDialogOpen}
+        onOpenChange={setTemplateDialogOpen}
+        workout={workout}
       />
     </motion.div>
   );
