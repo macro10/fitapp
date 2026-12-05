@@ -34,3 +34,14 @@ describe('formatShortDate', () => {
     expect(formatShortDate('not a date')).toBe('');
   });
 });
+
+describe('formatWorkoutDateTime', () => {
+  const { formatWorkoutDateTime } = require('../formatDate');
+  test('weekday, date and time in Eastern time', () => {
+    expect(formatWorkoutDateTime('2026-12-03T23:30:00Z')).toBe('Thu, Dec 3, 2026 · 6:30 PM');
+  });
+  test('empty for missing/invalid', () => {
+    expect(formatWorkoutDateTime(null)).toBe('');
+    expect(formatWorkoutDateTime('nope')).toBe('');
+  });
+});

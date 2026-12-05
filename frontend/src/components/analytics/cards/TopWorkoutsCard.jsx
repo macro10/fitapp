@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Card, CardHeader, CardTitle, CardContent } from "../../ui/card";
 import { Separator } from "../../ui/separator";
 import { getTopWorkouts } from "../../../api";
@@ -43,6 +44,7 @@ export default function TopWorkoutsCard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const scrollRef = useRef(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,7 +128,7 @@ export default function TopWorkoutsCard() {
                   type="button"
                   className="group relative w-full text-left rounded-xl transition-all duration-200 hover:bg-muted/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                   onClick={() => {
-                    window.location.href = `/#go=workout&wid=${workout.id}`;
+                    navigate(`/workouts/${workout.id}`);
                   }}
                   aria-label={`Open workout “${workout.name}”, rank #${index + 1}`}
                 >

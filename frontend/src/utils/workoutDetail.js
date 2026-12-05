@@ -1,0 +1,76 @@
+// Helpers for the saved-workout detail page (/workouts/:id).
+
+/** Performed exercises in the order they were logged (performed-exercise id order). */
+export function orderedPerformedExercises(workout) {
+  const list = Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : [];
+  return [...list].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+}
+
+/** The exercise object of a performed exercise (nested object, or looked up by id). */
+export function performedExerciseInfo(pe, exerciseMap = {}) {
+  if (pe?.exercise && typeof pe.exercise === 'object') return pe.exercise;
+  return exerciseMap?.[pe?.exercise] || null;
+}
+
+/**
+ * Consecutive identical (reps, weight) sets collapsed into groups, in set order:
+ * [{ reps, weight, count }]. Non-consecutive repeats stay separate so the list
+ * still reads in the order the sets were done.
+ */
+export function groupSets(pe) {
+  const sets = pe?.sets ?? 0;
+  const reps = pe?.reps_per_set || [];
+  const weights = pe?.weights_per_set || [];
+  const groups = [];
+  for (let i = 0; i < sets; i++) {
+    const r = reps[i] ?? 0;
+    const w = weights[i] ?? 0;
+    const last = groups[groups.length - 1];
+    if (last && last.reps === r && last.weight === w) last.count++;
+    else groups.push({ reps: r, weight: w, count: 1 });
+  }
+  return groups;
+}
+
+/** "8 × 145" or "8 × 145 ×2". */
+export function formatSetGroup({ reps, weight, count }) {
+  return `${reps} × ${weight}${count > 1 ? ` ×${count}` : ''}`;
+}
+
+/** Σ reps × weight over the exercise's logged sets (the first `sets` entries). */
+export function exerciseVolume(pe) {
+  const reps = (pe?.reps_per_set || []).slice(0, pe?.sets ?? 0);
+  const weights = pe?.weights_per_set || [];
+  return reps.reduce((sum, r, i) => sum + (r || 0) * (weights[i] || 0), 0);
+}
+
+/** { volume, exerciseCount, setCount } — volume prefers the stored total. */
+export function workoutStats(workout) {
+  const pes = orderedPerformedExercises(workout);
+  const computed = pes.reduce((s, pe) => s + exerciseVolume(pe), 0);
+  return {
+    volume: workout?.total_volume ?? computed,
+    exerciseCount: pes.length,
+    setCount: pes.reduce((s, pe) => s + (pe.sets || 0), 0),
+  };
+}
+
+/** 14000 → "14.0k", 950 → "950". */
+export function formatVolume(volume) {
+  const v = Number(volume) || 0;
+  if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+  return `${Math.round(v)}`;
+}
+
+/**
+ * A template-shaped object ({ name, exercises: [{ exercise, order, target_sets }] })
+ * built from a saved workout, so "Repeat workout" can go through draftFromTemplate.
+ * Exercises without a resolvable exercise object or with no sets are skipped.
+ */
+export function repeatTemplateFromWorkout(workout, exerciseMap = {}) {
+  const exercises = orderedPerformedExercises(workout)
+    .map((pe) => ({ exercise: performedExerciseInfo(pe, exerciseMap), target_sets: pe.sets }))
+    .filter((item) => item.exercise && item.target_sets > 0)
+    .map((item, order) => ({ ...item, order }));
+  return { name: workout?.name || null, exercises };
+}

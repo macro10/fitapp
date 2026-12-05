@@ -1,38 +1,20 @@
-import { useEffect, useState, useCallback, memo, Fragment } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, memo, Fragment } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
-import { Card, CardHeader, CardContent, CardTitle } from "./ui/card";
+import { Card, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
-import { Separator } from "./ui/separator";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { Switch } from "./ui/switch";
-import { CalendarIcon, DumbbellIcon, LogOutIcon, PlusIcon, Trash2Icon, ChevronDown, X, Settings, Zap, Gauge, Bolt, Activity, BookmarkPlus } from "lucide-react";
+import { LogOutIcon, Trash2Icon, ChevronRight, Settings, Activity } from "lucide-react";
 import { useToast } from "../hooks/use-toast"
 import { motion, AnimatePresence } from "framer-motion";
-import { cn } from "../lib/utils";
 import DraftWorkoutList from "./DraftWorkoutList";
 import { SwipeableRow } from "./ui/swipeable-row";
-import SaveTemplateDialog from "./SaveTemplateDialog";
-import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
+import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
+import { formatVolume } from "../utils/workoutDetail";
 import { ConfirmSheet } from "./ui/sheet";
 
-// First, let's add a helper function to calculate volume 
-const calculateExerciseVolume = (performedExercise) => {
-  return performedExercise.reps_per_set.reduce((total, reps, index) => {
-    const weight = performedExercise.weights_per_set[index] || 0;
-    return total + (reps * weight);
-  }, 0);
-};
-
-
-// Add this helper function for formatting the volume
-const formatVolume = (volume) => {
-  if (volume >= 1000) {
-    return `${(volume / 1000).toFixed(1)}k`;
-  }
-  return `${volume}`;
-};
 
 // Add this helper for a time pill like the example
 // Add this helper for a time pill like the example
@@ -96,19 +78,6 @@ const getRelativeTimeString = (dateStr) => {
   return `${years} ${years === 1 ? 'year' : 'years'} ago`;
 };
 
-// Group identical (reps, weight) pairs into counts
-const groupSets = (reps, weights, sets) => {
-  const map = new Map();
-  for (let i = 0; i < sets; i++) {
-    const r = reps[i];
-    const w = weights[i] ?? 0;
-    const key = `${r}-${w}`;
-    if (!map.has(key)) map.set(key, { reps: r, weight: w, count: 0 });
-    map.get(key).count++;
-  }
-  return Array.from(map.values());
-};
-
 // ISO week key (YYYY-Www) to group workouts
 const getISOWeekKey = (dateStr) => {
   const d = new Date(dateStr);
@@ -163,11 +132,8 @@ function WeekDivider() {
 }
 
 // Replace existing WorkoutItem with this version
-const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, onDelete }) {
+const WorkoutItem = memo(function WorkoutItem({ workout, onOpen, onDelete }) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
-  const isExpanded = expanded === workout.id;
-  const [expandedExercises, setExpandedExercises] = useState({});
 
   const exLoaded = Array.isArray(workout.performed_exercises);
   const exerciseCount = exLoaded ? workout.performed_exercises.length : null;
@@ -195,9 +161,7 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
             <div className="flex items-start">
               <button
                 className="group/btn flex-1 text-left"
-                onClick={() => setExpanded(isExpanded ? null : workout.id)}
-                aria-expanded={isExpanded}
-                aria-controls={`workout-details-${workout.id}`}
+                onClick={() => onOpen(workout.id)}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -216,13 +180,7 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
                     <span className="rounded-full bg-muted/20 backdrop-blur px-2.5 py-1 text-xs text-foreground/80 border border-border/50">
                       {formatTimeOfDay(workout.date)}
                     </span>
-                    <ChevronDown
-                      className={cn(
-                        "h-4 w-4 text-foreground/60 transition-transform",
-                        isExpanded ? "rotate-180" : "rotate-0"
-                      )}
-                      aria-hidden
-                    />
+                    <ChevronRight className="h-4 w-4 text-foreground/60" aria-hidden />
                   </div>
                 </div>
 
@@ -249,82 +207,6 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
             </div>
           </CardHeader>
 
-          {isExpanded && (
-            <CardContent
-              id={`workout-details-${workout.id}`}
-              role="region"
-              aria-labelledby={`workout-title-${workout.id}`}
-            >
-              <Separator className="my-2" />
-              {workout.performed_exercises === undefined ? (
-                <WorkoutDetailsSkeleton />
-              ) : workout.performed_exercises.length === 0 ? (
-                <div className="text-sm text-muted-foreground py-3">
-                  No exercises logged.
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {workout.performed_exercises.map((pe, index) => (
-                    <li key={pe.id}>
-                      <div className="p-4 rounded-xl border bg-card/70 shadow-sm hover:shadow-md transition-all">
-                        <div className="flex items-center gap-2.5 mb-2">
-                          <div className="bg-muted/20 p-1.5 rounded-md">
-                            <DumbbellIcon className="h-4 w-4 text-foreground/70" />
-                          </div>
-                          <div className="font-semibold text-base">{pe.exercise?.name}</div>
-                        </div>
-                        <div className="pl-9">
-                          <button
-                            type="button"
-                            className="flex flex-wrap gap-3 text-sm cursor-pointer num"
-                            onClick={() =>
-                              setExpandedExercises((prev) => ({ ...prev, [pe.id]: !prev[pe.id] }))
-                            }
-                            aria-expanded={!!expandedExercises[pe.id]}
-                            title={expandedExercises[pe.id] ? 'Collapse sets' : 'Expand sets'}
-                          >
-                            {expandedExercises[pe.id]
-                              ? Array.from({ length: pe.sets }, (_, i) => (
-                                  <span key={i} className="inline-flex items-center bg-muted/10 px-2.5 py-1 rounded-md">
-                                    <span className="font-medium">{pe.reps_per_set[i]}</span>
-                                    <span className="text-foreground/80 mx-1">×</span>
-                                    <span className="font-medium">{pe.weights_per_set[i]}</span>
-                                    <span className="text-foreground/90 text-xs ml-0.5">lb</span>
-                                  </span>
-                                ))
-                              : groupSets(pe.reps_per_set, pe.weights_per_set, pe.sets).map((s, i) => (
-                                  <span key={`${s.reps}-${s.weight}-${i}`} className="inline-flex items-center bg-muted/10 px-2.5 py-1 rounded-md">
-                                    <span className="font-medium">{s.reps}</span>
-                                    <span className="text-foreground/80 mx-1">×</span>
-                                    <span className="font-medium">{s.weight}</span>
-                                    <span className="text-foreground/90 text-xs ml-0.5">lb</span>
-                                    {s.count > 1 && (
-                                      <span className="text-foreground/80 text-xs ml-2">×{s.count}</span>
-                                    )}
-                                  </span>
-                                ))}
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {templateExercisesFromWorkout(workout).length > 0 && (
-                <div className="mt-4 flex justify-end">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="rounded-xl"
-                    onClick={() => setTemplateDialogOpen(true)}
-                  >
-                    <BookmarkPlus className="h-4 w-4 mr-2" />
-                    Save as template
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          )}
         </Card>
       </SwipeableRow>
 
@@ -333,12 +215,6 @@ const WorkoutItem = memo(function WorkoutItem({ workout, expanded, setExpanded, 
         onOpenChange={setDeleteDialogOpen}
         onConfirm={() => onDelete(workout.id)}
         workoutName={workout.name}
-      />
-
-      <SaveTemplateDialog
-        open={templateDialogOpen}
-        onOpenChange={setTemplateDialogOpen}
-        workout={workout}
       />
     </motion.div>
   );
@@ -393,43 +269,9 @@ function WorkoutSkeleton() {
   );
 }
 
-function WorkoutDetailsSkeleton() {
-  return (
-    <div className="animate-pulse">
-      <ul className="space-y-2">
-        {[1, 2, 3].map((i) => (
-          <li key={i}>
-            <div className="py-3">
-              <div className="flex items-center gap-2.5 mb-2">
-                <div className="bg-muted/10 p-1.5 rounded-md">
-                  <div className="h-4 w-4 bg-muted rounded" />
-                </div>
-                <div className="h-4 w-32 bg-muted rounded" />
-              </div>
-              <div className="pl-9 flex flex-wrap gap-3">
-                {[1, 2, 3].map((j) => (
-                  <span key={j} className="inline-flex items-center bg-muted/5 px-2.5 py-1 rounded-md">
-                    <span className="h-3 w-6 bg-muted rounded" />
-                    <span className="text-muted-foreground mx-1">×</span>
-                    <span className="h-3 w-6 bg-muted rounded" />
-                    <span className="text-muted-foreground text-xs ml-0.5">lb</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-            {i < 3 && <Separator className="bg-muted/90" />}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export default function WorkoutListPage() {
-  const [expanded, setExpanded] = useState(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const { toast } = useToast();
   const [isDark, setIsDark] = useState(() => {
     try {
@@ -447,7 +289,6 @@ export default function WorkoutListPage() {
     error,
     loadWorkouts,
     deleteWorkout: deleteWorkoutFromContext,
-    loadWorkoutDetail, // NEW
   } = useWorkouts();
 
   useEffect(() => {
@@ -455,39 +296,22 @@ export default function WorkoutListPage() {
     loadWorkouts().catch(() => {});
   }, [user, loadWorkouts]);
 
-  useEffect(() => {
-    // Expect hash like #go=workout&wid=123
-    const hash = window.location.hash || "";
-    if (!hash.includes("go=workout")) return;
-    const m = hash.match(/wid=(\d+)/);
-    const targetId = m ? Number(m[1]) : null;
-    if (!targetId) return;
+  // Coming back from a workout's detail page: restore where the list was scrolled to.
+  const scrollRestoredRef = useRef(false);
+  // Cached workouts stay on screen during a background reload (no skeleton swap),
+  // so the restored position isn't clamped away when the reload starts.
+  const listReady = workouts.length > 0;
+  useLayoutEffect(() => {
+    if (scrollRestoredRef.current || !listReady) return;
+    scrollRestoredRef.current = true;
+    const y = takeHomeScroll();
+    if (y != null) window.scrollTo(0, y);
+  }, [listReady]);
 
-    // wait until workouts are loaded and contain the id
-    const exists = workouts.some(w => w.id === targetId);
-    if (!exists) return;
-
-    setExpanded(targetId);
-    // smooth scroll to the title with an offset so it's not cut off
-    setTimeout(() => {
-      const el = document.getElementById(`workout-title-${targetId}`);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        const targetTop = window.scrollY + rect.top - 80; // 80px offset
-        window.scrollTo({ top: Math.max(targetTop, 0), behavior: "smooth" });
-      }
-    }, 50);
-
-    // clear hash so back button feels normal
-    navigate(location.pathname + location.search, { replace: true });
-  }, [workouts]);
-
-  // Fetch details when a workout is expanded (deduped and cached in context)
-  useEffect(() => {
-    if (expanded) {
-      loadWorkoutDetail(expanded).catch(() => {});
-    }
-  }, [expanded, loadWorkoutDetail]);
+  const openWorkout = useCallback((workoutId) => {
+    rememberHomeScroll();
+    navigate(`/workouts/${workoutId}`);
+  }, [navigate]);
 
   const handleDeleteWorkout = useCallback(async (workoutId) => {
     try {
@@ -520,7 +344,7 @@ export default function WorkoutListPage() {
   };
 
   const renderContent = () => {
-    if (loading) return <LoadingState />;
+    if (loading && workouts.length === 0) return <LoadingState />;
     if (error) return <ErrorState error={error} onRetry={() => loadWorkouts({ force: true })} />;
     if (workouts.length === 0) return <EmptyState onCreateWorkout={() => navigate("/workout/exercise-selector")} />;
 
@@ -537,8 +361,7 @@ export default function WorkoutListPage() {
                 {showDivider && <WeekDivider />}
                 <WorkoutItem
                   workout={workout}
-                  expanded={expanded}
-                  setExpanded={setExpanded}
+                  onOpen={openWorkout}
                   onDelete={handleDeleteWorkout}
                 />
               </Fragment>

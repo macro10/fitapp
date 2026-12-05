@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
 import { ExerciseProvider } from "./contexts/ExerciseContext";
 import ExerciseSelectorPage from "./components/workoutLogger/ExerciseSelectorPage";
+import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import { Toaster } from "./components/ui/toaster";
 
 function RequireAuth({ children }) {
@@ -50,6 +51,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <WorkoutLoggerPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/workouts/:id"
+                element={
+                  <RequireAuth>
+                    <WorkoutDetailPage />
                   </RequireAuth>
                 }
               />
