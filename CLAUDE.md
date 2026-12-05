@@ -191,6 +191,8 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 
 ## Testing
 
+Backend tests run on an in-memory SQLite DB (switch in `backend/settings/base.py` when argv is `manage.py test`; migration 0006 skips its GitHub exercise download via `POPULATE_EXERCISES_FROM_NETWORK = False`), so no Supabase/VPN/network needed and no `--keepdb`.
+
 ```bash
 # Backend
 python manage.py test

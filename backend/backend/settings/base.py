@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import sys
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -64,6 +65,18 @@ DATABASES = {
         'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
     }
 }
+
+# `manage.py test` uses an isolated in-memory SQLite DB: no network/VPN, and no
+# remote test DB that the Supabase pooler's idle connections can keep from being dropped.
+if len(sys.argv) > 1 and sys.argv[1] == 'test':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': ':memory:',
+        }
+    }
+    # Migration 0006 downloads the exercise catalogue from GitHub; skip that in tests.
+    POPULATE_EXERCISES_FROM_NETWORK = False
 
 # Static files
 STATIC_URL = '/static/'
