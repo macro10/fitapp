@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import TemplatePicker from '../TemplatePicker';
 import { getTemplates, deleteTemplate } from '../../../api';
 
@@ -40,7 +40,9 @@ test('delete asks for in-app confirmation, then removes the template from the li
   fireEvent.click(await screen.findByRole('button', { name: 'Delete template Push Day' }));
   expect(onPick).not.toHaveBeenCalled();
   expect(deleteTemplate).not.toHaveBeenCalled();
-  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Delete template “Push Day”?');
+  const sheet = await screen.findByRole('alertdialog');
+  expect(sheet).toHaveTextContent('Delete template “Push Day”?');
+  expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete', 'Keep']);
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Start Push Day' })).not.toBeInTheDocument());
   expect(deleteTemplate).toHaveBeenCalledWith(1);

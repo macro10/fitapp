@@ -1,10 +1,23 @@
-// /Users/mchaletrotter/Repos/fitapp/frontend/src/components/workoutLogger/CustomExerciseModal.jsx
+// Custom exercise bottom sheet: name + muscle group. Muscle group is an inline chip
+// group (not a dropdown) so it can never cover Save/Cancel, and nothing is selected
+// until the user picks one.
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "../ui/select";
+import { Label } from "../ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  sheetButtonClass,
+} from "../ui/sheet";
+import { cn } from "../../lib/utils";
 
 const GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
+const label = (g) => g.charAt(0).toUpperCase() + g.slice(1);
 
 export default function CustomExerciseModal({ open, onClose, onCreate, initialName }) {
   const [name, setName] = useState("");
@@ -20,13 +33,8 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
   const canSave = useMemo(() => name.trim().length >= 2 && !!group, [name, group]);
 
-  if (!open) return null;
-
-  const handleClose = () => {
-    setName("");
-    setGroup(null);
-    onClose?.();
-  };
+  // Fields reset on open (above), not here, so the form doesn't blank during the slide-out.
+  const handleClose = () => onClose?.();
 
   const handleSave = () => {
     if (!canSave) return;
@@ -46,82 +54,73 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
     handleClose();
   };
 
-  const onKeyDown = (e) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      handleClose();
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" onKeyDown={onKeyDown}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={handleClose} />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative w-[92vw] max-w-lg rounded-2xl border border-border bg-raised text-raised-foreground shadow-raised
-                   transition-all duration-200 ease-out translate-y-0 opacity-100"
-      >
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={handleClose}
-          className="absolute right-3 top-3 rounded-md p-2 text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors"
-        >
-          ×
-        </button>
-
+    <Sheet open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
+      <SheetContent>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSave();
           }}
-          className="p-5 md:p-6"
+          className="flex flex-col"
         >
-          <div className="mb-4">
-            <h2 className="text-xl font-semibold tracking-tight">Add Custom Exercise</h2>
-            <p className="text-sm text-muted-foreground mt-1">Create an exercise tailored to your routine.</p>
-          </div>
+          <SheetHeader>
+            <SheetTitle>Add custom exercise</SheetTitle>
+            <SheetDescription>Create an exercise tailored to your routine.</SheetDescription>
+          </SheetHeader>
 
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-sm text-muted-foreground">Exercise name</label>
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="custom-exercise-name">Exercise name</Label>
               <Input
+                id="custom-exercise-name"
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., Romanian Deadlift"
+                className="h-11"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-sm text-muted-foreground">Muscle group</label>
-              <Select value={group ?? ""} onValueChange={(v) => setGroup(v)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select muscle group" />
-                </SelectTrigger>
-                <SelectContent>
-                  {GROUPS.map((g) => (
-                    <SelectItem key={g} value={g}>
-                      {g.charAt(0).toUpperCase() + g.slice(1)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="space-y-2">
+              <span id="custom-exercise-group" className="text-sm font-medium leading-none">
+                Muscle group
+              </span>
+              <div role="radiogroup" aria-labelledby="custom-exercise-group" className="grid grid-cols-3 gap-2">
+                {GROUPS.map((g) => {
+                  const selected = group === g;
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setGroup(g)}
+                      className={cn(
+                        "h-11 rounded-xl border text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:bg-accent"
+                      )}
+                    >
+                      {label(g)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="mt-6 flex gap-2">
-            <Button type="button" variant="ghost" className="flex-1" onClick={handleClose}>
-              Cancel
-            </Button>
-            <Button type="submit" className="flex-1" disabled={!canSave}>
+          <SheetFooter>
+            <Button type="submit" className={sheetButtonClass} disabled={!canSave}>
               Save
             </Button>
-          </div>
+            <Button type="button" variant="outline" className={sheetButtonClass} onClick={handleClose}>
+              Cancel
+            </Button>
+          </SheetFooter>
         </form>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

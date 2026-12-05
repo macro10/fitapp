@@ -4,43 +4,20 @@ import { LayoutList, Trash2Icon } from "lucide-react";
 import { getTemplates, deleteTemplate } from "../../api";
 import { useToast } from "../../hooks/use-toast";
 import { Button } from "../ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
+import { ConfirmSheet } from "../ui/sheet";
 
 function DeleteTemplateDialog({ open, template, onOpenChange, onConfirm }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-md">
-        <AlertDialogHeader className="text-center space-y-2">
-          <div className="mx-auto h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <Trash2Icon className="h-5 w-5" />
-          </div>
-          <AlertDialogTitle>Delete template “{template?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription className="max-w-[32ch] mx-auto">
-            Workouts you already logged from it are kept.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="gap-3">
-          <AlertDialogCancel autoFocus className="flex-1 h-12 rounded-xl">
-            Keep
-          </AlertDialogCancel>
-          <AlertDialogAction
-            className="flex-1 h-12 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            onClick={onConfirm}
-          >
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={Trash2Icon}
+      title={`Delete template “${template?.name ?? ""}”?`}
+      description="Workouts you already logged from it are kept."
+      confirmLabel="Delete"
+      cancelLabel="Keep"
+      onConfirm={onConfirm}
+    />
   );
 }
 

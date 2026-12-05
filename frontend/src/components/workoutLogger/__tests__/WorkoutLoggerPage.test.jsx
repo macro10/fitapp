@@ -106,15 +106,28 @@ test('edits in one draft do not leak into another', () => {
   expect(getDraft('b').name).toBe('My Legs');
 });
 
-test('Cancel deletes only this draft and does not rewrite it afterwards', async () => {
+test('Discard deletes only this draft and does not rewrite it afterwards', async () => {
   seed();
   renderAt('/log/b');
-  fireEvent.click(screen.getByTitle('Cancel Workout'));
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /cancel workout/i }));
+  fireEvent.click(screen.getByTitle('Discard workout'));
+  const sheet = screen.getByRole('alertdialog');
+  // safe action is bottom-most, destructive above it
+  const buttons = within(sheet).getAllByRole('button');
+  expect(buttons.map((b) => b.textContent)).toEqual(['Discard workout', 'Keep logging']);
+  fireEvent.click(within(sheet).getByRole('button', { name: /discard workout/i }));
   await screen.findByText('home');
   expect(getDraft('b')).toBeNull();
   expect(getDraft('a')).not.toBeNull();
   expect(localStorage.getItem('inProgressWorkout')).toBeNull();
+});
+
+test('Keep logging closes the discard sheet and keeps the draft', async () => {
+  seed();
+  renderAt('/log/b');
+  fireEvent.click(screen.getByTitle('Discard workout'));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /keep logging/i }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(getDraft('b')).not.toBeNull();
 });
 
 test('Finish saves the workout and removes only its draft', async () => {

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  sheetButtonClass,
+} from "./ui/sheet";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -14,8 +15,20 @@ import { useToast } from "../hooks/use-toast";
 import { createTemplate } from "../api";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 
-// "Save as template" dialog for a saved workout: editable name (prefilled
-// with the workout's name); stores its exercises in order with target_sets = sets logged.
+export const TEMPLATE_NAME_MAX = 100; // WorkoutTemplate.name max_length
+
+// Names of the exercises the template will hold, in template order.
+function exerciseNames(workout) {
+  const byId = new Map();
+  (workout?.performed_exercises || []).forEach((pe) => {
+    if (pe.exercise && typeof pe.exercise === "object") byId.set(pe.exercise.id, pe.exercise.name);
+  });
+  return byId;
+}
+
+// "Save as template" sheet for a saved workout: editable name (prefilled with the
+// workout's name, max TEMPLATE_NAME_MAX chars, validated inline); lists the exercises it
+// will include, stored in order with target_sets = sets logged.
 export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
   const { toast } = useToast();
   const [name, setName] = useState("");
@@ -31,8 +44,10 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
   }, [open, workout?.name]);
 
   const exercises = templateExercisesFromWorkout(workout);
+  const names = exerciseNames(workout);
   const trimmed = name.trim();
-  const canSave = !saving && trimmed.length > 0 && exercises.length > 0;
+  const tooLong = trimmed.length > TEMPLATE_NAME_MAX;
+  const canSave = !saving && trimmed.length > 0 && !tooLong && exercises.length > 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -59,41 +74,66 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-2xl">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>Save as template</DialogTitle>
-            <DialogDescription>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent>
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+          <SheetHeader>
+            <SheetTitle>Save as template</SheetTitle>
+            <SheetDescription>
               {exercises.length} {exercises.length === 1 ? "exercise" : "exercises"}, in the order you logged them.
-            </DialogDescription>
-          </DialogHeader>
+            </SheetDescription>
+          </SheetHeader>
           <div className="space-y-2">
             <Label htmlFor="template-name">Template name</Label>
             <Input
               id="template-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              maxLength={100}
               autoFocus
+              aria-invalid={tooLong || undefined}
+              aria-describedby="template-name-hint"
+              className={tooLong ? "border-destructive focus-visible:ring-destructive" : undefined}
             />
+            <p
+              id="template-name-hint"
+              className={`text-xs tabular-nums ${tooLong ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {tooLong
+                ? `Name is too long (${trimmed.length}/${TEMPLATE_NAME_MAX}).`
+                : `${trimmed.length}/${TEMPLATE_NAME_MAX}`}
+            </p>
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <DialogFooter className="gap-3">
+          {exercises.length > 0 && (
+            <ol
+              aria-label="Exercises in this template"
+              className="mt-3 min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"
+            >
+              {exercises.map((ex, i) => (
+                <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                  <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
+                  <span className="shrink-0 text-muted-foreground tabular-nums">
+                    {ex.target_sets} {ex.target_sets === 1 ? "set" : "sets"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+          <SheetFooter>
+            <Button type="submit" className={sheetButtonClass} disabled={!canSave}>
+              {saving ? "Saving…" : "Save template"}
+            </Button>
             <Button
               type="button"
               variant="outline"
-              className="flex-1 h-12 rounded-xl"
+              className={sheetButtonClass}
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
-            <Button type="submit" className="flex-1 h-12 rounded-xl" disabled={!canSave}>
-              {saving ? "Saving…" : "Save template"}
-            </Button>
-          </DialogFooter>
+          </SheetFooter>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
