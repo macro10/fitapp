@@ -17,7 +17,7 @@ import { format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
 const getAccentColor = () => {
   if (typeof window === 'undefined') return '#22c55e'; // fallback
   const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue('--accent')
+    .getPropertyValue('--primary')
     .trim();
   return raw ? `hsl(${raw})` : '#22c55e';
 };

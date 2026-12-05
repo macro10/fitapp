@@ -57,7 +57,7 @@ function DraftWorkoutCard({ draft, onResume, onDelete }) {
   return (
     <div data-testid="draft-card">
       <SwipeableRow onDelete={() => setConfirmOpen(true)} className="mb-4 rounded-2xl">
-        <Card className="group relative rounded-2xl border border-primary/40 bg-card/60 hover:bg-card transition-all hover:shadow-xl ring-1 ring-primary/30">
+        <Card className="group relative rounded-2xl border border-primary/40 bg-card shadow-card transition-all hover:shadow-xl ring-1 ring-primary/30">
           <CardHeader className="py-4">
             <div className="flex items-start">
               <button

@@ -28,7 +28,7 @@ export function RestTimer({ startTime, onStart }) {
   return (
     <div className="flex items-center gap-2 text-muted-foreground">
       <Timer className="h-4 w-4" />
-      <span className="font-mono">{formattedTime}</span>
+      <span className="num">{formattedTime}</span>
     </div>
   );
 }

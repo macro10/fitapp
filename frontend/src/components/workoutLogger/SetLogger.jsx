@@ -132,7 +132,7 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
                 transition-[background-color,box-shadow] duration-300 ease-[cubic-bezier(.2,.7,.2,1)]"
               >
                 <SwitchPrimitives.Thumb
-                  className="absolute top-0 left-0 h-full w-1/2 rounded-none flex items-center justify-center gap-1 font-medium text-sm
+                  className="absolute top-0 left-0 h-full w-1/2 rounded-none flex items-center justify-center gap-1 font-medium text-sm num
                   transition-[transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(.2,.7,.2,1)]
                   data-[state=checked]:translate-x-full data-[state=unchecked]:translate-x-0
                   data-[state=checked]:bg-primary data-[state=unchecked]:bg-muted
@@ -148,7 +148,7 @@ export const SetLogger = ({ setNumber, onComplete, onBack, defaultReps = "10", d
         </div>
       </div>
       {lastSessionLine && (
-        <p className="text-sm text-muted-foreground text-center" data-testid="last-session-line">
+        <p className="text-sm text-muted-foreground text-center num" data-testid="last-session-line">
           {lastSessionLine}
         </p>
       )}
