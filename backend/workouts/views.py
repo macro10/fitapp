@@ -1,18 +1,20 @@
 from django.shortcuts import render
-from rest_framework import viewsets, generics
+from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
     PerformedExerciseSerializer, 
     UserRegistrationSerializer,
-    WorkoutSummarySerializer
+    WorkoutSummarySerializer,
+    WorkoutTemplateSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService
+from .services.workout_template_service import WorkoutTemplateService
 from .permissions.permissions import IsOwnerOfWorkout
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -119,6 +121,34 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         PerformedExerciseService.create_performed_exercise(serializer.validated_data)
+
+class WorkoutTemplateViewSet(mixins.CreateModelMixin,
+                             mixins.ListModelMixin,
+                             mixins.RetrieveModelMixin,
+                             mixins.DestroyModelMixin,
+                             viewsets.GenericViewSet):
+    """
+    list:
+    Return the authenticated user's workout templates (newest first), with ordered exercises.
+
+    create:
+    Create a template from a name and an ordered list of {exercise_id, target_sets}.
+
+    retrieve:
+    Return one of the user's templates.
+
+    destroy:
+    Delete one of the user's templates.
+    """
+    serializer_class = WorkoutTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = WorkoutTemplate.objects.all()
+
+    def get_queryset(self):
+        return WorkoutTemplateService.get_user_templates(self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
 
 class UserRegistrationView(generics.CreateAPIView):
     """

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Exercise, Workout, PerformedExercise
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise
 
 @admin.register(Exercise)
 class ExerciseAdmin(admin.ModelAdmin):
@@ -17,3 +17,15 @@ class WorkoutAdmin(admin.ModelAdmin):
 class PerformedExerciseAdmin(admin.ModelAdmin):
     list_display = ('workout', 'exercise', 'sets')
     list_filter = ('workout', 'exercise')
+
+
+class TemplateExerciseInline(admin.TabularInline):
+    model = TemplateExercise
+    extra = 0
+
+@admin.register(WorkoutTemplate)
+class WorkoutTemplateAdmin(admin.ModelAdmin):
+    list_display = ('name', 'user', 'created_at')
+    list_filter = ('user',)
+    search_fields = ('name',)
+    inlines = [TemplateExerciseInline]

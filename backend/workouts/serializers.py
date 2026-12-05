@@ -1,5 +1,7 @@
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise
+from .services.exercise_service import ExerciseService
+from .services.workout_template_service import WorkoutTemplateService
 from django.contrib.auth.models import User
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -64,3 +66,58 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         user.set_password(validated_data['password'])
         user.save()
         return user
+
+
+class TemplateExerciseSerializer(serializers.ModelSerializer):
+    """
+    One exercise slot in a workout template. Read: nested exercise + order.
+    Write: exercise_id + target_sets (order comes from list position).
+    """
+    exercise = ExerciseSerializer(read_only=True)
+    exercise_id = serializers.PrimaryKeyRelatedField(
+        queryset=Exercise.objects.all(), source='exercise', write_only=True
+    )
+    target_sets = serializers.IntegerField(min_value=1)
+
+    class Meta:
+        model = TemplateExercise
+        fields = ('id', 'exercise', 'exercise_id', 'order', 'target_sets')
+        read_only_fields = ('id', 'order')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request is not None and request.user.is_authenticated:
+            # Only global exercises + the user's own custom ones are allowed
+            fields['exercise_id'].queryset = ExerciseService.get_user_exercises(request.user)
+        return fields
+
+
+class WorkoutTemplateSerializer(serializers.ModelSerializer):
+    """
+    Workout template with its ordered exercises.
+    """
+    exercises = TemplateExerciseSerializer(many=True)
+
+    class Meta:
+        model = WorkoutTemplate
+        fields = ('id', 'name', 'created_at', 'exercises')
+        read_only_fields = ('id', 'created_at')
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Name is required.')
+        return value
+
+    def validate_exercises(self, value):
+        if not value:
+            raise serializers.ValidationError('A template needs at least one exercise.')
+        return value
+
+    def create(self, validated_data):
+        return WorkoutTemplateService.create_template(
+            user=validated_data['user'],
+            name=validated_data['name'],
+            items=validated_data['exercises'],
+        )

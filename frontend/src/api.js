@@ -106,3 +106,23 @@ export const getTopWorkouts = async (limit = 5, config = {}) => {
   const response = await api.get(`analytics/top-workouts/?limit=${limit}`, config);
   return response.data;
 };
+export const getTemplates = async () => {
+  const response = await api.get(`${API_BASE}/api/templates/`);
+  return response.data;
+};
+
+export const getTemplate = async (templateId) => {
+  const response = await api.get(`${API_BASE}/api/templates/${templateId}/`);
+  return response.data;
+};
+
+// exercises: ordered [{ exercise_id, target_sets }]
+export const createTemplate = async ({ name, exercises }) => {
+  const response = await api.post(`${API_BASE}/api/templates/`, { name, exercises });
+  return response.data;
+};
+
+export const deleteTemplate = async (templateId) => {
+  const response = await api.delete(`${API_BASE}/api/templates/${templateId}/`);
+  return response.data;
+};

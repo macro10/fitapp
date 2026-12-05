@@ -101,3 +101,27 @@ class PerformedExercise(models.Model):
 
   def __str__(self):
     return f"{self.exercise.name} in {self.workout} ({self.sets} sets)"
+
+class WorkoutTemplate(models.Model):
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='workout_templates')
+  name = models.CharField(max_length=100)
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['-created_at', '-id']
+
+  def __str__(self):
+    return f"{self.name} ({self.user.username})"
+
+
+class TemplateExercise(models.Model):
+  template = models.ForeignKey(WorkoutTemplate, on_delete=models.CASCADE, related_name='exercises')
+  exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
+  order = models.PositiveIntegerField()
+  target_sets = models.PositiveIntegerField()
+
+  class Meta:
+    ordering = ['order', 'id']
+
+  def __str__(self):
+    return f"{self.exercise.name} x{self.target_sets} in {self.template.name}"
