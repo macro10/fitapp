@@ -5,7 +5,7 @@
 //   id, createdAt, updatedAt,          // ISO strings
 //   name, isCustomName,                // workout name (auto-named unless custom)
 //   exercises: [...],                  // completed exercises
-//   current: { exercise, sets, step }, // exercise being logged
+//   current: { exercise, sets, step, targetSets }, // exercise being logged (targetSets from a template)
 //   restTimerStart,                    // ms timestamp or null
 //   queue: [{ id, exercise, target_sets }], // exercises queued from a template, not yet logged
 //   templateName,                      // set when started from a template (Home card label only)
