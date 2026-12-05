@@ -47,3 +47,6 @@ yarn-error.log*
 .vscode/
 *.swp
 *.swo
+
+# Local ticket/spec scratch (wt queues)
+.scratch/
