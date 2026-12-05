@@ -139,6 +139,7 @@ GET /api/analytics/top-workouts/?limit=5
 - Feature components organized by domain (`analytics/`, `workoutLogger/`)
 - Custom hooks in `hooks/` for reusable logic
 - Context providers for global state (Auth, Workout, Exercise)
+- Shared formatting helpers live in `frontend/src/utils/` (e.g. `formatShortDate` in `formatDate.js`: ISO date → `"Nov 28"` for the current year, `"Nov 28, 2025"` otherwise, `''` for missing/invalid input)
 
 ### Backend
 - ViewSets in `views.py`, business logic in `services/`
