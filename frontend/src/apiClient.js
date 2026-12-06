@@ -15,6 +15,10 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// 401s from these mean bad credentials, not an expired token: let them reach the caller.
+const AUTH_ENDPOINTS = ["login/", "login/refresh/", "register/"];
+const isAuthRequest = (config) => AUTH_ENDPOINTS.includes((config?.url || "").replace(/^\//, ""));
+
 let isRefreshing = false;
 let failedQueue = [];
 
@@ -33,7 +37,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response && error.response.status === 401 && !originalRequest._retry) {
+    if (error.response && error.response.status === 401 && !originalRequest._retry && !isAuthRequest(originalRequest)) {
       if (isRefreshing) {
         return new Promise(function (resolve, reject) {
           failedQueue.push({ resolve, reject });

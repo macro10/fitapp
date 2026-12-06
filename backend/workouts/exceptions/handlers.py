@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from django.core.exceptions import ValidationError
 from django.db.utils import IntegrityError
 from rest_framework import status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 
 def custom_exception_handler(exc, context):
     # Call REST framework's default exception handler first
@@ -17,6 +18,10 @@ def custom_exception_handler(exc, context):
                 'status': response.status_code
             }
         }
+        # Field-level validation errors: expose {field: [messages]} so clients
+        # can show them per field (e.g. register "username taken").
+        if isinstance(exc, DRFValidationError) and isinstance(response.data, dict):
+            error_data['error']['fields'] = response.data
         return Response(error_data, status=response.status_code)
 
     # Handle Django's ValidationError
