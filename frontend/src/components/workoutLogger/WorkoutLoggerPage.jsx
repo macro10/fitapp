@@ -15,7 +15,7 @@ import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory from '../../hooks/useExerciseSessionHistory';
 import { prefillSet } from '../../utils/setEntry';
 
-import { DEFAULT_WORKOUT_NAME } from '../../utils/workoutDrafts';
+import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume, formatVolume } from '../../utils/workoutDetail';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
 
@@ -26,6 +26,7 @@ import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ActionMenu } from "../ui/action-menu";
 import { undoToast } from "../ui/undo-toast";
+import { toast } from "../../hooks/use-toast";
 
 import { Plus, Trash2Icon } from "lucide-react";
 
@@ -322,6 +323,15 @@ function WorkoutScreen({
   const undoRef = useRef(null);
   useEffect(() => () => undoRef.current?.dismiss(), []);
 
+  // ←: home, leaving the draft resumable (empty drafts are just dropped).
+  const leaveWorkout = () => {
+    const saved = getDraft(draftId); // empty drafts are deleted as soon as they're persisted
+    if (saved && !isDraftEmpty(saved)) {
+      toast({ title: "Saved as draft", description: "Resume it from Home or Progress." });
+    }
+    navigate("/");
+  };
+
   const nameOf = (id) => exerciseMap?.[id]?.name ?? (namesResolved ? "Unknown Exercise" : null);
 
   const removeCompleted = (index) => {
@@ -403,7 +413,7 @@ function WorkoutScreen({
         titleLabel="Workout name"
         titlePlaceholder={DEFAULT_WORKOUT_NAME}
         subtitle={subtitle}
-        onBack={() => navigate("/")}
+        onBack={leaveWorkout}
         backLabel="Back to Home"
         right={
           <ActionMenu

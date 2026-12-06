@@ -71,9 +71,13 @@ const readAll = () => {
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
 };
 
+// Fired on window after every same-tab write (the `storage` event only reaches other tabs).
+export const DRAFTS_CHANGED_EVENT = 'workoutdrafts:change';
+
 const writeAll = (drafts) => {
   if (Object.keys(drafts).length === 0) localStorage.removeItem(DRAFTS_STORAGE_KEY);
   else localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(DRAFTS_CHANGED_EVENT));
 };
 
 /**
@@ -195,4 +199,15 @@ export function pruneEmptyDrafts() {
     writeAll(Object.fromEntries(keep.map((d) => [d.id, d])));
   }
   return keep;
+}
+
+/** The draft to offer for resuming: the most recently updated non-empty one, or null. */
+export function latestResumableDraft() {
+  return sortByLastUpdated(listDrafts().filter((d) => !isDraftEmpty(d)))[0] || null;
+}
+
+/** Drafts ordered most recently updated first (the resume order). */
+export function sortByLastUpdated(drafts) {
+  const key = (d) => d.updatedAt || d.createdAt || '';
+  return [...drafts].sort((a, b) => key(b).localeCompare(key(a)));
 }

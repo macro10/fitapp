@@ -6,7 +6,7 @@ import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet } from "./ui/sheet";
 import { cn } from "../lib/utils";
-import { pruneEmptyDrafts, deleteDraft, draftExerciseCount, draftDisplayName } from "../utils/workoutDrafts";
+import { pruneEmptyDrafts, sortByLastUpdated, deleteDraft, draftExerciseCount, draftDisplayName } from "../utils/workoutDrafts";
 import { formatElapsed } from "../utils/workoutWeeks";
 
 function DeleteDraftDialog({ open, onOpenChange, onConfirm, name }) {
@@ -87,13 +87,13 @@ function DraftRow({ draft, now, primary, onResume, onDelete }) {
 }
 
 /**
- * In-progress workouts (drafts): the newest as a "Resume" banner, the rest collapsed
+ * In-progress workouts (drafts): the most recently updated (same as the resume bar) as a "Resume" banner, the rest collapsed
  * under an "N more drafts" row. Empty drafts are dropped.
  */
 export default function DraftWorkoutList() {
   const navigate = useNavigate();
   const now = useMinuteClock();
-  const [drafts, setDrafts] = useState(() => pruneEmptyDrafts());
+  const [drafts, setDrafts] = useState(() => sortByLastUpdated(pruneEmptyDrafts()));
   const [expanded, setExpanded] = useState(false);
 
   if (drafts.length === 0) return null;

@@ -15,6 +15,7 @@ import {
   draftFromTemplate,
   withTemplateTitle,
   draftDisplayName,
+  latestResumableDraft,
 } from '../workoutDrafts';
 
 const ex = (id, exercise = 1) => ({
@@ -202,4 +203,19 @@ test('template drafts count queued exercises and are labelled by template until 
   expect(draftDisplayName(d)).toBe('Push');
   expect(draftDisplayName({ ...d, name: 'Chest Workout' })).toBe('Chest Workout');
   expect(draftDisplayName(newDraft())).toBe('Untitled Workout');
+});
+
+describe('latestResumableDraft', () => {
+  test('null when there are no drafts or only empty ones', () => {
+    expect(latestResumableDraft()).toBeNull();
+    saveDraft(newDraft('empty'));
+    expect(latestResumableDraft()).toBeNull();
+  });
+
+  test('picks the most recently updated non-empty draft, not the newest started', () => {
+    saveDraft({ ...newDraft('old', new Date('2026-01-01T10:00:00Z')), exercises: [ex('a')] }, new Date('2026-01-01T12:00:00Z'));
+    saveDraft({ ...newDraft('new', new Date('2026-01-01T11:00:00Z')), exercises: [ex('b')] }, new Date('2026-01-01T11:30:00Z'));
+    saveDraft(newDraft('blank', new Date('2026-01-01T13:00:00Z')), new Date('2026-01-01T13:00:00Z'));
+    expect(latestResumableDraft().id).toBe('old');
+  });
 });
