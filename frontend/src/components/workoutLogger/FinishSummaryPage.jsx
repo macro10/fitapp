@@ -12,6 +12,7 @@ import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import SaveTemplateDialog from "../SaveTemplateDialog";
+import PerformedExerciseList from "../PerformedExerciseList";
 import { forgetHomeScroll } from "../../utils/homeScroll";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { formatVolume, performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
@@ -181,6 +182,13 @@ export default function FinishSummaryPage() {
                 </p>
               )}
             </section>
+
+            {stats.exerciseCount > 0 && (
+              <section className="mt-6" aria-labelledby="logged-exercises">
+                <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground" id="logged-exercises">Logged exercises</h2>
+                <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} />
+              </section>
+            )}
           </>
         )}
       </main>
