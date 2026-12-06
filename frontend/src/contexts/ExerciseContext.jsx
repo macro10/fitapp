@@ -37,6 +37,15 @@ export function ExerciseProvider({ children }) {
     } catch {}
   }, []);
 
+  // Local edits (custom create/edit) also update the cache so the next visit doesn't show stale data
+  const setExercisesCached = useCallback((updater) => {
+    setExercises((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      writeCache(next);
+      return next;
+    });
+  }, [writeCache]);
+
   const isFresh = useCallback((ts) => Date.now() - ts < TTL_MS, []);
 
   const fetchExercises = useCallback(async () => {
@@ -113,8 +122,8 @@ export function ExerciseProvider({ children }) {
     lastFetched: lastFetchedRef.current,
     loadExercises,
     refresh: () => loadExercises({ force: true }),
-    setExercises,
-  }), [exercises, exerciseMap, loading, error, loadExercises]);
+    setExercises: setExercisesCached,
+  }), [exercises, exerciseMap, loading, error, loadExercises, setExercisesCached]);
 
   return (
     <ExerciseContext.Provider value={value}>

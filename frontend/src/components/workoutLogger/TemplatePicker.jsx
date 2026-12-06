@@ -1,10 +1,12 @@
-// "Start from template" list on the workout start screen. Hidden when the user has no templates.
+// Templates tab of the exercise selector: tap a row to start a workout from it;
+// delete via swipe or ⋯ (bottom-sheet confirm).
 import { useEffect, useState } from "react";
 import { LayoutList, Trash2Icon } from "lucide-react";
 import { getTemplates, deleteTemplate } from "../../api";
 import { useToast } from "../../hooks/use-toast";
-import { Button } from "../ui/button";
 import { ConfirmSheet } from "../ui/sheet";
+import { SwipeableRow } from "../ui/swipeable-row";
+import { ActionMenu } from "../ui/action-menu";
 
 function DeleteTemplateDialog({ open, template, onOpenChange, onConfirm }) {
   return (
@@ -21,8 +23,47 @@ function DeleteTemplateDialog({ open, template, onOpenChange, onConfirm }) {
   );
 }
 
+const exerciseNames = (t) =>
+  (t.exercises || []).map((te) => te?.exercise?.name).filter(Boolean).join(", ");
+
+function TemplateRow({ template, onPick, onDelete }) {
+  const count = (template.exercises || []).length;
+  const preview = exerciseNames(template);
+  return (
+    <li data-testid="template-row">
+      <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`} className="rounded-xl">
+        <div className="flex items-center rounded-xl border bg-card pr-1">
+          <button
+            type="button"
+            onClick={() => onPick(template)}
+            className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left"
+            aria-label={`Start ${template.name}`}
+          >
+            <LayoutList className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className="truncate font-medium">{template.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground num">
+                  {count} {count === 1 ? "exercise" : "exercises"}
+                </span>
+              </span>
+              {preview && (
+                <span className="block truncate text-sm text-muted-foreground">{preview}</span>
+              )}
+            </span>
+          </button>
+          <ActionMenu
+            label={`More actions for ${template.name}`}
+            items={[{ label: "Delete template", icon: Trash2Icon, destructive: true, onSelect: onDelete }]}
+          />
+        </div>
+      </SwipeableRow>
+    </li>
+  );
+}
+
 export default function TemplatePicker({ onPick }) {
-  const [templates, setTemplates] = useState([]);
+  const [templates, setTemplates] = useState(null); // null = loading
   const [pendingDelete, setPendingDelete] = useState(null); // kept through the close animation
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { toast } = useToast();
@@ -31,7 +72,7 @@ export default function TemplatePicker({ onPick }) {
     let alive = true;
     getTemplates()
       .then((data) => { if (alive) setTemplates(Array.isArray(data) ? data : data?.results || []); })
-      .catch(() => {}); // no templates section if they can't be loaded
+      .catch(() => { if (alive) setTemplates([]); });
     return () => { alive = false; };
   }, []);
 
@@ -39,7 +80,7 @@ export default function TemplatePicker({ onPick }) {
     const template = pendingDelete;
     setConfirmOpen(false);
     if (!template) return;
-    const removeRow = () => setTemplates((prev) => prev.filter((t) => t.id !== template.id));
+    const removeRow = () => setTemplates((prev) => (prev || []).filter((t) => t.id !== template.id));
     try {
       await deleteTemplate(template.id);
       removeRow();
@@ -56,46 +97,31 @@ export default function TemplatePicker({ onPick }) {
     }
   };
 
-  if (templates.length === 0) return null;
+  if (templates === null) {
+    return <p className="p-4 text-center text-sm text-muted-foreground">Loading templates…</p>;
+  }
 
   return (
-    <section aria-label="Start from template" className="pt-3 pb-2">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-2 px-1">
-        Start from template
-      </h2>
-      <div className="space-y-2">
-        {templates.map((t) => {
-          const count = (t.exercises || []).length;
-          return (
-            <div key={t.id} className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onPick(t)}
-                className="flex-1 flex items-center justify-between rounded-xl border border-primary/40 bg-primary/5 p-3 text-left transition-colors hover:bg-primary/10"
-                aria-label={`Start ${t.name}`}
-              >
-                <span className="flex items-center gap-2 font-medium">
-                  <LayoutList className="h-4 w-4 text-primary" />
-                  {t.name}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  {count} {count === 1 ? "exercise" : "exercises"}
-                </span>
-              </button>
-              <Button
-                type="button"
-                variant="ghostDestructive"
-                size="icon"
-                className="h-9 w-9 shrink-0"
-                onClick={() => { setPendingDelete(t); setConfirmOpen(true); }}
-                aria-label={`Delete template ${t.name}`}
-              >
-                <Trash2Icon className="h-5 w-5" />
-              </Button>
-            </div>
-          );
-        })}
-      </div>
+    <section aria-label="Templates" className="pt-1">
+      {templates.length === 0 ? (
+        <div className="px-4 py-10 text-center">
+          <p className="font-medium">No templates yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Finish a workout and save it as a template to start from it here.
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {templates.map((t) => (
+            <TemplateRow
+              key={t.id}
+              template={t}
+              onPick={onPick}
+              onDelete={() => { setPendingDelete(t); setConfirmOpen(true); }}
+            />
+          ))}
+        </ul>
+      )}
       <DeleteTemplateDialog
         open={confirmOpen}
         template={pendingDelete}

@@ -49,7 +49,11 @@ class ExerciseViewSet(viewsets.ModelViewSet):
     queryset = Exercise.objects.all()
 
     def get_queryset(self):
-        return ExerciseService.get_user_exercises(self.request.user)
+        qs = ExerciseService.get_user_exercises(self.request.user)
+        if self.action in ('update', 'partial_update', 'destroy'):
+            # Global exercises are shared: only your own custom ones are writable (others 404)
+            qs = qs.filter(owner=self.request.user)
+        return qs
 
     def perform_create(self, serializer):
         # Force custom, owned by creator
