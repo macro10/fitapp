@@ -26,4 +26,22 @@ describe('templateExercisesFromWorkout', () => {
     expect(templateExercisesFromWorkout(undefined)).toEqual([]);
     expect(templateExercisesFromWorkout({})).toEqual([]);
   });
+
+  it('keeps superset groups; a group left with one member becomes plain', () => {
+    const workout = {
+      performed_exercises: [
+        { id: 1, exercise: 7, sets: 3, superset_group: 2 },
+        { id: 2, exercise: 1, sets: 3, superset_group: 2 },
+        { id: 3, exercise: 4, sets: 2, superset_group: 5 },
+        { id: 4, exercise: 5, sets: 0, superset_group: 5 },
+        { id: 5, exercise: 6, sets: 1, superset_group: null },
+      ],
+    };
+    expect(templateExercisesFromWorkout(workout)).toEqual([
+      { exercise_id: 7, target_sets: 3, superset_group: 2 },
+      { exercise_id: 1, target_sets: 3, superset_group: 2 },
+      { exercise_id: 4, target_sets: 2 },
+      { exercise_id: 6, target_sets: 1 },
+    ]);
+  });
 });

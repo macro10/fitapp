@@ -1,3 +1,5 @@
+import { withValidSupersetGroups } from './workoutTemplate';
+
 // Helpers for the saved-workout detail page (/workouts/:id).
 
 /** Performed exercises in the order they were logged (performed-exercise id order). */
@@ -63,15 +65,19 @@ export function formatVolume(volume) {
 }
 
 /**
- * A template-shaped object ({ name, exercises: [{ exercise, order, target_sets }] })
+ * A template-shaped object ({ name, exercises: [{ exercise, order, target_sets, superset_group? }] })
  * built from a saved workout, so "Repeat workout" can go through draftFromTemplate.
  * Exercises without a resolvable exercise object or with no sets are skipped.
  */
 export function repeatTemplateFromWorkout(workout, exerciseMap = {}) {
-  const exercises = orderedPerformedExercises(workout)
-    .map((pe) => ({ exercise: performedExerciseInfo(pe, exerciseMap), target_sets: pe.sets }))
-    .filter((item) => item.exercise && item.target_sets > 0)
-    .map((item, order) => ({ ...item, order }));
+  const kept = orderedPerformedExercises(workout)
+    .map((pe) => ({
+      exercise: performedExerciseInfo(pe, exerciseMap),
+      target_sets: pe.sets,
+      ...(pe.superset_group != null ? { superset_group: pe.superset_group } : {}),
+    }))
+    .filter((item) => item.exercise && item.target_sets > 0);
+  const exercises = withValidSupersetGroups(kept).map((item, order) => ({ ...item, order }));
   return { name: workout?.name || null, exercises };
 }
 

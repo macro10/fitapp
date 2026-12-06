@@ -100,20 +100,24 @@ export const useExerciseLogger = (initial, onChange) => {
     setStep(STEPS.LOG_SETS);
   }, []);
 
-  // Reopen a completed superset: `list` is its members in order ([{ exercise, sets }]).
-  // The round continues after `opts.lastLogged` (an exercise id), else after the last member
-  // with the most sets. `opts.returnIndex`/`opts.returnEntry` as for handleExerciseSelect.
+  // Open a superset: `list` is its members in order ([{ exercise, sets, targetSets? }]).
+  // A reopened one continues after `opts.lastLogged` (an exercise id), else after the last member
+  // with the most sets; one with no sets yet (from a template) starts at its first member
+  // (`opts.lastLogged` is then ignored).
+  // `opts.returnIndex`/`opts.returnEntry` as for handleExerciseSelect.
   const openSuperset = useCallback((list, opts = {}) => {
-    const next = list.map(m => member(m.exercise, m.sets));
+    const next = list.map(m => member(m.exercise, m.sets, m.targetSets));
     let lastIdx = next.findIndex(m => m.exercise?.id === opts.lastLogged);
-    if (lastIdx === -1) {
+    if (next.every(m => m.sets.length === 0)) {
+      lastIdx = next.length - 1; // first member is current; no set logged yet
+    } else if (lastIdx === -1) {
       const most = Math.max(...next.map(m => m.sets.length));
       next.forEach((m, i) => { if (m.sets.length === most) lastIdx = i; });
     }
     setMembers(next);
     setActive(next.length ? (lastIdx + 1) % next.length : 0);
     setFinished(new Set());
-    setLastLogged(next[lastIdx]?.exercise?.id ?? null);
+    setLastLogged(next.some(m => m.sets.length) ? next[lastIdx]?.exercise?.id ?? null : null);
     setReturnIndex(opts.returnIndex ?? null);
     setReturnEntry(opts.returnEntry ?? null);
     setStep(STEPS.LOG_SETS);

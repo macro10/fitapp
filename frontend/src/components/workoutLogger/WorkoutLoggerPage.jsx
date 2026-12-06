@@ -198,6 +198,14 @@ function WorkoutLogger({ draftId }) {
     setRestTimerStart(null); // timer starts at this exercise's first set
     handleExerciseSelect(exercise, target);
   };
+  // Start a queued template superset: its members in template order, with their target sets
+  // (an in-progress exercise is completed first, as for a single one).
+  const startQueuedSuperset = (items) => {
+    if (inProgress) addExerciseToWorkout(toExerciseData(), returnIndex);
+    resetExerciseState();
+    setRestTimerStart(null);
+    openSuperset(items.map((q) => ({ exercise: q.exercise, sets: [], targetSets: q.target_sets ?? null })));
+  };
   const startExerciseRef = useRef(startExercise);
   startExerciseRef.current = startExercise;
 
@@ -395,6 +403,7 @@ function WorkoutLogger({ draftId }) {
       onOpenCompleted={openCompleted}
       onResume={() => setStep(STEPS.LOG_SETS)}
       onStartQueued={startExercise}
+      onStartQueuedSuperset={startQueuedSuperset}
       removeExerciseAtIndex={removeExerciseAtIndex}
       removeExercisesByIds={removeExercisesByIds}
       insertExerciseAt={insertExerciseAt}
@@ -432,6 +441,7 @@ function WorkoutScreen({
   onOpenCompleted,
   onResume,
   onStartQueued,
+  onStartQueuedSuperset,
   removeExerciseAtIndex,
   removeExercisesByIds,
   insertExerciseAt,
@@ -495,6 +505,16 @@ function WorkoutScreen({
     });
   };
 
+  // Skip a queued template superset (all its visible members), with Undo.
+  const skipQueuedSuperset = (group) => {
+    [...group].sort((a, b) => b.index - a.index).forEach(({ index }) => removeQueuedAtIndex(index));
+    undoRef.current = undoToast({
+      title: "Superset skipped",
+      onUndo: () => [...group].sort((a, b) => a.index - b.index)
+        .forEach(({ item, index }) => insertQueuedAt(item, index)),
+    });
+  };
+
   // One row per done exercise; a superset is one card (at its first member) listing its members.
   const doneRows = [];
   workoutExercises.forEach((entry, index) => {
@@ -537,14 +557,37 @@ function WorkoutScreen({
     })),
     onOpen: onResume,
   };
-  const queuedRows = visibleQueue.map(({ item, index }) => ({
-    key: item.id ?? `queued-${index}`,
-    state: "queued",
-    name: item.exercise?.name || "Unknown Exercise",
-    detail: `0/${item.target_sets} sets`,
-    onOpen: () => onStartQueued(item.exercise),
-    onRemove: () => skipQueued(index),
-  }));
+  // Queued template exercises; a template superset (2+ queued members) is one card at its first member.
+  const queuedRows = [];
+  visibleQueue.forEach(({ item, index }) => {
+    const groupId = item.superset_group;
+    const group = groupId != null ? visibleQueue.filter((q) => q.item.superset_group === groupId) : [];
+    if (group.length > 1) {
+      if (group[0].index !== index) return; // a later member: already on its card
+      queuedRows.push({
+        key: item.id ?? `queued-${index}`,
+        state: "queued",
+        name: group.map((q) => q.item.exercise?.name || "Unknown Exercise").join(" · "),
+        detail: `0/${group.reduce((n, q) => n + (q.item.target_sets || 0), 0)} sets`,
+        members: group.map((q, i) => ({
+          key: q.item.id ?? `qm-${i}`,
+          name: q.item.exercise?.name || "Unknown Exercise",
+          detail: `0/${q.item.target_sets} sets`,
+        })),
+        onOpen: () => onStartQueuedSuperset(group.map((q) => q.item)),
+        onRemove: () => skipQueuedSuperset(group),
+      });
+      return;
+    }
+    queuedRows.push({
+      key: item.id ?? `queued-${index}`,
+      state: "queued",
+      name: item.exercise?.name || "Unknown Exercise",
+      detail: `0/${item.target_sets} sets`,
+      onOpen: () => onStartQueued(item.exercise),
+      onRemove: () => skipQueued(index),
+    });
+  });
   // A reopened completed exercise keeps its place in the list while in progress.
   const rows = [...doneRows];
   if (inProgressRow) {

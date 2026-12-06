@@ -12,7 +12,8 @@
 //            + { members: [{ exercise, sets, targetSets }], active, lastLogged } while it is a superset
 //            (exercise/sets/targetSets then mirror the current member)
 //   restTimerStart,                    // ms timestamp or null
-//   queue: [{ id, exercise, target_sets }], // exercises queued from a template, not yet logged
+//   queue: [{ id, exercise, target_sets, superset_group? }], // exercises queued from a template, not
+//                                      //  yet logged (items sharing superset_group = one superset)
 //   templateName,                      // set when started from a template; also the default title
 // }
 
@@ -50,7 +51,8 @@ export function newDraft(id = makeId(), now = new Date()) {
 
 /**
  * New draft whose queue is pre-loaded from a workout template (API shape:
- * { exercises: [{ exercise: {id, name, ...}, order, target_sets }] }), in template order.
+ * { exercises: [{ exercise: {id, name, ...}, order, target_sets, superset_group }] }), in template order.
+ * Superset members keep their group.
  * Titled with the template name, counted as a custom name so auto-naming never replaces it.
  */
 export function draftFromTemplate(template, id = makeId(), now = new Date()) {
@@ -62,7 +64,12 @@ export function draftFromTemplate(template, id = makeId(), now = new Date()) {
     ...newDraft(id, now),
     ...(templateName ? { name: templateName, isCustomName: true } : {}),
     templateName,
-    queue: items.map((t) => ({ id: makeId(), exercise: t.exercise, target_sets: t.target_sets })),
+    queue: items.map((t) => ({
+      id: makeId(),
+      exercise: t.exercise,
+      target_sets: t.target_sets,
+      ...(t.superset_group != null ? { superset_group: t.superset_group } : {}),
+    })),
   };
 }
 
