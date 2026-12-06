@@ -68,7 +68,7 @@ export default function CurrentWeekCard() {
     if (!prev) return "bg-muted/20 text-foreground/70 ring-border/60";
     const pct = ((stats.avg - prev) / prev) * 100;
     if (pct > 0) return "bg-primary/15 text-primary ring-1 ring-primary/25";
-    if (pct <= -20) return "bg-red-500/15 text-red-600 dark:text-red-300 ring-1 ring-red-400/25"; // worse by 20%+
+    if (pct <= -20) return "bg-red-500/15 text-red-700 dark:text-red-300 ring-1 ring-red-400/25"; // worse by 20%+
     return "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 ring-yellow-400/20"; // within 0–20% lower (neutral)
   })();
 
@@ -99,14 +99,14 @@ export default function CurrentWeekCard() {
     paceDelta >= 5
       ? "text-primary"
       : paceDelta <= -5
-      ? "text-red-600 dark:text-red-300"
+      ? "text-red-700 dark:text-red-300"
       : "text-yellow-800 dark:text-yellow-300";
 
   const deltaChipClass =
   avgDeltaPct > 0
     ? "bg-primary/15 text-primary ring-primary/25"
     : avgDeltaPct <= -20
-    ? "bg-red-500/15 text-red-600 dark:text-red-300 ring-red-400/25"
+    ? "bg-red-500/15 text-red-700 dark:text-red-300 ring-red-400/25"
     : "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 ring-yellow-400/20"; // neutral for small negatives (0..-20%)
 
   // formatting and clamped widths
@@ -201,7 +201,7 @@ export default function CurrentWeekCard() {
           <div className={`${chipBase} ${avgPillClass} transition-colors`}>
             <div className="flex items-center gap-1.5">
               <AvgIcon className="h-3.5 w-3.5 opacity-80" />
-              <span className="opacity-90">Average Workout</span>
+              <span>Average Workout</span>
             </div>
             {loading ? <div className="h-4 w-10 rounded bg-muted/20 animate-pulse" /> : <span>{formatNum(Math.round(stats.avg))}</span>}
           </div>
@@ -209,7 +209,7 @@ export default function CurrentWeekCard() {
           {/* Average delta */}
           <div className={`${chipBase} ${deltaChipClass}`}>
             <div className="flex items-center gap-1.5">
-              <span className="opacity-90">Average Workout Δ</span>
+              <span>Average Workout Δ</span>
             </div>
             <span>
               {loading ? "—" : `${avgDeltaPct > 0 ? "+" : avgDeltaPct < 0 ? "−" : ""}${Math.abs(avgDeltaPct)}%`}

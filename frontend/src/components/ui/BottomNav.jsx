@@ -2,6 +2,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../../lib/utils";
 import { HomeIcon, BarChart2Icon, PlusIcon } from "lucide-react";
 import { Button } from "./button";
+import { useRef } from "react";
+import { useToastOffset } from "../../hooks/useToastOffset";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
@@ -12,6 +14,8 @@ export const START_WORKOUT_PATH = "/workout/exercise-selector";
 export function BottomNav({ top = null }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const ref = useRef(null);
+  useToastOffset(ref);
 
   const tab = (to, Icon, label) => (
     <Link
@@ -28,7 +32,7 @@ export function BottomNav({ top = null }) {
   );
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
+    <div ref={ref} className="fixed bottom-0 left-0 right-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
       {top && <div className="container mx-auto max-w-3xl px-4 pt-2">{top}</div>}
       <div className={cn("container mx-auto max-w-3xl px-4", top ? "pt-2" : "pt-3")}>
         <Button className="h-12 w-full rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
