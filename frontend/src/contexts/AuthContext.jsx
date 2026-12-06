@@ -35,8 +35,14 @@ export function AuthProvider({ children }) {
 
   const register = async (username, password) => {
     await api.post("register/", { username, password });
-    // auto-login after register
-    await login(username, password);
+    // auto-login after register; flag failures so the UI doesn't report the
+    // (already created) account as failed.
+    try {
+      await login(username, password);
+    } catch (err) {
+      err.accountCreated = true;
+      throw err;
+    }
   };
 
   const logout = () => {

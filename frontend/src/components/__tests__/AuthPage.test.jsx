@@ -1,0 +1,200 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import AuthPage from '../AuthPage';
+import { useAuth } from '../../contexts/AuthContext';
+
+jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
+
+let login;
+let register;
+
+const renderPage = () =>
+  render(
+    <MemoryRouter initialEntries={['/auth']}>
+      <Routes>
+        <Route path="/auth" element={<AuthPage />} />
+        <Route path="/" element={<div>home page</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const submit = (name) => fireEvent.click(screen.getByRole('button', { name }));
+const toRegister = () => fireEvent.click(screen.getByRole('tab', { name: 'Register' }));
+const apiError = (status, data) => Object.assign(new Error('fail'), { response: { status, data } });
+
+beforeEach(() => {
+  login = jest.fn().mockResolvedValue();
+  register = jest.fn().mockResolvedValue();
+  useAuth.mockReturnValue({ login, register, isAuthenticated: false });
+});
+
+test('shows branding', () => {
+  renderPage();
+  expect(screen.getByRole('heading', { name: 'FitApp' })).toBeInTheDocument();
+  expect(screen.getByText('Log every set. See every gain.')).toBeInTheDocument();
+});
+
+test('empty login submit shows per-field errors and makes no API call', () => {
+  renderPage();
+  submit('Sign in');
+  expect(screen.getByText('Enter a username.')).toBeInTheDocument();
+  expect(screen.getByText('Enter a password.')).toBeInTheDocument();
+  expect(screen.getByLabelText('Username')).toHaveAttribute('aria-invalid', 'true');
+  expect(login).not.toHaveBeenCalled();
+});
+
+test('editing a field clears its error', () => {
+  renderPage();
+  submit('Sign in');
+  type('Username', 'sam');
+  expect(screen.queryByText('Enter a username.')).not.toBeInTheDocument();
+  expect(screen.getByText('Enter a password.')).toBeInTheDocument();
+});
+
+test('successful login navigates home', async () => {
+  renderPage();
+  type('Username', ' sam ');
+  type('Password', 'secret');
+  submit('Sign in');
+  expect(await screen.findByText('home page')).toBeInTheDocument();
+  expect(login).toHaveBeenCalledWith('sam', 'secret');
+});
+
+test('wrong credentials show a credentials message', async () => {
+  login.mockRejectedValue(apiError(401, { error: { code: 'authentication_failed', status: 401 } }));
+  renderPage();
+  type('Username', 'sam');
+  type('Password', 'nope');
+  submit('Sign in');
+  expect(await screen.findByText('Incorrect username or password.')).toBeInTheDocument();
+});
+
+test('network failure shows a connection message', async () => {
+  login.mockRejectedValue(new Error('Network Error'));
+  renderPage();
+  type('Username', 'sam');
+  type('Password', 'nope');
+  submit('Sign in');
+  expect(await screen.findByText(/Can't reach the server/)).toBeInTheDocument();
+});
+
+test('show/hide toggles password visibility', () => {
+  renderPage();
+  const pw = screen.getByLabelText('Password');
+  expect(pw).toHaveAttribute('type', 'password');
+  fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+  expect(pw).toHaveAttribute('type', 'text');
+  fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+  expect(pw).toHaveAttribute('type', 'password');
+});
+
+test('register shows confirm field and password-rules hint', () => {
+  renderPage();
+  expect(screen.queryByLabelText('Confirm password')).not.toBeInTheDocument();
+  toRegister();
+  expect(screen.getByLabelText('Confirm password')).toBeInTheDocument();
+  expect(screen.getByText('At least 8 characters.')).toBeInTheDocument();
+});
+
+test('empty register submit shows per-field errors, no API call', () => {
+  renderPage();
+  toRegister();
+  submit('Create account');
+  expect(screen.getByText('Enter a username.')).toBeInTheDocument();
+  expect(screen.getByText('Enter a password.')).toBeInTheDocument();
+  expect(screen.getByText('Confirm your password.')).toBeInTheDocument();
+  expect(register).not.toHaveBeenCalled();
+});
+
+test('confirm-password mismatch blocks register', () => {
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'longenough');
+  type('Confirm password', 'different1');
+  submit('Create account');
+  expect(screen.getByText("Passwords don't match.")).toBeInTheDocument();
+  expect(register).not.toHaveBeenCalled();
+});
+
+test('too-short register password is blocked', () => {
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'short');
+  type('Confirm password', 'short');
+  submit('Create account');
+  expect(screen.getByText('Use at least 8 characters.')).toBeInTheDocument();
+  expect(register).not.toHaveBeenCalled();
+});
+
+test('username taken shows a distinct message under the username field', async () => {
+  register.mockRejectedValue(apiError(400, { error: { code: 'invalid', status: 400, fields: { username: ['A user with that username already exists.'] } } }));
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'longenough');
+  type('Confirm password', 'longenough');
+  submit('Create account');
+  expect(await screen.findByText('That username is taken. Try another.')).toBeInTheDocument();
+  expect(screen.queryByText('Incorrect username or password.')).not.toBeInTheDocument();
+  expect(register).toHaveBeenCalledWith('sam', 'longenough');
+});
+
+test('loading state disables submit and prevents double submit', async () => {
+  let resolve;
+  login.mockImplementation(() => new Promise((r) => { resolve = r; }));
+  renderPage();
+  type('Username', 'sam');
+  type('Password', 'secret');
+  submit('Sign in');
+  const btn = screen.getByRole('button', { name: 'Signing in…' });
+  expect(btn).toBeDisabled();
+  fireEvent.submit(btn.closest('form'));
+  expect(login).toHaveBeenCalledTimes(1);
+  resolve();
+  expect(await screen.findByText('home page')).toBeInTheDocument();
+});
+
+test('errors clear when switching between Login and Register', async () => {
+  login.mockRejectedValue(apiError(401, {}));
+  renderPage();
+  type('Username', 'sam');
+  type('Password', 'nope');
+  submit('Sign in');
+  expect(await screen.findByText('Incorrect username or password.')).toBeInTheDocument();
+  toRegister();
+  expect(screen.queryByText('Incorrect username or password.')).not.toBeInTheDocument();
+  submit('Create account');
+  expect(screen.getByText('Confirm your password.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Login' }));
+  expect(screen.queryByText('Confirm your password.')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});
+
+test('fixing the password clears a stale mismatch error', () => {
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'longenough1');
+  type('Confirm password', 'longenough');
+  submit('Create account');
+  expect(screen.getByText("Passwords don't match.")).toBeInTheDocument();
+  type('Password', 'longenough');
+  expect(screen.queryByText("Passwords don't match.")).not.toBeInTheDocument();
+});
+
+test('account created but auto-login failed sends the user to Login, not a register error', async () => {
+  register.mockRejectedValue(Object.assign(new Error('Network Error'), { accountCreated: true }));
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'longenough');
+  type('Confirm password', 'longenough');
+  submit('Create account');
+  expect(await screen.findByText('Account created. Please sign in.')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Login' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('Username')).toHaveValue('sam');
+  expect(screen.queryByText(/Couldn't create/)).not.toBeInTheDocument();
+});

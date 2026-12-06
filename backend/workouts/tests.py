@@ -285,3 +285,35 @@ class ExerciseWriteApiTests(APITestCase):
 
     def test_global_exercise_still_readable(self):
         self.assertEqual(self.client.get(f"/api/exercises/{self.global_ex.id}/").status_code, 200)
+
+
+class AuthErrorPayloadApiTests(APITestCase):
+    """The auth screen maps these payloads to distinct messages; pin them."""
+
+    def setUp(self):
+        User.objects.create_user(username='taken', password='longenough')
+
+    def test_register_username_taken_is_a_username_field_error(self):
+        res = self.client.post('/api/register/', {'username': 'taken', 'password': 'longenough'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('already exists', res.data['error']['fields']['username'][0])
+
+    def test_register_blank_fields_are_field_errors(self):
+        res = self.client.post('/api/register/', {'username': '', 'password': ''}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(set(res.data['error']['fields']), {'username', 'password'})
+
+    def test_register_short_password_is_a_password_field_error(self):
+        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'short'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('password', res.data['error']['fields'])
+        self.assertFalse(User.objects.filter(username='fresh').exists())
+
+    def test_register_success(self):
+        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'longenough'}, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(User.objects.filter(username='fresh').exists())
+
+    def test_login_wrong_credentials_is_401(self):
+        res = self.client.post('/api/login/', {'username': 'taken', 'password': 'wrong'}, format='json')
+        self.assertEqual(res.status_code, 401)

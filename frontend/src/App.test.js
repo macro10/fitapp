@@ -8,6 +8,6 @@ beforeEach(() => {
 
 test('unauthenticated user is redirected to the auth page', async () => {
   render(<App />);
-  expect(await screen.findByText(/welcome to fitapp/i)).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'FitApp' })).toBeInTheDocument();
   expect(window.location.pathname).toBe('/auth');
 });

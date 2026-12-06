@@ -1,117 +1,273 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Dumbbell, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "./ui/card"
-import { Input } from "./ui/input"
-import { Button } from "./ui/button"
-import { Label } from "./ui/label"
+import { Input } from "./ui/input";
+import { Button } from "./ui/button";
+import { Label } from "./ui/label";
+import { cn } from "../lib/utils";
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+const GENERIC_ERROR = "Something went wrong. Please try again.";
+const NETWORK_ERROR = "Can't reach the server. Check your connection and try again.";
+
+const firstMessage = (value) => (Array.isArray(value) ? value[0] : value);
+
+// Login failures: 401 from simplejwt = wrong credentials.
+export function loginErrorMessage(err) {
+  if (!err?.response) return NETWORK_ERROR;
+  if (err.response.status === 401) return "Incorrect username or password.";
+  return GENERIC_ERROR;
+}
+
+// Register failures: 400 with {error: {fields: {username: [...], password: [...]}}}
+// (see backend custom_exception_handler).
+export function registerErrors(err) {
+  if (!err?.response) return { form: NETWORK_ERROR };
+  const data = err.response.data?.error?.fields;
+  if (err.response.status === 400 && data && typeof data === "object") {
+    const out = {};
+    const usernameMsg = firstMessage(data.username);
+    if (usernameMsg) {
+      out.username = /already exists|taken/i.test(usernameMsg)
+        ? "That username is taken. Try another."
+        : usernameMsg;
+    }
+    const passwordMsg = firstMessage(data.password);
+    if (passwordMsg) out.password = passwordMsg;
+    if (out.username || out.password) return out;
+  }
+  return { form: "Couldn't create your account. Please try again." };
+}
+
+function validate(mode, { username, password, confirm }) {
+  const errors = {};
+  if (!username.trim()) errors.username = "Enter a username.";
+  if (!password) {
+    errors.password = "Enter a password.";
+  } else if (mode === "register" && password.length < MIN_PASSWORD_LENGTH) {
+    errors.password = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  if (mode === "register") {
+    if (!confirm) errors.confirm = "Confirm your password.";
+    else if (password && confirm !== password) errors.confirm = "Passwords don't match.";
+  }
+  return errors;
+}
+
+// Fixed-height slot under each field so errors never shift the layout.
+function FieldMessage({ id, error, hint }) {
+  return (
+    <p
+      id={id}
+      role={error ? "alert" : undefined}
+      className={cn("min-h-[1.25rem] text-sm leading-5", error ? "text-destructive" : "text-muted-foreground")}
+    >
+      {error || hint || ""}
+    </p>
+  );
+}
+
+function Field({ id, label, error, hint, children }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      <FieldMessage id={`${id}-msg`} error={error} hint={hint} />
+    </div>
+  );
+}
+
+function PasswordInput({ id, value, onChange, show, onToggle, error, autoComplete }) {
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={onChange}
+        autoComplete={autoComplete}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={`${id}-msg`}
+        className={cn("h-12 pr-12 text-base", error && "border-destructive")}
+      />
+      {onToggle && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={show ? "Hide password" : "Show password"}
+          aria-pressed={show}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function AuthPage() {
+  const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(null);
+  const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const { login, register, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (isAuthenticated) {
-      navigate("/");
-    }
+    if (isAuthenticated) navigate("/", { replace: true });
   }, [isAuthenticated, navigate]);
 
-  const handleSubmit = async (isLogin) => {
-    setError(null);
+  const isLogin = mode === "login";
+
+  const switchMode = (next) => {
+    if (next === mode || submittingRef.current) return;
+    setMode(next);
+    setErrors({});
+    setConfirm("");
+  };
+
+  // Clear a field's error as soon as the user edits it.
+  const edit = (setter, key) => (e) => {
+    setter(e.target.value);
+    // Editing either password also clears a stale mismatch error.
+    const keys = key === "password" ? [key, "confirm"] : [key];
+    setErrors((prev) =>
+      keys.some((k) => prev[k]) || prev.form
+        ? { ...prev, ...Object.fromEntries(keys.map((k) => [k, undefined])), form: undefined }
+        : prev
+    );
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submittingRef.current) return;
+    const found = validate(mode, { username, password, confirm });
+    if (Object.keys(found).length) {
+      setErrors(found);
+      return;
+    }
+    setErrors({});
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
-      if (isLogin) {
-        await login(username, password);
-        navigate("/");
-      } else {
-        await register(username, password);
-        navigate("/");
-      }
+      if (isLogin) await login(username.trim(), password);
+      else await register(username.trim(), password);
+      navigate("/", { replace: true });
     } catch (err) {
-      setError("Authentication failed. Please check your credentials.");
+      if (err?.accountCreated) {
+        // Registered but auto-login failed: send them to Login with the username kept.
+        setMode("login");
+        setConfirm("");
+        setErrors({ form: "Account created. Please sign in." });
+      } else {
+        setErrors(isLogin ? { form: loginErrorMessage(err) } : registerErrors(err));
+      }
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
-  return (
-    <div className="flex items-center justify-center min-h-screen bg-background p-4">
-      <Card className="w-[400px]">
-        <CardHeader>
-          <CardTitle>Welcome to FitApp</CardTitle>
-          <CardDescription>Track your fitness journey</CardDescription>
-          {error && (
-            <div className="bg-destructive/15 text-destructive text-sm p-3 rounded-md">
-              {error}
-            </div>
-          )}
-        </CardHeader>
-        <CardContent>
-          <Tabs defaultValue="login" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="login">Login</TabsTrigger>
-              <TabsTrigger value="register">Register</TabsTrigger>
-            </TabsList>
-            
-            <TabsContent value="login">
-              <form onSubmit={(e) => { e.preventDefault(); handleSubmit(true); }}>
-                <div className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="username">Username</Label>
-                    <Input 
-                      id="username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="Enter username"
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="password">Password</Label>
-                    <Input 
-                      id="password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
-                  <Button className="w-full" type="submit">
-                    Sign In
-                  </Button>
-                </div>
-              </form>
-            </TabsContent>
+  const fieldProps = (id, key) => ({
+    id,
+    "aria-invalid": errors[key] ? true : undefined,
+    "aria-describedby": `${id}-msg`,
+    className: cn("h-12 text-base", errors[key] && "border-destructive"),
+  });
 
-            <TabsContent value="register">
-              <form onSubmit={(e) => { e.preventDefault(); handleSubmit(false); }}>
-                <div className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="register-username">Username</Label>
-                    <Input 
-                      id="register-username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="Choose username"
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="register-password">Password</Label>
-                    <Input 
-                      id="register-password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
-                  <Button className="w-full" type="submit">
-                    Create Account
-                  </Button>
-                </div>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-background px-6 pt-[env(safe-area-inset-top,0px)] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+      {/* Branding fills the top; the form sits in the lower half for thumb reach. */}
+      <header className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
+          <Dumbbell className="h-7 w-7" aria-hidden="true" />
+        </div>
+        <h1 className="text-3xl font-bold tracking-tight">FitApp</h1>
+        <p className="text-muted-foreground">Log every set. See every gain.</p>
+      </header>
+
+      <div className="mx-auto w-full max-w-sm">
+        <div role="tablist" aria-label="Account" className="mb-6 grid grid-cols-2 rounded-lg bg-muted p-1">
+          {[
+            ["login", "Login"],
+            ["register", "Register"],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              onClick={() => switchMode(value)}
+              className={cn(
+                "h-10 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mode === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="grid gap-2" aria-label={isLogin ? "Sign in" : "Create account"}>
+          <Field id="auth-username" label="Username" error={errors.username}>
+            <Input
+              {...fieldProps("auth-username", "username")}
+              value={username}
+              onChange={edit(setUsername, "username")}
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+
+          <Field
+            id="auth-password"
+            label="Password"
+            error={errors.password}
+            hint={isLogin ? null : `At least ${MIN_PASSWORD_LENGTH} characters.`}
+          >
+            <PasswordInput
+              id="auth-password"
+              value={password}
+              onChange={edit(setPassword, "password")}
+              show={showPassword}
+              onToggle={() => setShowPassword((s) => !s)}
+              error={errors.password}
+              autoComplete={isLogin ? "current-password" : "new-password"}
+            />
+          </Field>
+
+          {!isLogin && (
+            <Field id="auth-confirm" label="Confirm password" error={errors.confirm}>
+              <PasswordInput
+                id="auth-confirm"
+                value={confirm}
+                onChange={edit(setConfirm, "confirm")}
+                show={showPassword}
+                error={errors.confirm}
+                autoComplete="new-password"
+              />
+            </Field>
+          )}
+
+          <p role={errors.form ? "alert" : undefined} className="min-h-[1.25rem] text-center text-sm leading-5 text-destructive">
+            {errors.form || ""}
+          </p>
+
+          <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={submitting} aria-busy={submitting}>
+            {submitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {submitting
+              ? isLogin ? "Signing in…" : "Creating account…"
+              : isLogin ? "Sign in" : "Create account"}
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }
