@@ -9,7 +9,7 @@ import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
 import {
-  Activity, AlertTriangle, Check, ChevronRight, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon,
+  Activity, AlertTriangle, Check, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon,
   MoveVertical, RotateCcw, Shield, Target, Trash2Icon, User,
 } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -60,18 +60,17 @@ function WeekHero({ workouts, today }) {
     <section
       aria-label="This week at a glance"
       data-testid="week-hero"
-      className="relative mb-6 overflow-hidden rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/20 via-card to-card p-5 shadow-card"
+      className="mb-6 rounded-2xl border bg-card p-5 shadow-card"
     >
-      <div aria-hidden className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-primary/30 blur-3xl" />
-      <div className="relative">
-        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">This week</div>
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This week</div>
         <div className="mt-2 flex items-end gap-7">
           <div>
-            <div className="text-4xl font-bold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
+            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
             <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
           </div>
           <div>
-            <div className="text-4xl font-bold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume)}</div>
+            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume)}</div>
             <div className="mt-1 text-xs text-muted-foreground">volume</div>
           </div>
         </div>
@@ -91,14 +90,14 @@ function WeekHero({ workouts, today }) {
               <span
                 aria-hidden
                 className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-full",
-                  d.active && "bg-primary text-primary-foreground shadow-[0_0_14px_-2px_hsl(var(--primary)/0.7)]",
-                  !d.active && d.isToday && "border-2 border-primary",
+                  "flex h-7 w-7 items-center justify-center rounded-full",
+                  d.active && "bg-primary text-primary-foreground",
+                  !d.active && d.isToday && "border border-primary",
                   !d.active && !d.isToday && d.isFuture && "border border-dashed border-border",
                   !d.active && !d.isToday && !d.isFuture && "bg-muted"
                 )}
               >
-                {d.active && <Check className="h-4 w-4" strokeWidth={3} />}
+                {d.active && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
               </span>
             </li>
           ))}
@@ -109,7 +108,7 @@ function WeekHero({ workouts, today }) {
 }
 
 /** Two-line row: muscle-group icon tile, name (truncated), relative day · volume ›. Swipe or ⋯ → delete. */
-const WorkoutRow = memo(function WorkoutRow({ workout, now, current, onOpen, onDelete }) {
+const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
   const Icon = workoutIcon(name);
@@ -117,29 +116,22 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, current, onOpen, onD
   return (
     <li data-testid="workout-row">
       <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-xl">
-        <div
-          className={cn(
-            "flex items-center rounded-xl border bg-card pr-1 shadow-card",
-            // this week's rows carry a little of the hero's emerald; history stays neutral
-            current && "border-primary/25 bg-gradient-to-r from-primary/10 to-card"
-          )}
-        >
+        <div className="flex items-center rounded-xl border bg-card pr-1 shadow-card">
           <button
             type="button"
             className="flex min-h-[4rem] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left"
             onClick={() => onOpen(workout.id)}
             aria-label={`Open ${name}`}
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/20 text-primary" aria-hidden>
-              <Icon className="h-5 w-5" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden>
+              <Icon className="h-[1.125rem] w-[1.125rem]" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{name}</span>
+              <span className="block truncate text-sm font-medium">{name}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground num">
                 {relativeDay(workout.date, now)} · {formatVolume(workout.total_volume)}
               </span>
             </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
           <ActionMenu
             label={`More actions for ${name}`}
@@ -326,12 +318,12 @@ export default function WorkoutListPage() {
         <WeekHero workouts={workouts} today={today} />
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
-            <h2 className={cn("mb-2 px-1 text-xs font-semibold uppercase tracking-wide num", g.label === "This week" ? "text-primary" : "text-muted-foreground")}>
+            <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground num">
               {weekHeaderText(g)}
             </h2>
             <ul className="space-y-2">
               {g.workouts.map((w) => (
-                <WorkoutRow key={w.id} workout={w} now={now} current={g.label === "This week"} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
+                <WorkoutRow key={w.id} workout={w} now={now} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
               ))}
             </ul>
           </section>
@@ -344,12 +336,11 @@ export default function WorkoutListPage() {
   };
 
   return (
-    <div className="container relative isolate mx-auto max-w-3xl px-4 pt-4">
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-primary/10 to-transparent" />
+    <div className="container mx-auto max-w-3xl px-4 pt-4">
       <header className="mb-5 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">FitApp</div>
-          <h1 className="mt-0.5 truncate text-2xl font-bold tracking-tight">
+          <div className="text-xs font-medium text-muted-foreground">FitApp</div>
+          <h1 className="mt-0.5 truncate text-2xl font-semibold tracking-tight">
             {greeting(now)}{username ? `, ${username}` : ""}
           </h1>
         </div>
@@ -360,7 +351,7 @@ export default function WorkoutListPage() {
           aria-label="Open profile"
           onClick={() => setProfileOpen(true)}
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/20 text-sm font-semibold text-primary ring-1 ring-primary/40">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
             {username ? username[0].toUpperCase() : <User className="h-5 w-5" />}
           </span>
         </Button>
