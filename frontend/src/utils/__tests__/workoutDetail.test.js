@@ -58,3 +58,16 @@ test('repeatTemplateFromWorkout builds a template in logged order, resolving ids
     ],
   });
 });
+
+test('repeatTemplateFromWorkout keeps superset groups', () => {
+  const a = { id: 1, name: 'A' };
+  const b = { id: 2, name: 'B' };
+  const w = { name: 'W', performed_exercises: [
+    { id: 1, exercise: a, sets: 2, superset_group: 3 },
+    { id: 2, exercise: b, sets: 2, superset_group: 3 },
+  ] };
+  expect(repeatTemplateFromWorkout(w).exercises).toEqual([
+    { exercise: a, target_sets: 2, superset_group: 3, order: 0 },
+    { exercise: b, target_sets: 2, superset_group: 3, order: 1 },
+  ]);
+});

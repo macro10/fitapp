@@ -15,6 +15,7 @@ import {
   nextSupersetGroup,
   withTemplateTitle,
 } from "../utils/workoutDrafts";
+import { withValidSupersetGroups } from "../utils/workoutTemplate";
 
 // Completed-exercise entries for `data` (one exercise, or a superset's members in order).
 // Two or more members share a new superset group (a reopened superset keeps its own, given on
@@ -39,19 +40,6 @@ const toEntries = (data, draft) => {
   }));
 };
 
-// A superset left with fewer than 2 members (others removed or reopened apart) saves its
-// survivor as a plain exercise.
-const withValidGroups = (exercises) => {
-  const counts = {};
-  exercises.forEach((e) => {
-    if (e.superset_group != null) counts[e.superset_group] = (counts[e.superset_group] || 0) + 1;
-  });
-  return exercises.map((e) => {
-    if (e.superset_group == null || counts[e.superset_group] > 1) return e;
-    const { superset_group, ...plain } = e;
-    return plain;
-  });
-};
 
 // Volume helpers (mirrors WorkoutListPage.jsx)
 const calculateExerciseVolume = (performedExercise) => {
@@ -184,8 +172,12 @@ export const useWorkoutLogger = (draftId) => {
       // Logging a queued (template) exercise takes it off the queue (a reopened one already left it)
       let queue = prev.queue || [];
       if (atIndex == null) {
+        // an exercise queued both alone and in a template superset: take the matching kind first
+        const inGroup = entries.length > 1;
         entries.forEach((entry) => {
-          const qi = queue.findIndex(q => q.exercise?.id === entry.exercise);
+          const same = (q) => q.exercise?.id === entry.exercise;
+          let qi = queue.findIndex(q => same(q) && (q.superset_group != null) === inGroup);
+          if (qi === -1) qi = queue.findIndex(same);
           if (qi !== -1) queue = queue.filter((_, i) => i !== qi);
         });
       }
@@ -280,7 +272,8 @@ export const useWorkoutLogger = (draftId) => {
       const name = pending && !draft.isCustomName && Object.keys(exerciseMap).length > 0
         ? generateWorkoutName(exercises, exerciseMap)
         : draft.name;
-      exercises = withValidGroups(exercises);
+      // a superset left with one member (others removed or reopened apart) saves it as plain
+      exercises = withValidSupersetGroups(exercises);
       const totalVolume = Math.round(calculateTotalVolume(exercises));
       const created = await createWorkoutWithExercises(
         new Date().toISOString(),

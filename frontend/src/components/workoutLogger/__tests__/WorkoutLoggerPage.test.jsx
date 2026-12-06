@@ -279,6 +279,98 @@ describe('started from a template', () => {
   });
 });
 
+describe('started from a template with a superset', () => {
+  const [bench, squat, row] = mockExercises;
+  // Squat, then a Row + Bench superset (template order: Row first)
+  const template = {
+    id: 8,
+    name: 'SS Day',
+    exercises: [
+      { id: 30, exercise: squat, order: 0, target_sets: 5, superset_group: null },
+      { id: 31, exercise: row, order: 1, target_sets: 3, superset_group: 4 },
+      { id: 32, exercise: bench, order: 2, target_sets: 2, superset_group: 4 },
+    ],
+  };
+  const seedTemplate = () => saveDraft(draftFromTemplate(template, 'ts'));
+  const strip = () => within(screen.getByRole('list', { name: 'Superset' }));
+  const current = () => strip().getByText((_, el) => el?.getAttribute('aria-current') === 'step').textContent;
+  let clock;
+
+  beforeEach(() => {
+    clock = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('the superset is one queued card listing its members in template order', () => {
+    seedTemplate();
+    renderAt('/log/ts');
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Queued.*Squat.*0\/5 sets/),
+      expect.stringMatching(/Queued.*Superset.*Row.*0\/3 sets.*Bench Press.*0\/2 sets/),
+    ]);
+    expect(screen.getAllByTestId('superset-member').map((m) => m.textContent)).toEqual([
+      'Row0/3 sets', 'Bench Press0/2 sets',
+    ]);
+  });
+
+  test('starting it opens the superset screen at its first member with target set counts; Finish saves the group', async () => {
+    seedTemplate();
+    createWorkoutWithExercises.mockResolvedValue({ id: 9 });
+    renderAt('/log/ts');
+    fireEvent.click(screen.getByRole('button', { name: 'Log superset Row · Bench Press' }));
+    expect(strip().getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Row/), expect.stringMatching(/Bench Press/)])
+    );
+    expect(current()).toMatch(/Row/);
+    expect(screen.getByText('Set 1 of 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    // rotates to Bench with its own target
+    expect(current()).toMatch(/Bench Press/);
+    expect(screen.getByText('Set 1 of 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    // both members leave the queue; Squat still queued; the superset is one done card
+    expect(getDraft('ts').queue.map((q) => q.exercise.id)).toEqual([2]);
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Done.*Superset.*Row.*Bench Press/),
+      expect.stringMatching(/Queued.*Squat/),
+    ]);
+    const finish = screen.getByRole('button', { name: /finish workout/i });
+    await waitFor(() => expect(finish).toBeEnabled());
+    fireEvent.click(finish);
+    await screen.findByText(/^summary:/);
+    const [, saved] = createWorkoutWithExercises.mock.calls[0];
+    expect(saved.map((e) => e.exercise)).toEqual([3, 1]);
+    expect(saved[0].superset_group).not.toBeUndefined();
+    expect(saved[0].superset_group).toBe(saved[1].superset_group);
+  });
+
+  test('an exercise queued alone and in the superset: Done on the superset leaves the lone one queued', () => {
+    saveDraft(draftFromTemplate({ name: 'Dup', exercises: [
+      { exercise: bench, order: 0, target_sets: 5, superset_group: null },
+      { exercise: row, order: 1, target_sets: 3, superset_group: 1 },
+      { exercise: bench, order: 2, target_sets: 2, superset_group: 1 },
+    ] }, 'dup'));
+    renderAt('/log/dup');
+    fireEvent.click(screen.getByRole('button', { name: 'Log superset Row · Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(getDraft('dup').queue.map((q) => [q.exercise.id, q.target_sets])).toEqual([[1, 5]]);
+  });
+
+  test('skipping the queued superset removes all its members; Undo restores them', async () => {
+    seedTemplate();
+    renderAt('/log/ts');
+    fireEvent.click(screen.getByRole('button', { name: 'superset Row · Bench Press actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Skip superset' }));
+    expect(getDraft('ts').queue.map((q) => q.exercise.id)).toEqual([2]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(getDraft('ts').queue.map((q) => q.exercise.id)).toEqual([2, 3, 1]);
+  });
+});
+
 describe('exercise screen', () => {
   const NOW = new Date('2026-12-05T12:00:00Z').getTime();
   const sets3 = [

@@ -156,6 +156,16 @@ describe('legacy migration', () => {
 });
 
 describe('draftFromTemplate', () => {
+  it('queued superset members keep their group; plain ones get none', () => {
+    const d = draftFromTemplate({ name: 'SS', exercises: [
+      { exercise: { id: 1 }, order: 0, target_sets: 3, superset_group: 4 },
+      { exercise: { id: 2 }, order: 1, target_sets: 2, superset_group: 4 },
+      { exercise: { id: 3 }, order: 2, target_sets: 5, superset_group: null },
+    ] });
+    expect(d.queue.map((q) => q.superset_group ?? null)).toEqual([4, 4, null]);
+    expect('superset_group' in d.queue[2]).toBe(false);
+  });
+
   const template = {
     name: 'Push',
     exercises: [

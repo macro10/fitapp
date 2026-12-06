@@ -419,6 +419,26 @@ class SupersetTemplateAPITests(APITestCase):
             item["superset_group"] = group
         return item
 
+    def test_save_as_template_copies_workout_superset_groups(self):
+        workout = self.client.post("/api/workouts/", {"name": "W", "total_volume": 0, "performed_exercises": [
+            {"exercise_id": e.id, "sets": 1, "reps_per_set": [5], "weights_per_set": [100], "superset_group": g}
+            for e, g in [(self.squat, None), (self.bench, 7), (self.row, 7)]
+        ]}, format="json").data
+        # "Save as template" sends each performed exercise with its group
+        items = [
+            {"exercise_id": pe["exercise"]["id"], "target_sets": pe["sets"],
+             **({"superset_group": pe["superset_group"]} if pe["superset_group"] is not None else {})}
+            for pe in sorted(workout["performed_exercises"], key=lambda pe: pe["id"])
+        ]
+        res = self.client.post(self.url, {"name": "From W", "exercises": items}, format="json")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        detail = self.client.get(f"{self.url}{res.data['id']}/").data
+        self.assertEqual(
+            [(e["exercise"]["id"], e["order"], e["superset_group"]) for e in detail["exercises"]],
+            [(self.squat.id, 0, None), (self.bench.id, 1, 7), (self.row.id, 2, 7)],
+        )
+
     def test_create_and_read_back_superset_groups(self):
         res = self.client.post(self.url, {"name": "SS", "exercises": [
             self._item(self.squat), self._item(self.bench, 4), self._item(self.row, 4),

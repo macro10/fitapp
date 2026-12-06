@@ -81,7 +81,12 @@ function Row({ row }) {
         {row.onRemove ? (
           <ActionMenu
             label={`${name} actions`}
-            items={[{ label: `${removeLabel} ${what}`, icon: MinusCircle, onSelect: row.onRemove, destructive: true }]}
+            items={[{
+              label: `${removeLabel} ${what}`,
+              icon: row.state === "queued" ? SkipForward : MinusCircle,
+              onSelect: row.onRemove,
+              destructive: row.state !== "queued",
+            }]}
           />
         ) : (
           <span className="w-11 shrink-0" aria-hidden="true" />
