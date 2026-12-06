@@ -74,3 +74,27 @@ export function repeatTemplateFromWorkout(workout, exerciseMap = {}) {
     .map((item, order) => ({ ...item, order }));
   return { name: workout?.name || null, exercises };
 }
+
+/**
+ * Logged-order performed exercises as display items: a standalone exercise is
+ * { key, pe }; a superset (2+ members sharing superset_group) is one item at its first
+ * member's position, { key, members: [pe, …] } in member order. A group with a single
+ * member present shows as a standalone exercise.
+ */
+export function displayItems(workout) {
+  const pes = orderedPerformedExercises(workout);
+  const byGroup = new Map();
+  pes.forEach((pe) => {
+    const g = pe.superset_group;
+    if (g == null) return;
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(pe);
+  });
+  const items = [];
+  pes.forEach((pe, idx) => {
+    const members = pe.superset_group == null ? null : byGroup.get(pe.superset_group);
+    if (!members || members.length < 2) items.push({ key: `pe-${pe.id ?? `i${idx}`}`, pe });
+    else if (members[0] === pe) items.push({ key: `ss-${pe.superset_group}`, members });
+  });
+  return items;
+}

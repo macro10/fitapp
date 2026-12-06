@@ -210,3 +210,45 @@ test('opening a workout from Home and going back restores the Home scroll positi
   expect(scrollTo).toHaveBeenCalledWith(0, 640);
   scrollTo.mockRestore();
 });
+
+describe('superset grouping', () => {
+  const squat = { id: 2, name: 'Squat', muscle_group: 'legs' };
+  const fly = { id: 3, name: 'Cable Fly', muscle_group: 'chest' };
+  const withSupersets = {
+    ...workout,
+    performed_exercises: [
+      { id: 50, exercise: squat, sets: 1, reps_per_set: [5], weights_per_set: [225] },
+      { id: 51, exercise: bench, sets: 2, reps_per_set: [8, 8], weights_per_set: [145, 145], superset_group: 1 },
+      { id: 52, exercise: 5, sets: 2, reps_per_set: [10, 10], weights_per_set: [50, 50], superset_group: 1 },
+      { id: 53, exercise: fly, sets: 1, reps_per_set: [12], weights_per_set: [30], superset_group: 1 },
+    ],
+  };
+  const topItems = () => within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem')
+    .filter((li) => li.parentElement.getAttribute('aria-label') === 'Exercises');
+
+  test('superset members are one Superset item in member order; stats count every exercise', () => {
+    setWorkouts([withSupersets]);
+    renderAt(['/workouts/7']);
+    const items = topItems();
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent(/^Squat1 set/);
+    expect(items[1]).toHaveAttribute('data-testid', 'superset-group');
+    expect(within(items[1]).getByText('Superset')).toBeInTheDocument();
+    expect(within(items[1]).getAllByTestId('superset-member').map((m) => m.textContent)).toEqual([
+      expect.stringMatching(/^Bench Press2 sets/),
+      expect.stringMatching(/^Renegade Row2 sets/),
+      expect.stringMatching(/^Cable Fly1 set/),
+    ]);
+    expect(within(screen.getByRole('list', { name: 'Renegade Row sets' })).getByRole('listitem'))
+      .toHaveTextContent('10 × 50 ×2');
+    expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('4');
+    expect(screen.getByText('Sets').nextSibling).toHaveTextContent('6');
+  });
+
+  test('a workout without supersets has no Superset label', () => {
+    renderAt(['/workouts/7']);
+    expect(topItems()).toHaveLength(2);
+    expect(screen.queryByTestId('superset-group')).toBeNull();
+    expect(screen.queryByText('Superset')).toBeNull();
+  });
+});

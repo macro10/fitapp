@@ -1,0 +1,57 @@
+// Read-only list of a saved workout's performed exercises (workout detail, finish summary):
+// one card per exercise with its grouped sets; superset members sit together under a
+// "Superset" label with a bracket, in member order.
+import {
+  displayItems,
+  exerciseVolume,
+  formatSetGroup,
+  formatVolume,
+  groupSets,
+  performedExerciseInfo,
+} from "../utils/workoutDetail";
+
+function ExerciseCard({ pe, exerciseMap }) {
+  const name = performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="truncate font-semibold">{name}</span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe))}
+        </span>
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
+        {groupSets(pe).map((g, i) => (
+          <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
+            {formatSetGroup(g)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export default function PerformedExerciseList({ workout, exerciseMap, className = "" }) {
+  return (
+    <ul className={`space-y-2 ${className}`} aria-label="Exercises">
+      {displayItems(workout).map((item) =>
+        item.members ? (
+          <li key={item.key} data-testid="superset-group" className="rounded-xl border bg-card px-4 py-3">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Superset</span>
+            <ul className="mt-2 space-y-3 border-l-2 border-primary/40 pl-3" aria-label={`Superset: ${item.members.map((pe) => performedExerciseInfo(pe, exerciseMap)?.name || "Exercise").join(", ")}`}>
+              {item.members.map((pe, i) => (
+                <li key={pe.id ?? i} data-testid="superset-member">
+                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} />
+                </li>
+              ))}
+            </ul>
+          </li>
+        ) : (
+          <li key={item.key} className="rounded-xl border bg-card px-4 py-3">
+            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} />
+          </li>
+        )
+      )}
+    </ul>
+  );
+}

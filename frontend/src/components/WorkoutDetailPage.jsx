@@ -16,16 +16,8 @@ import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 import { draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
 import { forgetHomeScroll } from "../utils/homeScroll";
 import { formatWorkoutDateTime } from "../utils/formatDate";
-import {
-  exerciseVolume,
-  formatSetGroup,
-  formatVolume,
-  groupSets,
-  orderedPerformedExercises,
-  performedExerciseInfo,
-  repeatTemplateFromWorkout,
-  workoutStats,
-} from "../utils/workoutDetail";
+import PerformedExerciseList from "./PerformedExerciseList";
+import { formatVolume, repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
 
 function Stat({ label, value }) {
   return (
@@ -177,28 +169,7 @@ export default function WorkoutDetailPage() {
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <ul className="mt-4 space-y-2" aria-label="Exercises">
-                {orderedPerformedExercises(workout).map((pe) => {
-                  const info = performedExerciseInfo(pe, exerciseMap);
-                  return (
-                    <li key={pe.id} className="rounded-xl border bg-card px-4 py-3">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="truncate font-semibold">{info?.name || "Exercise"}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe))}
-                        </span>
-                      </div>
-                      <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${info?.name || "Exercise"} sets`}>
-                        {groupSets(pe).map((g, i) => (
-                          <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-                            {formatSetGroup(g)}
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ul>
+              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} className="mt-4" />
             )}
           </>
         )}

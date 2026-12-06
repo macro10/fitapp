@@ -151,3 +151,47 @@ test('Done returns Home at the top', async () => {
   expect(screen.getByText('home')).toBeInTheDocument();
   expect(sessionStorage.getItem('homeScrollY')).toBeNull();
 });
+
+describe('superset grouping', () => {
+  const fly = { id: 7, name: 'Cable Fly', muscle_group: 'chest' };
+  const withSuperset = {
+    ...saved,
+    performed_exercises: [
+      { id: 40, exercise: bench, sets: 3, reps_per_set: [8, 8, 6], weights_per_set: [145, 155, 165], superset_group: 2 },
+      { id: 41, exercise: fly, sets: 1, reps_per_set: [12], weights_per_set: [30] },
+      { id: 42, exercise: row, sets: 2, reps_per_set: [10, 10], weights_per_set: [50, 50], superset_group: 2 },
+    ],
+  };
+  const topItems = () => within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem')
+    .filter((li) => li.parentElement.getAttribute('aria-label') === 'Exercises');
+
+  test('superset members show together under a Superset label, in member order; PRs/volume unchanged', async () => {
+    setWorkouts([withSuperset, earlier]);
+    renderAt();
+    const items = topItems();
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveAttribute('data-testid', 'superset-group');
+    expect(within(items[0]).getByText('Superset')).toBeInTheDocument();
+    const members = within(items[0]).getAllByTestId('superset-member');
+    expect(members.map((m) => m.textContent)).toEqual([
+      expect.stringMatching(/^Bench Press3 sets/),
+      expect.stringMatching(/^Renegade Row2 sets/),
+    ]);
+    expect(items[1]).toHaveTextContent(/^Cable Fly1 set/);
+    expect(stat('Exercises')).toBe('3');
+    expect(stat('Volume')).toBe('5.0k lb');
+    const prs = await screen.findAllByTestId('pr-row');
+    expect(prs.map((r) => r.textContent)).toEqual(['Bench Press165 lb · prev 160 lb']);
+  });
+
+  test('a workout without supersets lists each exercise on its own, no Superset label', async () => {
+    renderAt();
+    const items = topItems();
+    expect(items.map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Bench Press3 sets/),
+      expect.stringMatching(/^Renegade Row2 sets/),
+    ]);
+    expect(screen.queryByTestId('superset-group')).toBeNull();
+    await screen.findAllByTestId('pr-row');
+  });
+});
