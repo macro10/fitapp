@@ -103,6 +103,11 @@ function WorkoutLogger({ draftId }) {
     activeMember,
     isSuperset,
     lastLogged,
+    finishedMembers,
+    rotating,
+    jumpToMember,
+    finishMember,
+    endMemberPress,
     returnIndex,
     returnEntry,
     adjustReturnIndex,
@@ -310,12 +315,12 @@ function WorkoutLogger({ draftId }) {
     else setStep(STEPS.SELECT_EXERCISE);
   };
 
-  // A superset moves on to the next member after each log; a second tap of a double tap
+  // A superset moves on to the next active member after each log; a second tap of a double tap
   // would land on that member, so a log right after another is ignored there.
   const lastLogAtRef = useRef(0);
   const handleLogSet = (set) => {
     const now = Date.now();
-    if (isSuperset && now - lastLogAtRef.current < 400) return;
+    if (rotating && now - lastLogAtRef.current < 400) return;
     lastLogAtRef.current = now;
     handleSetComplete(set);
     setRestTimerStart(now);
@@ -342,6 +347,10 @@ function WorkoutLogger({ draftId }) {
         exercise={currentExercise}
         members={members.map((m) => m.exercise)}
         activeMember={activeMember}
+        finishedMembers={finishedMembers}
+        onSelectMember={jumpToMember}
+        onFinishMember={finishMember}
+        onMemberPressEnd={endMemberPress}
         onAddSuperset={openSupersetPicker}
         undoRef={undoSetRef}
         sets={sets}

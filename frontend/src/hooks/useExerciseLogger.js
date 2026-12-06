@@ -43,12 +43,28 @@ export const useExerciseLogger = (initial, onChange) => {
   const [returnIndex, setReturnIndex] = useState(initial?.returnIndex ?? null);
   // The completed entry as it was before reopening (restorable if all its sets are deleted).
   const [returnEntry, setReturnEntry] = useState(initial?.returnEntry ?? null);
+  // Exercise ids of superset members marked finished (skipped by the rotation). UI-only: not persisted.
+  const [finished, setFinished] = useState(() => new Set());
 
   const current = members[active] ?? null;
   const currentExercise = current?.exercise ?? null;
   const sets = current?.sets ?? [];
   const targetSets = current?.targetSets ?? null;
   const isSuperset = members.length > 1;
+  const isFinished = (m) => finished.has(m?.exercise?.id);
+  const activeCount = members.filter(m => !isFinished(m)).length;
+  // Logging moves on to another member only while 2+ are active; with one left it's a plain exercise.
+  const rotating = activeCount > 1;
+
+  // The next active member after index `from` (wrapping), or `from` if there is none.
+  const nextActive = (from, list = members, done = finished) => {
+    const n = list.length;
+    for (let k = 1; k < n; k += 1) {
+      const i = (from + k) % n;
+      if (!done.has(list[i]?.exercise?.id)) return i;
+    }
+    return from;
+  };
 
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -77,6 +93,7 @@ export const useExerciseLogger = (initial, onChange) => {
   const handleExerciseSelect = useCallback((exercise, target = null, opts = {}) => {
     setMembers([member(exercise, opts.sets, target)]);
     setActive(0);
+    setFinished(new Set());
     setLastLogged(null);
     setReturnIndex(opts.returnIndex ?? null);
     setReturnEntry(opts.returnEntry ?? null);
@@ -95,6 +112,7 @@ export const useExerciseLogger = (initial, onChange) => {
     }
     setMembers(next);
     setActive(next.length ? (lastIdx + 1) % next.length : 0);
+    setFinished(new Set());
     setLastLogged(next[lastIdx]?.exercise?.id ?? null);
     setReturnIndex(opts.returnIndex ?? null);
     setReturnEntry(opts.returnEntry ?? null);
@@ -111,7 +129,9 @@ export const useExerciseLogger = (initial, onChange) => {
     const lastIdx = lastLogged != null
       ? members.findIndex(m => m.exercise?.id === lastLogged)
       : (members[active]?.sets.length > 0 ? active : -1);
-    if (lastIdx !== -1) setActive((lastIdx + 1) % next.length);
+    // a member the user jumped to since the last log stays current
+    const jumped = lastIdx !== -1 && lastLogged != null && active !== nextActive(lastIdx);
+    if (lastIdx !== -1 && !jumped) setActive(nextActive(lastIdx, next));
     setStep(STEPS.LOG_SETS);
   };
 
@@ -125,7 +145,44 @@ export const useExerciseLogger = (initial, onChange) => {
     const n = members.length;
     setMembers(prev => prev.map((m, i) => (i === at ? { ...m, sets: [...m.sets, { ...setData, id: makeId() }] } : m)));
     setLastLogged(members[at]?.exercise?.id ?? null);
-    if (n > 1) setActive((at + 1) % n);
+    if (n > 1) setActive(nextActive(at));
+  };
+
+  // Exercise id of a member just finished by a hold: the click ending that press must not
+  // restore it. Kept here because finishing the current member remounts the screen (new chips).
+  // Cleared once the press ends (`endMemberPress`) or a new one starts.
+  const swallowRef = useRef(null);
+  const endMemberPress = () => { swallowRef.current = null; };
+
+  // Tap a member: it becomes current (a finished one is restored to the rotation).
+  const jumpToMember = (index) => {
+    const m = members[index];
+    if (!m) return;
+    if (swallowRef.current != null && swallowRef.current === m.exercise?.id) {
+      swallowRef.current = null;
+      return;
+    }
+    if (finished.has(m.exercise?.id)) {
+      setFinished(prev => {
+        const next = new Set(prev);
+        next.delete(m.exercise?.id);
+        return next;
+      });
+    }
+    setActive(index);
+  };
+
+  // Long-press a member: finished, so the rotation skips it. The last active member can't be
+  // finished. Finishing the current one moves on to the next active member.
+  // `opts.held`: finished by a press still in progress (its closing click is ignored).
+  const finishMember = (index, opts = {}) => {
+    const m = members[index];
+    if (!m || members.length < 2 || isFinished(m) || activeCount < 2) return;
+    const done = new Set(finished);
+    done.add(m.exercise?.id);
+    setFinished(done);
+    if (opts.held) swallowRef.current = m.exercise?.id;
+    if (index === active) setActive(nextActive(index, members, done));
   };
 
   // Replace the reps/weight of the set with id `id`, keeping its id and position.
@@ -156,6 +213,7 @@ export const useExerciseLogger = (initial, onChange) => {
   const resetExerciseState = useCallback(() => {
     setMembers([]);
     setActive(0);
+    setFinished(new Set());
     setLastLogged(null);
     setReturnIndex(null);
     setReturnEntry(null);
@@ -176,6 +234,11 @@ export const useExerciseLogger = (initial, onChange) => {
     activeMember: active,
     isSuperset,
     lastLogged,
+    finishedMembers: members.map(isFinished),
+    rotating,
+    jumpToMember,
+    finishMember,
+    endMemberPress,
     returnIndex,
     returnEntry,
     adjustReturnIndex,
