@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, createEvent, within, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams, useLocation } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
@@ -1036,6 +1036,126 @@ describe('supersets', () => {
     fireEvent.click(screen.getByRole('button', { name: /superset/i }));
     expect(screen.getByText('selector')).toBeInTheDocument();
     expect(getDraft('n')?.current?.exercise?.id).toBe(1);
+  });
+
+  const member = (name) => strip().getByRole('button', { name: new RegExp(`^${name}`) });
+  const finishedNames = () =>
+    strip().queryAllByRole('button').filter((b) => b.dataset.finished === 'true').map((b) => b.textContent);
+  // a real tap: pointer down/up, then click
+  const tap = (el) => { fireEvent.pointerDown(el); fireEvent.pointerUp(el); fireEvent.click(el); };
+  const trio = () => [{ exercise: bench, sets: [] }, { exercise: row, sets: [] }, { exercise: squat, sets: [] }];
+
+  test('tapping a member jumps to it; the rotation continues from there', () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    tap(member('Squat'));
+    expect(current()).toBe('Squat');
+    expect(heading()).toBe('Squat');
+    log(1);
+    expect(current()).toBe('Bench Press');
+    expect(getDraft('s').current.members[2].sets).toHaveLength(1);
+  });
+
+  test('long-press (hold) finishes a member: struck through, skipped by auto-advance', async () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    fireEvent.pointerDown(member('Row'));
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    fireEvent.pointerUp(member('Row'));
+    fireEvent.click(member('Row')); // the click ending the hold doesn't restore it
+    expect(finishedNames()).toEqual(['Row (finished)']);
+    expect(current()).toBe('Bench Press');
+    log(1);
+    expect(current()).toBe('Squat');
+    log(1);
+    expect(current()).toBe('Bench Press');
+  });
+
+  test('a long hold on the current member finishes it; the release click on the new screen is ignored', async () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    fireEvent.pointerDown(member('Bench Press'));
+    await act(() => new Promise((r) => setTimeout(r, 1300)));
+    fireEvent.pointerUp(member('Bench Press'));
+    fireEvent.click(member('Bench Press'));
+    expect(finishedNames()).toEqual(['Bench Press (finished)']);
+    expect(current()).toBe('Row');
+  });
+
+  test('a slow mouse press switches, it does not finish', async () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    // jsdom has no PointerEvent, so pointerType is set by hand
+    const down = createEvent.pointerDown(member('Row'));
+    Object.defineProperty(down, 'pointerType', { value: 'mouse' });
+    fireEvent(member('Row'), down);
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    fireEvent.pointerUp(member('Row'));
+    fireEvent.click(member('Row'));
+    expect(finishedNames()).toEqual([]);
+    expect(current()).toBe('Row');
+  });
+
+  test('a member jumped to stays current when a partner is added', () => {
+    seedSuperset(trio());
+    const { unmount } = renderAt('/log/s');
+    log(1); // Bench → Row
+    tap(member('Squat'));
+    unmount(); // the selector replaces the logger
+    renderAt({ pathname: '/log/s', state: { supersetPartner: { id: 99, name: 'Curl', muscle_group: 'arms' } } });
+    expect(current()).toBe('Squat');
+  });
+
+  test('finishing the current member moves on to the next active one', () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    fireEvent.contextMenu(member('Bench Press'));
+    expect(finishedNames()).toEqual(['Bench Press (finished)']);
+    expect(current()).toBe('Row');
+  });
+
+  test('tapping a finished member restores it to the rotation and makes it current', () => {
+    seedSuperset(trio());
+    renderAt('/log/s');
+    fireEvent.contextMenu(member('Row'));
+    expect(finishedNames()).toEqual(['Row (finished)']);
+    tap(member('Row'));
+    expect(finishedNames()).toEqual([]);
+    expect(current()).toBe('Row');
+    log(1);
+    expect(current()).toBe('Squat');
+    log(1);
+    expect(current()).toBe('Bench Press');
+    log(1);
+    expect(current()).toBe('Row');
+  });
+
+  test('one active member left: no auto-advance, rapid logs all count, last one cannot be finished', () => {
+    seedSuperset([{ exercise: bench, sets: [] }, { exercise: row, sets: [] }]);
+    renderAt('/log/s');
+    fireEvent.contextMenu(member('Row'));
+    expect(current()).toBe('Bench Press');
+    fireEvent.contextMenu(member('Bench Press')); // the last active member stays active
+    expect(finishedNames()).toEqual(['Row (finished)']);
+    Date.now.mockImplementation(() => (clock += 100)); // logs < 400ms apart
+    log(1);
+    log(2);
+    log(3);
+    expect(current()).toBe('Bench Press');
+    expect(loggedSets()).toHaveLength(3);
+    expect(getDraft('s').current.members[1].sets).toHaveLength(0);
+  });
+
+  test('"finished" is not saved with the draft', () => {
+    seedSuperset(trio());
+    const { unmount } = renderAt('/log/s');
+    log(1); // Bench → Row
+    fireEvent.contextMenu(member('Squat'));
+    expect(finishedNames()).toEqual(['Squat (finished)']);
+    expect(JSON.stringify(getDraft('s'))).not.toMatch(/finished/i);
+    unmount();
+    renderAt('/log/s');
+    expect(finishedNames()).toEqual([]);
   });
 
   test('a pre-superset in-progress draft still loads as a single exercise', () => {

@@ -183,9 +183,66 @@ function SetWheels({ value, step, onChange, onStepChange }) {
   );
 }
 
-/** Superset members ("Bench · Row", current highlighted) with a trailing "+ Superset" chip;
- * just the chip when this isn't a superset yet. Display only (tap-to-jump is ticket 02). */
-function SupersetStrip({ members, active, onAdd }) {
+const LONG_PRESS_MS = 500;
+
+/** A superset member in the strip: tap → `onSelect`; hold (touch/pen) or right-click/context
+ * menu → `onFinish({ held })`. `onPressEnd` runs just after a press ends (after its click), so
+ * the owner can ignore the click that closes a hold. */
+function MemberChip({ name, current, finished, onSelect, onFinish, onPressEnd }) {
+  const timerRef = useRef(null);
+  const clear = () => {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
+  useEffect(() => clear, []);
+  const pressEnded = () => {
+    clear();
+    setTimeout(() => onPressEnd?.(), 0); // after the click this release produces
+  };
+  return (
+    <button
+      type="button"
+      aria-current={current ? "step" : undefined}
+      data-finished={finished ? "true" : undefined}
+      title={finished ? "Finished: tap to bring back" : "Tap to switch, hold to finish"}
+      onPointerDown={(e) => {
+        clear();
+        onPressEnd?.();
+        // mouse users finish via right-click; a slow click must still just switch
+        if (e.pointerType === "mouse") return;
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          onFinish?.({ held: true });
+        }, LONG_PRESS_MS);
+      }}
+      onPointerUp={pressEnded}
+      onPointerCancel={pressEnded}
+      onPointerLeave={clear}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const holding = timerRef.current != null;
+        clear();
+        // a touch hold's context menu: its release may still click; right-click/keyboard: no click
+        onFinish?.({ held: holding });
+      }}
+      onClick={() => onSelect?.()}
+      className={cn(
+        "select-none rounded-full px-2.5 py-1 text-sm [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        current
+          ? "bg-primary text-primary-foreground font-medium"
+          : "text-muted-foreground hover:bg-accent/50",
+        finished && "line-through opacity-60"
+      )}
+    >
+      {name}
+      {finished && <span className="sr-only"> (finished)</span>}
+    </button>
+  );
+}
+
+/** Superset members ("Bench · Row", current highlighted, finished struck through) with a
+ * trailing "+ Superset" chip; just the chip when this isn't a superset yet. */
+function SupersetStrip({ members, active, finished = [], onSelect, onFinish, onPressEnd, onAdd }) {
   const chip = onAdd && (
     <button
       type="button"
@@ -203,15 +260,14 @@ function SupersetStrip({ members, active, onAdd }) {
         {members.map((m, i) => (
           <li key={m?.id ?? i} className="flex items-center gap-1.5">
             {i > 0 && <span className="text-muted-foreground" aria-hidden="true">·</span>}
-            <span
-              aria-current={i === active ? "step" : undefined}
-              className={cn(
-                "rounded-full px-2.5 py-1 text-sm",
-                i === active ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground"
-              )}
-            >
-              {m?.name || "Exercise"}
-            </span>
+            <MemberChip
+              name={m?.name || "Exercise"}
+              current={i === active}
+              finished={!!finished[i]}
+              onSelect={() => onSelect?.(i)}
+              onFinish={(opts) => onFinish?.(i, opts)}
+              onPressEnd={onPressEnd}
+            />
           </li>
         ))}
       </ol>
@@ -240,6 +296,10 @@ export function ExerciseScreen({
   defaultWeight = "45",
   members = [],
   activeMember = 0,
+  finishedMembers = [],
+  onSelectMember,
+  onFinishMember,
+  onMemberPressEnd,
   onAddSuperset,
   // Holder for the delete Undo, owned by the caller when it outlives this screen (superset
   // members remount it); otherwise the Undo is dismissed when the screen unmounts.
@@ -351,7 +411,15 @@ export function ExerciseScreen({
       />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">
-        <SupersetStrip members={members} active={activeMember} onAdd={onAddSuperset} />
+        <SupersetStrip
+          members={members}
+          active={activeMember}
+          finished={finishedMembers}
+          onSelect={onSelectMember}
+          onFinish={onFinishMember}
+          onPressEnd={onMemberPressEnd}
+          onAdd={onAddSuperset}
+        />
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
