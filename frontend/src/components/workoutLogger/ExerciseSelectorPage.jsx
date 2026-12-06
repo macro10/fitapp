@@ -47,7 +47,7 @@ function MuscleChips({ groups, active, onToggle, onAll }) {
       aria-pressed={isActive}
       onClick={onClick}
       className={cn(
-        "h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
+        "h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         isActive
           ? "border-primary bg-primary text-primary-foreground"
@@ -259,7 +259,7 @@ export default function ExerciseSelectorPage() {
       aria-controls={`selector-panel-${id}`}
       onClick={() => setTab(id)}
       className={cn(
-        "h-9 flex-1 rounded-md text-sm font-medium transition-colors",
+        "h-11 flex-1 rounded-md text-sm font-medium transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
       )}
@@ -279,7 +279,7 @@ export default function ExerciseSelectorPage() {
         <div className="mx-auto w-full max-w-2xl space-y-3 px-4 pb-3">
           {onExercisesTab && (
             <>
-              <div className="flex h-11 items-center gap-2 rounded-xl border bg-card pl-3 pr-1 focus-within:ring-2 focus-within:ring-ring">
+              <div className="flex h-12 items-center gap-2 rounded-xl border bg-card pl-3 pr-0.5 focus-within:ring-2 focus-within:ring-ring">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <input
                   ref={searchRef}
@@ -295,7 +295,7 @@ export default function ExerciseSelectorPage() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-9 w-9 shrink-0 text-muted-foreground"
+                    className="h-11 w-11 shrink-0 text-muted-foreground"
                     aria-label="Clear search"
                     onClick={clearSearch}
                   >

@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { cn } from "../../lib/utils";
+import { useToastOffset } from "../../hooks/useToastOffset";
 
 /**
  * Sticky bottom bar for a screen's primary action, above the home indicator.
@@ -6,8 +8,11 @@ import { cn } from "../../lib/utils";
  * `children` render as a row above the buttons (status, small actions).
  */
 export function BottomActionBar({ primary, secondary, children, className }) {
+  const ref = useRef(null);
+  useToastOffset(ref);
   return (
     <div
+      ref={ref}
       className={cn(
         "sticky bottom-0 z-20 border-t bg-background/95 backdrop-blur-sm",
         "px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]",

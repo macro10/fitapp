@@ -29,6 +29,7 @@
     --accent-foreground: 222 22% 11%;
     --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 72% 46%;
     --border: 220 13% 87%;
     --input: 220 13% 80%;
     --ring: 160 70% 26%;
@@ -56,6 +57,7 @@
     --accent-foreground: 210 20% 96%;
     --destructive: 0 68% 50%;
     --destructive-foreground: 0 0% 98%;
+    --destructive-text: 0 90% 70%;     /* red text on dark surfaces (fills keep --destructive) */
     --border: 224 10% 20%;
     --input: 224 10% 26%;
     --ring: 158 58% 48%;

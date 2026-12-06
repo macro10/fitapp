@@ -30,6 +30,9 @@ const options = (count, step, start = 0) =>
     return { label: v, value: v };
   });
 
+// Taller rows than the library default (30px): bigger tap/scroll targets, wheels fill the screen.
+const WHEEL_ITEM_HEIGHT = 40;
+
 const repOptions = options(MAX_REPS, 1, 1); // 1–30
 const weightOptionsByStep = Object.fromEntries(
   WEIGHT_STEPS.map((step) => [step, options(MAX_WEIGHT / step + 1, step)])
@@ -118,6 +121,7 @@ function SetWheels({ value, step, onChange, onStepChange }) {
                 value={fmt(value.reps)}
                 onValueChange={(v) => onChange({ ...value, reps: Number(v) })}
                 infinite={false}
+                optionItemHeight={WHEEL_ITEM_HEIGHT}
               />
             </WheelPickerWrapper>
           </div>
@@ -131,6 +135,7 @@ function SetWheels({ value, step, onChange, onStepChange }) {
                 value={fmt(value.weight)}
                 onValueChange={(v) => setWeight(Number(v))}
                 infinite={false}
+                optionItemHeight={WHEEL_ITEM_HEIGHT}
               />
             </WheelPickerWrapper>
           </div>
@@ -328,7 +333,7 @@ export function ExerciseScreen({
                           {set.reps} × {set.weight} lb
                         </span>
                         {last && (
-                          <span className="truncate text-xs text-muted-foreground/70 num" data-testid="last-set">
+                          <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">
                             ({last})
                           </span>
                         )}
@@ -354,8 +359,16 @@ export function ExerciseScreen({
             })}
           </ol>
         )}
+        {sets.length === 0 && (
+          <div className="mt-auto rounded-lg border border-dashed px-4 py-5 text-center" data-testid="no-sets">
+            <p className="font-medium">No sets logged yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
+            </p>
+          </div>
+        )}
 
-        <div className="mt-auto space-y-3">
+        <div className={cn("space-y-3", sets.length > 0 && "mt-auto")}>
           <SetWheels value={value} step={step} onChange={changeValue} onStepChange={setStep} />
           {lastSessionLine && (
             <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">

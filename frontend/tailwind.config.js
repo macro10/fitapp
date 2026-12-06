@@ -7,6 +7,13 @@ module.exports = {
   ],
   theme: {
     extend: {
+      // Red text needs a lighter red than red fills in dark mode to stay >= 4.5:1.
+      textColor: {
+        destructive: {
+          DEFAULT: "hsl(var(--destructive-text))",
+          foreground: "hsl(var(--destructive-foreground))",
+        },
+      },
       fontFamily: {
         sans: ["Inter Variable", "Inter", "ui-sans-serif", "system-ui", "Segoe UI", "Helvetica", "Arial", "Apple Color Emoji", "Segoe UI Emoji"]
       },

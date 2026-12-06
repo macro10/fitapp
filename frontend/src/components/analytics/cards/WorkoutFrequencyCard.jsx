@@ -39,15 +39,15 @@ export default function WorkoutFrequencyCard() {
         {/* Quick stats */}
         <div className="grid grid-cols-3 gap-2 mb-4 pl-[38px] pr-[20px]">
           <div className={chip}>
-            <span className="opacity-70">Average</span>
+            <span className="text-muted-foreground">Average</span>
             <span>{stats.avg ? stats.avg.toFixed(1) : "—"}</span>
           </div>
           <div className={`${chip}`}>
-            <span className="opacity-70">Best week</span>
+            <span className="text-muted-foreground">Best week</span>
             <span>{stats.max || "—"}</span>
           </div>
           <div className={chip}>
-            <span className="opacity-70">Weeks</span>
+            <span className="text-muted-foreground">Weeks</span>
             <span>{stats.weeks || "—"}</span>
           </div>
         </div>

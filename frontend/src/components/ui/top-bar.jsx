@@ -44,7 +44,7 @@ export function TopBar({
             onChange={(e) => onTitleChange(e.target.value)}
             aria-label={titleLabel}
             placeholder={titlePlaceholder}
-            className="-mx-1 w-full truncate rounded-md bg-transparent px-1 text-lg font-semibold leading-tight hover:bg-accent/40 focus:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-mx-1 min-h-[44px] w-full truncate rounded-md bg-transparent px-1 text-lg font-semibold leading-tight hover:bg-accent/40 focus:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         ) : (
           <h1 className="truncate text-lg font-semibold leading-tight">{title}</h1>
