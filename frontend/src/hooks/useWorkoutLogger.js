@@ -27,6 +27,8 @@ const calculateTotalVolume = (exercises) => {
   return (exercises || []).reduce((total, ex) => total + calculateExerciseVolume(ex), 0);
 };
 
+const MAX_DURATION_MS = 12 * 60 * 60 * 1000;
+
 // Add this mapping object at the top of the file
 const MUSCLE_GROUP_MAPPING = {
   'legs': 'leg',
@@ -99,6 +101,7 @@ export const useWorkoutLogger = (draftId) => {
 
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const navigate = useNavigate();
 
   // Keep the auto-generated name in sync with the exercises. The first sync after load is
@@ -201,7 +204,11 @@ export const useWorkoutLogger = (draftId) => {
   // `pending`: an in-progress exercise (with sets) not yet completed; saved along with the rest,
   // at `pendingIndex` if given (a reopened completed exercise), else last.
   const handleFinishWorkout = async (pending = null, pendingIndex = null) => {
+    if (savingRef.current) return; // a double tap must not create the workout twice
+    savingRef.current = true;
+    const finishedAt = Date.now(); // duration ends at the tap, not after a slow save/retry
     try {
+      setError(null);
       setSaving(true);
       let exercises = draft.exercises;
       if (pending) {
@@ -221,11 +228,17 @@ export const useWorkoutLogger = (draftId) => {
       // Optimistically upsert new workout into context (sorted, cached)
       upsertWorkout(created);
       closeDraft();
-      navigate("/");
+      const durationMs = finishedAt - new Date(draft.startedAt || draft.createdAt).getTime();
+      navigate(`/workouts/${created.id}/summary`, {
+        replace: true,
+        // a draft left and resumed days later has no meaningful duration
+        state: { durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null },
+      });
     } catch (err) {
-      setError("Failed to save workout. Please try again.");
+      setError("Couldn’t save your workout. It’s kept as a draft — try again.");
       console.error(err);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
