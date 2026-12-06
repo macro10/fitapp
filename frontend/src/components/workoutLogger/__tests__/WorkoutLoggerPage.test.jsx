@@ -813,3 +813,28 @@ describe('workout screen', () => {
     expect(getDraft('w')).toBeNull();
   });
 });
+
+test('← on the workout screen goes Home with a "Saved as draft" toast and keeps the draft', async () => {
+  seed();
+  renderAt('/log/a');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  expect(screen.getByText('home')).toBeInTheDocument();
+  expect(await screen.findByText('Saved as draft')).toBeInTheDocument();
+  expect(getDraft('a').exercises).toHaveLength(1);
+});
+
+test('← on an empty workout goes Home without a draft toast', () => {
+  saveDraft(newDraft('e'));
+  renderAt('/log/e');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  expect(screen.getByText('home')).toBeInTheDocument();
+  expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
+});
+
+test('← after clearing the title of an otherwise empty workout shows no draft toast', () => {
+  saveDraft({ ...newDraft('n'), name: '', isCustomName: true });
+  renderAt('/log/n');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  expect(screen.getByText('home')).toBeInTheDocument();
+  expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
+});

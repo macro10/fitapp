@@ -6,10 +6,10 @@ import { Button } from "./button";
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
 /**
- * Fixed bottom chrome: a full-width "Start workout" bar above the
- * Home / Progress tabs. Layout pads the page by the chrome's height, so nothing overlaps.
+ * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
+ * bar, then the Home / Progress tabs. Layout pads the page by the chrome's height, so nothing overlaps.
  */
-export function BottomNav() {
+export function BottomNav({ top = null }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -29,7 +29,8 @@ export function BottomNav() {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
-      <div className="container mx-auto max-w-3xl px-4 pt-3">
+      {top && <div className="container mx-auto max-w-3xl px-4 pt-2">{top}</div>}
+      <div className={cn("container mx-auto max-w-3xl px-4", top ? "pt-2" : "pt-3")}>
         <Button className="h-12 w-full rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
           <PlusIcon className="mr-1 h-5 w-5" />
           Start workout

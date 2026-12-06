@@ -57,6 +57,13 @@ test('newest draft is a Resume banner; the rest collapse under "N more drafts"',
   jest.useRealTimers();
 });
 
+test('the banner is the most recently updated draft (same one as the resume bar)', () => {
+  saveDraft({ ...newDraft('a', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] }, new Date('2026-12-01T11:59:00Z'));
+  saveDraft({ ...newDraft('b', new Date('2026-12-01T11:00:00Z')), name: 'Back Workout', exercises: [ex('b')] }, new Date('2026-12-01T11:30:00Z'));
+  renderHome();
+  expect(screen.getByRole('button', { name: /resume leg workout/i })).toBeInTheDocument();
+});
+
 test('an extra (collapsed) draft is resumable once expanded', () => {
   saveDraft({ ...newDraft('a', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] });
   saveDraft({ ...newDraft('b', new Date('2026-12-02T10:00:00Z')), name: 'Chest Workout', exercises: [ex('b')] });
