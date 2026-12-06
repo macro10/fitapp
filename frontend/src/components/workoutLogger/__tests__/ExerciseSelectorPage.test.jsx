@@ -35,7 +35,8 @@ jest.mock('../../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWo
 function LoggerProbe() {
   const { draftId } = useParams();
   const { state } = useLocation();
-  return <div>logger:{draftId}:{state?.selectedExercise?.name ?? 'none'}</div>;
+  const picked = state?.selectedExercise?.name ?? (state?.supersetPartner && `partner=${state.supersetPartner.name}`);
+  return <div>logger:{draftId}:{picked ?? 'none'}</div>;
 }
 
 const renderAt = (path = '/workout/exercise-selector') =>
@@ -211,4 +212,14 @@ test('adding to an existing draft hides the Templates tab', () => {
   renderAt('/workout/exercise-selector?draft=d1');
   expect(screen.queryByRole('tab', { name: 'Templates' })).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'All A–Z' })).toBeInTheDocument();
+});
+
+test('superset mode hides current members, is titled "Add to superset" and returns the pick as a partner', () => {
+  renderAt('/workout/exercise-selector?draft=d1&superset=1&exclude=1,2');
+  expect(screen.getByRole('heading', { name: 'Add to superset' })).toBeInTheDocument();
+  const all = sectionRows('All A–Z').join('|');
+  expect(all).not.toMatch(/Squat|Bench Press/);
+  expect(all).toMatch(/Barbell Curl/);
+  fireEvent.click(within(screen.getByRole('region', { name: 'All A–Z' })).getByText('Barbell Curl'));
+  expect(screen.getByText('logger:d1:partner=Barbell Curl')).toBeInTheDocument();
 });

@@ -88,6 +88,7 @@ fitapp/
 - `workout`, `exercise`, `sets`
 - `reps_per_set` (JSON array, e.g., `[10, 8, 8]`)
 - `weights_per_set` (JSON array, e.g., `[135, 135, 135]`)
+- `superset_group` (nullable int; members of one superset share it within a workout; ≥2 members, no duplicate exercise — also on TemplateExercise)
 
 ## Key Features & UX Patterns
 
@@ -118,7 +119,7 @@ POST /api/login/refresh/      # Refresh access token
 POST /api/register/           # Create account
 
 # Resources
-GET/POST    /api/workouts/
+GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
 GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first
