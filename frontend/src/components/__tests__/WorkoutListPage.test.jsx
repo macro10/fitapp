@@ -81,7 +81,27 @@ test('workouts are grouped under week headers with count and volume', () => {
   expect(within(lastWeek).getByRole('heading')).toHaveTextContent('Last week · 1 workout · 5.0k');
 });
 
-test('rows show name, relative day and volume on one line; end-of-list marker', () => {
+test('header greets the user; hero shows this week vs last week and the days trained', () => {
+  renderAt();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Good afternoon, noah');
+  const hero = screen.getByTestId('week-hero');
+  expect(within(hero).getByTestId('hero-count')).toHaveTextContent('3');
+  expect(within(hero).getByTestId('hero-volume')).toHaveTextContent('22.1k');
+  expect(within(hero).getByTestId('hero-delta')).toHaveTextContent('2 more than last week');
+  // Mon, Thu, Sat trained
+  expect(within(hero).getAllByTestId('hero-day').map((d) => d.dataset.active)).toEqual(
+    ['true', 'false', 'false', 'true', 'false', 'true', 'false']
+  );
+  expect(within(hero).getByLabelText('Saturday: trained')).toBeInTheDocument();
+});
+
+test('no hero in the empty state', () => {
+  setCtx({ workouts: [] });
+  renderAt();
+  expect(screen.queryByTestId('week-hero')).not.toBeInTheDocument();
+});
+
+test('rows show name, relative day and volume; end-of-list marker', () => {
   renderAt();
   const rows = screen.getAllByTestId('workout-row');
   expect(within(rows[0]).getByText('Today · 1.9k')).toBeInTheDocument();

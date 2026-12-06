@@ -81,3 +81,58 @@ export function formatElapsed(start, now = new Date()) {
   if (hours < 24) return `${hours}h ${String(mins % 60).padStart(2, '0')}m`;
   return `${Math.floor(hours / 24)}d`;
 }
+
+/** "Good morning" (before noon) / "Good afternoon" (before 6pm) / "Good evening". */
+export function greeting(now = new Date()) {
+  const h = now.getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/**
+ * This week at a glance for the Home hero:
+ * { count, volume, lastCount, days: [{ letter, name, active, isToday, isFuture }] } (Mon–Sun).
+ * `lastCount` = workouts in the previous week. Missing/invalid dates are skipped.
+ */
+export function weekActivity(workouts, now = new Date()) {
+  const start = weekStart(now);
+  const todayIdx = daysAgo(start, now);
+  const days = DAY_LETTERS.map((letter, i) => ({
+    letter, name: DAY_NAMES[i], active: false, isToday: i === todayIdx, isFuture: i > todayIdx,
+  }));
+  let count = 0;
+  let volume = 0;
+  let lastCount = 0;
+  for (const w of workouts || []) {
+    if (!w || w.date == null) continue;
+    const d = new Date(w.date);
+    if (Number.isNaN(d.getTime())) continue;
+    const idx = -daysAgo(d, start); // days after this week's Monday
+    if (idx >= 0 && idx < 7) {
+      days[idx].active = true;
+      count += 1;
+      volume += Number(w.total_volume) || 0;
+    } else if (idx >= -7 && idx < 0) {
+      lastCount += 1;
+    }
+  }
+  return { count, volume, lastCount, days };
+}
+
+const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'arms', 'legs', 'core'];
+const GROUP_ALIASES = { shoulder: 'shoulders', arm: 'arms', leg: 'legs' };
+
+/** Muscle groups named in an auto-generated workout name: "Chest and Arms Workout" → ['chest', 'arms']. */
+export function muscleGroupsFromName(name) {
+  const words = String(name || '').toLowerCase().match(/[a-z]+/g) || [];
+  const found = [];
+  for (const word of words) {
+    const g = GROUP_ALIASES[word] || word;
+    if (MUSCLE_GROUPS.includes(g) && !found.includes(g)) found.push(g);
+  }
+  return found;
+}

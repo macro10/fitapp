@@ -8,13 +8,19 @@ import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
-import { AlertTriangle, ChevronRight, Dumbbell, LogOutIcon, Moon, RotateCcw, Trash2Icon, User } from "lucide-react";
+import {
+  Activity, AlertTriangle, Check, ChevronRight, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon,
+  MoveVertical, RotateCcw, Shield, Target, Trash2Icon, User,
+} from "lucide-react";
+import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
 import { formatVolume } from "../utils/workoutDetail";
-import { groupWorkoutsByWeek, weekHeaderText, relativeDay } from "../utils/workoutWeeks";
+import {
+  groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName,
+} from "../utils/workoutWeeks";
 
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   return (
@@ -31,24 +37,107 @@ function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   );
 }
 
-/** Single-line row: name (truncated) · relative day · volume ›. Swipe or ⋯ → delete. */
-const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) {
+const GROUP_ICONS = { chest: Shield, back: MoveVertical, shoulders: ChevronsUp, arms: Dumbbell, legs: Footprints, core: Target };
+
+/** Icon for a workout from the muscle groups in its name: one group → its icon, several → layers. */
+function workoutIcon(name) {
+  const groups = muscleGroupsFromName(name);
+  if (groups.length === 0) return Activity;
+  return groups.length === 1 ? GROUP_ICONS[groups[0]] : Layers;
+}
+
+function weekDeltaText({ count, lastCount }) {
+  if (count === 0) return lastCount > 0 ? `${lastCount} last week — time to get one in` : "A fresh week — start one below";
+  const diff = count - lastCount;
+  if (diff === 0) return "Level with last week";
+  return `${Math.abs(diff)} ${diff > 0 ? "more" : "fewer"} than last week`;
+}
+
+/** Home hero: this week's sessions + volume, comparison to last week and a Mon–Sun activity strip. */
+function WeekHero({ workouts, today }) {
+  const activity = useMemo(() => weekActivity(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section
+      aria-label="This week at a glance"
+      data-testid="week-hero"
+      className="relative mb-6 overflow-hidden rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/20 via-card to-card p-5 shadow-card"
+    >
+      <div aria-hidden className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-primary/30 blur-3xl" />
+      <div className="relative">
+        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">This week</div>
+        <div className="mt-2 flex items-end gap-7">
+          <div>
+            <div className="text-4xl font-bold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
+            <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
+          </div>
+          <div>
+            <div className="text-4xl font-bold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume)}</div>
+            <div className="mt-1 text-xs text-muted-foreground">volume</div>
+          </div>
+        </div>
+        <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
+        <ol className="mt-4 grid grid-cols-7 gap-1" aria-label="Days trained this week">
+          {activity.days.map((d) => (
+            <li
+              key={d.name}
+              data-testid="hero-day"
+              data-active={d.active}
+              aria-label={`${d.name}: ${d.active ? "trained" : d.isFuture ? "upcoming" : "rest"}`}
+              className="flex flex-col items-center gap-1.5"
+            >
+              <span className={cn("text-[0.6875rem] font-medium", d.isToday ? "text-foreground" : "text-muted-foreground")} aria-hidden>
+                {d.letter}
+              </span>
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-8 w-8 items-center justify-center rounded-full",
+                  d.active && "bg-primary text-primary-foreground shadow-[0_0_14px_-2px_hsl(var(--primary)/0.7)]",
+                  !d.active && d.isToday && "border-2 border-primary",
+                  !d.active && !d.isToday && d.isFuture && "border border-dashed border-border",
+                  !d.active && !d.isToday && !d.isFuture && "bg-muted"
+                )}
+              >
+                {d.active && <Check className="h-4 w-4" strokeWidth={3} />}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+/** Two-line row: muscle-group icon tile, name (truncated), relative day · volume ›. Swipe or ⋯ → delete. */
+const WorkoutRow = memo(function WorkoutRow({ workout, now, current, onOpen, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
+  const Icon = workoutIcon(name);
 
   return (
     <li data-testid="workout-row">
       <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-xl">
-        <div className="flex items-center rounded-xl border bg-card pr-1">
+        <div
+          className={cn(
+            "flex items-center rounded-xl border bg-card pr-1 shadow-card",
+            // this week's rows carry a little of the hero's emerald; history stays neutral
+            current && "border-primary/25 bg-gradient-to-r from-primary/10 to-card"
+          )}
+        >
           <button
             type="button"
-            className="flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left"
+            className="flex min-h-[4rem] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left"
             onClick={() => onOpen(workout.id)}
             aria-label={`Open ${name}`}
           >
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-            <span className="shrink-0 text-xs text-muted-foreground num">
-              {relativeDay(workout.date, now)} · {formatVolume(workout.total_volume)}
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/20 text-primary" aria-hidden>
+              <Icon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{name}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground num">
+                {relativeDay(workout.date, now)} · {formatVolume(workout.total_volume)}
+              </span>
             </span>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
@@ -73,7 +162,7 @@ function LoadingState() {
     <div className="space-y-2" aria-label="Loading workouts" role="status">
       <Skeleton className="mb-3 h-4 w-48" />
       {[1, 2, 3, 4].map((i) => (
-        <Skeleton key={i} className="h-[3.25rem] w-full rounded-xl" />
+        <Skeleton key={i} className="h-[4rem] w-full rounded-xl" />
       ))}
     </div>
   );
@@ -120,7 +209,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           <SheetDescription>Signed in as</SheetDescription>
         </SheetHeader>
         <div className="flex items-center gap-3 pb-4">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/15 text-primary font-semibold">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/20 text-primary font-semibold">
             {username ? username[0].toUpperCase() : <User className="h-5 w-5" />}
           </span>
           <span className="min-w-0 truncate text-base font-semibold">{username || "Your account"}</span>
@@ -234,14 +323,15 @@ export default function WorkoutListPage() {
             <Button variant="ghost" className="h-11 shrink-0" onClick={retry}>Retry</Button>
           </div>
         )}
+        <WeekHero workouts={workouts} today={today} />
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
-            <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground num">
+            <h2 className={cn("mb-2 px-1 text-xs font-semibold uppercase tracking-wide num", g.label === "This week" ? "text-primary" : "text-muted-foreground")}>
               {weekHeaderText(g)}
             </h2>
             <ul className="space-y-2">
               {g.workouts.map((w) => (
-                <WorkoutRow key={w.id} workout={w} now={now} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
+                <WorkoutRow key={w.id} workout={w} now={now} current={g.label === "This week"} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
               ))}
             </ul>
           </section>
@@ -254,17 +344,23 @@ export default function WorkoutListPage() {
   };
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 pt-4">
-      <header className="mb-5 flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">FitApp</h1>
+    <div className="container relative isolate mx-auto max-w-3xl px-4 pt-4">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-primary/10 to-transparent" />
+      <header className="mb-5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">FitApp</div>
+          <h1 className="mt-0.5 truncate text-2xl font-bold tracking-tight">
+            {greeting(now)}{username ? `, ${username}` : ""}
+          </h1>
+        </div>
         <Button
           variant="ghost"
           size="icon"
-          className="h-11 w-11 rounded-full"
+          className="h-11 w-11 shrink-0 rounded-full"
           aria-label="Open profile"
           onClick={() => setProfileOpen(true)}
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/20 text-sm font-semibold text-primary ring-1 ring-primary/40">
             {username ? username[0].toUpperCase() : <User className="h-5 w-5" />}
           </span>
         </Button>

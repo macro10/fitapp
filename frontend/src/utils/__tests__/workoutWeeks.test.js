@@ -76,3 +76,38 @@ describe('formatElapsed', () => {
     expect(formatElapsed(new Date(NOW - ms).toISOString(), NOW)).toBe(expected);
   });
 });
+
+describe('home hero helpers', () => {
+  const { greeting, weekActivity, muscleGroupsFromName } = require('../workoutWeeks');
+
+  test('greeting follows the time of day', () => {
+    expect(greeting(at(2026, 12, 5, 7))).toBe('Good morning');
+    expect(greeting(at(2026, 12, 5, 12))).toBe('Good afternoon');
+    expect(greeting(at(2026, 12, 5, 18))).toBe('Good evening');
+  });
+
+  test('weekActivity marks active days Mon–Sun and totals this/last week', () => {
+    const a = weekActivity([
+      { date: iso(2026, 12, 5, 8), total_volume: 1900 },   // Sat (today)
+      { date: iso(2026, 12, 3), total_volume: 14000 },     // Thu
+      { date: iso(2026, 12, 3, 18), total_volume: 100 },   // Thu again
+      { date: iso(2026, 11, 30, 7), total_volume: 6200 },  // Mon
+      { date: iso(2026, 11, 29), total_volume: 5000 },     // last week
+      { date: iso(2026, 11, 18), total_volume: 800 },      // older
+      { date: 'garbage', total_volume: 99 },
+    ], NOW);
+    expect(a.count).toBe(4);
+    expect(a.volume).toBe(22200);
+    expect(a.lastCount).toBe(1);
+    expect(a.days.map((d) => d.active)).toEqual([true, false, false, true, false, true, false]);
+    expect(a.days.map((d) => d.isToday)).toEqual([false, false, false, false, false, true, false]);
+    expect(a.days.map((d) => d.isFuture)).toEqual([false, false, false, false, false, false, true]);
+  });
+
+  test('muscleGroupsFromName reads groups out of auto-generated names', () => {
+    expect(muscleGroupsFromName('Chest and Arms Workout')).toEqual(['chest', 'arms']);
+    expect(muscleGroupsFromName('Leg Workout')).toEqual(['legs']);
+    expect(muscleGroupsFromName('Morning session')).toEqual([]);
+    expect(muscleGroupsFromName(null)).toEqual([]);
+  });
+});
