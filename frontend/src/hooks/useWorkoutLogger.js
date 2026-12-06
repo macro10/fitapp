@@ -17,13 +17,16 @@ import {
 } from "../utils/workoutDrafts";
 
 // Completed-exercise entries for `data` (one exercise, or a superset's members in order).
-// Two or more members share a new superset group; a lone one is a plain exercise.
+// Two or more members share a new superset group (a reopened superset keeps its own, given on
+// every member); a lone one is a plain exercise.
 const toEntries = (data, draft) => {
   const list = (Array.isArray(data) ? data : [data]).filter(Boolean);
+  const kept = list[0]?.superset_group ?? null;
+  const sameGroup = kept != null && list.every((d) => d.superset_group === kept);
   // a single reopened member keeps its group
-  const group = list.length > 1
+  const group = list.length > 1 && !sameGroup
     ? nextSupersetGroup(draft.exercises, draft.lastSupersetGroup)
-    : list[0]?.superset_group ?? null;
+    : kept;
   return list.map((d) => ({
     id: makeId(),
     exercise: d.exercise,
@@ -31,6 +34,8 @@ const toEntries = (data, draft) => {
     reps_per_set: d.reps_per_set,
     weights_per_set: d.weights_per_set,
     ...(group != null ? { superset_group: group } : {}),
+    // draft-only: the superset member logged most recently (a reopened superset continues after it)
+    ...(group != null && d.last_logged ? { last_logged: true } : {}),
   }));
 };
 
@@ -215,6 +220,20 @@ export const useWorkoutLogger = (draftId) => {
     setDraft(prev => ({ ...prev, exercises: prev.exercises.filter((_, i) => i !== index) }));
   };
 
+  // Remove several completed exercises at once (a superset's members).
+  const removeExercisesByIds = (ids) => {
+    setDraft(prev => ({ ...prev, exercises: prev.exercises.filter(e => !ids.includes(e.id)) }));
+  };
+
+  // Undo of removing several: put them back, in order, starting at `index` (no-op if present).
+  const insertExercisesAt = (entries, index) => {
+    setDraft(prev => {
+      if (prev.exercises.some(e => entries.some(x => x.id === e.id))) return prev;
+      const at = Math.min(Math.max(index, 0), prev.exercises.length);
+      return { ...prev, exercises: [...prev.exercises.slice(0, at), ...entries, ...prev.exercises.slice(at)] };
+    });
+  };
+
   // Undo of a removal: put the completed exercise back where it was (no-op if present).
   const insertExerciseAt = (entry, index) => {
     setDraft(prev => {
@@ -307,6 +326,8 @@ export const useWorkoutLogger = (draftId) => {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    removeExercisesByIds,
+    insertExercisesAt,
     insertExerciseAt,
     queue: draft.queue || [],
     removeQueuedAtIndex,
