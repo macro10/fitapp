@@ -4,8 +4,10 @@
 // {
 //   id, createdAt, updatedAt,          // ISO strings
 //   name, isCustomName,                // workout name (auto-named unless custom)
-//   exercises: [...],                  // completed exercises
+//   exercises: [...],                  // completed exercises ({ superset_group } on superset members)
 //   current: { exercise, sets, step, targetSets }, // exercise being logged (targetSets from a template)
+//            + { members: [{ exercise, sets, targetSets }], active, lastLogged } while it is a superset
+//            (exercise/sets/targetSets then mirror the current member)
 //   restTimerStart,                    // ms timestamp or null
 //   queue: [{ id, exercise, target_sets }], // exercises queued from a template, not yet logged
 //   templateName,                      // set when started from a template; also the default title
@@ -90,6 +92,14 @@ export function withTemplateTitle(draft) {
   return { ...draft, name: draft.templateName, isCustomName: true };
 }
 
+/** Sets logged so far on the draft's in-progress exercise (all members, for a superset). */
+export function currentSetCount(current) {
+  if (Array.isArray(current?.members) && current.members.length > 1) {
+    return current.members.reduce((n, m) => n + (m?.sets || []).length, 0);
+  }
+  return (current?.sets || []).length;
+}
+
 /**
  * True when a draft has nothing worth resuming: no exercises, no sets, no queue, and no
  * name of the user's own (the default or the template's name doesn't count).
@@ -97,17 +107,31 @@ export function withTemplateTitle(draft) {
 export function isDraftEmpty(draft) {
   if (!draft) return true;
   const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
-  const hasSets = (draft.current?.sets || []).length > 0;
+  const hasSets = currentSetCount(draft.current) > 0;
   const hasCustomName = !!draft.isCustomName && (draft.name || '').trim() !== '' &&
     draft.name !== DEFAULT_WORKOUT_NAME && draft.name !== draft.templateName;
   return !hasExercises && !hasSets && !hasCustomName;
 }
 
-/** Number of exercises in a draft: logged, the in-progress one once it has sets, and queued ones. */
+/**
+ * Number of exercises in a draft: logged, the in-progress one once it has sets (each superset
+ * member with sets), and queued ones.
+ */
 export function draftExerciseCount(draft) {
   const done = (draft?.exercises || []).length;
   const queued = (draft?.queue || []).length;
-  return done + queued + ((draft?.current?.sets || []).length > 0 ? 1 : 0);
+  const members = draft?.current?.members;
+  const inProgress = Array.isArray(members) && members.length > 1
+    ? members.filter((m) => (m?.sets || []).length > 0).length
+    : ((draft?.current?.sets || []).length > 0 ? 1 : 0);
+  return done + queued + inProgress;
+}
+
+/** Next unused superset group number among a draft's completed exercises. */
+export function nextSupersetGroup(exercises, lastUsed = 0) {
+  // never reuse a number (`lastUsed` = the draft's highest ever): an entry restored by Undo
+  // keeps its old group and must not join a newer superset
+  return (exercises || []).reduce((max, e) => Math.max(max, e?.superset_group || 0), lastUsed || 0) + 1;
 }
 
 /** Label for a draft card: its name, or the template it came from while still default-named. */

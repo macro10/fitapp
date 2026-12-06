@@ -12,8 +12,41 @@ import {
   deleteDraft,
   isDraftEmpty,
   makeId,
+  nextSupersetGroup,
   withTemplateTitle,
 } from "../utils/workoutDrafts";
+
+// Completed-exercise entries for `data` (one exercise, or a superset's members in order).
+// Two or more members share a new superset group; a lone one is a plain exercise.
+const toEntries = (data, draft) => {
+  const list = (Array.isArray(data) ? data : [data]).filter(Boolean);
+  // a single reopened member keeps its group
+  const group = list.length > 1
+    ? nextSupersetGroup(draft.exercises, draft.lastSupersetGroup)
+    : list[0]?.superset_group ?? null;
+  return list.map((d) => ({
+    id: makeId(),
+    exercise: d.exercise,
+    sets: d.sets,
+    reps_per_set: d.reps_per_set,
+    weights_per_set: d.weights_per_set,
+    ...(group != null ? { superset_group: group } : {}),
+  }));
+};
+
+// A superset left with fewer than 2 members (others removed or reopened apart) saves its
+// survivor as a plain exercise.
+const withValidGroups = (exercises) => {
+  const counts = {};
+  exercises.forEach((e) => {
+    if (e.superset_group != null) counts[e.superset_group] = (counts[e.superset_group] || 0) + 1;
+  });
+  return exercises.map((e) => {
+    if (e.superset_group == null || counts[e.superset_group] > 1) return e;
+    const { superset_group, ...plain } = e;
+    return plain;
+  });
+};
 
 // Volume helpers (mirrors WorkoutListPage.jsx)
 const calculateExerciseVolume = (performedExercise) => {
@@ -136,26 +169,29 @@ export const useWorkoutLogger = (draftId) => {
     setDraft(prev => ({ ...prev, name, isCustomName: true }));
   };
 
+  // `exerciseData`: one exercise, or an array of superset members (in order).
   // `atIndex` (optional): put it back at that position (an exercise reopened from the list).
   const addExerciseToWorkout = (exerciseData, atIndex = null) => {
-    const formattedExercise = {
-      id: makeId(),
-      exercise: exerciseData.exercise,
-      sets: exerciseData.sets,
-      reps_per_set: exerciseData.reps_per_set,
-      weights_per_set: exerciseData.weights_per_set,
-    };
     setDraft(prev => {
+      const entries = toEntries(exerciseData, prev);
+      if (entries.length === 0) return prev;
+      const lastSupersetGroup = Math.max(prev.lastSupersetGroup || 0, entries[0].superset_group || 0);
       // Logging a queued (template) exercise takes it off the queue (a reopened one already left it)
-      const queue = prev.queue || [];
-      const qi = atIndex != null ? -1 : queue.findIndex(q => q.exercise?.id === exerciseData.exercise);
+      let queue = prev.queue || [];
+      if (atIndex == null) {
+        entries.forEach((entry) => {
+          const qi = queue.findIndex(q => q.exercise?.id === entry.exercise);
+          if (qi !== -1) queue = queue.filter((_, i) => i !== qi);
+        });
+      }
       const at = atIndex == null
         ? prev.exercises.length
         : Math.min(Math.max(atIndex, 0), prev.exercises.length);
       return {
         ...prev,
-        exercises: [...prev.exercises.slice(0, at), formattedExercise, ...prev.exercises.slice(at)],
-        queue: qi === -1 ? queue : queue.filter((_, i) => i !== qi),
+        exercises: [...prev.exercises.slice(0, at), ...entries, ...prev.exercises.slice(at)],
+        queue,
+        ...(lastSupersetGroup ? { lastSupersetGroup } : {}),
       };
     });
   };
@@ -196,13 +232,20 @@ export const useWorkoutLogger = (draftId) => {
     setDraft(prev => ({ ...prev, restTimerStart: ts }));
   }, []);
 
+  // Save the draft even while it counts as empty (an exercise open with no sets): the user is
+  // stepping out to the superset picker and must come back to it.
+  const keepDraft = () => {
+    if (!closedRef.current) saveDraft(draft);
+  };
+
   const closeDraft = () => {
     closedRef.current = true;
     deleteDraft(draft.id);
   };
 
-  // `pending`: an in-progress exercise (with sets) not yet completed; saved along with the rest,
-  // at `pendingIndex` if given (a reopened completed exercise), else last.
+  // `pending`: an in-progress exercise (with sets) not yet completed, or an array of superset
+  // members with sets; saved along with the rest, at `pendingIndex` if given (a reopened
+  // completed exercise), else last.
   const handleFinishWorkout = async (pending = null, pendingIndex = null) => {
     if (savingRef.current) return; // a double tap must not create the workout twice
     savingRef.current = true;
@@ -213,11 +256,12 @@ export const useWorkoutLogger = (draftId) => {
       let exercises = draft.exercises;
       if (pending) {
         const at = pendingIndex == null ? exercises.length : Math.min(Math.max(pendingIndex, 0), exercises.length);
-        exercises = [...exercises.slice(0, at), { id: makeId(), ...pending }, ...exercises.slice(at)];
+        exercises = [...exercises.slice(0, at), ...toEntries(pending, draft), ...exercises.slice(at)];
       }
       const name = pending && !draft.isCustomName && Object.keys(exerciseMap).length > 0
         ? generateWorkoutName(exercises, exerciseMap)
         : draft.name;
+      exercises = withValidGroups(exercises);
       const totalVolume = Math.round(calculateTotalVolume(exercises));
       const created = await createWorkoutWithExercises(
         new Date().toISOString(),
@@ -269,6 +313,7 @@ export const useWorkoutLogger = (draftId) => {
     insertQueuedAt,
     handleFinishWorkout,
     clearWorkout,
+    keepDraft,
     isSaving: saving,
   };
 };

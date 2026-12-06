@@ -47,42 +47,23 @@ export const updateCustomExercise = async (exerciseId, { name, muscle_group }) =
   return response.data;
 };
 
-export const createPerformedExercise = async (workoutId, data) => {
-  console.log("Creating performed exercise with:", {
-    workout: workoutId,
-    exercise_id: data.exercise,
-    sets: data.sets,
-    reps_per_set: data.reps_per_set,
-    weights_per_set: data.weights_per_set
-  });
-  const response = await api.post(`${API_BASE}/api/performed-exercises/`, {
-    workout: workoutId,
-    exercise_id: data.exercise,
-    sets: data.sets,
-    reps_per_set: data.reps_per_set,
-    weights_per_set: data.weights_per_set
+// Creates the workout and its performed exercises in one request (saved atomically server-side).
+// Each exercise: { exercise, sets, reps_per_set, weights_per_set, superset_group? }; entries
+// sharing a superset_group form one superset (2+ members, no repeated exercise).
+export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume) => {
+  const response = await api.post(`${API_BASE}/api/workouts/`, {
+    date,
+    name,
+    total_volume,
+    performed_exercises: performedExercises.map((e) => ({
+      exercise_id: e.exercise,
+      sets: e.sets,
+      reps_per_set: e.reps_per_set,
+      weights_per_set: e.weights_per_set,
+      superset_group: e.superset_group ?? null,
+    })),
   })
   return response.data
-}
-
-// Creates the workout, then its performed exercises. If any performed exercise fails, the
-// half-saved workout is deleted (best effort) before rethrowing, so a retry normally doesn't
-// duplicate it (if that delete also fails, the partial workout remains).
-export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume) => {
-  const workout = await createWorkout(date, name, total_volume)
-  const results = await Promise.allSettled(
-    performedExercises.map(exercise => createPerformedExercise(workout.id, exercise))
-  )
-  const failed = results.find(r => r.status === 'rejected')
-  if (failed) {
-    console.error('Error creating workout:', failed.reason)
-    await deleteWorkout(workout.id).catch((e) => console.error('Cleanup of partial workout failed:', e))
-    throw failed.reason
-  }
-  return {
-    ...workout,
-    performed_exercises: results.map(r => r.value)
-  }
 }
 
 export const deleteWorkout = async (workoutId) => {

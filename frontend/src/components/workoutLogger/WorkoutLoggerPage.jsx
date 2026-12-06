@@ -78,6 +78,7 @@ function WorkoutLogger({ draftId }) {
     handleFinishWorkout,
     clearWorkout,
     isSaving,
+    keepDraft,
   } = useWorkoutLogger(draftId);
 
   const {
@@ -85,10 +86,14 @@ function WorkoutLogger({ draftId }) {
     sets,
     step,
     targetSets,
+    members,
+    activeMember,
+    isSuperset,
     returnIndex,
     returnEntry,
     adjustReturnIndex,
     handleExerciseSelect,
+    addMember,
     handleSetComplete,
     updateSet,
     removeSetAtIndex,
@@ -97,8 +102,11 @@ function WorkoutLogger({ draftId }) {
     setStep
   } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState);
 
+  // Sets logged on the exercise being logged (every member's, for a superset).
+  const loggedSetCount = members.reduce((n, m) => n + m.sets.length, 0);
+
   const hasUnsavedWork = workoutExercises.length > 0 || queue.length > 0 ||
-    (currentExercise && sets.length > 0) || 
+    loggedSetCount > 0 || 
     (workoutName !== DEFAULT_WORKOUT_NAME && workoutName !== templateName);
 
   const handleCancelConfirm = () => {
@@ -125,25 +133,37 @@ function WorkoutLogger({ draftId }) {
     loadExercises().catch(() => {});
   }, [user, navigate, loadExercises]);
 
-  // An exercise stepped out of (←) with sets logged; resumable from the workout screen.
-  const inProgress = currentExercise && sets.length > 0 ? currentExercise : null;
+  // An exercise (or superset) stepped out of (←) with sets logged; resumable from the workout screen.
+  const inProgress = currentExercise && loggedSetCount > 0 ? currentExercise : null;
+  const isMember = (id) => members.some((m) => m.exercise?.id === id);
 
   // The in-progress exercise shows in its own row, not again in the queue.
   const visibleQueue = queue
     .map((item, index) => ({ item, index }))
-    .filter(({ item }) => !inProgress || item.exercise?.id !== inProgress.id);
+    .filter(({ item }) => !inProgress || !isMember(item.exercise?.id));
 
-  const toExerciseData = () => ({
-    exercise: currentExercise.id,
-    sets: sets.length,
-    reps_per_set: sets.map((s) => s.reps),
-    weights_per_set: sets.map((s) => s.weight),
-  });
+  // What Done/Finish saves: the exercise, or for a superset its members with sets (in order).
+  const toExerciseData = () => {
+    const data = members
+      .filter((m) => m.sets.length > 0)
+      .map((m) => ({
+        exercise: m.exercise.id,
+        sets: m.sets.length,
+        reps_per_set: m.sets.map((s) => s.reps),
+        weights_per_set: m.sets.map((s) => s.weight),
+      }));
+    if (isSuperset) return data;
+    // a reopened superset member goes back into its superset
+    return data[0] && returnEntry?.superset_group != null
+      ? { ...data[0], superset_group: returnEntry.superset_group }
+      : data[0];
+  };
+  const entryCount = () => members.filter((m) => m.sets.length > 0).length;
 
   // Open the exercise screen for `exercise`. Re-opening the in-progress one resumes it;
   // starting a different one first completes the in-progress one so its sets aren't lost.
   const startExercise = (exercise) => {
-    if (inProgress && inProgress.id === exercise.id) {
+    if (inProgress && isMember(exercise.id)) {
       setStep(STEPS.LOG_SETS);
       return;
     }
@@ -156,12 +176,42 @@ function WorkoutLogger({ draftId }) {
   const startExerciseRef = useRef(startExercise);
   startExerciseRef.current = startExercise;
 
+  // A superset partner picked in the selector joins the exercise being logged.
+  const addPartner = (exercise) => {
+    if (!currentExercise) return startExercise(exercise);
+    const target = queue.find((q) => q.exercise?.id === exercise.id)?.target_sets ?? null;
+    addMember(exercise, target);
+  };
+  const addPartnerRef = useRef(addPartner);
+  addPartnerRef.current = addPartner;
+
   useEffect(() => {
     if (location.state?.selectedExercise) {
       startExerciseRef.current(location.state.selectedExercise);
       navigate(location.pathname, { replace: true, state: {} });
+    } else if (location.state?.supersetPartner) {
+      addPartnerRef.current(location.state.supersetPartner);
+      navigate(location.pathname, { replace: true, state: {} });
     }
   }, [location, navigate]);
+
+  // A set-delete Undo spans superset members (the screen remounts per member; Undo restores
+  // into the member it came from) but ends when the exercise screen is left.
+  const undoSetRef = useRef(null);
+  const onExerciseScreen = step === STEPS.LOG_SETS && !!currentExercise;
+  useEffect(() => {
+    if (!onExerciseScreen) undoSetRef.current?.dismiss();
+  }, [onExerciseScreen]);
+  useEffect(() => () => undoSetRef.current?.dismiss(), []);
+
+  // "+ Superset": pick a partner, hiding exercises already in this superset.
+  const openSupersetPicker = () => {
+    const exclude = members.map((m) => m.exercise?.id).filter((id) => id != null).join(",");
+    keepDraft(); // a brand-new draft with no sets yet would otherwise be dropped
+    navigate(
+      `/workout/exercise-selector?draft=${encodeURIComponent(draftId)}&superset=1&exclude=${encodeURIComponent(exclude)}`
+    );
+  };
 
   // Reopen a completed exercise to amend it: it moves back into the exercise screen with its
   // sets and returns to the same list position on Done.
@@ -172,7 +222,7 @@ function WorkoutLogger({ draftId }) {
     let at = index;
     if (inProgress) {
       addExerciseToWorkout(toExerciseData(), returnIndex);
-      if (returnIndex != null && returnIndex <= index) at += 1; // it lands before this one
+      if (returnIndex != null && returnIndex <= index) at += entryCount(); // it lands before this one
     }
     removeExerciseAtIndex(at);
     resetExerciseState();
@@ -199,21 +249,29 @@ function WorkoutLogger({ draftId }) {
   };
 
   // Done: add the exercise to the workout (nothing if no sets) and return to the workout.
+  // A superset closes as a whole: members without sets are dropped, and a lone survivor
+  // is saved as a plain exercise.
   const handleExerciseDone = () => {
-    if (sets.length === 0) return closeEmptyExercise();
+    if (loggedSetCount === 0) return closeEmptyExercise();
     addExerciseToWorkout(toExerciseData(), returnIndex);
     resetExerciseState();
   };
 
   // ←: back to the workout, keeping any logged sets in progress.
   const handleExerciseBack = () => {
-    if (sets.length === 0) closeEmptyExercise();
+    if (loggedSetCount === 0) closeEmptyExercise();
     else setStep(STEPS.SELECT_EXERCISE);
   };
 
+  // A superset moves on to the next member after each log; a second tap of a double tap
+  // would land on that member, so a log right after another is ignored there.
+  const lastLogAtRef = useRef(0);
   const handleLogSet = (set) => {
+    const now = Date.now();
+    if (isSuperset && now - lastLogAtRef.current < 400) return;
+    lastLogAtRef.current = now;
     handleSetComplete(set);
-    setRestTimerStart(Date.now());
+    setRestTimerStart(now);
   };
 
   // Wheel prefill for the next set: last session's same-index set → its last set →
@@ -232,7 +290,13 @@ function WorkoutLogger({ draftId }) {
   if (step === STEPS.LOG_SETS && currentExercise) {
     return (
       <ExerciseScreen
+        // fresh screen state (wheels, edit, Undo) per superset member
+        key={currentExercise.id}
         exercise={currentExercise}
+        members={members.map((m) => m.exercise)}
+        activeMember={activeMember}
+        onAddSuperset={openSupersetPicker}
+        undoRef={undoSetRef}
         sets={sets}
         targetSets={targetSets}
         onLogSet={handleLogSet}
@@ -265,8 +329,9 @@ function WorkoutLogger({ draftId }) {
       exerciseMap={exerciseMap}
       workoutExercises={workoutExercises}
       inProgress={inProgress}
-      inProgressSets={sets}
-      inProgressTarget={targetSets}
+      inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
+      inProgressSets={members.flatMap((m) => m.sets)}
+      inProgressTarget={isSuperset ? null : targetSets}
       inProgressIndex={returnIndex}
       adjustInProgressIndex={adjustReturnIndex}
       visibleQueue={visibleQueue}
@@ -298,6 +363,7 @@ function WorkoutScreen({
   exerciseMap,
   workoutExercises,
   inProgress,
+  inProgressName,
   inProgressSets,
   inProgressTarget,
   inProgressIndex,
@@ -372,7 +438,7 @@ function WorkoutScreen({
   const inProgressRow = inProgress && {
     key: "in-progress",
     state: "inProgress",
-    name: inProgress.name,
+    name: inProgressName || inProgress.name,
     detail: inProgressTarget
       ? `${inProgressSets.length}/${inProgressTarget} sets`
       : `${inProgressSets.length} ${inProgressSets.length === 1 ? "set" : "sets"}`,

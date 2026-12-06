@@ -98,6 +98,11 @@ class PerformedExercise(models.Model):
   sets = models.IntegerField()
   reps_per_set = models.JSONField()  # e.g., [10, 8, 8]
   weights_per_set = models.JSONField(blank=True, null=True)  # e.g., [100, 100, 90]
+  # Rows of one workout sharing a non-null value form a superset (null = standalone)
+  superset_group = models.PositiveIntegerField(null=True, blank=True)
+
+  class Meta:
+    ordering = ['id']  # list order = order logged (superset member order)
 
   def __str__(self):
     return f"{self.exercise.name} in {self.workout} ({self.sets} sets)"
@@ -119,6 +124,8 @@ class TemplateExercise(models.Model):
   exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
   order = models.PositiveIntegerField()
   target_sets = models.PositiveIntegerField()
+  # Rows of one template sharing a non-null value form a superset (null = standalone)
+  superset_group = models.PositiveIntegerField(null=True, blank=True)
 
   class Meta:
     ordering = ['order', 'id']

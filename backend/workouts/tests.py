@@ -317,3 +317,139 @@ class AuthErrorPayloadApiTests(APITestCase):
     def test_login_wrong_credentials_is_401(self):
         res = self.client.post('/api/login/', {'username': 'taken', 'password': 'wrong'}, format='json')
         self.assertEqual(res.status_code, 401)
+
+
+class SupersetWorkoutAPITests(APITestCase):
+    url = "/api/workouts/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.squat = Exercise.objects.create(name="Squat", muscle_group="legs")
+        self.client.force_authenticate(self.user)
+
+    def _pe(self, exercise, group=None, reps=(10, 8)):
+        item = {
+            "exercise_id": exercise.id,
+            "sets": len(reps),
+            "reps_per_set": list(reps),
+            "weights_per_set": [100] * len(reps),
+        }
+        if group is not None:
+            item["superset_group"] = group
+        return item
+
+    def _post(self, items):
+        return self.client.post(
+            self.url,
+            {"name": "Push", "total_volume": 0, "performed_exercises": items},
+            format="json",
+        )
+
+    def test_create_and_read_back_superset_groups(self):
+        res = self._post([self._pe(self.bench, 7), self._pe(self.row, 7), self._pe(self.squat)])
+
+        self.assertEqual(res.status_code, 201, res.data)
+        detail = self.client.get(f"{self.url}{res.data['id']}/").data
+        self.assertEqual(
+            [(e["exercise"]["id"], e["superset_group"]) for e in detail["performed_exercises"]],
+            [(self.bench.id, 7), (self.row.id, 7), (self.squat.id, None)],
+        )
+        self.assertEqual(detail["performed_exercises"][0]["reps_per_set"], [10, 8])
+
+    def test_payload_without_superset_group_still_works(self):
+        res = self._post([self._pe(self.bench), self._pe(self.row)])
+
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual([e["superset_group"] for e in res.data["performed_exercises"]], [None, None])
+
+    def test_workout_without_exercises_still_works(self):
+        res = self.client.post(self.url, {"name": "Push", "total_volume": 0}, format="json")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["performed_exercises"], [])
+
+    def test_rejects_one_member_group(self):
+        res = self._post([self._pe(self.bench, 1), self._pe(self.row)])
+
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("performed_exercises", res.data["error"]["fields"])
+        self.assertFalse(Workout.objects.exists())
+
+    def test_rejects_duplicate_exercise_in_group(self):
+        res = self._post([self._pe(self.bench, 1), self._pe(self.bench, 1)])
+
+        self.assertEqual(res.status_code, 400)
+        self.assertFalse(Workout.objects.exists())
+
+    def test_same_exercise_in_different_groups_is_fine(self):
+        res = self._post([
+            self._pe(self.bench, 1), self._pe(self.row, 1),
+            self._pe(self.bench, 2), self._pe(self.squat, 2),
+        ])
+
+        self.assertEqual(res.status_code, 201, res.data)
+
+    def test_performed_exercise_endpoint_cannot_set_group(self):
+        workout = Workout.objects.create(user=self.user)
+        res = self.client.post(
+            "/api/performed-exercises/",
+            {**self._pe(self.bench, 3), "workout": workout.id},
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertIsNone(PerformedExercise.objects.get().superset_group)
+
+
+class SupersetTemplateAPITests(APITestCase):
+    url = "/api/templates/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.squat = Exercise.objects.create(name="Squat", muscle_group="legs")
+        self.client.force_authenticate(self.user)
+
+    def _item(self, exercise, group=None):
+        item = {"exercise_id": exercise.id, "target_sets": 3}
+        if group is not None:
+            item["superset_group"] = group
+        return item
+
+    def test_create_and_read_back_superset_groups(self):
+        res = self.client.post(self.url, {"name": "SS", "exercises": [
+            self._item(self.squat), self._item(self.bench, 4), self._item(self.row, 4),
+        ]}, format="json")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        detail = self.client.get(f"{self.url}{res.data['id']}/").data
+        self.assertEqual(
+            [(e["exercise"]["id"], e["superset_group"]) for e in detail["exercises"]],
+            [(self.squat.id, None), (self.bench.id, 4), (self.row.id, 4)],
+        )
+
+    def test_payload_without_superset_group_still_works(self):
+        res = self.client.post(self.url, {"name": "Plain", "exercises": [self._item(self.bench)]}, format="json")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertIsNone(res.data["exercises"][0]["superset_group"])
+
+    def test_rejects_one_member_group(self):
+        res = self.client.post(self.url, {"name": "SS", "exercises": [
+            self._item(self.bench, 1), self._item(self.row),
+        ]}, format="json")
+
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("exercises", res.data["error"]["fields"])
+        self.assertFalse(WorkoutTemplate.objects.exists())
+
+    def test_rejects_duplicate_exercise_in_group(self):
+        res = self.client.post(self.url, {"name": "SS", "exercises": [
+            self._item(self.bench, 1), self._item(self.bench, 1),
+        ]}, format="json")
+
+        self.assertEqual(res.status_code, 400)
+        self.assertFalse(WorkoutTemplate.objects.exists())

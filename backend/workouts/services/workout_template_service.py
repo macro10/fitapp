@@ -16,7 +16,7 @@ class WorkoutTemplateService:
     def create_template(user, name, items) -> WorkoutTemplate:
         """
         Create a template for `user`. `items` is an ordered list of
-        {'exercise': Exercise, 'target_sets': int}; list position becomes `order`.
+        {'exercise': Exercise, 'target_sets': int, 'superset_group': int | None}; list position becomes `order`.
         """
         template = WorkoutTemplate.objects.create(user=user, name=name)
         TemplateExercise.objects.bulk_create([
@@ -25,6 +25,7 @@ class WorkoutTemplateService:
                 exercise=item['exercise'],
                 order=index,
                 target_sets=item['target_sets'],
+                superset_group=item.get('superset_group'),
             )
             for index, item in enumerate(items)
         ])

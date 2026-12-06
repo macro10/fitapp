@@ -137,7 +137,15 @@ export default function ExerciseSelectorPage() {
   // ?draft=<id> when adding to an existing draft; otherwise selecting starts a new draft
   const [searchParams] = useSearchParams();
   const draftId = searchParams.get("draft");
-  const { exercises = [], loading, loadExercises, setExercises } = useExercises();
+  // ?superset=1: picking a superset partner; ?exclude=<ids> hides the superset's current members
+  const forSuperset = !!draftId && searchParams.get("superset") === "1";
+  const excludeParam = searchParams.get("exclude") || "";
+  const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
+  const exercises = useMemo(() => {
+    const excluded = new Set(excludeParam.split(",").filter(Boolean));
+    if (!forSuperset || excluded.size === 0) return allExercises;
+    return (allExercises || []).filter((e) => !excluded.has(String(e.id)));
+  }, [allExercises, excludeParam, forSuperset]);
   const { lastCompletedMap } = useExerciseRecency();
   const { toast } = useToast();
 
@@ -192,7 +200,9 @@ export default function ExerciseSelectorPage() {
   }, [hasMore, tab]);
 
   const handleSelect = (exercise) => {
-    navigate(`/log/${encodeURIComponent(draftId || makeId())}`, { state: { selectedExercise: exercise } });
+    navigate(`/log/${encodeURIComponent(draftId || makeId())}`, {
+      state: forSuperset ? { supersetPartner: exercise } : { selectedExercise: exercise },
+    });
   };
 
   // Starting from a template creates a new draft with the template's exercises queued
@@ -272,7 +282,7 @@ export default function ExerciseSelectorPage() {
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
         <TopBar
-          title="Add exercise"
+          title={forSuperset ? "Add to superset" : "Add exercise"}
           onBack={() => navigate(-1)}
           className="static border-b-0 bg-transparent backdrop-blur-none"
         />

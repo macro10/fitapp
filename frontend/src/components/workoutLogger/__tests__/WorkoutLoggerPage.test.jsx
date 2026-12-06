@@ -14,6 +14,7 @@ jest.mock('../../../api', () => ({
 const mockExercises = [
   { id: 1, name: 'Bench Press', muscle_group: 'chest' },
   { id: 2, name: 'Squat', muscle_group: 'legs' },
+  { id: 3, name: 'Row', muscle_group: 'back' },
 ];
 const mockExerciseMap = Object.fromEntries(mockExercises.map((e) => [e.id, e]));
 const mockUpsertWorkout = jest.fn();
@@ -34,6 +35,7 @@ function Probe({ label }) {
   const params = useParams();
   const location = useLocation();
   const id = params.draftId ?? params.id;
+  if (label === 'selector') return <div><div>selector</div><div>{location.search}</div></div>;
   const duration = location.state?.durationMs;
   return <div>{label}{id ? `:${id}` : ''}{duration != null ? ` (${duration >= 0 ? 'timed' : 'bad'})` : ''}</div>;
 }
@@ -867,4 +869,181 @@ test('← after clearing the title of an otherwise empty workout shows no draft 
   fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
   expect(screen.getByText('home')).toBeInTheDocument();
   expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
+});
+
+describe('supersets', () => {
+  const [bench, squat, row] = mockExercises;
+  const loggedSets = () => screen.queryAllByTestId('logged-set').map((r) => r.textContent);
+  const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+  const strip = () => within(screen.getByRole('list', { name: 'Superset' }));
+  const current = () => strip().getByText((_, el) => el?.getAttribute('aria-current') === 'step').textContent;
+  const log = (n) => fireEvent.click(screen.getByRole('button', { name: `Log set ${n}` }));
+  const seedSuperset = (members, extra = {}) =>
+    saveDraft({
+      ...newDraft('s'),
+      current: { step: 1, exercise: members[0].exercise, sets: members[0].sets, members, active: 0, lastLogged: null },
+      ...extra,
+    });
+  let clock;
+
+  beforeEach(() => {
+    // the superset double-tap guard ignores logs < 400ms apart
+    clock = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('"+ Superset" under the title opens the selector in superset mode excluding members', () => {
+    saveDraft({ ...newDraft('s'), current: { step: 1, exercise: bench, sets: [] } });
+    renderAt('/log/s');
+    expect(screen.queryByRole('list', { name: 'Superset' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    expect(screen.getByText('?draft=s&superset=1&exclude=1')).toBeInTheDocument();
+  });
+
+  test('a partner from the selector joins: member strip with the current highlighted, chip at its end', () => {
+    saveDraft({ ...newDraft('s'), current: { step: 1, exercise: bench, sets: [] } });
+    renderAt({ pathname: '/log/s', state: { supersetPartner: row } });
+    expect(strip().getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bench Press', '·Row']);
+    expect(current()).toBe('Bench Press');
+    expect(heading()).toBe('Bench Press');
+    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    expect(screen.getByText('?draft=s&superset=1&exclude=1%2C3')).toBeInTheDocument();
+  });
+
+  test('Log set auto-advances in added order and wraps; editing a set does not advance', () => {
+    seedSuperset([{ exercise: bench, sets: [] }, { exercise: row, sets: [] }, { exercise: squat, sets: [] }]);
+    renderAt('/log/s');
+    log(1);
+    expect(current()).toBe('Row');
+    expect(heading()).toBe('Row');
+    log(1);
+    expect(current()).toBe('Squat');
+    log(1);
+    expect(current()).toBe('Bench Press');
+    expect(loggedSets()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update set 1' }));
+    expect(current()).toBe('Bench Press');
+  });
+
+  test("each member seeds wheels and shows its own sets and last-session values", async () => {
+    getExerciseHistory.mockImplementation((id) =>
+      Promise.resolve(id === 1
+        ? [{ id: 8, date: '2026-12-01', reps_per_set: [5], weights_per_set: [200] }]
+        : [{ id: 9, date: '2026-12-01', reps_per_set: [12], weights_per_set: [90] }]));
+    seedSuperset([
+      { exercise: bench, sets: [{ id: 'b1', reps: 5, weight: 200 }] },
+      { exercise: row, sets: [] },
+    ], { exercises: [] });
+    // resume with Row current after Bench was logged
+    const d = getDraft('s');
+    saveDraft({ ...d, current: { ...d.current, exercise: row, sets: [], active: 1, lastLogged: 1 } });
+    renderAt('/log/s');
+    expect(current()).toBe('Row');
+    await waitFor(() => expect(screen.getByTestId('weight-value').textContent).toBe('90'));
+    expect(loggedSets()).toEqual([]);
+    log(1);
+    expect(heading()).toBe('Bench Press');
+    expect(loggedSets()).toEqual(['5 × 200 lb']);
+    await waitFor(() => expect(screen.getAllByTestId('last-set').map((e) => e.textContent)).toEqual(['(last 5×200)']));
+    await waitFor(() => expect(screen.getByTestId('weight-value').textContent).toBe('200'));
+  });
+
+  test('rest timer resets after every logged set, whichever member', () => {
+    seedSuperset([{ exercise: bench, sets: [] }, { exercise: row, sets: [] }]);
+    renderAt('/log/s');
+    log(1);
+    const first = getDraft('s').restTimerStart;
+    expect(first).not.toBeNull();
+    log(1);
+    const second = getDraft('s').restTimerStart;
+    expect(second).toBeGreaterThan(first);
+    expect(screen.getByTestId('rest-timer').textContent).toMatch(/since last set/);
+  });
+
+  test('Done drops empty members; a lone survivor is saved as a plain exercise', async () => {
+    seedSuperset([{ exercise: bench, sets: [] }, { exercise: row, sets: [] }, { exercise: squat, sets: [] }]);
+    renderAt('/log/s');
+    log(1); // Bench only
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    const [entry, ...rest] = getDraft('s').exercises;
+    expect(rest).toHaveLength(0);
+    expect(entry).toMatchObject({ exercise: 1, sets: 1 });
+    expect(entry.superset_group ?? null).toBeNull();
+  });
+
+  test('Finish saves the members with a shared superset_group, dropping empty ones', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 5 });
+    seedSuperset([{ exercise: bench, sets: [] }, { exercise: row, sets: [] }, { exercise: squat, sets: [] }]);
+    renderAt('/log/s');
+    log(1); // Bench
+    log(1); // Row
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    const finish = screen.getByRole('button', { name: /finish workout/i });
+    await waitFor(() => expect(finish).toBeEnabled());
+    fireEvent.click(finish);
+    await screen.findByText(/^summary:/);
+    const [, saved] = createWorkoutWithExercises.mock.calls[0];
+    expect(saved.map((e) => e.exercise)).toEqual([1, 3]);
+    expect(saved[0].superset_group).not.toBeNull();
+    expect(saved[0].superset_group).toBe(saved[1].superset_group);
+  });
+
+  test('a partner added after logging sets on a lone exercise is next in the round', () => {
+    saveDraft({ ...newDraft('s'), current: { step: 1, exercise: bench, sets: [] } });
+    const { unmount } = renderAt('/log/s');
+    log(1);
+    unmount(); // the selector replaces the logger
+    renderAt({ pathname: '/log/s', state: { supersetPartner: row } });
+    expect(current()).toBe('Row');
+  });
+
+  test('set-delete Undo survives the auto-advance to the next member', async () => {
+    seedSuperset([
+      { exercise: bench, sets: [{ id: 'b1', reps: 5, weight: 200 }, { id: 'b2', reps: 5, weight: 205 }] },
+      { exercise: row, sets: [] },
+    ]);
+    renderAt('/log/s');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete set 1' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    log(2); // Bench set → advances to Row
+    expect(current()).toBe('Row');
+    fireEvent.click(undo);
+    log(1); // Row → back to Bench
+    expect(loggedSets()).toEqual(['5 × 200 lb', '5 × 205 lb', expect.any(String)]);
+  });
+
+  test('a restored superset entry never joins a newer superset (group numbers are not reused)', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 6 });
+    // group 1 (Bench+Row) was removed; Row's Undo is still pending. A new superset gets group 2.
+    saveDraft({
+      ...newDraft('s'),
+      lastSupersetGroup: 1,
+      current: { step: 1, exercise: bench, sets: [], active: 0,
+        members: [{ exercise: bench, sets: [] }, { exercise: squat, sets: [] }] },
+    });
+    renderAt('/log/s');
+    log(1); log(1);
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(getDraft('s').exercises.map((e) => e.superset_group)).toEqual([2, 2]);
+    expect(getDraft('s').lastSupersetGroup).toBe(2);
+  });
+
+  test('+ Superset before any set on a brand-new workout keeps the first exercise', () => {
+    renderAt({ pathname: '/log/n', state: { selectedExercise: bench } });
+    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    expect(screen.getByText('selector')).toBeInTheDocument();
+    expect(getDraft('n')?.current?.exercise?.id).toBe(1);
+  });
+
+  test('a pre-superset in-progress draft still loads as a single exercise', () => {
+    saveDraft({ ...newDraft('s'), current: { step: 1, exercise: squat, sets: [{ id: 'q1', reps: 5, weight: 225 }] } });
+    renderAt('/log/s');
+    expect(heading()).toBe('Squat');
+    expect(loggedSets()).toEqual(['5 × 225 lb']);
+    expect(screen.queryByRole('list', { name: 'Superset' })).toBeNull();
+    expect(screen.getByRole('button', { name: /superset/i })).toBeInTheDocument();
+  });
 });

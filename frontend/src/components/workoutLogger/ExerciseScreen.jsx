@@ -183,6 +183,43 @@ function SetWheels({ value, step, onChange, onStepChange }) {
   );
 }
 
+/** Superset members ("Bench · Row", current highlighted) with a trailing "+ Superset" chip;
+ * just the chip when this isn't a superset yet. Display only (tap-to-jump is ticket 02). */
+function SupersetStrip({ members, active, onAdd }) {
+  const chip = onAdd && (
+    <button
+      type="button"
+      onClick={onAdd}
+      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed px-3 text-sm font-medium text-muted-foreground hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      Superset
+    </button>
+  );
+  if (members.length < 2) return chip ? <div className="-mt-2">{chip}</div> : null;
+  return (
+    <div className="-mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-2" data-testid="superset-strip">
+      <ol aria-label="Superset" className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+        {members.map((m, i) => (
+          <li key={m?.id ?? i} className="flex items-center gap-1.5">
+            {i > 0 && <span className="text-muted-foreground" aria-hidden="true">·</span>}
+            <span
+              aria-current={i === active ? "step" : undefined}
+              className={cn(
+                "rounded-full px-2.5 py-1 text-sm",
+                i === active ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground"
+              )}
+            >
+              {m?.name || "Exercise"}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {chip}
+    </div>
+  );
+}
+
 export function ExerciseScreen({
   exercise,
   sets,
@@ -201,6 +238,12 @@ export function ExerciseScreen({
   historyError = false,
   defaultReps = "10",
   defaultWeight = "45",
+  members = [],
+  activeMember = 0,
+  onAddSuperset,
+  // Holder for the delete Undo, owned by the caller when it outlives this screen (superset
+  // members remount it); otherwise the Undo is dismissed when the screen unmounts.
+  undoRef: sharedUndoRef = null,
 }) {
   const setNumber = sets.length + 1;
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -248,8 +291,9 @@ export function ExerciseScreen({
   const updatedAtRef = useRef(0);
 
   // An Undo must not outlive this screen (it would restore into another exercise).
-  const undoRef = useRef(null);
-  useEffect(() => () => undoRef.current?.dismiss(), []);
+  const ownUndoRef = useRef(null);
+  const undoRef = sharedUndoRef ?? ownUndoRef;
+  useEffect(() => () => ownUndoRef.current?.dismiss(), []);
 
   const subtitle = editing
     ? `Editing set ${editingIndex + 1}`
@@ -307,6 +351,7 @@ export function ExerciseScreen({
       />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">
+        <SupersetStrip members={members} active={activeMember} onAdd={onAddSuperset} />
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
