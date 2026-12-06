@@ -258,3 +258,30 @@ class ExerciseHistoryApiTests(TestCase):
 
         self.assertEqual(len(self.client.get(self.url(self.squat)).json()), 20)
         self.assertEqual(len(self.client.get(self.url(self.squat, "?limit=abc")).json()), 20)
+
+
+class ExerciseWriteApiTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.global_ex = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.mine = Exercise.objects.create(name="My Fly", muscle_group="chest", is_custom=True, owner=self.user)
+        self.theirs = Exercise.objects.create(name="Their Fly", muscle_group="chest", is_custom=True, owner=self.other)
+        self.client.force_authenticate(self.user)
+
+    def test_can_rename_own_custom_exercise(self):
+        res = self.client.patch(f"/api/exercises/{self.mine.id}/", {"name": "Cable Fly", "muscle_group": "back"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.mine.refresh_from_db()
+        self.assertEqual((self.mine.name, self.mine.muscle_group), ("Cable Fly", "back"))
+
+    def test_cannot_edit_or_delete_global_or_others_exercises(self):
+        for ex in (self.global_ex, self.theirs):
+            url = f"/api/exercises/{ex.id}/"
+            self.assertEqual(self.client.patch(url, {"name": "x"}, format="json").status_code, 404)
+            self.assertEqual(self.client.delete(url).status_code, 404)
+        self.global_ex.refresh_from_db()
+        self.assertEqual(self.global_ex.name, "Bench Press")
+
+    def test_global_exercise_still_readable(self):
+        self.assertEqual(self.client.get(f"/api/exercises/{self.global_ex.id}/").status_code, 200)

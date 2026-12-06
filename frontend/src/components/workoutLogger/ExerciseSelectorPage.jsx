@@ -1,16 +1,136 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+// Exercise selector: sticky header (search, muscle chips, Exercises | Templates tabs),
+// Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { Pencil, Plus, Search, X } from "lucide-react";
 import { makeId, draftFromTemplate, saveDraft } from "../../utils/workoutDrafts";
+import { buildExerciseSections, exerciseSubtitle } from "../../utils/exerciseList";
 import { useExercises } from "../../contexts/ExerciseContext";
+import { useToast } from "../../hooks/use-toast";
+import useExerciseRecency from "../../hooks/useExerciseRecency";
+import { createCustomExercise, updateCustomExercise } from "../../api";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Command, CommandEmpty, CommandGroup, CommandItem } from "../ui/command";
+import { TopBar } from "../ui/top-bar";
+import { BottomActionBar } from "../ui/bottom-action-bar";
+import { cn } from "../../lib/utils";
 import CustomExerciseModal from "./CustomExerciseModal";
 import TemplatePicker from "./TemplatePicker";
-import { createCustomExercise } from "../../api";
-import useExerciseRecency from "../../hooks/useExerciseRecency";
 
-import { Search, ArrowLeft, Pencil } from "lucide-react";
+const GROUP_ORDER = ["chest", "back", "shoulders", "arms", "legs", "core"];
+const PAGE = 40;
+const label = (g) => (g ? g.charAt(0).toUpperCase() + g.slice(1) : "");
+
+/** Horizontal chip row; fades an edge only when there is more content beyond it. */
+function MuscleChips({ groups, active, onToggle, onAll }) {
+  const scrollRef = useRef(null);
+  const [fade, setFade] = useState({ left: false, right: false });
+
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setFade({ left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 });
+  }, []);
+
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro && scrollRef.current) ro.observe(scrollRef.current);
+    return () => { window.removeEventListener("resize", measure); ro?.disconnect(); };
+  }, [measure, groups.length]);
+
+  const chip = (key, text, isActive, onClick) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={isActive}
+      onClick={onClick}
+      className={cn(
+        "h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isActive
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-border bg-card text-foreground hover:bg-accent"
+      )}
+    >
+      {text}
+    </button>
+  );
+
+  return (
+    <div className="relative -mx-4">
+      <div
+        ref={scrollRef}
+        onScroll={measure}
+        role="group"
+        aria-label="Muscle group filter"
+        className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-1"
+      >
+        {chip("all", "All", active.size === 0, onAll)}
+        {groups.map((g) => chip(g, label(g), active.has(g), () => onToggle(g)))}
+      </div>
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-background to-transparent transition-opacity",
+          fade.left ? "opacity-100" : "opacity-0"
+        )}
+      />
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent transition-opacity",
+          fade.right ? "opacity-100" : "opacity-0"
+        )}
+      />
+    </div>
+  );
+}
+
+function ExerciseRow({ exercise, subtitle, onSelect, onEdit }) {
+  return (
+    <li>
+      <div className="flex items-center rounded-xl border bg-card pr-1">
+        <button
+          type="button"
+          onClick={() => onSelect(exercise)}
+          className="flex min-h-[3.25rem] min-w-0 flex-1 flex-col justify-center py-2 pl-4 pr-2 text-left"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium">{exercise.name}</span>
+            {exercise.is_custom && (
+              <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                Custom
+              </span>
+            )}
+          </span>
+          {subtitle && <span className="truncate text-xs text-muted-foreground num">{subtitle}</span>}
+        </button>
+        {exercise.is_custom && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-11 w-11 shrink-0 text-muted-foreground"
+            aria-label={`Edit ${exercise.name}`}
+            onClick={() => onEdit(exercise)}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function SectionHeading({ children }) {
+  return (
+    <h2 className="px-1 pb-2 pt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      {children}
+    </h2>
+  );
+}
 
 export default function ExerciseSelectorPage() {
   const navigate = useNavigate();
@@ -18,90 +138,58 @@ export default function ExerciseSelectorPage() {
   const [searchParams] = useSearchParams();
   const draftId = searchParams.get("draft");
   const { exercises = [], loading, loadExercises, setExercises } = useExercises();
+  const { lastCompletedMap } = useExerciseRecency();
+  const { toast } = useToast();
 
+  const [tab, setTab] = useState("exercises");
   const [search, setSearch] = useState("");
   const [activeGroups, setActiveGroups] = useState(() => new Set());
-  const [visibleCount, setVisibleCount] = useState(25);
-  const [customOpen, setCustomOpen] = useState(false);
-
-  // measure bars to pad/size the scroll area
-  const topRef = useRef(null);
-  const bottomRef = useRef(null);
-  const [topH, setTopH] = useState(0);
-  const [bottomH, setBottomH] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(PAGE);
+  const [sheet, setSheet] = useState({ open: false, editing: null, initialName: "" });
+  const searchRef = useRef(null);
 
   useEffect(() => { loadExercises().catch(() => {}); }, [loadExercises]);
+  useEffect(() => { setVisibleCount(PAGE); }, [search, activeGroups]);
 
-  useEffect(() => {
-    const measure = () => {
-      setTopH(topRef.current ? topRef.current.offsetHeight : 0);
-      setBottomH(bottomRef.current ? bottomRef.current.offsetHeight : 0);
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
-
-  useEffect(() => {
-    const el = topRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      setTopH(el.offsetHeight);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // Reset pagination when filters/search change
-  useEffect(() => {
-    setVisibleCount(25);
-  }, [search, activeGroups]);
-
-  const GROUP_ORDER = ["chest","back","shoulders","arms","legs","core"];
   const groups = useMemo(() => {
     const s = new Set();
-    (exercises || []).forEach(e => e.muscle_group && s.add(e.muscle_group));
-    const ordered = GROUP_ORDER.filter(g => s.has(g));
+    (exercises || []).forEach((e) => e.muscle_group && s.add(e.muscle_group));
+    const ordered = GROUP_ORDER.filter((g) => s.has(g));
     for (const g of s) if (!GROUP_ORDER.includes(g)) ordered.push(g);
     return ordered;
   }, [exercises]);
 
   const toggleGroup = (g) => {
-    setActiveGroups(prev => {
+    setActiveGroups((prev) => {
       const next = new Set(prev);
       if (next.has(g)) next.delete(g); else next.add(g);
       return next;
     });
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (exercises || []).filter(e => {
-      const matchesText = !q || e.name.toLowerCase().includes(q);
-      const matchesGroup = activeGroups.size === 0 || activeGroups.has(e.muscle_group);
-      return matchesText && matchesGroup;
-    });
-  }, [search, exercises, activeGroups]);
+  const { recent, all } = useMemo(
+    () => buildExerciseSections({ exercises, search, groups: activeGroups, lastCompletedMap }),
+    [exercises, search, activeGroups, lastCompletedMap]
+  );
+  const now = Date.now();
+  const visible = all.slice(0, visibleCount);
+  const hasMore = visibleCount < all.length;
 
-  const { lastCompletedMap } = useExerciseRecency();
-  const orderedFiltered = useMemo(() => {
-    const collator = new Intl.Collator(undefined, { sensitivity: "base" });
-    return [...filtered].sort((a, b) => {
-      const at = lastCompletedMap[a.id] || 0;
-      const bt = lastCompletedMap[b.id] || 0;
-      if (bt !== at) return bt - at; // most recent first
-      return collator.compare(a.name, b.name);
-    });
-  }, [filtered, lastCompletedMap]);
-
-  const visible = orderedFiltered.slice(0, visibleCount);
-  const hasMore = visibleCount < orderedFiltered.length;
-
-  const onScrollLoadMore = (e) => {
-    const el = e.currentTarget;
-    const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 100;
-    if (nearBottom && hasMore) setVisibleCount(c => Math.min(c + 25, orderedFiltered.length));
-  };
+  // Load more A–Z rows as the page scrolls near the bottom (one page per render)
+  const growingRef = useRef(false);
+  useEffect(() => { growingRef.current = false; }, [visibleCount]);
+  useEffect(() => {
+    if (!hasMore || tab !== "exercises") return undefined;
+    const onScroll = () => {
+      const doc = document.documentElement;
+      if (!growingRef.current && window.innerHeight + window.scrollY >= doc.scrollHeight - 300) {
+        growingRef.current = true;
+        setVisibleCount((c) => c + PAGE);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [hasMore, tab]);
 
   const handleSelect = (exercise) => {
     navigate(`/log/${encodeURIComponent(draftId || makeId())}`, { state: { selectedExercise: exercise } });
@@ -116,141 +204,229 @@ export default function ExerciseSelectorPage() {
     navigate(`/log/${encodeURIComponent(draft.id)}`);
   };
 
-  const label = (g) => g ? g.charAt(0).toUpperCase() + g.slice(1) : "";
+  const clearSearch = () => {
+    setSearch("");
+    searchRef.current?.focus();
+  };
+
+  const openCreate = (initialName = "") => setSheet({ open: true, editing: null, initialName });
+  const openEdit = (exercise) => setSheet({ open: true, editing: exercise, initialName: "" });
+  const closeSheet = () => setSheet((s) => ({ ...s, open: false }));
+
+  const handleSave = async ({ name, muscle_group }) => {
+    const editing = sheet.editing;
+    try {
+      if (editing) {
+        const saved = await updateCustomExercise(editing.id, { name, muscle_group });
+        setExercises((prev) => prev.map((e) => (e.id === editing.id ? { ...e, ...saved } : e)));
+        toast({ title: "Exercise updated", variant: "success", duration: 2000 });
+      } else {
+        const saved = await createCustomExercise({ name, muscle_group });
+        setExercises((prev) => [saved, ...prev]);
+        toast({ title: `“${saved.name}” added`, variant: "success", duration: 2000 });
+        handleSelect(saved);
+      }
+      return true;
+    } catch (err) {
+      console.error("Error saving custom exercise:", err);
+      toast({
+        title: "Error",
+        description: "Couldn't save the exercise. Please try again.",
+        variant: "destructive",
+        duration: 3000,
+      });
+      return false; // keep the sheet open with the user's input
+    }
+  };
+
+  const query = search.trim();
+  const filtersActive = activeGroups.size > 0;
+  // With chips active, "no results" may just mean the matches are in other groups
+  const matchesOutsideFilter = useMemo(
+    () => filtersActive && !!query && buildExerciseSections({ exercises, search: query }).all.length > 0,
+    [filtersActive, query, exercises]
+  );
+  const showTabs = !draftId; // templates start a new workout, so not offered when adding to one
+  const onExercisesTab = tab === "exercises" || !showTabs;
+
+  const tabButton = (id, text) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      id={`selector-tab-${id}`}
+      aria-selected={tab === id}
+      aria-controls={`selector-panel-${id}`}
+      onClick={() => setTab(id)}
+      className={cn(
+        "h-9 flex-1 rounded-md text-sm font-medium transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+      )}
+    >
+      {text}
+    </button>
+  );
 
   return (
-    <div className="min-h-screen">
-      {/* Top navbar (fixed) */}
-      <div
-        ref={topRef}
-        className="fixed top-0 left-0 right-0 z-20 bg-background/80 border-b backdrop-blur supports-[backdrop-filter]:bg-background/60 shadow-sm pt-[env(safe-area-inset-top,0px)]"
-      >
-        <div className="container mx-auto max-w-2xl px-4 py-3">
-          <div className="relative flex items-center justify-center mb-3">
-            <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="absolute left-0">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <h1 className="text-xl font-semibold tracking-tight">Select Exercise</h1>
-          </div>
-
-          {/* Group filter chips: horizontal scroll with snap */}
-          <div className="-mx-4 px-4">
-            <div
-              className="no-scrollbar flex items-center gap-2 overflow-x-auto whitespace-nowrap snap-x snap-mandatory py-1"
-              style={{ WebkitOverflowScrolling: "touch", scrollbarWidth: "none" }}
-            >
-              {groups.map(g => {
-                const active = activeGroups.has(g);
-                return (
+    <div className="flex min-h-[100dvh] flex-col">
+      <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
+        <TopBar
+          title="Add exercise"
+          onBack={() => navigate(-1)}
+          className="static border-b-0 bg-transparent backdrop-blur-none"
+        />
+        <div className="mx-auto w-full max-w-2xl space-y-3 px-4 pb-3">
+          {onExercisesTab && (
+            <>
+              <div className="flex h-11 items-center gap-2 rounded-xl border bg-card pl-3 pr-1 focus-within:ring-2 focus-within:ring-ring">
+                <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  aria-label="Search exercises"
+                  placeholder="Search exercises"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+                />
+                {search && (
                   <Button
-                    key={g}
-                    size="sm"
-                    variant={active ? "default" : "secondary"}
-                    className="rounded-full h-9 px-4 shrink-0 snap-start tracking-tight"
-                    onClick={() => toggleGroup(g)}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 shrink-0 text-muted-foreground"
+                    aria-label="Clear search"
+                    onClick={clearSearch}
                   >
-                    {label(g)}
+                    <X className="h-4 w-4" />
                   </Button>
-                );
-              })}
+                )}
+              </div>
+              <MuscleChips
+                groups={groups}
+                active={activeGroups}
+                onToggle={toggleGroup}
+                onAll={() => setActiveGroups(new Set())}
+              />
+            </>
+          )}
+          {showTabs && (
+            <div role="tablist" aria-label="Pick from" className="flex rounded-lg bg-muted p-1">
+              {tabButton("exercises", "Exercises")}
+              {tabButton("templates", "Templates")}
             </div>
-          </div>
-
-          {/* Search */}
-          <div className="mt-4 flex items-center gap-2 rounded-2xl border bg-background/60 backdrop-blur supports-[backdrop-filter]:bg-background/60 ring-1 ring-white/10 px-4 py-3">
-            <Search className="h-5 w-5 text-muted-foreground flex-shrink-0" />
-            <Input
-              type="text"
-              className="border-none bg-transparent"
-              placeholder="Search exercises..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Scrollable content (search + list) */}
-      <div
-        className="container mx-auto max-w-2xl px-4"
-        style={{ paddingTop: topH, paddingBottom: bottomH }}
-      >
-        <div
-          className="overflow-y-auto"
-          style={{ height: `calc(100dvh - ${topH}px - ${bottomH}px)` }}
-          onScroll={onScrollLoadMore}
-        >
-          {!draftId && <TemplatePicker onPick={handleTemplatePick} />}
-
-          {/* Results */}
-          <div className="pt-2">
-            {loading ? (
-              <div className="p-4 text-center text-muted-foreground">Loading exercises...</div>
-            ) : (
-              <Command>
-                <CommandEmpty className="text-muted-foreground px-2">
-                  No exercise found.
-                </CommandEmpty>
-                <CommandGroup className="space-y-3">
-                  {visible.map((exercise) => (
-                    <CommandItem
-                      key={exercise.id}
-                      value={exercise.name}
-                      onSelect={() => handleSelect(exercise)}
-                      className="cursor-pointer rounded-xl border bg-background/60 backdrop-blur p-3 mb-1 text-md font-medium transition-colors hover:bg-accent/30 focus:bg-accent/30"
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-4">
+        {!onExercisesTab ? (
+          <div role="tabpanel" id="selector-panel-templates" aria-labelledby="selector-tab-templates" className="pt-3">
+            <TemplatePicker onPick={handleTemplatePick} />
+          </div>
+        ) : (
+          <div
+            role={showTabs ? "tabpanel" : undefined}
+            id="selector-panel-exercises"
+            aria-labelledby={showTabs ? "selector-tab-exercises" : undefined}
+          >
+            {loading && all.length === 0 ? (
+              <p className="p-4 text-center text-muted-foreground">Loading exercises…</p>
+            ) : all.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <p className="font-medium">
+                  {matchesOutsideFilter
+                    ? `No “${query}” in the selected muscle groups`
+                    : query ? `No exercises match “${query}”` : "No exercises found"}
+                </p>
+                <div className="mx-auto mt-4 flex max-w-xs flex-col gap-2">
+                  {query && !matchesOutsideFilter && (
+                    <Button className="h-11" onClick={() => openCreate(query)}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Create “{query}”
+                    </Button>
+                  )}
+                  {filtersActive && (
+                    <Button
+                      variant={matchesOutsideFilter ? "default" : "outline"}
+                      className="h-11"
+                      onClick={() => setActiveGroups(new Set())}
                     >
-                      <div className="flex w-full items-center justify-between">
-                        <span>{exercise.name}</span>
-                        {exercise.is_custom && (
-                          <Pencil className="h-4 w-4 text-muted-foreground opacity-70" aria-label="Custom exercise" />
-                        )}
-                      </div>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-                {hasMore && (
-                  <div className="p-3 text-center text-sm text-muted-foreground">
-                    Scrolling will load more…
-                  </div>
+                      Clear filters
+                    </Button>
+                  )}
+                  {query && (
+                    <Button variant="outline" className="h-11" onClick={clearSearch}>
+                      Clear search
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
+                {recent.length > 0 && (
+                  <section aria-labelledby="selector-recent">
+                    <SectionHeading><span id="selector-recent">Recent</span></SectionHeading>
+                    <ul className="space-y-2">
+                      {recent.map((e) => (
+                        <ExerciseRow
+                          key={e.id}
+                          exercise={e}
+                          subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                          onSelect={handleSelect}
+                          onEdit={openEdit}
+                        />
+                      ))}
+                    </ul>
+                  </section>
                 )}
-              </Command>
+                <section aria-labelledby="selector-all">
+                  <SectionHeading><span id="selector-all">All A–Z</span></SectionHeading>
+                  <ul className="space-y-2">
+                    {visible.map((e) => (
+                      <ExerciseRow
+                        key={e.id}
+                        exercise={e}
+                        subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                        onSelect={handleSelect}
+                        onEdit={openEdit}
+                      />
+                    ))}
+                  </ul>
+                  {hasMore && (
+                    <Button
+                      variant="ghost"
+                      className="mt-2 h-11 w-full text-muted-foreground"
+                      onClick={() => setVisibleCount((c) => c + PAGE)}
+                    >
+                      Show more
+                    </Button>
+                  )}
+                </section>
+              </>
             )}
           </div>
-        </div>
-      </div>
+        )}
+      </main>
 
-      {/* Bottom navbar (fixed, moves with iOS keyboard) */}
-      <div
-        ref={bottomRef}
-        className="fixed left-0 right-0 bottom-0 z-20 bg-background/80 pb-[env(safe-area-inset-bottom,0px)] border-t backdrop-blur supports-[backdrop-filter]:bg-background/60"
-      >
-        <div className="container mx-auto max-w-2xl px-4 py-3">
-          <Button
-            className="w-full h-12 rounded-full shadow-lg"
-            onClick={() => setCustomOpen(true)}
-          >
-            <Pencil className="h-5 w-5 mr-2" />
-            Custom Add
-          </Button>
-        </div>
-      </div>
-
-      {/* Modal outside fixed bar */}
-      <CustomExerciseModal
-        open={customOpen}
-        onClose={() => setCustomOpen(false)}
-        initialName={search.trim()}
-        onCreate={async (newExerciseDraft) => {
-          try {
-            const saved = await createCustomExercise({
-              name: newExerciseDraft.name || newExerciseDraft?.name,
-              muscle_group: newExerciseDraft.muscle_group || newExerciseDraft?.muscle_group,
-            });
-            setExercises(prev => [saved, ...prev]);
-          } finally {
-            setCustomOpen(false);
+      {onExercisesTab && (
+        <BottomActionBar
+          primary={
+            <Button variant="secondary" className="h-12 rounded-full" onClick={() => openCreate(query)}>
+              <Plus className="mr-2 h-5 w-5" />
+              Custom exercise
+            </Button>
           }
-        }}
+        />
+      )}
+
+      <CustomExerciseModal
+        open={sheet.open}
+        editing={sheet.editing}
+        initialName={sheet.initialName}
+        onClose={closeSheet}
+        onCreate={handleSave}
       />
     </div>
   );

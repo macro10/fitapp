@@ -42,6 +42,11 @@ export const createCustomExercise = async ({ name, muscle_group }) => {
   return response.data;
 };
 
+export const updateCustomExercise = async (exerciseId, { name, muscle_group }) => {
+  const response = await api.patch(`${API_BASE}/api/exercises/${exerciseId}/`, { name, muscle_group });
+  return response.data;
+};
+
 export const createPerformedExercise = async (workoutId, data) => {
   console.log("Creating performed exercise with:", {
     workout: workoutId,
