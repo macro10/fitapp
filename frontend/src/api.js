@@ -65,26 +65,23 @@ export const createPerformedExercise = async (workoutId, data) => {
   return response.data
 }
 
+// Creates the workout, then its performed exercises. If any performed exercise fails, the
+// half-saved workout is deleted (best effort) before rethrowing, so a retry normally doesn't
+// duplicate it (if that delete also fails, the partial workout remains).
 export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume) => {
-  try {
-    // First create the workout (include precomputed volume)
-    const workout = await createWorkout(date, name, total_volume)
-    console.log("Created workout:", workout)
-    
-    // Then create all performed exercises for this workout
-    const createdExercises = await Promise.all(
-      performedExercises.map(exercise => 
-        createPerformedExercise(workout.id, exercise)
-      )
-    )
-    
-    return {
-      ...workout,
-      performed_exercises: createdExercises
-    }
-  } catch (error) {
-    console.error('Error creating workout:', error)
-    throw error
+  const workout = await createWorkout(date, name, total_volume)
+  const results = await Promise.allSettled(
+    performedExercises.map(exercise => createPerformedExercise(workout.id, exercise))
+  )
+  const failed = results.find(r => r.status === 'rejected')
+  if (failed) {
+    console.error('Error creating workout:', failed.reason)
+    await deleteWorkout(workout.id).catch((e) => console.error('Cleanup of partial workout failed:', e))
+    throw failed.reason
+  }
+  return {
+    ...workout,
+    performed_exercises: results.map(r => r.value)
   }
 }
 

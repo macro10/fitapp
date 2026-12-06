@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useParams, useLocation } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
@@ -32,7 +32,10 @@ const pe = (id, exercise) => ({ id, exercise, sets: 1, reps_per_set: [10], weigh
 
 function Probe({ label }) {
   const params = useParams();
-  return <div>{label}{params.draftId ? `:${params.draftId}` : ''}</div>;
+  const location = useLocation();
+  const id = params.draftId ?? params.id;
+  const duration = location.state?.durationMs;
+  return <div>{label}{id ? `:${id}` : ''}{duration != null ? ` (${duration >= 0 ? 'timed' : 'bad'})` : ''}</div>;
 }
 
 const renderAt = (path) =>
@@ -42,6 +45,7 @@ const renderAt = (path) =>
         <Route path="/" element={<Probe label="home" />} />
         <Route path="/analytics" element={<Probe label="progress" />} />
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+        <Route path="/workouts/:id/summary" element={<Probe label="summary" />} />
         <Route path="/workout/exercise-selector" element={<Probe label="selector" />} />
       </Routes>
       <Toaster />
@@ -146,13 +150,39 @@ test('Finish saves the workout and removes only its draft', async () => {
   const finish = screen.getByRole('button', { name: /finish workout/i });
   await waitFor(() => expect(finish).toBeEnabled()); // brief mount spinner
   fireEvent.click(finish);
-  await screen.findByText('home');
+  await screen.findByText(/^summary:/);
   expect(createWorkoutWithExercises).toHaveBeenCalledWith(
     expect.any(String), [pe('x', 1)], 'Chest Workout', 1000
   );
+  expect(screen.getByText('summary:99 (timed)')).toBeInTheDocument();
   expect(mockUpsertWorkout).toHaveBeenCalledWith({ id: 99 });
   expect(getDraft('a')).toBeNull();
   expect(getDraft('b')).not.toBeNull();
+});
+
+test('Finish shows a saving state; a failed save keeps the draft and Retry saves it', async () => {
+  seed();
+  let reject;
+  createWorkoutWithExercises.mockImplementationOnce(() => new Promise((_, r) => { reject = r; }));
+  renderAt('/log/a');
+  const finish = screen.getByRole('button', { name: /finish workout/i });
+  await waitFor(() => expect(finish).toBeEnabled());
+  fireEvent.click(finish);
+  const saving = screen.getByRole('button', { name: /saving workout/i });
+  expect(saving).toBeDisabled();
+  fireEvent.click(saving); // no double create
+  await act(async () => { reject(new Error('network')); });
+  expect(screen.getByRole('alert')).toHaveTextContent(/couldn’t save your workout/i);
+  expect(getDraft('a')).not.toBeNull();
+  expect(createWorkoutWithExercises).toHaveBeenCalledTimes(1);
+  expect(mockUpsertWorkout).not.toHaveBeenCalled();
+
+  createWorkoutWithExercises.mockResolvedValueOnce({ id: 42 });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText(/^summary:42/);
+  expect(createWorkoutWithExercises).toHaveBeenCalledTimes(2);
+  expect(createWorkoutWithExercises.mock.calls[1][1]).toEqual([pe('x', 1)]);
+  expect(getDraft('a')).toBeNull();
 });
 
 test('add exercise carries the draft id to the selector', () => {
@@ -238,7 +268,7 @@ describe('started from a template', () => {
     const finish = screen.getByRole('button', { name: /finish workout/i });
     await waitFor(() => expect(finish).toBeEnabled());
     fireEvent.click(finish);
-    await screen.findByText('home');
+    await screen.findByText(/^summary:/);
     const [, saved, name] = createWorkoutWithExercises.mock.calls[0];
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ exercise: 1, sets: 1, reps_per_set: [8], weights_per_set: [100] });
@@ -370,7 +400,7 @@ describe('exercise screen', () => {
     const finish = screen.getByRole('button', { name: /finish workout/i });
     await waitFor(() => expect(finish).toBeEnabled());
     fireEvent.click(finish);
-    await screen.findByText('home');
+    await screen.findByText(/^summary:/);
     const [, saved, name, volume] = createWorkoutWithExercises.mock.calls[0];
     expect(saved.map((e) => e.exercise)).toEqual([2, 1]);
     expect(name).toBe('Leg and Chest Workout');
@@ -702,7 +732,7 @@ describe('workout screen', () => {
       expect.stringMatching(/Done:Squat/),
     ]);
     fireEvent.click(screen.getByRole('button', { name: /finish workout/i }));
-    await screen.findByText('home');
+    await screen.findByText(/^summary:/);
     const [, saved] = createWorkoutWithExercises.mock.calls[0];
     expect(saved.map((e) => e.exercise)).toEqual([1, 2]);
   });

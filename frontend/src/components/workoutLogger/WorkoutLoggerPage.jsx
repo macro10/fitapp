@@ -28,7 +28,7 @@ import { ActionMenu } from "../ui/action-menu";
 import { undoToast } from "../ui/undo-toast";
 import { toast } from "../../hooks/use-toast";
 
-import { Plus, Trash2Icon } from "lucide-react";
+import { Loader2, Plus, RotateCcw, Trash2Icon } from "lucide-react";
 
 // Current time, re-rendering every second (drives the elapsed clock).
 function useNow(intervalMs = 1000) {
@@ -415,6 +415,7 @@ function WorkoutScreen({
         subtitle={subtitle}
         onBack={leaveWorkout}
         backLabel="Back to Home"
+        className={isSaving ? "pointer-events-none opacity-60" : undefined}
         right={
           <ActionMenu
             label="Workout actions"
@@ -423,10 +424,23 @@ function WorkoutScreen({
         }
       />
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 px-4 py-4">
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+      <main
+        className={`mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 px-4 py-4${isSaving ? " pointer-events-none opacity-60" : ""}`}
+        aria-busy={isSaving || undefined}
+      >
+        {error && !isSaving && (
+          <Alert variant="destructive" className="flex items-center gap-3">
+            <AlertDescription className="flex-1">{error}</AlertDescription>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-11 shrink-0 rounded-xl"
+              onClick={onFinish}
+              disabled={totalSets === 0 || !exercisesReady}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Retry
+            </Button>
           </Alert>
         )}
         <WorkoutExerciseList rows={rows} />
@@ -446,8 +460,16 @@ function WorkoutScreen({
             className="h-12 rounded-xl text-base"
             onClick={onFinish}
             disabled={isSaving || totalSets === 0 || !exercisesReady}
+            aria-busy={isSaving || undefined}
           >
-            {isSaving ? "Saving..." : "Finish workout"}
+            {isSaving ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                Saving workout…
+              </>
+            ) : (
+              "Finish workout"
+            )}
           </Button>
         }
       />

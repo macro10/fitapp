@@ -95,7 +95,7 @@ fitapp/
 1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
-4. Finish workout → Saved with auto-generated name
+4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs, vs last same-name workout, Save as template) → Done → Home
 
 ### Auto-Naming
 Workouts are automatically named based on muscle groups of exercises:
