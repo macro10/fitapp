@@ -4,8 +4,11 @@
 // {
 //   id, createdAt, updatedAt,          // ISO strings
 //   name, isCustomName,                // workout name (auto-named unless custom)
-//   exercises: [...],                  // completed exercises ({ superset_group } on superset members)
-//   current: { exercise, sets, step, targetSets }, // exercise being logged (targetSets from a template)
+//   exercises: [...],                  // completed exercises ({ superset_group } on superset members;
+//                                      //  draft-only { last_logged: true } on the member logged last)
+//   current: { exercise, sets, step, targetSets, returnIndex, returnEntry }, // exercise being logged
+//            (targetSets from a template; returnIndex/returnEntry when a completed one was reopened:
+//             returnEntry is its entry, or an array of the member entries for a reopened superset)
 //            + { members: [{ exercise, sets, targetSets }], active, lastLogged } while it is a superset
 //            (exercise/sets/targetSets then mirror the current member)
 //   restTimerStart,                    // ms timestamp or null

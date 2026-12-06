@@ -40,6 +40,17 @@ function useNow(intervalMs = 1000) {
   return now;
 }
 
+// Indices of the done exercises in the same superset as workoutExercises[index] (in list order),
+// or just [index] for a plain exercise (or a group left with one member).
+function supersetIndices(workoutExercises, index) {
+  const group = workoutExercises[index]?.superset_group;
+  if (group == null) return [index];
+  const all = workoutExercises
+    .map((e, i) => (e.superset_group === group ? i : -1))
+    .filter((i) => i !== -1);
+  return all.length > 1 ? all : [index];
+}
+
 export default function WorkoutLoggerPage() {
   const { draftId } = useParams();
   if (!draftId) return <Navigate to="/" replace />;
@@ -70,6 +81,8 @@ function WorkoutLogger({ draftId }) {
     error,
     addExerciseToWorkout,
     removeExerciseAtIndex,
+    removeExercisesByIds,
+    insertExercisesAt,
     insertExerciseAt,
     queue,
     removeQueuedAtIndex,
@@ -89,10 +102,12 @@ function WorkoutLogger({ draftId }) {
     members,
     activeMember,
     isSuperset,
+    lastLogged,
     returnIndex,
     returnEntry,
     adjustReturnIndex,
     handleExerciseSelect,
+    openSuperset,
     addMember,
     handleSetComplete,
     updateSet,
@@ -151,6 +166,11 @@ function WorkoutLogger({ draftId }) {
         sets: m.sets.length,
         reps_per_set: m.sets.map((s) => s.reps),
         weights_per_set: m.sets.map((s) => s.weight),
+        ...(isSuperset && m.exercise.id === lastLogged ? { last_logged: true } : {}),
+        // a reopened superset keeps its group (a member dropped on Done can rejoin it via Undo)
+        ...(isSuperset && Array.isArray(returnEntry) && returnEntry[0]?.superset_group != null
+          ? { superset_group: returnEntry[0].superset_group }
+          : {}),
       }));
     if (isSuperset) return data;
     // a reopened superset member goes back into its superset
@@ -213,36 +233,49 @@ function WorkoutLogger({ draftId }) {
     );
   };
 
-  // Reopen a completed exercise to amend it: it moves back into the exercise screen with its
-  // sets and returns to the same list position on Done.
+  // Reopen a completed exercise (or a whole superset, from any of its members) to amend it: it
+  // moves back into the exercise screen with its sets and returns to the same list position on Done.
+  // A superset resumes at the member after the one logged most recently.
   const openCompleted = (index) => {
-    const entry = workoutExercises[index];
-    const exercise = entry && exerciseMap?.[entry.exercise];
-    if (!exercise) return; // rows can't be opened until exercises have loaded
-    let at = index;
+    const group = supersetIndices(workoutExercises, index);
+    const entries = group.map((i) => workoutExercises[i]);
+    const list = entries.map((e) => ({ entry: e, exercise: exerciseMap?.[e?.exercise] }));
+    if (!list.length || list.some((m) => !m.exercise)) return; // rows can't be opened until exercises have loaded
+    let at = group[0];
     if (inProgress) {
       addExerciseToWorkout(toExerciseData(), returnIndex);
-      if (returnIndex != null && returnIndex <= index) at += entryCount(); // it lands before this one
+      if (returnIndex != null && returnIndex <= at) at += entryCount(); // it lands before this one
     }
-    removeExerciseAtIndex(at);
+    if (entries.length > 1) removeExercisesByIds(entries.map((e) => e.id));
+    else removeExerciseAtIndex(at);
     resetExerciseState();
     setRestTimerStart(null);
-    const n = entry.sets ?? (entry.reps_per_set || []).length;
-    const loggedSets = Array.from({ length: n }, (_, i) => ({
-      reps: entry.reps_per_set?.[i] ?? 0,
-      weight: entry.weights_per_set?.[i] ?? 0,
-    }));
-    handleExerciseSelect(exercise, null, { sets: loggedSets, returnIndex: at, returnEntry: entry });
+    const setsOf = (entry) => {
+      const n = entry.sets ?? (entry.reps_per_set || []).length;
+      return Array.from({ length: n }, (_, i) => ({
+        reps: entry.reps_per_set?.[i] ?? 0,
+        weight: entry.weights_per_set?.[i] ?? 0,
+      }));
+    };
+    if (entries.length > 1) {
+      openSuperset(
+        list.map((m) => ({ exercise: m.exercise, sets: setsOf(m.entry) })),
+        { lastLogged: entries.find((e) => e.last_logged)?.exercise, returnIndex: at, returnEntry: entries }
+      );
+      return;
+    }
+    handleExerciseSelect(list[0].exercise, null, { sets: setsOf(entries[0]), returnIndex: at, returnEntry: entries[0] });
   };
 
-  // A reopened exercise left with zero sets is removed from the workout, with Undo.
+  // A reopened exercise (or superset) left with zero sets is removed from the workout, with Undo.
   const closeEmptyExercise = () => {
     if (returnEntry && returnIndex != null) {
       const entry = returnEntry;
       const index = returnIndex;
+      const group = Array.isArray(entry);
       undoToast({
-        title: `${currentExercise?.name ?? "Exercise"} removed`,
-        onUndo: () => insertExerciseAt(entry, index),
+        title: `${group ? "Superset" : currentExercise?.name ?? "Exercise"} removed`,
+        onUndo: () => (group ? insertExercisesAt(entry, index) : insertExerciseAt(entry, index)),
       });
     }
     resetExerciseState();
@@ -254,6 +287,20 @@ function WorkoutLogger({ draftId }) {
   const handleExerciseDone = () => {
     if (loggedSetCount === 0) return closeEmptyExercise();
     addExerciseToWorkout(toExerciseData(), returnIndex);
+    // members of a reopened superset emptied of sets are dropped, with Undo (back into the superset)
+    if (Array.isArray(returnEntry) && returnIndex != null) {
+      const setsOf = (id) => members.find((m) => m.exercise?.id === id)?.sets.length ?? 0;
+      const dropped = returnEntry
+        .map((entry, i) => ({ entry, at: returnIndex + i }))
+        .filter(({ entry }) => setsOf(entry.exercise) === 0);
+      if (dropped.length) {
+        const names = dropped.map(({ entry }) => exerciseMap?.[entry.exercise]?.name ?? "Exercise");
+        undoToast({
+          title: `${names.join(", ")} removed`,
+          onUndo: () => dropped.forEach(({ entry, at }) => insertExerciseAt(entry, at)),
+        });
+      }
+    }
     resetExerciseState();
   };
 
@@ -330,6 +377,7 @@ function WorkoutLogger({ draftId }) {
       workoutExercises={workoutExercises}
       inProgress={inProgress}
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
+      inProgressMembers={isSuperset ? members.map((m) => ({ name: m.exercise?.name, sets: m.sets })) : null}
       inProgressSets={members.flatMap((m) => m.sets)}
       inProgressTarget={isSuperset ? null : targetSets}
       inProgressIndex={returnIndex}
@@ -339,7 +387,9 @@ function WorkoutLogger({ draftId }) {
       onResume={() => setStep(STEPS.LOG_SETS)}
       onStartQueued={startExercise}
       removeExerciseAtIndex={removeExerciseAtIndex}
+      removeExercisesByIds={removeExercisesByIds}
       insertExerciseAt={insertExerciseAt}
+      insertExercisesAt={insertExercisesAt}
       removeQueuedAtIndex={removeQueuedAtIndex}
       insertQueuedAt={insertQueuedAt}
       onFinish={() => handleFinishWorkout(inProgress ? toExerciseData() : null, returnIndex)}
@@ -364,6 +414,7 @@ function WorkoutScreen({
   workoutExercises,
   inProgress,
   inProgressName,
+  inProgressMembers,
   inProgressSets,
   inProgressTarget,
   inProgressIndex,
@@ -373,7 +424,9 @@ function WorkoutScreen({
   onResume,
   onStartQueued,
   removeExerciseAtIndex,
+  removeExercisesByIds,
   insertExerciseAt,
+  insertExercisesAt,
   removeQueuedAtIndex,
   insertQueuedAt,
   onFinish,
@@ -400,18 +453,25 @@ function WorkoutScreen({
 
   const nameOf = (id) => exerciseMap?.[id]?.name ?? (namesResolved ? "Unknown Exercise" : null);
 
+  // Remove a done exercise, or a whole superset (all its members), with Undo.
   const removeCompleted = (index) => {
-    const entry = workoutExercises[index];
-    if (!entry) return;
+    const group = supersetIndices(workoutExercises, index);
+    const entries = group.map((i) => workoutExercises[i]).filter(Boolean);
+    if (!entries.length) return;
+    const isGroup = entries.length > 1;
+    const at = group[0];
     // A reopened in-progress exercise sits before workoutExercises[inProgressIndex]; keep it there.
-    const wasBefore = inProgress && inProgressIndex != null && index < inProgressIndex;
-    removeExerciseAtIndex(index);
-    if (wasBefore) adjustInProgressIndex((r) => r - 1);
+    const wasBefore = inProgress && inProgressIndex != null && at < inProgressIndex;
+    const n = entries.length;
+    if (isGroup) removeExercisesByIds(entries.map((e) => e.id));
+    else removeExerciseAtIndex(at);
+    if (wasBefore) adjustInProgressIndex((r) => r - n);
     undoRef.current = undoToast({
-      title: `${nameOf(entry.exercise) ?? "Exercise"} removed`,
+      title: `${isGroup ? "Superset" : nameOf(entries[0].exercise) ?? "Exercise"} removed`,
       onUndo: () => {
-        insertExerciseAt(entry, index);
-        adjustInProgressIndex((r) => (index < r || (index === r && wasBefore) ? r + 1 : r));
+        if (isGroup) insertExercisesAt(entries, at);
+        else insertExerciseAt(entries[0], at);
+        adjustInProgressIndex((r) => (at < r || (at === r && wasBefore) ? r + n : r));
       },
     });
   };
@@ -426,15 +486,32 @@ function WorkoutScreen({
     });
   };
 
-  const doneRows = workoutExercises.map((entry, index) => ({
-    key: entry.id ?? `done-${index}`,
-    state: "done",
-    name: nameOf(entry.exercise),
-    detail: formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
-    volume: `${formatVolume(exerciseVolume(entry))} lb`,
-    onOpen: exerciseMap?.[entry.exercise] ? () => onOpenCompleted(index) : undefined,
-    onRemove: () => removeCompleted(index),
-  }));
+  // One row per done exercise; a superset is one card (at its first member) listing its members.
+  const doneRows = [];
+  workoutExercises.forEach((entry, index) => {
+    const group = supersetIndices(workoutExercises, index);
+    if (group[0] !== index) return; // a later superset member: already on its card
+    const entries = group.map((i) => workoutExercises[i]);
+    const isGroup = entries.length > 1;
+    const names = entries.map((e) => nameOf(e.exercise));
+    doneRows.push({
+      key: entry.id ?? `done-${index}`,
+      startIndex: index,
+      state: "done",
+      name: isGroup ? (names.every(Boolean) ? names.join(" · ") : null) : names[0],
+      detail: isGroup ? undefined : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
+      volume: `${formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0))} lb`,
+      members: isGroup
+        ? entries.map((e, i) => ({
+            key: e.id ?? `m-${i}`,
+            name: names[i],
+            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets),
+          }))
+        : undefined,
+      onOpen: entries.every((e) => exerciseMap?.[e.exercise]) ? () => onOpenCompleted(index) : undefined,
+      onRemove: () => removeCompleted(index),
+    });
+  });
   const inProgressRow = inProgress && {
     key: "in-progress",
     state: "inProgress",
@@ -442,6 +519,13 @@ function WorkoutScreen({
     detail: inProgressTarget
       ? `${inProgressSets.length}/${inProgressTarget} sets`
       : `${inProgressSets.length} ${inProgressSets.length === 1 ? "set" : "sets"}`,
+    members: inProgressMembers?.map((m, i) => ({
+      key: `m-${i}`,
+      name: m.name,
+      detail: m.sets.length
+        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length)
+        : "0 sets",
+    })),
     onOpen: onResume,
   };
   const queuedRows = visibleQueue.map(({ item, index }) => ({
@@ -455,7 +539,9 @@ function WorkoutScreen({
   // A reopened completed exercise keeps its place in the list while in progress.
   const rows = [...doneRows];
   if (inProgressRow) {
-    const at = inProgressIndex == null ? rows.length : Math.min(inProgressIndex, rows.length);
+    // inProgressIndex is a position among done exercises; a superset card holds several
+    const after = rows.findIndex((r) => r.startIndex >= inProgressIndex);
+    const at = inProgressIndex == null || after === -1 ? rows.length : after;
     rows.splice(at, 0, inProgressRow);
   }
   rows.push(...queuedRows);

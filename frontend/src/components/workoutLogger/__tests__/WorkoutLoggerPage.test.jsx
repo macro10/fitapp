@@ -1047,3 +1047,202 @@ describe('supersets', () => {
     expect(screen.getByRole('button', { name: /superset/i })).toBeInTheDocument();
   });
 });
+
+describe('superset card in the workout list', () => {
+  const [bench, squat, row] = mockExercises;
+  const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+  const current = () => within(screen.getByRole('list', { name: 'Superset' }))
+    .getByText((_, el) => el?.getAttribute('aria-current') === 'step').textContent;
+  const loggedSets = () => screen.queryAllByTestId('logged-set').map((r) => r.textContent);
+  const memberTexts = () => screen.getAllByTestId('superset-member').map((m) => m.textContent);
+  const entry = (id, exercise, sets, extra = {}) => ({
+    id, exercise, sets: sets.length, reps_per_set: sets.map(() => 10), weights_per_set: sets, ...extra,
+  });
+  // Bench (2 sets) + Row (2 sets, logged last) superset, then a plain Squat
+  const benchA = entry('a1', 1, [100, 110], { superset_group: 1 });
+  const rowA = entry('a2', 3, [80, 90], { superset_group: 1, last_logged: true });
+  const squatA = entry('a3', 2, [200]);
+  const seedDone = (extra = {}) => saveDraft({
+    ...newDraft('c'), exercises: [benchA, rowA, squatA], lastSupersetGroup: 1, ...extra,
+  });
+  let clock;
+
+  beforeEach(() => {
+    clock = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('a superset is one card labelled Superset listing its members with set summaries', () => {
+    seedDone();
+    renderAt('/log/c');
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/^Done:Superset3\.8k lb/),
+      expect.stringMatching(/Done:Squat1 × 200/),
+    ]);
+    expect(memberTexts()).toEqual(['Bench Press2 × 100–110', 'Row2 × 80–90']);
+    expect(screen.getByText('2/2 done · 5.8k vol', { exact: false })).toBeInTheDocument();
+  });
+
+  test('tapping the card reopens the superset at the member after the last logged set', () => {
+    seedDone({ exercises: [{ ...benchA, last_logged: true }, { ...rowA, last_logged: undefined }, squatA] });
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    expect(current()).toBe('Row');
+    expect(heading()).toBe('Row');
+    expect(loggedSets()).toEqual(['10 × 80 lb', '10 × 90 lb']);
+  });
+
+  test('the round wraps: Row logged last resumes at Bench; with no record, after the last member with the most sets', () => {
+    seedDone();
+    const { unmount } = renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    expect(current()).toBe('Bench Press');
+    unmount();
+    localStorage.clear();
+    seedDone({ exercises: [entry('b1', 1, [100, 110], { superset_group: 1 }), entry('b2', 3, [80], { superset_group: 1 })] });
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    expect(current()).toBe('Row');
+  });
+
+  test('a reopened superset keeps logging and Done puts it back in place as one card', () => {
+    seedDone();
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 3' })); // Bench → advances to Row
+    expect(current()).toBe('Row');
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/^Done:Superset/), expect.stringMatching(/Done:Squat/)]);
+    const saved = getDraft('c').exercises;
+    expect(saved.map((e) => e.exercise)).toEqual([1, 3, 2]);
+    expect(saved[0].sets).toBe(3);
+    expect(saved[0].superset_group).not.toBeUndefined();
+    expect(saved[0].superset_group).toBe(saved[1].superset_group);
+    // Bench was logged last: reopening continues at Row
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    expect(current()).toBe('Row');
+  });
+
+  test('a reopened superset can add members via + Superset', () => {
+    seedDone();
+    const { unmount } = renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+? ?superset$/i }));
+    expect(screen.getByText('?draft=c&superset=1&exclude=1%2C3')).toBeInTheDocument();
+    unmount();
+    renderAt({ pathname: '/log/c', state: { supersetPartner: squat } });
+    // Row was logged last: the new member is next in the round
+    expect(current()).toBe('Squat');
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(memberTexts()).toEqual(['Bench Press2 × 100–110', 'Row2 × 80–90', expect.stringMatching(/^Squat1 ×/)]);
+    // the old plain Squat stays a separate row
+    expect(rowTexts()).toHaveLength(2);
+    const groups = getDraft('c').exercises.map((e) => e.superset_group ?? null);
+    expect(groups.slice(0, 3).every((g) => g != null && g === groups[0])).toBe(true);
+    expect(groups[3]).toBeNull();
+  });
+
+  test('← from a superset keeps its sets in progress as one card, resumed at the current member', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 12 });
+    seedDone();
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 3' }));
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/^In progress:Superset5 sets/),
+      expect.stringMatching(/Done:Squat/),
+    ]);
+    expect(memberTexts()).toEqual(['Bench Press3 × 100–110', 'Row2 × 80–90']);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue superset Bench Press · Row' }));
+    expect(current()).toBe('Row');
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    fireEvent.click(screen.getByRole('button', { name: /finish workout/i }));
+    await screen.findByText(/^summary:/);
+    const [, saved] = createWorkoutWithExercises.mock.calls[0];
+    expect(saved.map((e) => [e.exercise, e.sets])).toEqual([[1, 3], [3, 2], [2, 1]]);
+    expect(saved[0].superset_group).not.toBeNull();
+    expect(saved[0].superset_group).toBe(saved[1].superset_group);
+    expect(saved[2].superset_group ?? null).toBeNull();
+  });
+
+  test('a new superset stepped out of shows as an in-progress card listing every member', () => {
+    saveDraft({
+      ...newDraft('c'),
+      current: { step: 1, exercise: bench, sets: [], active: 0,
+        members: [{ exercise: bench, sets: [] }, { exercise: row, sets: [] }] },
+    });
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/^In progress:Superset1 set/)]);
+    expect(memberTexts()).toEqual([expect.stringMatching(/^Bench Press1 ×/), 'Row0 sets']);
+  });
+
+  test('removing the card removes every member; Undo restores them in place', async () => {
+    seedDone();
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'superset Bench Press · Row actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove superset' }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Done:Squat/)]);
+    expect(getDraft('c').exercises.map((e) => e.id)).toEqual(['a3']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(getDraft('c').exercises.map((e) => e.id)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  test('a reopened superset emptied of sets is removed with Undo', async () => {
+    // reopened Bench+Row superset whose sets were all deleted
+    const e1 = entry('e1', 1, [100], { superset_group: 1 });
+    const e2 = entry('e2', 3, [80], { superset_group: 1, last_logged: true });
+    seedDone({
+      exercises: [squatA],
+      current: { step: 1, exercise: bench, sets: [], active: 0, returnIndex: 0, returnEntry: [e1, e2],
+        members: [{ exercise: bench, sets: [] }, { exercise: row, sets: [] }] },
+    });
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Done:Squat/)]);
+    expect(await screen.findByText('Superset removed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(getDraft('c').exercises.map((e) => e.id)).toEqual(['e1', 'e2', 'a3']);
+  });
+
+  test('auto-naming treats superset members like any exercise', () => {
+    saveDraft({
+      ...newDraft('c'),
+      current: { step: 1, exercise: bench, sets: [], active: 0,
+        members: [{ exercise: bench, sets: [] }, { exercise: row, sets: [] }] },
+    });
+    renderAt('/log/c');
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(screen.getByDisplayValue('Chest and Back Workout')).toBeInTheDocument();
+  });
+});
+
+describe('reopened superset member emptied of sets', () => {
+  const [bench, , row] = mockExercises;
+  test('is dropped on Done with Undo that puts it back into the superset', async () => {
+    const e1 = { id: 'e1', exercise: 1, sets: 1, reps_per_set: [10], weights_per_set: [100], superset_group: 4 };
+    const e2 = { id: 'e2', exercise: 3, sets: 1, reps_per_set: [10], weights_per_set: [80], superset_group: 4 };
+    const sq = { id: 'e3', exercise: 2, sets: 1, reps_per_set: [5], weights_per_set: [200] };
+    // reopened: Bench keeps its set, Row's set was deleted
+    saveDraft({
+      ...newDraft('r'), exercises: [sq], lastSupersetGroup: 4,
+      current: { step: 1, exercise: bench, sets: [{ id: 'b', reps: 10, weight: 100 }], active: 0,
+        returnIndex: 0, returnEntry: [e1, e2],
+        members: [{ exercise: bench, sets: [{ id: 'b', reps: 10, weight: 100 }] }, { exercise: row, sets: [] }] },
+    });
+    renderAt('/log/r');
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/Done:Bench Press/), expect.stringMatching(/Done:Squat/)]);
+    expect(await screen.findByText('Row removed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const saved = getDraft('r').exercises;
+    expect(saved.map((e) => [e.exercise, e.superset_group ?? null])).toEqual([[1, 4], [3, 4], [2, null]]);
+    expect(rowTexts()).toEqual([expect.stringMatching(/^Done:Superset/), expect.stringMatching(/Done:Squat/)]);
+  });
+});

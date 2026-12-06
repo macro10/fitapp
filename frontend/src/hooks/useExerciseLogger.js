@@ -83,6 +83,24 @@ export const useExerciseLogger = (initial, onChange) => {
     setStep(STEPS.LOG_SETS);
   }, []);
 
+  // Reopen a completed superset: `list` is its members in order ([{ exercise, sets }]).
+  // The round continues after `opts.lastLogged` (an exercise id), else after the last member
+  // with the most sets. `opts.returnIndex`/`opts.returnEntry` as for handleExerciseSelect.
+  const openSuperset = useCallback((list, opts = {}) => {
+    const next = list.map(m => member(m.exercise, m.sets));
+    let lastIdx = next.findIndex(m => m.exercise?.id === opts.lastLogged);
+    if (lastIdx === -1) {
+      const most = Math.max(...next.map(m => m.sets.length));
+      next.forEach((m, i) => { if (m.sets.length === most) lastIdx = i; });
+    }
+    setMembers(next);
+    setActive(next.length ? (lastIdx + 1) % next.length : 0);
+    setLastLogged(next[lastIdx]?.exercise?.id ?? null);
+    setReturnIndex(opts.returnIndex ?? null);
+    setReturnEntry(opts.returnEntry ?? null);
+    setStep(STEPS.LOG_SETS);
+  }, []);
+
   // Add a superset member (ignored if already in it). It becomes current when it is next in
   // the round: right after the member logged most recently. Before any set, the current stays.
   const addMember = (exercise, target = null) => {
@@ -157,10 +175,12 @@ export const useExerciseLogger = (initial, onChange) => {
     members,
     activeMember: active,
     isSuperset,
+    lastLogged,
     returnIndex,
     returnEntry,
     adjustReturnIndex,
     handleExerciseSelect,
+    openSuperset,
     addMember,
     handleSetComplete,
     updateSet,
