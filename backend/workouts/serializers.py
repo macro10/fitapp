@@ -181,12 +181,21 @@ class WorkoutSerializer(serializers.ModelSerializer):
 class WorkoutSummarySerializer(serializers.ModelSerializer):
     """
     Lightweight serializer for list views when summary=1 is requested.
-    Excludes performed_exercises for faster payloads.
+    Excludes performed_exercises for faster payloads; `cardio_duration_sec` is the workout's total
+    cardio duration (0 without cardio), annotated by the view, for the Home card and Cardio chip.
     """
+    cardio_duration_sec = serializers.SerializerMethodField()
+
     class Meta:
         model = Workout
-        fields = ('id', 'date', 'name', 'total_volume')
+        fields = ('id', 'date', 'name', 'total_volume', 'cardio_duration_sec')
         read_only_fields = ('id', 'date', 'name', 'total_volume')
+
+    def get_cardio_duration_sec(self, obj):
+        total = getattr(obj, 'cardio_total_sec', None)
+        if total is None and not hasattr(obj, 'cardio_total_sec'):
+            total = sum(pe.duration_sec or 0 for pe in obj.performed_exercises.all())
+        return total or 0
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
     """

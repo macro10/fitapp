@@ -1,3 +1,4 @@
+from django.db.models import Sum
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -107,15 +108,19 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     queryset = Workout.objects.all()
 
+    def _is_summary_list(self):
+        return self.action == 'list' and self.request.query_params.get('summary') in ('1', 'true', 'True')
+
     def get_queryset(self):
-        return WorkoutService.get_user_workouts(self.request.user)
+        qs = WorkoutService.get_user_workouts(self.request.user)
+        if self._is_summary_list():
+            qs = qs.annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+        return qs
 
     def get_serializer_class(self):
         # Use summary serializer only for list when ?summary=1
-        if self.action == 'list':
-            summary_flag = self.request.query_params.get('summary')
-            if summary_flag in ('1', 'true', 'True'):
-                return WorkoutSummarySerializer
+        if self._is_summary_list():
+            return WorkoutSummarySerializer
         return WorkoutSerializer
 
     def perform_create(self, serializer):

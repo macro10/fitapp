@@ -33,3 +33,29 @@ test('setsVolume sums reps × weight', () => {
   expect(setsVolume([{ reps: 10, weight: 100 }, { reps: 5, weight: 50 }])).toBe(1250);
   expect(setsVolume([])).toBe(0);
 });
+
+describe('cardio totals', () => {
+  const { totalCardioSec, cardioCardText } = require('../workoutSummary');
+  const w = (rows) => ({ performed_exercises: rows });
+  const strength = { sets: 3, reps_per_set: [10, 10, 10], weights_per_set: [50, 50, 50], duration_sec: null };
+
+  test('totalCardioSec sums cardio durations, ignoring strength rows', () => {
+    expect(totalCardioSec([strength, { duration_sec: 600 }, { duration_sec: 1230 }])).toBe(1830);
+    expect(totalCardioSec([strength])).toBe(0);
+    expect(totalCardioSec(undefined)).toBe(0);
+  });
+
+  test('cardioCardText rounds total minutes, empty without cardio', () => {
+    expect(cardioCardText(w([{ duration_sec: 1800 }]))).toBe('+ 30 min cardio');
+    expect(cardioCardText(w([{ duration_sec: 600 }, { duration_sec: 1230 }]))).toBe('+ 31 min cardio');
+    expect(cardioCardText(w([{ duration_sec: 20 }]))).toBe('+ 1 min cardio');
+    expect(cardioCardText(w([strength]))).toBe('');
+    expect(cardioCardText(w([]))).toBe('');
+    expect(cardioCardText(undefined)).toBe('');
+  });
+
+  test('cardioCardText reads the summary list total when present', () => {
+    expect(cardioCardText({ cardio_duration_sec: 2430 })).toBe('+ 41 min cardio');
+    expect(cardioCardText({ cardio_duration_sec: 0 })).toBe('');
+  });
+});

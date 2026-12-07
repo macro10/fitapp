@@ -2,6 +2,7 @@
 // header stats, short relative-day labels for rows, and draft elapsed time.
 import { formatShortDate } from './formatDate';
 import { formatVolume } from './workoutDetail';
+import { workoutCardioSec } from './workoutSummary';
 
 const DAY_MS = 86400000;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -135,4 +136,10 @@ export function muscleGroupsFromName(name) {
     if (MUSCLE_GROUPS.includes(g) && !found.includes(g)) found.push(g);
   }
   return found;
+}
+
+/** Home "Cardio" chip: the workout has a cardio row, or its name says Cardio ("Cardio Workout"). */
+export function workoutHasCardio(workout) {
+  if (!workout) return false;
+  return /\bcardio\b/i.test(String(workout.name || '')) || workoutCardioSec(workout) > 0;
 }

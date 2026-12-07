@@ -537,6 +537,16 @@ class CardioWorkoutAPITests(APITestCase):
         self.assertIn(field, str(res.data["error"]["fields"]))
         self.assertFalse(Workout.objects.exists())
 
+    def test_summary_list_carries_total_cardio_duration(self):
+        self._post([self._cardio(), self._cardio(duration_sec=630)])
+        self._post([self._strength(self.bench), self._cardio(duration_sec=600)], name="Chest Workout")
+        self._post([self._strength(self.bench)], name="Chest Workout")
+
+        rows = self.client.get(f"{self.url}?summary=1").json()
+        by_id = sorted(rows, key=lambda r: r["id"])
+        self.assertEqual([r["cardio_duration_sec"] for r in by_id], [2430, 600, 0])
+        self.assertEqual(set(by_id[0]), {"id", "date", "name", "total_volume", "cardio_duration_sec"})
+
     def test_legacy_set_based_cardio_row_stays_patchable(self):
         workout = Workout.objects.create(user=self.user, name="Old")
         row = PerformedExercise.objects.create(

@@ -30,3 +30,28 @@ export function formatElapsed(ms) {
 export function setsVolume(sets = []) {
   return (sets || []).reduce((sum, s) => sum + (Number(s?.reps) || 0) * (Number(s?.weight) || 0), 0);
 }
+
+/** Total seconds of cardio over performed exercises (rows with a duration); strength rows add 0. */
+export function totalCardioSec(performedExercises = []) {
+  return (performedExercises || []).reduce((sum, pe) => {
+    const d = Number(pe?.duration_sec);
+    return pe?.duration_sec != null && Number.isFinite(d) && d > 0 ? sum + d : sum;
+  }, 0);
+}
+
+/**
+ * A workout's total cardio seconds: the summary list's `cardio_duration_sec`, else summed from
+ * its `performed_exercises` (full workout shape).
+ */
+export function workoutCardioSec(workout) {
+  const n = Number(workout?.cardio_duration_sec);
+  if (workout?.cardio_duration_sec != null && Number.isFinite(n)) return Math.max(0, n);
+  return totalCardioSec(workout?.performed_exercises);
+}
+
+/** Workout card text "+ 30 min cardio" (rounded, at least 1), or '' when there is no cardio. */
+export function cardioCardText(workout) {
+  const sec = workoutCardioSec(workout);
+  if (sec <= 0) return '';
+  return `+ ${Math.max(1, Math.round(sec / 60))} min cardio`;
+}

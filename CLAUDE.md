@@ -77,6 +77,7 @@ fitapp/
 
 ### Exercise
 - `name`, `muscle_group` (chest/back/shoulders/arms/legs/core)
+- `category`: `cardio` → Exercise Kind Cardio, anything else → Strength (frontend `isCardio` in `utils/cardio.js`)
 - `is_custom`, `owner` (for user-created exercises)
 - Extended metadata: `force`, `level`, `mechanic`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, `images` (JSON fields)
 
@@ -88,6 +89,7 @@ fitapp/
 - `workout`, `exercise`, `sets`
 - `reps_per_set` (JSON array, e.g., `[10, 8, 8]`)
 - `weights_per_set` (JSON array, e.g., `[135, 135, 135]`)
+- Cardio fields (ADR 0001): nullable `duration_sec` (>0), `distance` (2 dp, >0) + `distance_unit` (`mi`|`km`, given together with distance). A cardio row has `sets=0`, `reps_per_set=[]`, `weights_per_set=[]` (adds 0 volume); strength rows have no cardio fields
 - `superset_group` (nullable int; members of one superset share it within a workout; ≥2 members, no duplicate exercise — also on TemplateExercise)
 
 ## Key Features & UX Patterns
@@ -102,7 +104,9 @@ fitapp/
 Workouts are automatically named based on muscle groups of exercises:
 - Single group: "Chest Workout"
 - Multiple groups: "Chest and Back Workout"
-- Logic is in frontend workout context
+- Only strength exercises count; cardio-only → "Cardio Workout"; nothing → "Untitled Workout"
+- Logic is `generateWorkoutName` in `hooks/useWorkoutLogger.js`
+- Home cards show a "Cardio" chip and "+ N min cardio" when a workout has cardio
 
 ### Analytics
 - **Weekly Volume**: Line chart of total volume over time
@@ -120,6 +124,7 @@ POST /api/register/           # Create account
 
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)
+GET         /api/workouts/?summary=1   # Home list: id, date, name, total_volume, cardio_duration_sec
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
 GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first
@@ -185,7 +190,6 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 ## Known Limitations / TODOs
 
 - **Muscle group analytics** (volume distribution, balance scores, recency) documented in README but not yet implemented in UI
-- **Weight picker UX**: Scrolling in 2.5 lb increments is slow for heavy lifts (consider tap-to-edit or quick-jump buttons)
 - **No edit mode**: Can't modify completed workouts or individual sets after saving
 - **Exercise details**: Exercise images/instructions exist in data model but aren't displayed in UI
 

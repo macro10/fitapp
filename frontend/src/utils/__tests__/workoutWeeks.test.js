@@ -110,4 +110,15 @@ describe('home hero helpers', () => {
     expect(muscleGroupsFromName('Morning session')).toEqual([]);
     expect(muscleGroupsFromName(null)).toEqual([]);
   });
+
+  test('workoutHasCardio: cardio row or "Cardio" in the name', () => {
+    const { workoutHasCardio } = require('../workoutWeeks');
+    expect(workoutHasCardio({ name: 'Cardio Workout', performed_exercises: [] })).toBe(true);
+    expect(workoutHasCardio({ name: 'Chest Workout', performed_exercises: [{ duration_sec: 600 }] })).toBe(true);
+    expect(workoutHasCardio({ name: 'Chest Workout', performed_exercises: [{ sets: 3, duration_sec: null }] })).toBe(false);
+    expect(workoutHasCardio({ name: 'Leg Workout' })).toBe(false);
+    expect(workoutHasCardio({ name: 'Chest Workout', cardio_duration_sec: 600 })).toBe(true);
+    expect(workoutHasCardio({ name: 'Chest Workout', cardio_duration_sec: 0 })).toBe(false);
+    expect(workoutHasCardio(null)).toBe(false);
+  });
 });
