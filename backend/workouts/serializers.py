@@ -17,6 +17,12 @@ class ExerciseSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ('owner', 'is_custom', 'id')
 
+    def validate_category(self, value):
+        # Exercise Kind (cardio vs strength) is fixed once created: logged entries depend on it
+        if self.instance is not None and value != self.instance.category:
+            raise serializers.ValidationError("An exercise's category can't be changed.")
+        return value
+
 def validate_superset_groups(items):
     """
     Items sharing a non-null `superset_group` form one superset: it needs 2+ members and

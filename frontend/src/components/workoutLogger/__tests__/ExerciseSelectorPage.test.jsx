@@ -154,9 +154,22 @@ test('saving a custom exercise shows a toast and opens it in the logger', async 
   fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
   expect(await screen.findByText('logger:d1:Zercher Squat')).toBeInTheDocument();
-  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Zercher Squat', muscle_group: 'legs' });
+  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Zercher Squat', muscle_group: 'legs', category: 'strength' });
   expect(mockSetExercises).toHaveBeenCalled();
   expect(screen.getByText('“Zercher Squat” added')).toBeInTheDocument();
+});
+
+test('creating a custom Cardio exercise sends category cardio and opens it in the logger', async () => {
+  createCustomExercise.mockResolvedValue({ id: 98, name: 'Assault Bike', muscle_group: 'legs', category: 'cardio', is_custom: true });
+  renderAt('/workout/exercise-selector?draft=d1');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Assault Bike' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create “Assault Bike”' }));
+  const sheet = screen.getByRole('dialog');
+  fireEvent.click(within(sheet).getByRole('radio', { name: 'Cardio' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: /^save$/i }));
+
+  expect(await screen.findByText('logger:d1:Assault Bike')).toBeInTheDocument();
+  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Assault Bike', muscle_group: 'legs', category: 'cardio' });
 });
 
 test('failed custom save stays on the selector with an error toast', async () => {

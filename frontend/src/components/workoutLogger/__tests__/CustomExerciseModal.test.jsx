@@ -47,3 +47,49 @@ test('Cancel and the close button both dismiss without creating', () => {
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(onCreate).not.toHaveBeenCalled();
 });
+
+test('Strength is the default type and is sent as category strength', () => {
+  const onCreate = jest.fn();
+  renderSheet({ initialName: 'Zercher Squat', onCreate });
+  expect(screen.getByRole('radio', { name: 'Strength' })).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(screen.getByRole('radio', { name: 'Legs' }));
+  fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+  expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ category: 'strength', muscle_group: 'legs' }));
+});
+
+test('Cardio hides the muscle-group picker and sends category cardio with legs', () => {
+  const onCreate = jest.fn();
+  renderSheet({ initialName: 'Assault Bike Intervals', onCreate });
+  fireEvent.click(screen.getByRole('radio', { name: 'Cardio' }));
+  expect(screen.queryByRole('radiogroup', { name: /muscle group/i })).not.toBeInTheDocument();
+  const save = screen.getByRole('button', { name: /^save$/i });
+  expect(save).toBeEnabled(); // no muscle group needed
+  fireEvent.click(save);
+  expect(onCreate).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'Assault Bike Intervals', category: 'cardio', muscle_group: 'legs' })
+  );
+});
+
+test('switching back to Strength shows the picker again and requires a group', () => {
+  renderSheet({ initialName: 'Thing' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Cardio' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Strength' }));
+  expect(screen.getByRole('radiogroup', { name: /muscle group/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
+});
+
+test('editing shows no type toggle; a custom cardio exercise has no muscle-group picker', () => {
+  renderSheet({ editing: { id: 7, name: 'Assault Bike', muscle_group: 'legs', category: 'cardio' } });
+  expect(screen.queryByRole('radiogroup', { name: /type/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: /muscle group/i })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^save$/i })).toBeEnabled();
+});
+
+test('strengthOnly (superset partner) hides the type toggle and creates strength', () => {
+  const onCreate = jest.fn();
+  renderSheet({ initialName: 'Zercher Squat', onCreate, strengthOnly: true });
+  expect(screen.queryByRole('radio', { name: 'Cardio' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Legs' }));
+  fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+  expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ category: 'strength' }));
+});
