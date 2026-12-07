@@ -19,8 +19,9 @@ import { useMinuteClock } from "../hooks/useMinuteClock";
 import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
 import { formatVolume } from "../utils/workoutDetail";
 import {
-  groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName,
+  groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName, workoutHasCardio,
 } from "../utils/workoutWeeks";
+import { cardioCardText } from "../utils/workoutSummary";
 
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   return (
@@ -107,11 +108,23 @@ function WeekHero({ workouts, today }) {
   );
 }
 
-/** Two-line row: muscle-group icon tile, name (truncated), relative day · volume ›. Swipe or ⋯ → delete. */
+/** "1.9k + 30 min cardio"; a cardio-only workout (no volume) reads "30 min cardio". */
+function rowStatsText(workout) {
+  const cardio = cardioCardText(workout);
+  const volume = Number(workout.total_volume) || 0;
+  if (!cardio) return formatVolume(volume);
+  return volume > 0 ? `${formatVolume(volume)} ${cardio}` : cardio.replace(/^\+ /, "");
+}
+
+/**
+ * Two-line row: muscle-group icon tile, name (truncated) + Cardio chip, relative day · volume
+ * (+ N min cardio) ›. Swipe or ⋯ → delete.
+ */
 const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
   const Icon = workoutIcon(name);
+  const hasCardio = workoutHasCardio(workout);
 
   return (
     <li data-testid="workout-row">
@@ -127,9 +140,19 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
               <Icon className="h-[1.125rem] w-[1.125rem]" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{name}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground num">
-                {relativeDay(workout.date, now)} · {formatVolume(workout.total_volume)}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-sm font-medium">{name}</span>
+                {hasCardio && (
+                  <span
+                    data-testid="cardio-chip"
+                    className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
+                  >
+                    Cardio
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground num" data-testid="workout-row-stats">
+                {relativeDay(workout.date, now)} · {rowStatsText(workout)}
               </span>
             </span>
           </button>

@@ -202,3 +202,22 @@ test('end-of-list count matches the rows shown (invalid dates skipped)', () => {
   expect(screen.getAllByTestId('workout-row')).toHaveLength(4);
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
 });
+
+test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () => {
+  setCtx({
+    workouts: [
+      // summary list shape (GET /api/workouts/?summary=1)
+      { id: 10, name: 'Cardio Workout', date: at(2026, 12, 5, 8), total_volume: 0, cardio_duration_sec: 1830 },
+      { id: 11, name: 'Chest Workout', date: at(2026, 12, 4), total_volume: 1900, cardio_duration_sec: 600 },
+      { id: 12, name: 'Leg Workout', date: at(2026, 12, 3), total_volume: 6200, cardio_duration_sec: 0 },
+    ],
+  });
+  renderAt();
+  const [cardioOnly, mixed, strength] = screen.getAllByTestId('workout-row');
+  expect(within(cardioOnly).getByTestId('cardio-chip')).toHaveTextContent('Cardio');
+  expect(within(cardioOnly).getByTestId('workout-row-stats')).toHaveTextContent('Today · 31 min cardio');
+  expect(within(mixed).getByTestId('cardio-chip')).toBeInTheDocument();
+  expect(within(mixed).getByTestId('workout-row-stats')).toHaveTextContent('Yesterday · 1.9k + 10 min cardio');
+  expect(within(strength).queryByTestId('cardio-chip')).not.toBeInTheDocument();
+  expect(within(strength).getByTestId('workout-row-stats').textContent).not.toMatch(/cardio/);
+});
