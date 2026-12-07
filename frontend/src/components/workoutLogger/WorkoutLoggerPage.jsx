@@ -19,7 +19,14 @@ import { prefillSet } from '../../utils/setEntry';
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume, formatVolume } from '../../utils/workoutDetail';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
-import { formatCardioLine, isCardio, isCardioEntry } from '../../utils/cardio';
+import {
+  cardioPrefill,
+  formatCardioLine,
+  getLastDistanceUnit,
+  isCardio,
+  isCardioEntry,
+  rememberDistanceUnit,
+} from '../../utils/cardio';
 
 // UI Component imports
 import { Button } from "../ui/button";
@@ -349,16 +356,24 @@ function WorkoutLogger({ draftId }) {
     return { defaultReps: String(p.reps), defaultWeight: String(p.weight) };
   };
 
-  // Cardio: one entry per open, saved straight into the workout (never "in progress").
+  // Cardio: one entry per open, saved straight into the workout (never "in progress"). A new
+  // entry is prefilled from the last session of the exercise (an entry of it already in this
+  // workout, else the newest past session with a cardio entry); a reopened one shows its values.
   if (step === STEPS.LOG_SETS && currentExercise && isCardio(currentExercise)) {
     const reopened = returnEntry && !Array.isArray(returnEntry) && returnIndex != null ? returnEntry : null;
+    const prefill = reopened ? null : [
+      ...workoutExercises.filter((e) => e.exercise === currentExercise.id).reverse(),
+      ...historySessions,
+    ].map(cardioPrefill).find(Boolean) ?? null;
     return (
       <CardioScreen
         key={currentExercise.id}
         exercise={currentExercise}
-        initial={reopened}
+        initial={reopened ?? prefill}
+        defaultUnit={getLastDistanceUnit()}
         isUpdate={!!reopened}
         onSave={(entry) => {
+          if (entry.distance != null) rememberDistanceUnit(entry.distance_unit);
           addExerciseToWorkout({ exercise: currentExercise.id, ...entry }, returnIndex);
           resetExerciseState();
         }}

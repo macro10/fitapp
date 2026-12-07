@@ -254,6 +254,27 @@ class ExerciseHistoryApiTests(TestCase):
 
         self.assertEqual([s["id"] for s in data], [self.newest.id, self.middle.id])
 
+    def test_sessions_include_cardio_fields(self):
+        from datetime import datetime, timezone as dt_tz
+        run = Exercise.objects.create(name="Run", muscle_group="legs", category="cardio")
+        w = Workout.objects.create(user=self.user, date=datetime(2026, 11, 28, tzinfo=dt_tz.utc))
+        PerformedExercise.objects.create(
+            workout=w, exercise=run, sets=0, reps_per_set=[], weights_per_set=[],
+            duration_sec=1800, distance="3.10", distance_unit="km",
+        )
+        self.client.force_authenticate(self.user)
+
+        cardio = self.client.get(self.url(run)).json()[0]
+        strength = self.client.get(self.url(self.bench)).json()[0]
+
+        self.assertEqual(cardio["duration_sec"], 1800)
+        self.assertEqual(cardio["distance"], 3.1)
+        self.assertEqual(cardio["distance_unit"], "km")
+        self.assertEqual(cardio["reps_per_set"], [])
+        self.assertIsNone(strength["duration_sec"])
+        self.assertIsNone(strength["distance"])
+        self.assertIsNone(strength["distance_unit"])
+
     def test_default_limit_is_20(self):
         for day in range(1, 26):
             self.log(self.user, self.squat, day, [5], [185])

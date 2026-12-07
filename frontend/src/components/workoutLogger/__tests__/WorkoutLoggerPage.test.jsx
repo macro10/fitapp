@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, createEvent, within, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, createEvent, within, waitFor, act, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams, useLocation } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
@@ -1516,5 +1516,129 @@ describe('cardio exercise', () => {
     const [, entries, name] = createWorkoutWithExercises.mock.calls[0];
     expect(name).toBe('Chest Workout');
     expect(entries[1]).toMatchObject({ exercise: 4, duration_sec: 1200, distance: null, distance_unit: null });
+  });
+
+  const run = (id, duration_sec, distance = null, distance_unit = null) => ({
+    id, exercise: 4, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec, distance, distance_unit,
+  });
+  const unitChecked = () =>
+    screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true').textContent;
+
+  test('a new entry is prefilled from the last session of the exercise', async () => {
+    getExerciseHistory.mockResolvedValue([
+      { id: 9, date: '2026-11-28T12:00:00Z', sets: 0, reps_per_set: [], weights_per_set: [],
+        duration_sec: 1500, distance: '5.00', distance_unit: 'km' },
+    ]);
+    openCardio();
+    await waitFor(() => expect(screen.getByTestId('duration-value')).toHaveTextContent('25:00'));
+    expect(screen.getByTestId('distance-value')).toHaveTextContent('5');
+    expect(unitChecked()).toBe('km');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(getDraft('c').exercises).toEqual([
+      expect.objectContaining({ exercise: 4, duration_sec: 1500, distance: 5, distance_unit: 'km' }),
+    ]);
+  });
+
+  test('without history the form is empty and the unit is the last one used (else mi)', async () => {
+    openCardio();
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('0:00');
+    expect(unitChecked()).toBe('mi');
+    fireEvent.click(screen.getByRole('radio', { name: 'km' }));
+    typeInto('Type duration', 'Duration (mm:ss)', '20:00');
+    typeInto('Type distance', 'Distance (km)', '4');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+
+    // the next new entry (no distance in its history) defaults to km
+    cleanup();
+    openCardio(newDraft('c2'));
+    expect(unitChecked()).toBe('km');
+  });
+
+  test('typing before the history arrives is not overwritten by the prefill', async () => {
+    let resolve;
+    getExerciseHistory.mockReturnValue(new Promise((r) => { resolve = r; }));
+    openCardio();
+    typeInto('Type duration', 'Duration (mm:ss)', '12:00');
+    await act(async () => resolve([{ id: 9, duration_sec: 1500, distance: null, distance_unit: null }]));
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('12:00');
+  });
+
+  test('prefill uses the newest cardio session, preferring an entry already in this workout', async () => {
+    getExerciseHistory.mockResolvedValue([
+      { id: 8, duration_sec: null, distance: null, distance_unit: null, sets: 3, reps_per_set: [10, 10, 10] },
+      { id: 9, duration_sec: 1500, distance: 5, distance_unit: 'km' },
+    ]);
+    openCardio();
+    await waitFor(() => expect(screen.getByTestId('duration-value')).toHaveTextContent('25:00'));
+    cleanup();
+    openCardio({ ...newDraft('c3'), exercises: [run('r1', 900, 2, 'mi')] });
+    await waitFor(() => expect(getExerciseHistory).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('15:00');
+    expect(unitChecked()).toBe('mi');
+  });
+
+  test('picking a unit before the history arrives keeps it; duration is still prefilled', async () => {
+    let resolve;
+    getExerciseHistory.mockReturnValue(new Promise((r) => { resolve = r; }));
+    openCardio();
+    fireEvent.click(screen.getByRole('radio', { name: 'km' }));
+    await act(async () => resolve([{ id: 9, duration_sec: 1500, distance: 3, distance_unit: 'mi' }]));
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('25:00');
+    expect(unitChecked()).toBe('km');
+    expect(screen.getByTestId('distance-value')).toHaveTextContent('—');
+  });
+
+  test('reopening an entry shows its values; Update edits only that entry', () => {
+    saveDraft({ ...newDraft('u'), exercises: [run('r1', 600), pe('x', 1), run('r2', 1800, 3.1, 'mi')] });
+    renderAt('/log/u');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Running' })[1]);
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('30:00');
+    expect(screen.getByTestId('distance-value')).toHaveTextContent('3.1');
+    typeInto('Type duration', 'Duration (mm:ss)', '31:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    const saved = getDraft('u').exercises;
+    expect(saved.map((e) => [e.exercise, e.duration_sec ?? null])).toEqual([[4, 600], [1, null], [4, 1860]]);
+    expect(saved[2]).toMatchObject({ distance: 3.1, distance_unit: 'mi' });
+    expect(rowTexts()).toHaveLength(3);
+  });
+
+  test('clearing the duration on Update removes the entry; Undo restores it in place', async () => {
+    saveDraft({ ...newDraft('d'), exercises: [pe('x', 1), run('r1', 1800, 3.1, 'mi')] });
+    renderAt('/log/d');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Running' }));
+    typeInto('Type duration', 'Duration (mm:ss)', '0');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText('Running removed')).toBeInTheDocument();
+    expect(getDraft('d').exercises.map((e) => e.id)).toEqual(['x']);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(getDraft('d').exercises.map((e) => e.id)).toEqual(['x', 'r1']);
+    expect(rowTexts()[1]).toMatch(/30:00 · 3.1 mi/);
+  });
+
+  test('adding the same cardio exercise again creates a second entry', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 79 });
+    openCardio({ ...newDraft('t'), exercises: [run('r1', 600)] });
+    typeInto('Type duration', 'Duration (mm:ss)', '15:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(rowTexts()).toHaveLength(2);
+    await finishWorkout();
+    const [, entries] = createWorkoutWithExercises.mock.calls[0];
+    expect(entries.map((e) => [e.exercise, e.duration_sec])).toEqual([[4, 600], [4, 900]]);
+  });
+
+  test('resuming a draft restores its cardio entries and a reopened cardio entry', () => {
+    saveDraft({
+      ...newDraft('res'),
+      exercises: [run('r1', 600)],
+      current: { exercise: running, sets: [], step: 2, returnIndex: 1, returnEntry: run('r2', 1800, 5, 'km') },
+    });
+    renderAt('/log/res');
+    expect(screen.getByTestId('duration-value')).toHaveTextContent('30:00');
+    expect(unitChecked()).toBe('km');
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
+    expect(rowTexts()).toEqual([expect.stringMatching(/10:00/), expect.stringMatching(/30:00 · 5 km/)]);
   });
 });
