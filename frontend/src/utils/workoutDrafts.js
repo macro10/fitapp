@@ -117,7 +117,8 @@ export function currentSetCount(current) {
 export function isDraftEmpty(draft) {
   if (!draft) return true;
   const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
-  const hasSets = currentSetCount(draft.current) > 0;
+  // a reopened entry (e.g. a cardio entry, which has no sets) is held only in `current`
+  const hasSets = currentSetCount(draft.current) > 0 || draft.current?.returnEntry != null;
   const hasCustomName = !!draft.isCustomName && (draft.name || '').trim() !== '' &&
     draft.name !== DEFAULT_WORKOUT_NAME && draft.name !== draft.templateName;
   return !hasExercises && !hasSets && !hasCustomName;

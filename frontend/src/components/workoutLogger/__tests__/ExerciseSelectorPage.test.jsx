@@ -223,3 +223,27 @@ test('superset mode hides current members, is titled "Add to superset" and retur
   fireEvent.click(within(screen.getByRole('region', { name: 'All A–Z' })).getByText('Barbell Curl'));
   expect(screen.getByText('logger:d1:partner=Barbell Curl')).toBeInTheDocument();
 });
+
+describe('with a cardio exercise', () => {
+  const running = { id: 5, name: 'Running', muscle_group: 'legs', category: 'cardio', equipment: null };
+  beforeEach(() => { mockExerciseCtx.exercises = [...mockExercises, running]; });
+  afterEach(() => { mockExerciseCtx.exercises = mockExercises; });
+  const chips = () => within(screen.getByRole('group', { name: 'Muscle group filter' }))
+    .getAllByRole('button').map((b) => b.textContent);
+
+  test('Cardio is the last chip, filters to cardio only, and the row subtitle says Cardio', () => {
+    renderAt();
+    expect(chips()).toEqual(['All', 'Chest', 'Arms', 'Legs', 'Cardio']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cardio' }));
+    expect(sectionRows('All A–Z')).toEqual(['RunningCardio']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cardio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Legs' }));
+    expect(sectionRows('All A–Z')).toEqual(['SquatLegs · Barbell · 1w']);
+  });
+
+  test('superset mode hides cardio exercises and the Cardio chip', () => {
+    renderAt('/workout/exercise-selector?draft=d1&superset=1');
+    expect(screen.queryByText('Running')).not.toBeInTheDocument();
+    expect(chips()).not.toContain('Cardio');
+  });
+});

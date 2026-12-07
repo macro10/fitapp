@@ -16,6 +16,9 @@ import {
   withTemplateTitle,
 } from "../utils/workoutDrafts";
 import { withValidSupersetGroups } from "../utils/workoutTemplate";
+import { isCardio, isCardioEntry } from "../utils/cardio";
+
+export const CARDIO_WORKOUT_NAME = "Cardio Workout";
 
 // Completed-exercise entries for `data` (one exercise, or a superset's members in order).
 // Two or more members share a new superset group (a reopened superset keeps its own, given on
@@ -28,7 +31,17 @@ const toEntries = (data, draft) => {
   const group = list.length > 1 && !sameGroup
     ? nextSupersetGroup(draft.exercises, draft.lastSupersetGroup)
     : kept;
-  return list.map((d) => ({
+  return list.map((d) => (isCardioEntry(d) ? {
+    // a cardio entry: no sets, never in a superset
+    id: makeId(),
+    exercise: d.exercise,
+    sets: 0,
+    reps_per_set: [],
+    weights_per_set: [],
+    duration_sec: d.duration_sec,
+    distance: d.distance ?? null,
+    distance_unit: d.distance != null ? d.distance_unit ?? null : null,
+  } : {
     id: makeId(),
     exercise: d.exercise,
     sets: d.sets,
@@ -71,13 +84,17 @@ const getSingularForm = (muscleGroup) => {
   return MUSCLE_GROUP_MAPPING[muscleGroup.toLowerCase()] || muscleGroup;
 };
 
-// Helper function to generate smart workout name
-const generateWorkoutName = (workoutExercises, exerciseMap) => {
+// Helper function to generate smart workout name: muscle groups of the strength exercises only;
+// a workout of only cardio is "Cardio Workout".
+export const generateWorkoutName = (workoutExercises, exerciseMap) => {
   // If no exercises, return default name
   if (!workoutExercises.length) return DEFAULT_WORKOUT_NAME;
+  const cardio = (e) => isCardioEntry(e) || isCardio(exerciseMap[e.exercise]);
+  const strength = workoutExercises.filter((e) => !cardio(e));
+  if (!strength.length) return CARDIO_WORKOUT_NAME;
 
   // Count exercises by muscle group
-  const muscleGroupCounts = workoutExercises.reduce((counts, exercise) => {
+  const muscleGroupCounts = strength.reduce((counts, exercise) => {
     const muscleGroup = exerciseMap[exercise.exercise]?.muscle_group;
     if (muscleGroup) {
       counts[muscleGroup] = (counts[muscleGroup] || 0) + 1;

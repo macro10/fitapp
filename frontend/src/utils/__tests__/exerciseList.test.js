@@ -1,4 +1,4 @@
-import { formatAgo, exerciseSubtitle, buildExerciseSections } from '../exerciseList';
+import { formatAgo, exerciseGroup, exerciseSubtitle, buildExerciseSections } from '../exerciseList';
 
 const now = new Date(2026, 11, 5, 12).getTime();
 const daysBack = (n) => new Date(2026, 11, 5 - n, 9).getTime();
@@ -37,4 +37,24 @@ test('search and groups filter both sections', () => {
   });
   expect(recent.map((e) => e.id)).toEqual([4]);
   expect(all.map((e) => e.id)).toEqual([2, 4]);
+});
+
+describe('cardio exercises', () => {
+  const run = { id: 90, name: 'Running', category: 'cardio', muscle_group: 'legs', equipment: null };
+  const squat = { id: 91, name: 'Squat', category: 'strength', muscle_group: 'legs', equipment: 'barbell' };
+
+  test('exerciseGroup is "cardio" for cardio, muscle group otherwise', () => {
+    expect(exerciseGroup(run)).toBe('cardio');
+    expect(exerciseGroup(squat)).toBe('legs');
+  });
+
+  test('subtitle says Cardio instead of the muscle group', () => {
+    expect(exerciseSubtitle(run, daysBack(2), now)).toBe('Cardio · 2d');
+  });
+
+  test('cardio filter keeps only cardio; muscle filter excludes cardio', () => {
+    const exercises = [run, squat];
+    expect(buildExerciseSections({ exercises, groups: new Set(['cardio']) }).all.map((e) => e.id)).toEqual([90]);
+    expect(buildExerciseSections({ exercises, groups: new Set(['legs']) }).all.map((e) => e.id)).toEqual([91]);
+  });
 });

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { makeId, draftFromTemplate, saveDraft } from "../../utils/workoutDrafts";
-import { buildExerciseSections, exerciseSubtitle } from "../../utils/exerciseList";
+import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
+import { isCardio } from "../../utils/cardio";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useToast } from "../../hooks/use-toast";
 import useExerciseRecency from "../../hooks/useExerciseRecency";
@@ -142,9 +143,10 @@ export default function ExerciseSelectorPage() {
   const excludeParam = searchParams.get("exclude") || "";
   const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
   const exercises = useMemo(() => {
+    // Superset partners are Strength only; cardio can't be supersetted
+    if (!forSuperset) return allExercises;
     const excluded = new Set(excludeParam.split(",").filter(Boolean));
-    if (!forSuperset || excluded.size === 0) return allExercises;
-    return (allExercises || []).filter((e) => !excluded.has(String(e.id)));
+    return (allExercises || []).filter((e) => !isCardio(e) && !excluded.has(String(e.id)));
   }, [allExercises, excludeParam, forSuperset]);
   const { lastCompletedMap } = useExerciseRecency();
   const { toast } = useToast();
@@ -161,9 +163,10 @@ export default function ExerciseSelectorPage() {
 
   const groups = useMemo(() => {
     const s = new Set();
-    (exercises || []).forEach((e) => e.muscle_group && s.add(e.muscle_group));
+    (exercises || []).forEach((e) => exerciseGroup(e) && s.add(exerciseGroup(e)));
     const ordered = GROUP_ORDER.filter((g) => s.has(g));
-    for (const g of s) if (!GROUP_ORDER.includes(g)) ordered.push(g);
+    for (const g of s) if (!GROUP_ORDER.includes(g) && g !== "cardio") ordered.push(g);
+    if (s.has("cardio")) ordered.push("cardio"); // Cardio chip last
     return ordered;
   }, [exercises]);
 

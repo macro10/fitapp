@@ -1,4 +1,5 @@
 from collections import defaultdict
+from decimal import Decimal
 
 from django.db import transaction
 from rest_framework import serializers
@@ -42,21 +43,90 @@ def _limit_exercises_to_user(serializer, fields):
     return fields
 
 
+CARDIO_FIELDS = ('duration_sec', 'distance', 'distance_unit')
+
+
+def is_cardio(exercise):
+    """Exercise Kind: cardio category -> Cardio, anything else -> Strength."""
+    return exercise is not None and exercise.category == 'cardio'
+
+
 class PerformedExerciseSerializer(serializers.ModelSerializer):
     """
     Serializer for PerformedExercise objects, including nested exercise details.
     Superset grouping is only written with the whole workout (see WorkoutSerializer),
     where it can be validated across members.
+    The valid shape depends on the exercise's Kind (ADR 0001): strength = sets + reps
+    (+ weights), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
     """
     exercise = ExerciseSerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
+    )
+    sets = serializers.IntegerField(min_value=0, required=False)
+    reps_per_set = serializers.JSONField(required=False)
+    duration_sec = serializers.IntegerField(min_value=1, allow_null=True, required=False)
+    distance = serializers.DecimalField(
+        max_digits=7, decimal_places=2, min_value=Decimal('0.01'),
+        allow_null=True, required=False, coerce_to_string=False,
+    )
+    distance_unit = serializers.ChoiceField(
+        choices=PerformedExercise.DISTANCE_UNITS, allow_null=True, required=False
     )
 
     class Meta:
         model = PerformedExercise
         fields = '__all__'
         read_only_fields = ('superset_group',)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        instance = self.instance
+        def current(field, default=None):
+            if field in attrs:
+                return attrs[field]
+            return getattr(instance, field) if instance is not None else default
+
+        exercise = current('exercise')
+        # a row logged with sets before cardio entries existed stays editable as-is
+        legacy_strength_row = (
+            instance is not None and instance.duration_sec is None and 'exercise' not in attrs
+            and not any(field in attrs for field in CARDIO_FIELDS)
+        )
+        if is_cardio(exercise) and not legacy_strength_row:
+            return self._validate_cardio(attrs, current)
+        return self._validate_strength(attrs, current)
+
+    def _validate_cardio(self, attrs, current):
+        errors = {}
+        if current('duration_sec') is None:
+            errors['duration_sec'] = 'A cardio entry needs a duration.'
+        if current('reps_per_set'):
+            errors['reps_per_set'] = 'A cardio entry has no reps.'
+        if current('weights_per_set'):
+            errors['weights_per_set'] = 'A cardio entry has no weights.'
+        if current('sets'):
+            errors['sets'] = 'A cardio entry has no sets.'
+        if (current('distance') is None) != (current('distance_unit') is None):
+            errors['distance'] = 'Distance and distance unit go together.'
+        if current('superset_group') is not None:
+            errors['superset_group'] = 'A cardio exercise cannot be in a superset.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs.update(sets=0, reps_per_set=[], weights_per_set=[])
+        return attrs
+
+    def _validate_strength(self, attrs, current):
+        errors = {
+            field: 'Only cardio exercises take this field.'
+            for field in CARDIO_FIELDS if current(field) is not None
+        }
+        for field in ('sets', 'reps_per_set'):
+            if current(field) is None:
+                errors[field] = 'This field is required.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 class WorkoutPerformedExerciseSerializer(PerformedExerciseSerializer):
