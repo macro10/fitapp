@@ -28,7 +28,7 @@ function exerciseNames(workout) {
 
 // "Save as template" sheet for a saved workout: editable name (prefilled with the
 // workout's name, max TEMPLATE_NAME_MAX chars, validated inline); lists the exercises it
-// will include, stored in order with target_sets = sets logged.
+// will include, stored in order with target_sets = sets logged (cardio: no target).
 export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
   const { toast } = useToast();
   const [name, setName] = useState("");
@@ -112,7 +112,9 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
                 <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {ex.target_sets} {ex.target_sets === 1 ? "set" : "sets"}
+                    {ex.target_sets == null
+                      ? "Cardio"
+                      : `${ex.target_sets} ${ex.target_sets === 1 ? "set" : "sets"}`}
                   </span>
                 </li>
               ))}

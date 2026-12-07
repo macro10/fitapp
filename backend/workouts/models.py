@@ -128,7 +128,7 @@ class TemplateExercise(models.Model):
   template = models.ForeignKey(WorkoutTemplate, on_delete=models.CASCADE, related_name='exercises')
   exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
   order = models.PositiveIntegerField()
-  target_sets = models.PositiveIntegerField()
+  target_sets = models.PositiveIntegerField(null=True, blank=True)  # null for cardio (no target)
   # Rows of one template sharing a non-null value form a superset (null = standalone)
   superset_group = models.PositiveIntegerField(null=True, blank=True)
 
@@ -136,4 +136,5 @@ class TemplateExercise(models.Model):
     ordering = ['order', 'id']
 
   def __str__(self):
-    return f"{self.exercise.name} x{self.target_sets} in {self.template.name}"
+    target = f" x{self.target_sets}" if self.target_sets is not None else ""
+    return f"{self.exercise.name}{target} in {self.template.name}"

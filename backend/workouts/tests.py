@@ -660,3 +660,59 @@ class CardioCatalogMigrationTests(TestCase):
         Exercise.objects.create(name='Burpees', muscle_group='legs', category='cardio', is_custom=True, owner=user)
         self.run_migration()
         self.assertEqual(Exercise.objects.get(name='Burpees').category, 'cardio')
+
+
+class CardioTemplateAPITests(APITestCase):
+    url = "/api/templates/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="runner", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.run = Exercise.objects.create(name="Running", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def _post(self, exercises, name="T"):
+        return self.client.post(self.url, {"name": name, "exercises": exercises}, format="json")
+
+    def test_cardio_item_with_null_target_is_kept(self):
+        res = self._post([
+            {"exercise_id": self.run.id, "target_sets": None},
+            {"exercise_id": self.bench.id, "target_sets": 3},
+        ])
+
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(
+            [(e["exercise"]["id"], e["target_sets"]) for e in res.data["exercises"]],
+            [(self.run.id, None), (self.bench.id, 3)],
+        )
+
+    def test_cardio_only_template_with_omitted_target(self):
+        res = self._post([{"exercise_id": self.run.id}], name="Run Day")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        detail = self.client.get(f"{self.url}{res.data['id']}/")
+        self.assertEqual([(e["exercise"]["id"], e["target_sets"]) for e in detail.data["exercises"]],
+                         [(self.run.id, None)])
+
+    def test_rejects_strength_item_without_target(self):
+        for item in ({"exercise_id": self.bench.id, "target_sets": None}, {"exercise_id": self.bench.id}):
+            res = self._post([item])
+            self.assertEqual(res.status_code, 400, item)
+        self.assertEqual(WorkoutTemplate.objects.count(), 0)
+
+    def test_rejects_cardio_item_with_target(self):
+        res = self._post([{"exercise_id": self.run.id, "target_sets": 3}])
+
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(WorkoutTemplate.objects.count(), 0)
+
+    def test_rejects_cardio_in_superset_group(self):
+        res = self._post([
+            {"exercise_id": self.run.id, "target_sets": None, "superset_group": 1},
+            {"exercise_id": self.bench.id, "target_sets": 3, "superset_group": 1},
+            {"exercise_id": self.row.id, "target_sets": 3, "superset_group": 1},
+        ])
+
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(WorkoutTemplate.objects.count(), 0)

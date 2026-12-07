@@ -629,7 +629,10 @@ function WorkoutScreen({
       key: item.id ?? `queued-${index}`,
       state: "queued",
       name: item.exercise?.name || "Unknown Exercise",
-      detail: `0/${item.target_sets} sets`,
+      // cardio from a template has no target (prefilled from last session when opened)
+      detail: isCardio(item.exercise)
+        ? "Cardio"
+        : item.target_sets != null ? `0/${item.target_sets} sets` : "0 sets",
       onOpen: () => onStartQueued(item.exercise),
       onRemove: () => skipQueued(index),
     });

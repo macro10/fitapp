@@ -13,7 +13,7 @@ const t = (id, name, n) => ({
 // ⋯ menu → "Delete template"
 const openDeleteViaMenu = async (name) => {
   fireEvent.click(await screen.findByRole('button', { name: `More actions for ${name}` }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete template' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete template' }));
 };
 
 afterEach(() => jest.restoreAllMocks());
@@ -97,4 +97,19 @@ test('a template already deleted elsewhere (404) is removed without an error toa
   fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Start Push Day' })).not.toBeInTheDocument());
   expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+});
+
+test('a template with cardio (no target) lists and picks like any other', async () => {
+  const runDay = { id: 3, name: 'Run Day', exercises: [
+    { id: 1, exercise: { id: 8, name: 'Running', category: 'cardio' }, order: 0, target_sets: null },
+    { id: 2, exercise: { id: 0, name: 'Bench Press' }, order: 1, target_sets: 3 },
+  ] };
+  getTemplates.mockResolvedValue([runDay]);
+  const onPick = jest.fn();
+  render(<TemplatePicker onPick={onPick} />);
+  const row = await screen.findByRole('button', { name: 'Start Run Day' });
+  expect(row).toHaveTextContent('2 exercises');
+  expect(row).toHaveTextContent('Running, Bench Press');
+  fireEvent.click(row);
+  expect(onPick).toHaveBeenCalledWith(runDay);
 });

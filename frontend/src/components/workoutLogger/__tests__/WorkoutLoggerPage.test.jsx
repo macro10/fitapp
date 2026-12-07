@@ -1641,4 +1641,48 @@ describe('cardio exercise', () => {
     fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
     expect(rowTexts()).toEqual([expect.stringMatching(/10:00/), expect.stringMatching(/30:00 · 5 km/)]);
   });
+
+  test('a template with cardio queues it with no target; opening it logs a cardio entry', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 79 });
+    saveDraft(draftFromTemplate({ name: 'Run + Bench', exercises: [
+      { id: 30, exercise: running, order: 0, target_sets: null },
+      { id: 31, exercise: mockExercises[0], order: 1, target_sets: 3 },
+    ] }, 'tc'));
+    renderAt('/log/tc');
+    expect(rowTexts()).toEqual([
+      expect.stringMatching(/Queued.*Running.*Cardio/),
+      expect.stringMatching(/Queued.*Bench Press.*0\/3 sets/),
+    ]);
+    expect(rowTexts()[0]).not.toMatch(/sets/);
+    fireEvent.click(screen.getByRole('button', { name: 'Log Running' }));
+    expect(screen.getByRole('button', { name: 'Type duration' })).toBeInTheDocument();
+    typeInto('Type duration', 'Duration (mm:ss)', '10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(getDraft('tc').queue.map((q) => q.exercise.id)).toEqual([1]);
+    expect(rowTexts()[0]).toMatch(/Running.*10:00/);
+    await finishWorkout();
+    const [, entries, name] = createWorkoutWithExercises.mock.calls[0];
+    expect(name).toBe('Run + Bench');
+    expect(entries).toEqual([expect.objectContaining({ exercise: 4, duration_sec: 600 })]);
+  });
+
+  test('a queued template cardio exercise opens prefilled from its last session', async () => {
+    getExerciseHistory.mockResolvedValue([
+      { id: 9, date: '2026-11-28T12:00:00Z', sets: 0, reps_per_set: [], weights_per_set: [],
+        duration_sec: 1500, distance: '5.00', distance_unit: 'km' },
+    ]);
+    saveDraft(draftFromTemplate({ name: 'Run', exercises: [
+      { id: 30, exercise: running, order: 0, target_sets: null },
+    ] }, 'tp'));
+    renderAt('/log/tp');
+    fireEvent.click(screen.getByRole('button', { name: 'Log Running' }));
+    await waitFor(() => expect(screen.getByTestId('duration-value')).toHaveTextContent('25:00'));
+    expect(unitChecked()).toBe('km');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(getDraft('tp').queue).toEqual([]);
+    expect(getDraft('tp').exercises).toEqual([
+      expect.objectContaining({ exercise: 4, duration_sec: 1500, distance: 5, distance_unit: 'km' }),
+    ]);
+  });
 });
+
