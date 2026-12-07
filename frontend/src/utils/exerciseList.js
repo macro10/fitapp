@@ -1,5 +1,7 @@
 // Exercise selector list helpers: filtering, Recent + A–Z sections, row subtitles.
 
+import { isCardio } from './cardio';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
@@ -16,9 +18,12 @@ export function formatAgo(ts, now = Date.now()) {
   return `${Math.floor(days / 365)}y`;
 }
 
-/** Row subtitle: "Arms · Barbell · 2d" (missing parts are skipped). */
+/** Selector filter group: 'cardio' for Cardio exercises, else the muscle group. */
+export const exerciseGroup = (exercise) => (isCardio(exercise) ? 'cardio' : exercise?.muscle_group);
+
+/** Row subtitle: "Arms · Barbell · 2d" / "Cardio · 2d" (missing parts are skipped). */
 export function exerciseSubtitle(exercise, lastTs, now = Date.now()) {
-  return [capitalize(exercise?.muscle_group), capitalize(exercise?.equipment), formatAgo(lastTs, now)]
+  return [capitalize(exerciseGroup(exercise)), capitalize(exercise?.equipment), formatAgo(lastTs, now)]
     .filter(Boolean)
     .join(' · ');
 }
@@ -31,7 +36,7 @@ export function buildExerciseSections({ exercises, search = '', groups, lastComp
   const q = search.trim().toLowerCase();
   const matching = (exercises || []).filter((e) => {
     const matchesText = !q || (e.name || '').toLowerCase().includes(q);
-    const matchesGroup = !groups || groups.size === 0 || groups.has(e.muscle_group);
+    const matchesGroup = !groups || groups.size === 0 || groups.has(exerciseGroup(e));
     return matchesText && matchesGroup;
   });
   const collator = new Intl.Collator(undefined, { sensitivity: 'base' });

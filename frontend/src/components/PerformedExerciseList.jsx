@@ -9,9 +9,20 @@ import {
   groupSets,
   performedExerciseInfo,
 } from "../utils/workoutDetail";
+import { formatCardioLine, isCardioEntry } from "../utils/cardio";
 
 function ExerciseCard({ pe, exerciseMap }) {
   const name = performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
+  if (isCardioEntry(pe)) {
+    return (
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="truncate font-semibold">{name}</span>
+        <span className="shrink-0 text-sm text-muted-foreground tabular-nums" data-testid="cardio-line">
+          {formatCardioLine(pe)}
+        </span>
+      </div>
+    );
+  }
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">

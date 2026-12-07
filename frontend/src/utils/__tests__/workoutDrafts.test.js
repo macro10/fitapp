@@ -83,6 +83,8 @@ describe('empty rules', () => {
   });
   test('selected exercise with no sets is still empty', () => {
     expect(isDraftEmpty({ ...newDraft(), current: { exercise: { id: 1 }, sets: [], step: 1 } })).toBe(true);
+    // a reopened cardio entry lives only in current (no sets) and must keep the draft
+    expect(isDraftEmpty({ ...newDraft(), current: { exercise: { id: 4 }, sets: [], step: 1, returnIndex: 0, returnEntry: { exercise: 4, duration_sec: 1800 } } })).toBe(false);
   });
   test('exercises, sets, or a custom name make it non-empty', () => {
     expect(isDraftEmpty({ ...newDraft(), exercises: [ex('e')] })).toBe(false);

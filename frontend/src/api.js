@@ -55,13 +55,21 @@ export const createWorkoutWithExercises = async (date, performedExercises, name,
     date,
     name,
     total_volume,
-    performed_exercises: performedExercises.map((e) => ({
-      exercise_id: e.exercise,
-      sets: e.sets,
-      reps_per_set: e.reps_per_set,
-      weights_per_set: e.weights_per_set,
-      superset_group: e.superset_group ?? null,
-    })),
+    performed_exercises: performedExercises.map((e) => (e.duration_sec != null
+      ? {
+          // cardio entry: no sets, never in a superset
+          exercise_id: e.exercise,
+          duration_sec: e.duration_sec,
+          distance: e.distance ?? null,
+          distance_unit: e.distance != null ? e.distance_unit : null,
+        }
+      : {
+          exercise_id: e.exercise,
+          sets: e.sets,
+          reps_per_set: e.reps_per_set,
+          weights_per_set: e.weights_per_set,
+          superset_group: e.superset_group ?? null,
+        })),
   })
   return response.data
 }

@@ -100,6 +100,11 @@ class PerformedExercise(models.Model):
   weights_per_set = models.JSONField(blank=True, null=True)  # e.g., [100, 100, 90]
   # Rows of one workout sharing a non-null value form a superset (null = standalone)
   superset_group = models.PositiveIntegerField(null=True, blank=True)
+  # Cardio Entry (exercise category == cardio): sets=0, reps/weights = [] (ADR 0001)
+  DISTANCE_UNITS = [('mi', 'Miles'), ('km', 'Kilometers')]
+  duration_sec = models.PositiveIntegerField(null=True, blank=True)
+  distance = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+  distance_unit = models.CharField(max_length=2, choices=DISTANCE_UNITS, null=True, blank=True)
 
   class Meta:
     ordering = ['id']  # list order = order logged (superset member order)

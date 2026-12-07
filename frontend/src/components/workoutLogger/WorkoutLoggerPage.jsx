@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ExerciseScreen } from "./ExerciseScreen";
+import { CardioScreen } from "./CardioScreen";
 import { WorkoutExerciseList } from "./WorkoutExerciseList";
 import { CancelWorkoutDialog } from "./CancelWorkoutDialog";
 import { STEPS } from '../../constants/workout';
@@ -18,6 +19,7 @@ import { prefillSet } from '../../utils/setEntry';
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume, formatVolume } from '../../utils/workoutDetail';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
+import { formatCardioLine, isCardio, isCardioEntry } from '../../utils/cardio';
 
 // UI Component imports
 import { Button } from "../ui/button";
@@ -347,6 +349,29 @@ function WorkoutLogger({ draftId }) {
     return { defaultReps: String(p.reps), defaultWeight: String(p.weight) };
   };
 
+  // Cardio: one entry per open, saved straight into the workout (never "in progress").
+  if (step === STEPS.LOG_SETS && currentExercise && isCardio(currentExercise)) {
+    const reopened = returnEntry && !Array.isArray(returnEntry) && returnIndex != null ? returnEntry : null;
+    return (
+      <CardioScreen
+        key={currentExercise.id}
+        exercise={currentExercise}
+        initial={reopened}
+        isUpdate={!!reopened}
+        onSave={(entry) => {
+          addExerciseToWorkout({ exercise: currentExercise.id, ...entry }, returnIndex);
+          resetExerciseState();
+        }}
+        onClear={closeEmptyExercise}
+        onBack={() => {
+          // ← leaves a reopened entry as it was
+          if (reopened) insertExerciseAt(reopened, returnIndex);
+          resetExerciseState();
+        }}
+      />
+    );
+  }
+
   if (step === STEPS.LOG_SETS && currentExercise) {
     return (
       <ExerciseScreen
@@ -528,8 +553,14 @@ function WorkoutScreen({
       startIndex: index,
       state: "done",
       name: isGroup ? (names.every(Boolean) ? names.join(" · ") : null) : names[0],
-      detail: isGroup ? undefined : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
-      volume: `${formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0))} lb`,
+      detail: isGroup
+        ? undefined
+        : isCardioEntry(entry)
+          ? formatCardioLine(entry)
+          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
+      volume: !isGroup && isCardioEntry(entry)
+        ? undefined
+        : `${formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0))} lb`,
       members: isGroup
         ? entries.map((e, i) => ({
             key: e.id ?? `m-${i}`,
@@ -604,6 +635,8 @@ function WorkoutScreen({
     (inProgress ? inProgressSets.length : 0);
   const volume = workoutExercises.reduce((v, e) => v + exerciseVolume(e), 0) +
     (inProgress ? setsVolume(inProgressSets) : 0);
+  // something to save: a logged set or a cardio entry
+  const canFinish = totalSets > 0 || workoutExercises.some(isCardioEntry);
   const elapsed = formatElapsed(now - new Date(startedAt).getTime());
   const subtitle = totalCount
     ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume)} vol`
@@ -640,7 +673,7 @@ function WorkoutScreen({
               size="sm"
               className="h-11 shrink-0 rounded-xl"
               onClick={onFinish}
-              disabled={totalSets === 0 || !exercisesReady}
+              disabled={!canFinish || !exercisesReady}
             >
               <RotateCcw className="h-4 w-4" />
               Retry
@@ -663,7 +696,7 @@ function WorkoutScreen({
           <Button
             className="h-12 rounded-xl text-base"
             onClick={onFinish}
-            disabled={isSaving || totalSets === 0 || !exercisesReady}
+            disabled={isSaving || !canFinish || !exercisesReady}
             aria-busy={isSaving || undefined}
           >
             {isSaving ? (

@@ -15,6 +15,7 @@ const mockExercises = [
   { id: 1, name: 'Bench Press', muscle_group: 'chest' },
   { id: 2, name: 'Squat', muscle_group: 'legs' },
   { id: 3, name: 'Row', muscle_group: 'back' },
+  { id: 4, name: 'Running', muscle_group: 'legs', category: 'cardio' },
 ];
 const mockExerciseMap = Object.fromEntries(mockExercises.map((e) => [e.id, e]));
 const mockUpsertWorkout = jest.fn();
@@ -1456,5 +1457,64 @@ describe('reopened superset member emptied of sets', () => {
     const saved = getDraft('r').exercises;
     expect(saved.map((e) => [e.exercise, e.superset_group ?? null])).toEqual([[1, 4], [3, 4], [2, null]]);
     expect(rowTexts()).toEqual([expect.stringMatching(/^Done:Superset/), expect.stringMatching(/Done:Squat/)]);
+  });
+});
+
+describe('cardio exercise', () => {
+  const running = mockExercises[3];
+  const openCardio = (draft = newDraft('c')) => {
+    saveDraft(draft);
+    renderAt({ pathname: `/log/${draft.id}`, state: { selectedExercise: running } });
+  };
+  const typeInto = (button, input, value) => {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    const el = screen.getByRole('textbox', { name: input });
+    fireEvent.change(el, { target: { value } });
+    fireEvent.keyDown(el, { key: 'Enter' });
+  };
+  const finishWorkout = async () => {
+    const finish = screen.getByRole('button', { name: /finish workout/i });
+    await waitFor(() => expect(finish).toBeEnabled());
+    fireEvent.click(finish);
+    await screen.findByText(/^summary:/);
+  };
+
+  test('shows the cardio form, not sets/rest timer/superset', () => {
+    openCardio();
+    expect(screen.getByRole('heading', { name: 'Running' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Type duration' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Distance unit' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /log set/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/superset/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/since last set|rest/i)).not.toBeInTheDocument();
+  });
+
+  test('Save adds a cardio row; Finish saves a "Cardio Workout" with the cardio entry', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 77 });
+    openCardio();
+    typeInto('Type duration', 'Duration (mm:ss)', '30:00');
+    typeInto('Type distance', 'Distance (mi)', '3.1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByTestId('workout-exercise')).toHaveTextContent('30:00 · 3.1 mi · 9:41/mi');
+    expect(screen.getByTestId('workout-exercise')).not.toHaveTextContent(/sets?\b/);
+    expect(screen.getByDisplayValue('Cardio Workout')).toBeInTheDocument();
+    await finishWorkout();
+    const [, entries, name] = createWorkoutWithExercises.mock.calls[0];
+    expect(name).toBe('Cardio Workout');
+    expect(entries).toEqual([
+      expect.objectContaining({ exercise: 4, duration_sec: 1800, distance: 3.1, distance_unit: 'mi' }),
+    ]);
+  });
+
+  test('a mixed workout keeps the strength name', async () => {
+    createWorkoutWithExercises.mockResolvedValue({ id: 78 });
+    openCardio({ ...newDraft('m'), exercises: [pe('x', 1)] });
+    typeInto('Type duration', 'Duration (mm:ss)', '20:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByDisplayValue('Chest Workout')).toBeInTheDocument();
+    await finishWorkout();
+    const [, entries, name] = createWorkoutWithExercises.mock.calls[0];
+    expect(name).toBe('Chest Workout');
+    expect(entries[1]).toMatchObject({ exercise: 4, duration_sec: 1200, distance: null, distance_unit: null });
   });
 });

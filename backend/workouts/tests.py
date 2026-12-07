@@ -473,3 +473,109 @@ class SupersetTemplateAPITests(APITestCase):
 
         self.assertEqual(res.status_code, 400)
         self.assertFalse(WorkoutTemplate.objects.exists())
+
+
+class CardioWorkoutAPITests(APITestCase):
+    url = "/api/workouts/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="runner", password="pw")
+        self.run = Exercise.objects.create(name="Running, Treadmill", muscle_group="legs", category="cardio")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.client.force_authenticate(self.user)
+
+    def _strength(self, exercise, group=None):
+        item = {"exercise_id": exercise.id, "sets": 2, "reps_per_set": [10, 8], "weights_per_set": [100, 100]}
+        if group is not None:
+            item["superset_group"] = group
+        return item
+
+    def _cardio(self, **extra):
+        return {"exercise_id": self.run.id, "duration_sec": 1800, **extra}
+
+    def _post(self, items, name="Cardio Workout"):
+        return self.client.post(
+            self.url, {"name": name, "total_volume": 0, "performed_exercises": items}, format="json"
+        )
+
+    def _assert_rejected(self, items, field):
+        res = self._post(items)
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertIn(field, str(res.data["error"]["fields"]))
+        self.assertFalse(Workout.objects.exists())
+
+    def test_legacy_set_based_cardio_row_stays_patchable(self):
+        workout = Workout.objects.create(user=self.user, name="Old")
+        row = PerformedExercise.objects.create(
+            workout=workout, exercise=self.run, sets=1, reps_per_set=[10], weights_per_set=[0]
+        )
+        res = self.client.patch(f"/api/performed-exercises/{row.id}/", {"reps_per_set": [12]}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        row.refresh_from_db()
+        self.assertEqual(row.reps_per_set, [12])
+
+    def test_create_and_read_back_cardio_with_distance(self):
+        res = self._post([self._cardio(distance=3.1, distance_unit="mi")])
+
+        self.assertEqual(res.status_code, 201, res.data)
+        row = self.client.get(f"{self.url}{res.data['id']}/").json()["performed_exercises"][0]
+        self.assertEqual(
+            (row["sets"], row["reps_per_set"], row["weights_per_set"], row["duration_sec"], row["distance"], row["distance_unit"]),
+            (0, [], [], 1800, 3.1, "mi"),
+        )
+        self.assertEqual(res.data["name"], "Cardio Workout")
+
+    def test_create_cardio_without_distance(self):
+        res = self._post([self._cardio()])
+
+        self.assertEqual(res.status_code, 201, res.data)
+        row = res.data["performed_exercises"][0]
+        self.assertEqual((row["duration_sec"], row["distance"], row["distance_unit"]), (1800, None, None))
+
+    def test_mixed_strength_and_cardio(self):
+        res = self._post([self._strength(self.bench), self._cardio(distance=5, distance_unit="km")], name="Chest Workout")
+
+        self.assertEqual(res.status_code, 201, res.data)
+        rows = res.data["performed_exercises"]
+        self.assertEqual(rows[0]["reps_per_set"], [10, 8])
+        self.assertIsNone(rows[0]["duration_sec"])
+        self.assertEqual((rows[1]["sets"], rows[1]["distance_unit"]), (0, "km"))
+
+    def test_rejects_cardio_without_duration(self):
+        self._assert_rejected([{"exercise_id": self.run.id}], "duration_sec")
+
+    def test_rejects_cardio_with_reps(self):
+        self._assert_rejected([self._cardio(sets=1, reps_per_set=[10])], "reps_per_set")
+
+    def test_rejects_distance_without_unit(self):
+        self._assert_rejected([self._cardio(distance=3)], "distance")
+
+    def test_rejects_unit_without_distance(self):
+        self._assert_rejected([self._cardio(distance_unit="km")], "distance")
+
+    def test_rejects_strength_with_duration(self):
+        self._assert_rejected([{**self._strength(self.bench), "duration_sec": 60}], "duration_sec")
+
+    def test_rejects_cardio_in_superset(self):
+        self._assert_rejected([self._strength(self.bench, 1), self._cardio(superset_group=1)], "superset_group")
+
+    def test_strength_still_requires_sets_and_reps(self):
+        self._assert_rejected([{"exercise_id": self.bench.id}], "reps_per_set")
+
+    def test_performed_exercise_endpoint_cardio_rules(self):
+        workout = Workout.objects.create(user=self.user)
+        ok = self.client.post("/api/performed-exercises/", {**self._cardio(), "workout": workout.id}, format="json")
+        bad = self.client.post(
+            "/api/performed-exercises/", {"exercise_id": self.run.id, "workout": workout.id}, format="json"
+        )
+        strength_bad = self.client.post(
+            "/api/performed-exercises/",
+            {**self._strength(self.bench), "distance": 1, "distance_unit": "mi", "workout": workout.id},
+            format="json",
+        )
+
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(PerformedExercise.objects.get().reps_per_set, [])
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(strength_bad.status_code, 400)
