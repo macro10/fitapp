@@ -2,10 +2,11 @@
 // optional distance with a mi/km toggle, live pace, and one Save button. No sets list,
 // reps/weight wheels, rest timer or "+ Superset".
 import { useEffect, useRef, useState } from "react";
-import { Pencil } from "lucide-react";
+import { History, Pencil } from "lucide-react";
 import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
+import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
 import { WheelPicker, WheelPickerWrapper } from "../ui/wheel-picker";
 import { cn } from "../../lib/utils";
 import {
@@ -86,8 +87,13 @@ const toUnit = (entry, fallback) => (DISTANCE_UNITS.includes(entry?.distance_uni
  * hasn't started editing). `defaultUnit` is the unit without a distance in `initial`. `isUpdate`
  * labels the button "Update" (a reopened entry). `onSave(entry)` gets { duration_sec, distance,
  * distance_unit } (distance/unit null without a distance); a zero duration calls `onClear()`.
+ * `lastSessionLine` / `historySessions` (+ loading/error) feed the last-session line and History sheet.
  */
-export function CardioScreen({ exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack }) {
+export function CardioScreen({
+  exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack,
+  lastSessionLine = null, historySessions = [], historyLoading = false, historyError = false,
+}) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [duration, setDurationState] = useState(() => toDuration(initial));
   const [distance, setDistanceState] = useState(() => toDistance(initial));
   const [unit, setUnitState] = useState(() => toUnit(initial, defaultUnit));
@@ -233,6 +239,12 @@ export function CardioScreen({ exercise, initial = null, defaultUnit = "mi", isU
             Pace {pace}
           </p>
         )}
+
+        {lastSessionLine && (
+          <p className="mt-auto text-center text-sm text-muted-foreground num" data-testid="last-session-line">
+            {lastSessionLine}
+          </p>
+        )}
       </main>
 
       <BottomActionBar
@@ -241,6 +253,22 @@ export function CardioScreen({ exercise, initial = null, defaultUnit = "mi", isU
             {isUpdate ? "Update" : "Save"}
           </Button>
         }
+      >
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" className="h-11" onClick={() => setHistoryOpen(true)}>
+            <History className="h-4 w-4" />
+            History
+          </Button>
+        </div>
+      </BottomActionBar>
+
+      <ExerciseHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        exerciseName={exercise?.name}
+        sessions={historySessions}
+        loading={historyLoading}
+        error={historyError}
       />
     </div>
   );

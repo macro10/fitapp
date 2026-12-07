@@ -10,9 +10,13 @@ import {
 } from "../ui/sheet";
 import { formatHistoryRows, HISTORY_ROW_LIMIT } from "../../utils/exerciseHistory";
 
-/** Table of the user's past sessions of one exercise (newest first, last 20). */
+/**
+ * Table of the user's past sessions of one exercise (newest first, last 20). Cardio sessions
+ * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
+ */
 export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, sessions = [], loading = false, error = false }) => {
   const rows = useMemo(() => formatHistoryRows(sessions), [sessions]);
+  const cardio = rows.length > 0 && rows.every((r) => r.cardio);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -45,15 +49,32 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, sessio
           <div className="min-h-0 overflow-auto -mx-5 px-5">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground">
-                <tr className="border-b">
-                  <th className="py-2 pr-2 text-left font-medium">Date</th>
-                  <th className="py-2 pr-2 text-left font-medium">Sets</th>
-                  <th className="py-2 pr-2 text-right font-medium">Top set</th>
-                  <th className="py-2 text-right font-medium">Volume</th>
-                </tr>
+                {cardio ? (
+                  <tr className="border-b">
+                    <th className="py-2 pr-2 text-left font-medium">Date</th>
+                    <th className="py-2 pr-2 text-right font-medium">Duration</th>
+                    <th className="py-2 pr-2 text-right font-medium">Distance</th>
+                    <th className="py-2 text-right font-medium">Pace</th>
+                  </tr>
+                ) : (
+                  <tr className="border-b">
+                    <th className="py-2 pr-2 text-left font-medium">Date</th>
+                    <th className="py-2 pr-2 text-left font-medium">Sets</th>
+                    <th className="py-2 pr-2 text-right font-medium">Top set</th>
+                    <th className="py-2 text-right font-medium">Volume</th>
+                  </tr>
+                )}
               </thead>
               <tbody>
-                {rows.map((row, i) => (
+                {cardio && rows.map((row, i) => (
+                  <tr key={row.id ?? i} className="border-b last:border-0 align-top">
+                    <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{row.duration}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{row.distance}</td>
+                    <td className="py-2 text-right tabular-nums whitespace-nowrap">{row.pace}</td>
+                  </tr>
+                ))}
+                {!cardio && rows.map((row, i) => (
                   <tr key={row.id ?? i} className="border-b last:border-0 align-top">
                     <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
                     <td className="py-2 pr-2">{row.sets}</td>

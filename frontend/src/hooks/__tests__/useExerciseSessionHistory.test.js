@@ -103,3 +103,15 @@ describe('useExerciseSessionHistory', () => {
     expect(result.current.lastSessionLine).toBeNull();
   });
 });
+
+describe('formatLastSession (cardio)', () => {
+  test('cardio session reads duration · distance · pace · date', () => {
+    expect(formatLastSession(
+      { date: '2026-11-28T15:00:00Z', duration_sec: 1800, distance: 5, distance_unit: 'km', reps_per_set: [], weights_per_set: [] },
+      NOW
+    )).toBe('Last: 30:00 · 5 km · 6:00/km · Nov 28');
+  });
+  test('cardio without distance', () => {
+    expect(formatLastSession({ date: '2026-11-28T15:00:00Z', duration_sec: 600, reps_per_set: [] }, NOW)).toBe('Last: 10:00 · Nov 28');
+  });
+});

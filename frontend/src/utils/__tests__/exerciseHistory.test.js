@@ -75,3 +75,21 @@ describe('formatHistoryRows', () => {
     expect(formatHistoryRows(undefined, NOW)).toEqual([]);
   });
 });
+
+describe('cardio sessions', () => {
+  const NOW_C = new Date(2026, 11, 5);
+  test('row shows duration, distance and pace instead of sets/volume', () => {
+    const row = formatHistoryRow(
+      { id: 3, date: '2026-11-28T15:00:00Z', duration_sec: 1800, distance: '3.10', distance_unit: 'mi', sets: 0, reps_per_set: [], weights_per_set: [] },
+      NOW_C
+    );
+    expect(row).toMatchObject({ id: 3, date: 'Nov 28', cardio: true, duration: '30:00', distance: '3.1 mi', pace: '9:41/mi', topSet: '—', volume: '—' });
+  });
+  test('without a distance: duration only, distance/pace "—"', () => {
+    const row = formatHistoryRow({ id: 4, date: '2026-11-28T15:00:00Z', duration_sec: 3900, distance: null, distance_unit: null }, NOW_C);
+    expect(row).toMatchObject({ cardio: true, duration: '1:05:00', distance: '—', pace: '—', sets: '1:05:00' });
+  });
+  test('a strength session is not cardio', () => {
+    expect(formatHistoryRow({ id: 1, duration_sec: null, reps_per_set: [5], weights_per_set: [100] }).cardio).toBeUndefined();
+  });
+});

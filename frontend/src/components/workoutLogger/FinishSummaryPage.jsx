@@ -1,11 +1,12 @@
 // Finish summary (/workouts/:id/summary), shown after a workout is saved.
 // Duration comes from the navigation state (absent on a deep link → not shown); PRs are
 // computed from each exercise's session history; the comparison uses the most recent
-// earlier workout with the same name from WorkoutContext.
+// earlier workout with the same name from WorkoutContext. Two cardio-only workouts compare
+// total duration (+ distance) instead of volume; that needs the previous workout's details.
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lucide-react";
-import { getExerciseHistory } from "../../api";
+import { getExerciseHistory, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
@@ -16,7 +17,10 @@ import PerformedExerciseList from "../PerformedExerciseList";
 import { forgetHomeScroll } from "../../utils/homeScroll";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { formatVolume, performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
-import { compareVolume, detectPRs, findPreviousWorkout, formatDuration } from "../../utils/finishSummary";
+import {
+  compareCardio, compareVolume, detectPRs, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
+} from "../../utils/finishSummary";
+import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
 
 const HISTORY_LIMIT = 100; // the endpoint's max: enough sessions for a fair prior best
@@ -46,6 +50,26 @@ function useHistories(exerciseIds) {
   return { byId: state.key === key ? state.byId : {}, ready: !key || state.key === key };
 }
 
+// Details (performed exercises) of workout `id` from `workouts`, else fetched; null id = none.
+// Result is keyed by id, so a changed id is "loading" until its own result arrives.
+function useWorkoutDetails(id, workouts) {
+  const fromList = id == null ? null : workouts.find((w) => w.id === id);
+  const listed = Array.isArray(fromList?.performed_exercises) ? fromList : null;
+  const [state, setState] = useState({ id: null, workout: null, error: false });
+  useEffect(() => {
+    if (id == null || listed) return undefined;
+    let alive = true;
+    getWorkoutDetail(id)
+      .then((data) => { if (alive) setState({ id, workout: data || null, error: !data }); })
+      .catch(() => { if (alive) setState({ id, workout: null, error: true }); });
+    return () => { alive = false; };
+  }, [id, listed]);
+  if (id == null) return { workout: null, status: "none" };
+  if (listed) return { workout: listed, status: "ready" };
+  if (state.id !== id) return { workout: null, status: "loading" };
+  return state.error ? { workout: null, status: "error" } : { workout: state.workout, status: "ready" };
+}
+
 function Stat({ label, value }) {
   return (
     <div className="rounded-xl border bg-card px-3 py-2.5">
@@ -56,6 +80,16 @@ function Stat({ label, value }) {
 }
 
 const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt(0));
+
+// PR value and previous best as display text, by PR type.
+function prText(pr) {
+  if (pr.type === "distance") {
+    return [`${formatDistance(pr.distance)} ${pr.unit}`, `${formatDistance(pr.previousBest)} ${pr.unit}`];
+  }
+  if (pr.type === "pace") return [`${formatClock(pr.paceSec)}/${pr.unit}`, `${formatClock(pr.previousBest)}/${pr.unit}`];
+  return [`${pr.weight} lb`, `${pr.previousBest} lb`];
+}
+const PR_LABEL = { distance: "Longest distance", pace: "Fastest pace" };
 
 export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
@@ -86,7 +120,17 @@ export default function FinishSummaryPage() {
   const stats = workout ? workoutStats(workout) : null;
   const prs = historiesReady && workout ? detectPRs(performed, histories, workout.id, workout.date) : [];
   const previous = workout ? findPreviousWorkout(workouts, workout) : null;
-  const comparison = previous?.total_volume != null && stats ? compareVolume(stats.volume, previous.total_volume) : null;
+  // Cardio-only workout: load the previous one's details, unless its summary shows no cardio.
+  const cardioCompare = !!previous && isCardioOnlyWorkout(workout) && Number(previous.cardio_duration_sec) !== 0;
+  const { workout: previousDetail, status: previousStatus } = useWorkoutDetails(cardioCompare ? previous.id : null, workouts);
+  const previousLoading = previousStatus === "loading";
+  // Details unavailable: no comparison at all (a cardio-only workout never shows "0 lb").
+  const previousError = previousStatus === "error";
+  const cardioComparison = previousStatus === "ready" ? compareCardio(workout, previousDetail) : null;
+  const comparison = !previousLoading && !previousError && !cardioComparison && previous?.total_volume != null && stats
+    ? compareVolume(stats.volume, previous.total_volume)
+    : null;
+  const trendUp = cardioComparison ? cardioComparison.duration.delta >= 0 : comparison?.delta >= 0;
   const nameOf = (exerciseId) => {
     const pe = performed.find((p) => exerciseIdOf(p) === exerciseId);
     return performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
@@ -140,14 +184,19 @@ export default function FinishSummaryPage() {
                 <ul className="space-y-2">
                   {prs.map((pr) => (
                     <li
-                      key={pr.exerciseId}
+                      key={`${pr.exerciseId}-${pr.type || "weight"}`}
                       data-testid="pr-row"
                       className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
                     >
-                      <span className="truncate font-semibold">{nameOf(pr.exerciseId)}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">{nameOf(pr.exerciseId)}</span>
+                        {PR_LABEL[pr.type] && (
+                          <span className="block text-xs text-muted-foreground">{PR_LABEL[pr.type]}</span>
+                        )}
+                      </span>
                       <span className="shrink-0 text-sm tabular-nums">
-                        <span className="font-semibold">{pr.weight} lb</span>
-                        <span className="text-muted-foreground"> · prev {pr.previousBest} lb</span>
+                        <span className="font-semibold">{prText(pr)[0]}</span>
+                        <span className="text-muted-foreground"> · prev {prText(pr)[1]}</span>
                       </span>
                     </li>
                   ))}
@@ -156,25 +205,37 @@ export default function FinishSummaryPage() {
             )}
 
             <section className="mt-6 rounded-xl border bg-card px-4 py-3" aria-label="Compared with last time">
-              {comparison ? (
+              {comparison || cardioComparison ? (
                 <div className="flex items-center gap-3">
-                  {comparison.delta >= 0 ? (
+                  {trendUp ? (
                     <TrendingUp className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                   ) : (
                     <TrendingDown className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold tabular-nums">
-                      {signed(comparison.delta, (v) => `${formatVolume(v)} lb`)}
-                      {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
-                    </p>
+                    {cardioComparison ? (
+                      <p className="font-semibold tabular-nums" data-testid="cardio-comparison">
+                        {signed(cardioComparison.duration.delta, formatClock)}
+                        {cardioComparison.duration.percent != null &&
+                          ` (${signed(cardioComparison.duration.percent, (v) => `${v}%`)})`}
+                        {cardioComparison.distance &&
+                          ` · ${signed(cardioComparison.distance.delta, (v) => `${formatDistance(v)} ${cardioComparison.distance.unit}`)}`}
+                      </p>
+                    ) : (
+                      <p className="font-semibold tabular-nums">
+                        {signed(comparison.delta, (v) => `${formatVolume(v)} lb`)}
+                        {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
+                      </p>
+                    )}
                     <p className="truncate text-sm text-muted-foreground">
                       vs last {previous.name?.trim() || "workout"}
                       {formatShortDate(previous.date) ? ` · ${formatShortDate(previous.date)}` : ""}
                     </p>
                   </div>
                 </div>
-              ) : workoutsLoading ? (
+              ) : previousError ? (
+                <p className="text-sm text-muted-foreground">Couldn’t load the comparison with last time.</p>
+              ) : workoutsLoading || previousLoading ? (
                 <p className="text-sm text-muted-foreground" role="status">Loading comparison…</p>
               ) : (
                 <p className="text-sm text-muted-foreground">
