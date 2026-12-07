@@ -226,7 +226,7 @@ export default function ExerciseSelectorPage() {
   const openEdit = (exercise) => setSheet({ open: true, editing: exercise, initialName: "" });
   const closeSheet = () => setSheet((s) => ({ ...s, open: false }));
 
-  const handleSave = async ({ name, muscle_group }) => {
+  const handleSave = async ({ name, muscle_group, category }) => {
     const editing = sheet.editing;
     try {
       if (editing) {
@@ -234,7 +234,7 @@ export default function ExerciseSelectorPage() {
         setExercises((prev) => prev.map((e) => (e.id === editing.id ? { ...e, ...saved } : e)));
         toast({ title: "Exercise updated", variant: "success", duration: 2000 });
       } else {
-        const saved = await createCustomExercise({ name, muscle_group });
+        const saved = await createCustomExercise({ name, muscle_group, category });
         setExercises((prev) => [saved, ...prev]);
         toast({ title: `“${saved.name}” added`, variant: "success", duration: 2000 });
         handleSelect(saved);
@@ -437,6 +437,7 @@ export default function ExerciseSelectorPage() {
       <CustomExerciseModal
         open={sheet.open}
         editing={sheet.editing}
+        strengthOnly={forSuperset}
         initialName={sheet.initialName}
         onClose={closeSheet}
         onCreate={handleSave}

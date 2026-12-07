@@ -1,3 +1,6 @@
+from importlib import import_module
+
+from django.apps import apps as django_apps
 from django.contrib.auth.models import User
 from django.test import TestCase
 
@@ -282,6 +285,14 @@ class ExerciseWriteApiTests(APITestCase):
             self.assertEqual(self.client.delete(url).status_code, 404)
         self.global_ex.refresh_from_db()
         self.assertEqual(self.global_ex.name, "Bench Press")
+
+    def test_category_is_fixed_once_created(self):
+        res = self.client.post("/api/exercises/", {"name": "Assault Bike", "muscle_group": "legs", "category": "cardio"}, format="json")
+        self.assertEqual((res.status_code, res.json()["category"]), (201, "cardio"))
+        url = f"/api/exercises/{res.json()['id']}/"
+        self.assertEqual(self.client.patch(url, {"category": "strength"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"name": "Assault Bike 2", "category": "cardio"}, format="json").status_code, 200)
+        self.assertEqual(Exercise.objects.get(id=res.json()["id"]).category, "cardio")
 
     def test_global_exercise_still_readable(self):
         self.assertEqual(self.client.get(f"/api/exercises/{self.global_ex.id}/").status_code, 200)
@@ -579,3 +590,42 @@ class CardioWorkoutAPITests(APITestCase):
         self.assertEqual(PerformedExercise.objects.get().reps_per_set, [])
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(strength_bad.status_code, 400)
+
+
+
+class CardioCatalogMigrationTests(TestCase):
+    CARDIO = ['Running', 'Walking', 'Cycling', 'Swimming']
+
+    def run_migration(self):
+        migration = import_module('workouts.migrations.0013_cardio_exercise_catalog')
+        migration.add_cardio_catalog(django_apps, None)
+
+    def test_empty_db_migration_added_the_cardio_exercises(self):
+        # The test DB is built by running all migrations, including this one
+        for name in self.CARDIO:
+            ex = Exercise.objects.get(name=name)
+            self.assertEqual((ex.category, ex.muscle_group, ex.is_custom), ('cardio', 'legs', False))
+
+    def test_rerun_is_idempotent_and_skips_existing_names(self):
+        Exercise.objects.filter(name='Swimming').delete()
+        Exercise.objects.create(name='Swimming', muscle_group='core', category='cardio')
+        self.run_migration()
+        self.run_migration()
+        for name in self.CARDIO:
+            self.assertEqual(Exercise.objects.filter(name=name).count(), 1)
+        self.assertEqual(Exercise.objects.get(name='Swimming').muscle_group, 'core')  # left as is
+
+    def test_burpees_and_jumping_jacks_become_strength(self):
+        Exercise.objects.create(name='Burpees', muscle_group='legs', category='cardio')
+        Exercise.objects.create(name='Jumping jacks', muscle_group='legs', category='plyometrics')
+        Exercise.objects.create(name='Rowing, Stationary', muscle_group='back', category='cardio')
+        self.run_migration()
+        self.assertEqual(Exercise.objects.get(name='Burpees').category, 'strength')
+        self.assertEqual(Exercise.objects.get(name='Jumping jacks').category, 'strength')
+        self.assertEqual(Exercise.objects.get(name='Rowing, Stationary').category, 'cardio')
+
+    def test_custom_exercise_with_a_builtin_name_is_untouched(self):
+        user = User.objects.create_user(username='m', password='p')
+        Exercise.objects.create(name='Burpees', muscle_group='legs', category='cardio', is_custom=True, owner=user)
+        self.run_migration()
+        self.assertEqual(Exercise.objects.get(name='Burpees').category, 'cardio')
