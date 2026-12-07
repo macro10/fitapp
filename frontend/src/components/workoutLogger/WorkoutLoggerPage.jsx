@@ -13,7 +13,7 @@ import { useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useExerciseHistory from '../../hooks/useExerciseHistory';
-import useExerciseSessionHistory from '../../hooks/useExerciseSessionHistory';
+import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
 import { prefillSet } from '../../utils/setEntry';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
@@ -372,6 +372,10 @@ function WorkoutLogger({ draftId }) {
         initial={reopened ?? prefill}
         defaultUnit={getLastDistanceUnit()}
         isUpdate={!!reopened}
+        lastSessionLine={formatLastSession(historySessions.find(isCardioEntry))}
+        historySessions={historySessions}
+        historyLoading={historyLoading}
+        historyError={historyError}
         onSave={(entry) => {
           if (entry.distance != null) rememberDistanceUnit(entry.distance_unit);
           addExerciseToWorkout({ exercise: currentExercise.id, ...entry }, returnIndex);

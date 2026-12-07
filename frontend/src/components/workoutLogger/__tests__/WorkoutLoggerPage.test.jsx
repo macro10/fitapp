@@ -1617,6 +1617,20 @@ describe('cardio exercise', () => {
     expect(rowTexts()[1]).toMatch(/30:00 · 3.1 mi/);
   });
 
+  test('shows the last cardio session and a History sheet of cardio sessions', async () => {
+    const year = new Date().getFullYear();
+    getExerciseHistory.mockResolvedValue([
+      { id: 10, date: `${year}-11-30T15:00:00Z`, duration_sec: null, sets: 1, reps_per_set: [10], weights_per_set: [0] },
+      { id: 9, date: `${year}-11-28T15:00:00Z`, duration_sec: 1800, distance: '5.00', distance_unit: 'km', sets: 0, reps_per_set: [], weights_per_set: [] },
+    ]);
+    openCardio();
+    expect(await screen.findByTestId('last-session-line')).toHaveTextContent('Last: 30:00 · 5 km · 6:00/km · Nov 28');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const sheet = screen.getByRole('dialog');
+    const cells = [...within(sheet).getAllByRole('row')[2].querySelectorAll('td')].map((td) => td.textContent);
+    expect(cells).toContain('30:00 · 5 km · 6:00/km');
+  });
+
   test('adding the same cardio exercise again creates a second entry', async () => {
     createWorkoutWithExercises.mockResolvedValue({ id: 79 });
     openCardio({ ...newDraft('t'), exercises: [run('r1', 600)] });

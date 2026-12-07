@@ -1,4 +1,23 @@
 // Pure helpers for the finish summary screen (PRs, comparison with the last similar workout).
+import { isCardioEntry } from './cardio';
+
+const KM_PER_UNIT = { km: 1, mi: 1.609344 };
+
+/** Distance converted to `toUnit` (mi|km), or null when missing/invalid/non-positive. */
+export function convertDistance(distance, fromUnit, toUnit) {
+  const d = Number(distance);
+  if (distance == null || !Number.isFinite(d) || d <= 0 || !KM_PER_UNIT[fromUnit] || !KM_PER_UNIT[toUnit]) return null;
+  return (d * KM_PER_UNIT[fromUnit]) / KM_PER_UNIT[toUnit];
+}
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** Seconds per km of a cardio entry, or null without a distance/duration. */
+const secPerKm = (entry) => {
+  const km = convertDistance(entry?.distance, entry?.distance_unit, 'km');
+  const t = Number(entry?.duration_sec);
+  return km && Number.isFinite(t) && t > 0 ? t / km : null;
+};
 
 const exerciseIdOf = (pe) =>
   pe?.exercise && typeof pe.exercise === 'object' ? pe.exercise.id : pe?.exercise;
@@ -11,30 +30,64 @@ export function topSetWeight(pe) {
 }
 
 /**
- * PRs of a just-saved workout: exercises whose top-set weight beats the max top-set weight of
- * their prior sessions. `historyByExercise` maps exercise id → sessions from the history
- * endpoint (`{ workout_id, sets, weights_per_set }`); sessions of `workoutId` itself are
- * ignored, and with `workoutDate` so are sessions dated at/after it. Exercises with no prior session (first time) or no history loaded are not PRs.
- * Returns [{ exerciseId, weight, previousBest }] in workout order, one per exercise.
+ * PRs of a just-saved workout. `historyByExercise` maps exercise id → sessions from the history
+ * endpoint (`{ workout_id, date, sets, weights_per_set, duration_sec, distance, distance_unit }`);
+ * sessions of `workoutId` itself are ignored, and with `workoutDate` so are sessions dated
+ * at/after it. Exercises with no prior session (first time) or no history loaded are not PRs.
+ * - Strength: top-set weight beats the max top-set weight of prior sessions →
+ *   { exerciseId, weight, previousBest } (no `type`).
+ * - Cardio (never duration): longest distance → { type: 'distance', exerciseId, distance, unit,
+ *   previousBest } and fastest pace → { type: 'pace', exerciseId, paceSec, unit, previousBest }
+ *   (whole sec per `unit`). Units are compared after converting; values are in the unit of this
+ *   workout's best entry, at display precision (2 dp / whole seconds), so a PR always shows a
+ *   visible improvement. Needs a prior session with a distance.
+ * Returns PRs in workout order (weight, or distance then pace, per exercise).
  */
 export function detectPRs(performedExercises = [], historyByExercise = {}, workoutId = null, workoutDate = null) {
   const before = workoutDate ? new Date(workoutDate).getTime() : NaN;
-  const tops = new Map(); // exerciseId → top weight in this workout (first-seen order)
+  // exerciseId → { weight, dist: best entry by distance, pace: best entry by pace } (first-seen order)
+  const bests = new Map();
   (performedExercises || []).forEach((pe) => {
     const id = exerciseIdOf(pe);
     if (id == null) return;
-    tops.set(id, Math.max(tops.get(id) ?? 0, topSetWeight(pe)));
+    const b = bests.get(id) ?? { weight: 0, dist: null, pace: null };
+    b.weight = Math.max(b.weight, topSetWeight(pe));
+    if (isCardioEntry(pe) && secPerKm(pe) != null) {
+      const km = convertDistance(pe.distance, pe.distance_unit, 'km');
+      if (!b.dist || km > b.dist.km) b.dist = { km, entry: pe };
+      if (!b.pace || secPerKm(pe) < b.pace.spk) b.pace = { spk: secPerKm(pe), entry: pe };
+    }
+    bests.set(id, b);
   });
   const prs = [];
-  tops.forEach((weight, exerciseId) => {
+  bests.forEach((b, exerciseId) => {
     const prior = (historyByExercise?.[exerciseId] || []).filter(
       (s) => (workoutId == null || s.workout_id !== workoutId) &&
         // only sessions done before this workout (a reopened older summary isn't judged by later ones)
         (!Number.isFinite(before) || !(new Date(s.date).getTime() >= before))
     );
-    if (!prior.length || weight <= 0) return;
-    const previousBest = Math.max(...prior.map(topSetWeight));
-    if (weight > previousBest) prs.push({ exerciseId, weight, previousBest });
+    if (!prior.length) return;
+    if (b.weight > 0) {
+      const previousBest = Math.max(...prior.map(topSetWeight));
+      if (b.weight > previousBest) prs.push({ exerciseId, weight: b.weight, previousBest });
+    }
+    const priorCardio = prior.filter((s) => isCardioEntry(s) && secPerKm(s) != null);
+    if (!b.dist || !priorCardio.length) return;
+    // compared at display precision (distance 2 dp, pace whole seconds) in the shown unit
+    const distUnit = b.dist.entry.distance_unit;
+    const prevKm = Math.max(...priorCardio.map((s) => convertDistance(s.distance, s.distance_unit, 'km')));
+    const distance = round2(Number(b.dist.entry.distance));
+    const prevDistance = round2(convertDistance(prevKm, 'km', distUnit));
+    if (distance > prevDistance) {
+      prs.push({ type: 'distance', exerciseId, unit: distUnit, distance, previousBest: prevDistance });
+    }
+    const paceUnit = b.pace.entry.distance_unit;
+    const prevSpk = Math.min(...priorCardio.map(secPerKm));
+    const paceSec = Math.round(b.pace.spk * KM_PER_UNIT[paceUnit]);
+    const prevPace = Math.round(prevSpk * KM_PER_UNIT[paceUnit]);
+    if (paceSec < prevPace) {
+      prs.push({ type: 'pace', exerciseId, unit: paceUnit, paceSec, previousBest: prevPace });
+    }
   });
   return prs;
 }
@@ -64,6 +117,40 @@ export function compareVolume(current, previous) {
   const cur = Number(current) || 0;
   const prev = Number(previous) || 0;
   return { delta: cur - prev, percent: prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null };
+}
+
+const performedOf = (workout) =>
+  Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : [];
+
+/** A workout whose performed exercises are all cardio entries (at least one). */
+export function isCardioOnlyWorkout(workout) {
+  const pes = performedOf(workout);
+  return pes.length > 0 && pes.every(isCardioEntry);
+}
+
+/** Total cardio distance of a workout in `unit`, or null when no entry has a distance. */
+function totalDistance(workout, unit) {
+  const ds = performedOf(workout)
+    .filter(isCardioEntry)
+    .map((pe) => convertDistance(pe.distance, pe.distance_unit, unit))
+    .filter((d) => d != null);
+  return ds.length ? ds.reduce((a, b) => a + b, 0) : null;
+}
+
+/**
+ * "vs last" of two cardio-only workouts (with performed_exercises): total duration change
+ * { delta (sec), percent } and, when both have a distance, { delta, unit } in the unit of the
+ * current workout's first distance. null when either workout isn't cardio-only.
+ */
+export function compareCardio(current, previous) {
+  if (!isCardioOnlyWorkout(current) || !isCardioOnlyWorkout(previous)) return null;
+  const sumSec = (w) => performedOf(w).reduce((t, pe) => t + (Number(pe.duration_sec) || 0), 0);
+  const duration = compareVolume(sumSec(current), sumSec(previous));
+  const unit = performedOf(current).find((pe) => convertDistance(pe.distance, pe.distance_unit, 'km') != null)?.distance_unit;
+  const cur = unit ? totalDistance(current, unit) : null;
+  const prev = unit ? totalDistance(previous, unit) : null;
+  const distance = cur != null && prev != null ? { delta: cur - prev, unit } : null;
+  return { duration, distance };
 }
 
 /** Duration ms → "47 min", "1 h 05 min", "<1 min"; null for missing/invalid/negative. */

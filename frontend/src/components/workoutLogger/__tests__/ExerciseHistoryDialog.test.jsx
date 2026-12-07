@@ -47,3 +47,20 @@ it('closes via the close button', () => {
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /close/i }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('lists cardio sessions as date · duration · distance · pace (no volume)', () => {
+  const cardioSessions = [
+    { id: 4, date: `${year}-11-28T15:00:00Z`, duration_sec: 1800, distance: '3.10', distance_unit: 'mi', sets: 0, reps_per_set: [], weights_per_set: [] },
+    { id: 3, date: `${year}-11-20T15:00:00Z`, duration_sec: 1200, distance: null, distance_unit: null, sets: 0, reps_per_set: [], weights_per_set: [] },
+  ];
+  render(<Harness exerciseName="Running" sessions={cardioSessions} />);
+  const dialog = screen.getByRole('dialog');
+  const headers = within(dialog).getAllByRole('columnheader').map((h) => h.textContent);
+  expect(headers).toEqual(['Date', 'Duration', 'Distance', 'Pace']);
+  const rows = within(dialog).getAllByRole('row').slice(1);
+  expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
+    ['Nov 28', '30:00', '3.1 mi', '9:41/mi'],
+    ['Nov 20', '20:00', '—', '—'],
+  ]);
+  expect(dialog).not.toHaveTextContent(/volume|0 lb/i);
+});

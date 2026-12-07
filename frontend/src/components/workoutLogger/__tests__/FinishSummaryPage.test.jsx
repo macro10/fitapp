@@ -195,3 +195,81 @@ describe('superset grouping', () => {
     await screen.findAllByTestId('pr-row');
   });
 });
+
+describe('cardio', () => {
+  const running = { id: 4, name: 'Running', muscle_group: 'legs', category: 'cardio' };
+  const run = (id, duration_sec, distance = null, distance_unit = null) => ({
+    id, exercise: running, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec, distance, distance_unit,
+  });
+  const cardioSaved = {
+    id: 20, name: 'Cardio Workout', date: '2026-12-05T18:00:00Z', total_volume: 0,
+    performed_exercises: [run(60, 1800, 5, 'km')],
+  };
+  const cardioEarlier = {
+    id: 12, name: 'Cardio Workout', date: '2026-12-01T18:00:00Z', total_volume: 0, cardio_duration_sec: 1500,
+  };
+  const cardioEarlierDetail = { ...cardioEarlier, performed_exercises: [run(50, 1500, 3, 'mi')] };
+
+  beforeEach(() => {
+    mockExerciseCtx.exerciseMap = { 1: bench, 5: row, 4: running };
+    getExerciseHistory.mockImplementation(() => Promise.resolve([
+      { workout_id: 20, date: '2026-12-05T18:00:00Z', duration_sec: 1800, distance: '5.00', distance_unit: 'km', sets: 0, weights_per_set: [] },
+      { workout_id: 12, date: '2026-12-01T18:00:00Z', duration_sec: 1500, distance: '3.00', distance_unit: 'mi', sets: 0, weights_per_set: [] },
+    ]));
+    getWorkoutDetail.mockImplementation((id) => Promise.resolve(id === 12 ? cardioEarlierDetail : null));
+    setWorkouts([cardioSaved, cardioEarlier]);
+  });
+
+  test('cardio PRs: longest distance (converted units); no pace PR when slower', async () => {
+    renderAt();
+    const rows = await screen.findAllByTestId('pr-row');
+    // 5 km > 3 mi (4.83 km); 6:00/km is slower than 8:20/mi (5:11/km)
+    expect(rows.map((r) => r.textContent)).toEqual(['RunningLongest distance5 km · prev 4.83 km']);
+  });
+
+  test('cardio PRs: fastest pace', async () => {
+    getExerciseHistory.mockImplementation(() => Promise.resolve([
+      { workout_id: 12, date: '2026-12-01T18:00:00Z', duration_sec: 2400, distance: '6', distance_unit: 'km', sets: 0, weights_per_set: [] },
+    ]));
+    renderAt();
+    const rows = await screen.findAllByTestId('pr-row');
+    expect(rows.map((r) => r.textContent)).toEqual(['RunningFastest pace6:00/km · prev 6:40/km']);
+  });
+
+  test('cardio-only vs cardio-only compares total duration and distance, not volume', async () => {
+    renderAt();
+    const section = screen.getByRole('region', { name: /compared with last time/i });
+    await waitFor(() => expect(section).toHaveTextContent('+5:00 (+20%) · +0.17 km'));
+    expect(section).toHaveTextContent('vs last Cardio Workout · Dec 1');
+    expect(section).not.toHaveTextContent(/lb/);
+    expect(getWorkoutDetail).toHaveBeenCalledWith(12);
+  });
+
+  test('previous same-name workout with strength: compares volume as before', async () => {
+    getWorkoutDetail.mockResolvedValue({ ...cardioEarlier, performed_exercises: [run(50, 1500), { id: 51, exercise: bench, sets: 1, reps_per_set: [5], weights_per_set: [100] }] });
+    renderAt();
+    const section = screen.getByRole('region', { name: /compared with last time/i });
+    await waitFor(() => expect(section).toHaveTextContent('vs last Cardio Workout'));
+    await waitFor(() => expect(section).toHaveTextContent(/lb/));
+    expect(screen.queryByTestId('cardio-comparison')).toBeNull();
+  });
+
+  test('previous details fail to load: no "0 lb" volume fallback', async () => {
+    getWorkoutDetail.mockRejectedValue(new Error('down'));
+    renderAt();
+    const section = screen.getByRole('region', { name: /compared with last time/i });
+    await waitFor(() => expect(section).toHaveTextContent(/couldn’t load the comparison/i));
+    expect(section).not.toHaveTextContent(/lb/);
+    await screen.findAllByTestId('pr-row');
+  });
+
+  test('mixed workout: volume comparison, previous details not fetched', async () => {
+    const mixed = { ...saved, performed_exercises: [...saved.performed_exercises, run(61, 600)] };
+    setWorkouts([mixed, { ...earlier, cardio_duration_sec: 600 }]);
+    renderAt();
+    const section = screen.getByRole('region', { name: /compared with last time/i });
+    expect(section).toHaveTextContent('+1.0k lb (+25%)');
+    await screen.findAllByTestId('pr-row');
+    expect(getWorkoutDetail).not.toHaveBeenCalled();
+  });
+});

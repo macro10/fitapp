@@ -1,4 +1,5 @@
 import { formatShortDate } from './formatDate';
+import { formatCardioLine, formatDistance, formatDuration, formatPace, isCardioEntry } from './cardio';
 
 export const HISTORY_ROW_LIMIT = 20;
 
@@ -26,8 +27,26 @@ export function sessionVolume(session) {
   return sessionSets(session).reduce((sum, s) => sum + s.reps * (s.weight ?? 0), 0);
 }
 
-/** Table row for one past session. */
+/**
+ * Table row for one past session. A cardio session (it has a duration) gets
+ * { cardio: true, duration, distance, pace } ('—' for a missing distance/pace); its sets column
+ * (for a table mixing kinds) is the cardio line, with no top set or volume.
+ */
 export function formatHistoryRow(session, now = new Date()) {
+  if (isCardioEntry(session)) {
+    const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
+    return {
+      id: session?.id,
+      date: formatShortDate(session?.date, now),
+      cardio: true,
+      duration: formatDuration(session.duration_sec) || '—',
+      distance: pace ? `${formatDistance(session.distance)} ${session.distance_unit}` : '—',
+      pace: pace || '—',
+      sets: formatCardioLine(session),
+      topSet: '—',
+      volume: '—',
+    };
+  }
   const top = topSetWeight(session);
   return {
     id: session?.id,
