@@ -44,4 +44,36 @@ describe('templateExercisesFromWorkout', () => {
       { exercise_id: 6, target_sets: 1 },
     ]);
   });
+
+  it('keeps cardio rows with a null target and no superset group', () => {
+    const run = { id: 8, name: 'Running', category: 'cardio' };
+    const workout = {
+      performed_exercises: [
+        { id: 1, exercise: run, sets: 0, reps_per_set: [], duration_sec: 600, distance: 1, distance_unit: 'mi' },
+        { id: 2, exercise: 1, sets: 3 },
+        { id: 3, exercise: 8, sets: 0, reps_per_set: [], duration_sec: 300 },
+      ],
+    };
+    expect(templateExercisesFromWorkout(workout)).toEqual([
+      { exercise_id: 8, target_sets: null },
+      { exercise_id: 1, target_sets: 3 },
+      { exercise_id: 8, target_sets: null },
+    ]);
+  });
+
+  it('a cardio-only workout yields a template', () => {
+    expect(templateExercisesFromWorkout({
+      performed_exercises: [{ id: 1, exercise: 8, sets: 0, duration_sec: 1800 }],
+    })).toEqual([{ exercise_id: 8, target_sets: null }]);
+  });
+
+  it('the exercise Kind decides: a duration entry on a now-strength exercise is not kept as cardio', () => {
+    const burpees = { id: 9, name: 'Burpees', category: 'strength' };
+    expect(templateExercisesFromWorkout({
+      performed_exercises: [
+        { id: 1, exercise: burpees, sets: 0, reps_per_set: [], duration_sec: 120 },
+        { id: 2, exercise: 1, sets: 2 },
+      ],
+    })).toEqual([{ exercise_id: 1, target_sets: 2 }]);
+  });
 });

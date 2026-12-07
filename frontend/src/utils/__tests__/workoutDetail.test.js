@@ -71,3 +71,24 @@ test('repeatTemplateFromWorkout keeps superset groups', () => {
     { exercise: b, target_sets: 2, superset_group: 3, order: 1 },
   ]);
 });
+
+test('repeatTemplateFromWorkout keeps cardio exercises with a null target', () => {
+  const run = { id: 8, name: 'Running', category: 'cardio' };
+  const bench = { id: 1, name: 'Bench' };
+  const w = { name: 'Chest Workout', performed_exercises: [
+    { id: 1, exercise: 8, sets: 0, reps_per_set: [], duration_sec: 600 },
+    { id: 2, exercise: bench, sets: 3 },
+  ] };
+  expect(repeatTemplateFromWorkout(w, { 8: run }).exercises).toEqual([
+    { exercise: run, target_sets: null, order: 0 },
+    { exercise: bench, target_sets: 3, order: 1 },
+  ]);
+});
+
+test('repeatTemplateFromWorkout of a cardio-only workout keeps its cardio', () => {
+  const run = { id: 8, name: 'Running', category: 'cardio' };
+  const w = { name: 'Cardio Workout', performed_exercises: [
+    { id: 1, exercise: run, sets: 0, reps_per_set: [], duration_sec: 1800, distance: 3.1, distance_unit: 'mi' },
+  ] };
+  expect(repeatTemplateFromWorkout(w).exercises).toEqual([{ exercise: run, target_sets: null, order: 0 }]);
+});

@@ -218,12 +218,13 @@ class TemplateExerciseSerializer(serializers.ModelSerializer):
     """
     One exercise slot in a workout template. Read: nested exercise + order.
     Write: exercise_id + target_sets (order comes from list position).
+    target_sets: at least 1 for strength, null for cardio (no target); cardio can't be in a superset.
     """
     exercise = ExerciseSerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
     )
-    target_sets = serializers.IntegerField(min_value=1)
+    target_sets = serializers.IntegerField(min_value=1, allow_null=True, required=False)
     superset_group = serializers.IntegerField(min_value=1, allow_null=True, required=False)
 
     class Meta:
@@ -233,6 +234,18 @@ class TemplateExerciseSerializer(serializers.ModelSerializer):
 
     def get_fields(self):
         return _limit_exercises_to_user(self, super().get_fields())
+
+    def validate(self, attrs):
+        exercise = attrs.get('exercise')
+        target_sets = attrs.get('target_sets')
+        if is_cardio(exercise):
+            if target_sets is not None:
+                raise serializers.ValidationError({'target_sets': 'Cardio exercises have no target sets.'})
+            if attrs.get('superset_group') is not None:
+                raise serializers.ValidationError({'superset_group': "Cardio exercises can't be in a superset."})
+        elif target_sets is None:
+            raise serializers.ValidationError({'target_sets': 'Target sets is required for strength exercises.'})
+        return attrs
 
 
 class WorkoutTemplateSerializer(serializers.ModelSerializer):

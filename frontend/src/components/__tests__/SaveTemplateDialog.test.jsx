@@ -74,3 +74,34 @@ test('over-length name shows an inline error and blocks save', () => {
   expect(screen.queryByText(/name is too long/i)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /save template/i })).toBeEnabled();
 });
+
+test('keeps cardio exercises with no target, listed as Cardio', async () => {
+  createTemplate.mockResolvedValue({ id: 10 });
+  const mixed = { id: 2, name: 'Chest Workout', performed_exercises: [
+    { id: 30, exercise: { id: 8, name: 'Running', category: 'cardio' }, sets: 0, reps_per_set: [], duration_sec: 600 },
+    { id: 31, exercise: { id: 2, name: 'Bench' }, sets: 3 },
+  ] };
+  render(<SaveTemplateDialog open onOpenChange={() => {}} workout={mixed} />);
+  const items = within(screen.getByRole('list', { name: /exercises in this template/i })).getAllByRole('listitem');
+  expect(items.map((li) => li.textContent)).toEqual(['RunningCardio', 'Bench3 sets']);
+  fireEvent.click(screen.getByRole('button', { name: /save template/i }));
+  await waitFor(() => expect(createTemplate).toHaveBeenCalledWith({
+    name: 'Chest Workout',
+    exercises: [{ exercise_id: 8, target_sets: null }, { exercise_id: 2, target_sets: 3 }],
+  }));
+});
+
+test('a cardio-only workout can be saved as a template', async () => {
+  createTemplate.mockResolvedValue({ id: 11 });
+  const cardioOnly = { id: 3, name: 'Cardio Workout', performed_exercises: [
+    { id: 40, exercise: { id: 8, name: 'Running', category: 'cardio' }, sets: 0, reps_per_set: [], duration_sec: 1800, distance: 3.1, distance_unit: 'mi' },
+  ] };
+  render(<SaveTemplateDialog open onOpenChange={() => {}} workout={cardioOnly} />);
+  expect(screen.getByText(/1 exercise,/)).toBeInTheDocument();
+  const save = screen.getByRole('button', { name: /save template/i });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() => expect(createTemplate).toHaveBeenCalledWith({
+    name: 'Cardio Workout', exercises: [{ exercise_id: 8, target_sets: null }],
+  }));
+});
