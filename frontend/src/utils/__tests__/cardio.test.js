@@ -46,3 +46,28 @@ test('parseDuration', () => {
   expect(parseDuration('abc')).toBeNull();
   expect(parseDuration('')).toBeNull();
 });
+
+describe('cardio prefill and last-used unit', () => {
+  const { cardioPrefill, getLastDistanceUnit, rememberDistanceUnit } = require('../cardio');
+  beforeEach(() => localStorage.clear());
+
+  test('prefill takes duration, distance and unit from a past session', () => {
+    expect(cardioPrefill({ duration_sec: 1800, distance: '3.10', distance_unit: 'km', reps_per_set: [] }))
+      .toEqual({ duration_sec: 1800, distance: 3.1, distance_unit: 'km' });
+    expect(cardioPrefill({ duration_sec: 600, distance: null, distance_unit: null }))
+      .toEqual({ duration_sec: 600, distance: null, distance_unit: null });
+  });
+
+  test('no prefill without a session or a cardio duration', () => {
+    expect(cardioPrefill(undefined)).toBeNull();
+    expect(cardioPrefill({ sets: 3, reps_per_set: [10], duration_sec: null })).toBeNull();
+  });
+
+  test('last-used unit defaults to mi and remembers mi/km only', () => {
+    expect(getLastDistanceUnit()).toBe('mi');
+    rememberDistanceUnit('km');
+    expect(getLastDistanceUnit()).toBe('km');
+    rememberDistanceUnit('yd');
+    expect(getLastDistanceUnit()).toBe('km');
+  });
+});

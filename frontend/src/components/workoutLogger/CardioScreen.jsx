@@ -1,7 +1,7 @@
 // Cardio form (a Cardio Entry for a cardio exercise): duration wheels (mm:ss, tap to type),
 // optional distance with a mi/km toggle, live pace, and one Save button. No sets list,
 // reps/weight wheels, rest timer or "+ Superset".
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
@@ -33,7 +33,7 @@ const Label = ({ children, ...props }) => (
 );
 
 /** A readout that turns into a text input on tap. Commits on Enter/blur, Escape cancels. */
-function TapToType({ display, editValue, onCommit, label, typeLabel, inputMode, placeholder, testId }) {
+function TapToType({ display, editValue, onStart, onCommit, label, typeLabel, inputMode, placeholder, testId }) {
   const [draft, setDraft] = useState(null);
   const settledRef = useRef(false);
   if (draft !== null) {
@@ -66,7 +66,7 @@ function TapToType({ display, editValue, onCommit, label, typeLabel, inputMode, 
     <button
       type="button"
       aria-label={typeLabel}
-      onClick={() => { settledRef.current = false; setDraft(editValue); }}
+      onClick={() => { settledRef.current = false; onStart?.(); setDraft(editValue); }}
       className="flex h-11 min-w-[6rem] items-center justify-center gap-1.5 rounded-md border border-dashed px-3 text-lg font-semibold num hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span data-testid={testId}>{display}</span>
@@ -75,19 +75,48 @@ function TapToType({ display, editValue, onCommit, label, typeLabel, inputMode, 
   );
 }
 
+const toDuration = (entry) => Math.min(Number(entry?.duration_sec) || 0, MAX_DURATION_SEC);
+const toDistance = (entry) =>
+  entry?.distance != null && Number(entry.distance) > 0 ? Number(entry.distance) : null;
+const toUnit = (entry, fallback) => (DISTANCE_UNITS.includes(entry?.distance_unit) ? entry.distance_unit : fallback);
+
 /**
- * `initial` ({ duration_sec, distance, distance_unit }) seeds the form; `isUpdate` labels the
- * button "Update" (a reopened entry). `onSave(entry)` gets { duration_sec, distance, distance_unit }
- * (distance/unit null without a distance); a zero duration calls `onClear()` instead.
+ * `initial` ({ duration_sec, distance, distance_unit }) seeds the form: a reopened entry, or the
+ * prefill from the last session (which may arrive after mount: it fills only fields the user
+ * hasn't started editing). `defaultUnit` is the unit without a distance in `initial`. `isUpdate`
+ * labels the button "Update" (a reopened entry). `onSave(entry)` gets { duration_sec, distance,
+ * distance_unit } (distance/unit null without a distance); a zero duration calls `onClear()`.
  */
-export function CardioScreen({ exercise, initial = null, isUpdate = false, onSave, onClear, onBack }) {
-  const [duration, setDuration] = useState(() => Math.min(Number(initial?.duration_sec) || 0, MAX_DURATION_SEC));
-  const [distance, setDistance] = useState(() =>
-    initial?.distance != null && Number(initial.distance) > 0 ? Number(initial.distance) : null
-  );
-  const [unit, setUnit] = useState(() =>
-    DISTANCE_UNITS.includes(initial?.distance_unit) ? initial.distance_unit : "mi"
-  );
+export function CardioScreen({ exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack }) {
+  const [duration, setDurationState] = useState(() => toDuration(initial));
+  const [distance, setDistanceState] = useState(() => toDistance(initial));
+  const [unit, setUnitState] = useState(() => toUnit(initial, defaultUnit));
+
+  // A late prefill fills only what the user hasn't started editing: duration, and distance+unit
+  // as one (a prefilled km distance must not land under a unit the user picked).
+  const touchedRef = useRef({ duration: false, distance: false });
+  const touchDuration = () => { touchedRef.current.duration = true; };
+  const touchDistance = () => { touchedRef.current.distance = true; };
+  const touch = (setter, current, mark) => (value) => {
+    if (value !== current) mark();
+    setter(value);
+  };
+  const setDuration = touch(setDurationState, duration, touchDuration);
+  const setDistance = touch(setDistanceState, distance, touchDistance);
+  const setUnit = touch(setUnitState, unit, touchDistance);
+
+  const initDuration = initial?.duration_sec;
+  const initDistance = initial?.distance;
+  const initUnit = initial?.distance_unit;
+  useEffect(() => {
+    const entry = { duration_sec: initDuration, distance: initDistance, distance_unit: initUnit };
+    if (!touchedRef.current.duration) setDurationState(toDuration(entry));
+    if (!touchedRef.current.distance) {
+      setDistanceState(toDistance(entry));
+      setUnitState(toUnit(entry, defaultUnit));
+    }
+  }, [initDuration, initDistance, initUnit, defaultUnit]);
+
   const minutes = Math.floor(duration / 60);
   const seconds = duration % 60;
   const pace = formatPace(duration, distance, unit);
@@ -123,6 +152,7 @@ export function CardioScreen({ exercise, initial = null, isUpdate = false, onSav
             <TapToType
               display={formatDuration(duration)}
               editValue={duration ? formatDuration(duration) : ""}
+              onStart={touchDuration}
               onCommit={commitDuration}
               label="Duration (mm:ss)"
               typeLabel="Type duration"
@@ -169,6 +199,7 @@ export function CardioScreen({ exercise, initial = null, isUpdate = false, onSav
             <TapToType
               display={distance != null ? formatDistance(distance) : "—"}
               editValue={distance != null ? formatDistance(distance) : ""}
+              onStart={touchDistance}
               onCommit={commitDistance}
               label={`Distance (${unit})`}
               typeLabel="Type distance"
@@ -183,7 +214,7 @@ export function CardioScreen({ exercise, initial = null, isUpdate = false, onSav
                   type="button"
                   role="radio"
                   aria-checked={unit === u}
-                  onClick={() => setUnit(u)}
+                  onClick={() => { touchDistance(); setUnit(u); }}
                   className={cn(
                     "h-11 min-w-[3rem] px-3 text-sm font-medium transition-colors",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -48,3 +48,38 @@ export function parseDuration(text) {
   if (nums.slice(1).some((n) => n > 59)) return null;
   return nums.reduce((total, n) => total * 60 + n, 0);
 }
+
+// Last-used distance unit across cardio entries (client-side; there is no global unit preference).
+export const LAST_DISTANCE_UNIT_KEY = 'cardioLastDistanceUnit';
+
+/** The distance unit used last, else 'mi'. */
+export function getLastDistanceUnit() {
+  try {
+    const unit = localStorage.getItem(LAST_DISTANCE_UNIT_KEY);
+    return DISTANCE_UNITS.includes(unit) ? unit : 'mi';
+  } catch {
+    return 'mi';
+  }
+}
+
+export function rememberDistanceUnit(unit) {
+  if (!DISTANCE_UNITS.includes(unit)) return;
+  try { localStorage.setItem(LAST_DISTANCE_UNIT_KEY, unit); } catch { /* storage unavailable */ }
+}
+
+/**
+ * Cardio form values from a past session (exercise history API shape), or null when it holds
+ * no cardio entry. Distance and unit come only together.
+ */
+export function cardioPrefill(session) {
+  const duration = Number(session?.duration_sec);
+  if (session?.duration_sec == null || !Number.isFinite(duration) || duration <= 0) return null;
+  const distance = Number(session.distance);
+  const hasDistance = session.distance != null && Number.isFinite(distance) && distance > 0 &&
+    DISTANCE_UNITS.includes(session.distance_unit);
+  return {
+    duration_sec: duration,
+    distance: hasDistance ? distance : null,
+    distance_unit: hasDistance ? session.distance_unit : null,
+  };
+}

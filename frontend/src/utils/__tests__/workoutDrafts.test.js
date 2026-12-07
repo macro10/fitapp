@@ -231,3 +231,26 @@ describe('latestResumableDraft', () => {
     expect(latestResumableDraft().id).toBe('old');
   });
 });
+
+describe('cardio entries in drafts', () => {
+  const cardio = (id) => ({
+    id, exercise: 4, sets: 0, reps_per_set: [], weights_per_set: [],
+    duration_sec: 1800, distance: 3.1, distance_unit: 'mi',
+  });
+
+  test('cardio fields round-trip and the entry counts as an exercise worth resuming', () => {
+    saveDraft({ ...newDraft('c'), exercises: [ex('e1'), cardio('c1')] });
+    const d = getDraft('c');
+    expect(d.exercises[1]).toEqual(cardio('c1'));
+    expect(isDraftEmpty(d)).toBe(false);
+    expect(draftExerciseCount(d)).toBe(2);
+    expect(latestResumableDraft().id).toBe('c');
+  });
+
+  test('a pre-cardio draft (entries without cardio fields) still loads unchanged', () => {
+    const old = { ...newDraft('old'), exercises: [ex('e1')] };
+    localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify({ old }));
+    expect(getDraft('old').exercises).toEqual([ex('e1')]);
+    expect(isDraftEmpty(getDraft('old'))).toBe(false);
+  });
+});
