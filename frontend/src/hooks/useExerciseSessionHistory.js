@@ -2,15 +2,15 @@ import { useState, useEffect } from 'react';
 import { getExerciseHistory } from '../api';
 import { formatShortDate } from '../utils/formatDate';
 import { formatCardioLine, isCardioEntry } from '../utils/cardio';
-
-const formatWeight = (w) => String(Number(w));
+import { formatWeightNumber } from '../utils/weight';
 
 /**
  * One-line summary of a past session: "Last: 10/8/8 @ 135 · Nov 28".
  * Mixed weights show as a range ("@ 95–135"). A cardio session reads
  * "Last: 30:00 · 3.1 mi · 9:40/mi · Nov 28". Returns null when there is no session.
  */
-export function formatLastSession(session, now = new Date()) {
+export function formatLastSession(session, now = new Date(), unit = 'lb') {
+  const formatWeight = (w) => formatWeightNumber(w, unit);
   if (isCardioEntry(session)) {
     const line = formatCardioLine(session);
     if (!line) return null;

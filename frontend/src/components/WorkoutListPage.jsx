@@ -17,11 +17,14 @@ import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
-import { formatVolume } from "../utils/workoutDetail";
+import { formatVolume } from "../utils/weight";
 import {
   groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName, workoutHasCardio,
 } from "../utils/workoutWeeks";
 import { cardioCardText } from "../utils/workoutSummary";
+
+// Weight Unit for every weight/volume shown here.
+const UNIT = "lb";
 
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   return (
@@ -71,7 +74,7 @@ function WeekHero({ workouts, today }) {
             <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
           </div>
           <div>
-            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume)}</div>
+            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume, UNIT)}</div>
             <div className="mt-1 text-xs text-muted-foreground">volume</div>
           </div>
         </div>
@@ -112,8 +115,8 @@ function WeekHero({ workouts, today }) {
 function rowStatsText(workout) {
   const cardio = cardioCardText(workout);
   const volume = Number(workout.total_volume) || 0;
-  if (!cardio) return formatVolume(volume);
-  return volume > 0 ? `${formatVolume(volume)} ${cardio}` : cardio.replace(/^\+ /, "");
+  if (!cardio) return formatVolume(volume, UNIT);
+  return volume > 0 ? `${formatVolume(volume, UNIT)} ${cardio}` : cardio.replace(/^\+ /, "");
 }
 
 /**

@@ -1,10 +1,10 @@
 import { formatShortDate } from './formatDate';
+import { formatVolume, formatWeightNumber } from './weight';
 import { formatCardioLine, formatDistance, formatDuration, formatPace, isCardioEntry } from './cardio';
 
 export const HISTORY_ROW_LIMIT = 20;
 
 const toNumber = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-const fmt = (n) => String(Number(n));
 
 /** Pairs of { reps, weight } per set; sets without valid reps are dropped, missing weight = null. */
 export function sessionSets(session) {
@@ -32,7 +32,7 @@ export function sessionVolume(session) {
  * { cardio: true, duration, distance, pace } ('—' for a missing distance/pace); its sets column
  * (for a table mixing kinds) is the cardio line, with no top set or volume.
  */
-export function formatHistoryRow(session, now = new Date()) {
+export function formatHistoryRow(session, now = new Date(), unit = 'lb') {
   if (isCardioEntry(session)) {
     const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
     return {
@@ -52,16 +52,16 @@ export function formatHistoryRow(session, now = new Date()) {
     id: session?.id,
     date: formatShortDate(session?.date, now),
     sets: sessionSets(session)
-      .map((s) => (s.weight === null ? fmt(s.reps) : `${fmt(s.reps)}@${fmt(s.weight)}`))
+      .map((s) => (s.weight === null ? String(s.reps) : `${s.reps}@${formatWeightNumber(s.weight, unit)}`))
       .join(', '),
-    topSet: top === null ? '—' : fmt(top),
-    volume: sessionVolume(session).toLocaleString('en-US', { maximumFractionDigits: 1 }),
+    topSet: top === null ? '—' : formatWeightNumber(top, unit),
+    volume: formatVolume(sessionVolume(session), unit, { style: 'full' }),
   };
 }
 
 /** Rows for the history table: input is newest first; capped at HISTORY_ROW_LIMIT. */
-export function formatHistoryRows(sessions, now = new Date()) {
+export function formatHistoryRows(sessions, now = new Date(), unit = 'lb') {
   return (Array.isArray(sessions) ? sessions : [])
     .slice(0, HISTORY_ROW_LIMIT)
-    .map((s) => formatHistoryRow(s, now));
+    .map((s) => formatHistoryRow(s, now, unit));
 }

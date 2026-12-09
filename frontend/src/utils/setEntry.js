@@ -1,4 +1,5 @@
 import { sessionSets } from './exerciseHistory';
+import { formatWeightNumber, snapToStep } from './weight';
 
 export const MAX_WEIGHT = 1000;
 export const MAX_REPS = 30;
@@ -6,11 +7,9 @@ export const WEIGHT_STEPS = [2.5, 5];
 
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 
-/** Weight snapped to a multiple of `step` (default 2.5) within 0–MAX_WEIGHT; null if not a number. */
+/** Weight snapped to a multiple of `step` (default 2.5) within 0–MAX_WEIGHT; null if not a number (null counts as 0). */
 export function snapWeight(weight, step = 2.5) {
-  const n = typeof weight === 'string' && weight.trim() === '' ? NaN : Number(weight);
-  if (!Number.isFinite(n)) return null;
-  return clamp(Math.round(n / step) * step, 0, MAX_WEIGHT);
+  return snapToStep(weight === null ? 0 : weight, step, { min: 0, max: MAX_WEIGHT });
 }
 
 /** Reps clamped to what the wheel shows (1–MAX_REPS); null if not a number. */
@@ -43,8 +42,8 @@ export function prefillSet(lastSession, index, fallback) {
 }
 
 /** "last 10×145" for last session's set at `index`, or null when there is none. */
-export function lastSetLabel(lastSession, index) {
+export function lastSetLabel(lastSession, index, unit = 'lb') {
   const s = sessionSets(lastSession)[index];
   if (!s) return null;
-  return s.weight === null ? `last ${s.reps}` : `last ${s.reps}×${Number(s.weight)}`;
+  return s.weight === null ? `last ${s.reps}` : `last ${s.reps}×${formatWeightNumber(s.weight, unit)}`;
 }

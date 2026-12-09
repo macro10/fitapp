@@ -16,12 +16,16 @@ import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
 import { forgetHomeScroll } from "../../utils/homeScroll";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
-import { formatVolume, performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
+import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
+import { formatVolume, formatWeight } from "../../utils/weight";
 import {
   compareCardio, compareVolume, detectPRs, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
+
+// Weight Unit for every weight/volume shown here.
+const UNIT = "lb";
 
 const HISTORY_LIMIT = 100; // the endpoint's max: enough sessions for a fair prior best
 
@@ -87,7 +91,7 @@ function prText(pr) {
     return [`${formatDistance(pr.distance)} ${pr.unit}`, `${formatDistance(pr.previousBest)} ${pr.unit}`];
   }
   if (pr.type === "pace") return [`${formatClock(pr.paceSec)}/${pr.unit}`, `${formatClock(pr.previousBest)}/${pr.unit}`];
-  return [`${pr.weight} lb`, `${pr.previousBest} lb`];
+  return [formatWeight(pr.weight, UNIT), formatWeight(pr.previousBest, UNIT)];
 }
 const PR_LABEL = { distance: "Longest distance", pace: "Fastest pace" };
 
@@ -170,7 +174,7 @@ export default function FinishSummaryPage() {
 
             <dl className={`mt-6 grid gap-2 ${duration ? "grid-cols-2" : "grid-cols-3"}`}>
               {duration && <Stat label="Duration" value={duration} />}
-              <Stat label="Volume" value={`${formatVolume(stats.volume)} lb`} />
+              <Stat label="Volume" value={formatVolume(stats.volume, UNIT, { label: true })} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
@@ -223,7 +227,7 @@ export default function FinishSummaryPage() {
                       </p>
                     ) : (
                       <p className="font-semibold tabular-nums">
-                        {signed(comparison.delta, (v) => `${formatVolume(v)} lb`)}
+                        {signed(comparison.delta, (v) => formatVolume(v, UNIT, { label: true }))}
                         {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
                       </p>
                     )}

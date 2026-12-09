@@ -1,12 +1,12 @@
 // Pure helpers for the in-progress workout screen (set summaries, elapsed time).
-
-const fmtWeight = (w) => `${Math.round(w * 10) / 10}`;
+import { formatWeightNumber } from './weight';
 
 /**
  * One-line summary of logged sets: "4 × 145–165" (weight range), "3 × 50" (one weight),
  * "3 sets" when no weight was used, "" with no sets.
  */
-export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0) {
+export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb') {
+  const fmtWeight = (w) => formatWeightNumber(w, unit);
   const n = Math.max(0, sets || 0);
   if (n === 0) return '';
   const weights = Array.from({ length: n }, (_, i) => Number(weightsPerSet?.[i]) || 0);

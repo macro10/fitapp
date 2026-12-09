@@ -1,3 +1,4 @@
+import { formatWeightNumber } from './weight';
 import { keepsTemplateItem, templateTarget, withValidSupersetGroups } from './workoutTemplate';
 
 // Helpers for the saved-workout detail page (/workouts/:id).
@@ -34,9 +35,9 @@ export function groupSets(pe) {
   return groups;
 }
 
-/** "8 × 145" or "8 × 145 ×2". */
-export function formatSetGroup({ reps, weight, count }) {
-  return `${reps} × ${weight}${count > 1 ? ` ×${count}` : ''}`;
+/** "8 × 145" or "8 × 145 ×2" (weight shown in `unit`). */
+export function formatSetGroup({ reps, weight, count }, unit = 'lb') {
+  return `${reps} × ${formatWeightNumber(weight, unit)}${count > 1 ? ` ×${count}` : ''}`;
 }
 
 /** Σ reps × weight over the exercise's logged sets (the first `sets` entries). */
@@ -57,12 +58,7 @@ export function workoutStats(workout) {
   };
 }
 
-/** 14000 → "14.0k", 950 → "950". */
-export function formatVolume(volume) {
-  const v = Number(volume) || 0;
-  if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
-  return `${Math.round(v)}`;
-}
+export { formatVolume } from './weight';
 
 /**
  * A template-shaped object ({ name, exercises: [{ exercise, order, target_sets, superset_group? }] })

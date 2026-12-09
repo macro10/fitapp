@@ -4,6 +4,7 @@ import { Card, CardHeader, CardTitle } from "../../ui/card";
 import { Dumbbell, TrendingUp, TrendingDown, CalendarDays } from "lucide-react";
 import { subMonths, startOfISOWeek, endOfISOWeek } from "date-fns";
 import { getWeeklyVolumeAnalytics } from "../../../api";
+import { formatVolume } from "../../../utils/weight";
 
 export default function CurrentWeekCard() {
   const [loading, setLoading] = useState(true);
@@ -110,10 +111,7 @@ export default function CurrentWeekCard() {
     : "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 ring-yellow-400/20"; // neutral for small negatives (0..-20%)
 
   // formatting and clamped widths
-  const formatNum = (n) =>
-    n >= 100000
-      ? new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n)
-      : n.toLocaleString();
+  const formatNum = (n) => formatVolume(n, "lb", { style: "full", compactFrom: 100000, digits: 3, locale: null });
 
   const clampedProgress = Math.max(0, Math.min(progressPct, 100));
   const clampedMarker = Math.max(0, Math.min(markerLeftPct, 100));

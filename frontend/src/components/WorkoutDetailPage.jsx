@@ -17,7 +17,8 @@ import { draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
 import { forgetHomeScroll } from "../utils/homeScroll";
 import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
-import { formatVolume, repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
+import { repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
+import { formatVolume } from "../utils/weight";
 
 function Stat({ label, value }) {
   return (
@@ -161,7 +162,7 @@ export default function WorkoutDetailPage() {
             </p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolume(stats.volume)} />
+              <Stat label="Volume" value={formatVolume(stats.volume, "lb")} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
