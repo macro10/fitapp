@@ -3,7 +3,7 @@ from .views import (
     ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, weekly_frequency,
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
     invite_link, reset_invite_link, redeem_invite_link,
-    feed, feed_workout,
+    feed, feed_workout, feed_workout_kudos,
 )
 from django.contrib.auth.models import User
 from rest_framework import serializers, viewsets
@@ -44,4 +44,5 @@ urlpatterns = router.urls + [
     path('invite-link/<str:token>/redeem/', redeem_invite_link, name='invite-link-redeem'),
     path('feed/', feed, name='feed'),
     path('feed/workouts/<int:workout_id>/', feed_workout, name='feed-workout'),
+    path('feed/workouts/<int:workout_id>/kudos/', feed_workout_kudos, name='feed-workout-kudos'),
 ]

@@ -1,6 +1,7 @@
 // A Feed Item's whole workout, read-only (/friends/workouts/:id): own or a friend's (ADR 0004).
 // Reuses PerformedExerciseList in its `social` mode: no exercise-detail links, bodyweight sets read
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
+// Kudos: toggle on a friend's workout (none on your own), and everyone who can see it sees who gave Kudos.
 // 404 (deleted, or no longer friends) → "not available".
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -14,6 +15,7 @@ import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { KudosButton, kudosLabel, useKudos } from "./KudosButton";
 
 const FEED_PATH = "/friends";
 
@@ -23,6 +25,38 @@ function Stat({ label, value }) {
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-lg font-semibold tabular-nums">{value}</dd>
     </div>
+  );
+}
+
+/** Kudos toggle (friend's workout only) and who gave Kudos, in the public user shape. */
+function KudosSection({ workout }) {
+  const [givers, setGivers] = useState(workout.kudos || []);
+  const kudos = useKudos(workout.workout_id, workout, (data) => setGivers(data.kudos || []));
+  const count = workout.is_own ? givers.length : kudos.count;
+
+  return (
+    <section aria-label="Kudos" className="mt-4 rounded-xl border bg-card px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Kudos</h2>
+        {workout.is_own
+          ? <span data-testid="kudos-count" className="text-sm text-muted-foreground num">{kudosLabel(count)}</span>
+          : <KudosButton kudos={kudos} />}
+      </div>
+      {givers.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {workout.is_own ? "No Kudos yet." : "Be the first to give Kudos."}
+        </p>
+      ) : (
+        <ul aria-label="Kudos from" className="mt-2 space-y-1.5">
+          {givers.map((u) => (
+            <li key={u.id} className="flex items-center gap-2">
+              <UserAvatar user={u} className="h-7 w-7 text-xs" />
+              <span className="truncate text-sm">{u.username}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -139,6 +173,7 @@ export default function FriendWorkoutPage() {
                 <PrBadges prs={workout.prs} />
               </section>
             )}
+            <KudosSection key={workout.workout_id} workout={workout} />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>

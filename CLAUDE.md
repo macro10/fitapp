@@ -93,6 +93,7 @@ fitapp/
 ### Friendship / FriendRequest (social, ADR 0004)
 - `Friendship`: one row per pair (`user_low` < `user_high` by id, unique); unfriend deletes it (both sides)
 - `FriendRequest`: `from_user`, `to_user`, `created_at`, unique (from, to); deleted on accept/decline/cancel (decline silent)
+- `Kudos`: `user`, `workout` (cascade), `created_at`, unique (user, workout); kept after unfriend but only counted/listed while the giver is a friend of the owner (`visible_kudos()` in `services/feed_service.py`)
 - `services/friendship_service.py`: `is_self_or_friend(viewer, owner)` = the one cross-user read check; other users appear only as `PublicUserSerializer` `{id, username}`. Existing endpoints stay owner-only
 
 ### Workout
@@ -134,7 +135,7 @@ Workouts are automatically named based on muscle groups of exercises:
 - Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (whole + tenths wheels via `ui/wheel-picker` plus a typed readout (always one decimal), prefilled from last entry in the preference or the wheel start 160 lb / 70 kg; date pill "Today"/"Yesterday"/"Tue, Dec 1" over a native date input; same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart (a "log another weigh-in" hint with one entry), list with delete + Undo
 
 ### Friends
-- Bottom nav: Home | Progress | Friends. `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; PR badges (`friends/PrBadges.jsx`, first 3 then "+N more"; the workout view lists all); no friends → "Add friends" empty state (own items still listed); Feed Item tap → `/friends/workouts/:id` (`components/friends/FriendWorkoutPage.jsx`): read-only, `PerformedExerciseList` `social` mode (no exercise links, unit-labelled sets, bodyweight rows "10 × BW + 25 lb" via `uses_body_weight` with no per-exercise volume), no actions (own workout: `is_own` → normal mode), 404 → "Workout not available"; header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
+- Bottom nav: Home | Progress | Friends. `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; PR badges (`friends/PrBadges.jsx`, first 3 then "+N more"; the workout view lists all); Kudos toggle under the card link (friends' items; own card only "N Kudos", no button; `friends/KudosButton.jsx`, optimistic, reverted on failure); no friends → "Add friends" empty state (own items still listed); Feed Item tap → `/friends/workouts/:id` (`components/friends/FriendWorkoutPage.jsx`): read-only, `PerformedExerciseList` `social` mode (no exercise links, unit-labelled sets, bodyweight rows "10 × BW + 25 lb" via `uses_body_weight` with no per-exercise volume), no actions but the Kudos toggle (own workout: `is_own` → normal mode, no toggle), Kudos section lists who gave (public user shape), 404 → "Workout not available"; header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
 - Invite Link card on `/friends/manage` (copy + reset with confirm). `/invite/:token` (`friends/InviteRedeemPage.jsx`, outside RequireAuth): token kept in sessionStorage (`utils/inviteLink.js`, 1h TTL, cleared on logout / give-up) until a definitive answer; logged out → `/auth` (shows an invite hint), after login/register `postAuthPath()` returns to the invite; messages for friends / already_friends / own_link / invalid, Retry on network failure
 
 ### Analytics
@@ -172,13 +173,16 @@ POST   /api/invite-link/reset/            # { token } new; old stops working at 
 POST   /api/invite-link/{token}/redeem/   # always 200 { status: friends|already_friends|own_link|invalid, user|null } (inactive owner → invalid)
 GET    /api/feed/?page=N                  # 20/page, viewer + friends only (services/feed_service.py), date desc, id desc:
                                           #   { results: [{workout_id, user, date, name, exercise_count, total_sets, total_volume (lb),
-                                          #   cardio_duration_sec, prs}], next: N+1|null, has_friends }; bad page → 400; no body weight fields
+                                          #   cardio_duration_sec, prs, kudos_count, kudoed_by_me, is_own}], next: N+1|null, has_friends };
+                                          #   bad page → 400; no body weight fields
                                           #   prs = [{exercise_id, exercise_name, kind, value|null, unit}]: records endpoint's PRs of that workout
                                           #   (feed_service.workout_prs, batched per page, never stored); friend's bodyweight e1rm value null
 GET    /api/feed/workouts/{id}/           # own/friend's whole workout read-only (else 404, never 403): { workout_id, user, date, name,
                                           #   total_volume (lb), is_own, performed_exercises: [{ id, exercise {id,name,muscle_group,category,
                                           #   body_weight_share}, sets, reps/weights_per_set, weight_unit, superset_group, cardio fields,
-                                          #   uses_body_weight }], prs (as feed) }; never Body Weight Used (flag only)
+                                          #   uses_body_weight }], prs (as feed), kudos_count, kudoed_by_me, kudos: [user] }; never Body Weight Used (flag only)
+PUT/DELETE /api/feed/workouts/{id}/kudos/ # give / take back, idempotent → { kudos_count, kudoed_by_me, kudos: [user] };
+                                          #   own workout → 400 own_workout; not visible → 404
 
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)
