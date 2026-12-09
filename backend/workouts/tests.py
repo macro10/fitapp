@@ -2337,3 +2337,85 @@ class KudosAPITests(APITestCase):
         item = self.feed_item(self.mine.id)
         self.assertEqual((item["kudos_count"], item["kudoed_by_me"], item["is_own"]), (0, False, True))
         self.assertFalse(self.feed_item(self.workout.id)["is_own"])
+
+
+class SocialBadgeAPITests(APITestCase):
+    """Friends tab badge (social-feed 07): incoming requests + Kudos received since the tab was last opened."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as tz
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.ana = User.objects.create_user(username="ana", password="pw")
+        self.zoe = User.objects.create_user(username="zoe", password="pw")
+        self.mine = Workout.objects.create(
+            user=self.me, date=datetime(2026, 12, 3, 12, tzinfo=tz.utc), name="Mine", total_volume=0)
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.make_friends(self.me, self.ana)
+
+    def badge(self, user=None):
+        self.client.force_authenticate(user or self.me)
+        res = self.client.get("/api/social/badge/")
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def kudos_from(self, user, workout=None):
+        self.client.force_authenticate(user)
+        res = self.client.put(f"/api/feed/workouts/{(workout or self.mine).id}/kudos/")
+        self.assertEqual(res.status_code, 200, res.data)
+
+    def seen(self):
+        self.client.force_authenticate(self.me)
+        res = self.client.post("/api/social/seen/")
+        self.assertEqual(res.status_code, 204)
+
+    def test_requires_auth(self):
+        self.assertEqual(self.client.get("/api/social/badge/").status_code, 401)
+        self.assertEqual(self.client.post("/api/social/seen/").status_code, 401)
+
+    def test_empty(self):
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "new_kudos": 0})
+
+    def test_counts_incoming_requests_and_kudos_received(self):
+        self.client.force_authenticate(self.zoe)
+        self.client.post("/api/friend-requests/", {"username": "lifter"}, format="json")
+        self.kudos_from(self.noah)
+        self.kudos_from(self.ana)
+        # outgoing requests and Kudos I gave don't count
+        theirs = Workout.objects.create(user=self.noah, name="Theirs", total_volume=0)
+        self.kudos_from(self.me, theirs)
+        self.client.force_authenticate(self.me)
+        User.objects.create_user(username="stranger2", password="pw")
+        self.client.post("/api/friend-requests/", {"username": "stranger2"}, format="json")
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 2})
+        self.assertEqual(self.badge(self.noah), {"incoming_requests": 0, "new_kudos": 1})
+
+    def test_seen_resets_kudos_only(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import FriendRequest, Kudos
+        self.client.force_authenticate(self.zoe)
+        self.client.post("/api/friend-requests/", {"username": "lifter"}, format="json")
+        self.kudos_from(self.noah)
+        Kudos.objects.update(created_at=timezone.now() - timedelta(minutes=1))
+        self.seen()
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 0})
+        self.kudos_from(self.ana)
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 1})
+        # handling the request clears that part
+        req = FriendRequest.objects.get(to_user=self.me)
+        self.client.post(f"/api/friend-requests/{req.id}/decline/")
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "new_kudos": 1})
+
+    def test_unfriended_givers_kudos_dont_count(self):
+        self.kudos_from(self.noah)
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.badge()["new_kudos"], 0)
+
+    def test_seen_creates_profile_lazily(self):
+        from .models import UserProfile
+        self.assertFalse(UserProfile.objects.filter(user=self.me).exists())
+        self.seen()
+        self.assertIsNotNone(UserProfile.objects.get(user=self.me).social_seen_at)
