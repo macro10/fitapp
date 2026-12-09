@@ -17,6 +17,8 @@ import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/wei
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
+import { BodyShareFigure } from "../ui/body-share-figure";
+import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 
 
@@ -109,6 +111,7 @@ export default function ExerciseDetailPage() {
   const back = () => (location.key !== "default" ? navigate(-1) : navigate("/"));
 
   const cardio = exercise ? isCardio(exercise) : records?.series_unit === "km";
+  const bodyweight = isBodyweight(exercise); // header: small share figure + "70% of body weight"
   const best = records?.best_e1rm || null;
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
@@ -136,6 +139,15 @@ export default function ExerciseDetailPage() {
       <TopBar title={exercise?.name || "Exercise"} subtitle={cardio ? "Cardio" : undefined} onBack={back} />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-10 pt-2">
+        {bodyweight && (
+          <div className="mt-2 flex items-center gap-3" data-testid="body-share-header">
+            <BodyShareFigure share={exercise.body_weight_share} height={48} />
+            <div className="min-w-0">
+              <p className="text-sm font-medium tabular-nums">{exercise.body_weight_share}% of body weight</p>
+              <p className="text-xs text-muted-foreground">Bodyweight exercise{shareCaption(exercise.body_weight_share) ? ` · ${shareCaption(exercise.body_weight_share)}` : ""}</p>
+            </div>
+          </div>
+        )}
         {(id == null || status === "notFound") && <p className="py-16 text-center text-sm text-muted-foreground">Exercise not found.</p>}
 
         {id != null && status === "loading" && (

@@ -19,8 +19,9 @@ const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest', category: 'st
 const run = { id: 7, name: 'Running', muscle_group: 'legs', category: 'cardio' };
 const pushup = { id: 3, name: 'Push Up', muscle_group: 'chest', category: 'strength' };
 const dip = { id: 4, name: 'Parallel Bar Dip', muscle_group: 'chest', category: 'strength', body_weight_share: 100 };
+const dips = { id: 8, name: 'Ring Dips', muscle_group: 'chest', category: 'strength', body_weight_share: 70 };
 jest.mock('../../../contexts/ExerciseContext', () => ({
-  useExercises: () => ({ exerciseMap: { 1: bench, 7: run, 3: pushup, 4: dip }, loadExercises: () => Promise.resolve() }),
+  useExercises: () => ({ exerciseMap: { 1: bench, 7: run, 3: pushup, 4: dip, 8: dips }, loadExercises: () => Promise.resolve() }),
 }));
 
 const benchRecords = {
@@ -251,4 +252,28 @@ test('opened by tapping an exercise name in a workout', async () => {
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByRole('link', { name: 'Bench Press' })).toBeInTheDocument();
+});
+
+test('bodyweight exercise: header shows the share figure and "70% of body weight"', async () => {
+  mockApi({ exercise_id: 8, best_e1rm: null, prs: [], series: [], series_unit: 'lb' }, []);
+  renderAt('/exercises/8');
+  await screen.findByTestId('empty-state');
+  const header = screen.getByTestId('body-share-header');
+  expect(within(header).getByText('70% of body weight')).toBeInTheDocument();
+  expect(within(header).getByText('Bodyweight exercise · like push-ups')).toBeInTheDocument();
+  const figure = within(header).getByTestId('body-share-figure');
+  expect(within(figure).getByTestId('body-share-fill')).toHaveStyle({ height: '70%' });
+});
+
+test('plain strength and cardio exercises have no share figure', async () => {
+  mockApi({ exercise_id: 1, best_e1rm: null, prs: [], series: [], series_unit: 'lb' }, []);
+  const { unmount } = renderAt('/exercises/1');
+  await screen.findByTestId('empty-state');
+  expect(screen.queryByTestId('body-share-figure')).not.toBeInTheDocument();
+  expect(screen.queryByText(/of body weight/)).not.toBeInTheDocument();
+  unmount();
+  mockApi({ exercise_id: 7, best_e1rm: null, prs: [], series: [], series_unit: 'km' }, []);
+  renderAt('/exercises/7');
+  await screen.findByTestId('empty-state');
+  expect(screen.queryByTestId('body-share-figure')).not.toBeInTheDocument();
 });

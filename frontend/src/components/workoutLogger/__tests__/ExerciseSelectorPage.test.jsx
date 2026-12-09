@@ -137,12 +137,26 @@ test('double-tapping Save creates the custom exercise once', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Custom exercise' }));
   fireEvent.change(screen.getByLabelText(/exercise name/i), { target: { value: 'Thing' } });
   fireEvent.click(screen.getByRole('radio', { name: 'Core' }));
-  const save = screen.getByRole('button', { name: /^save$/i });
+  const save = screen.getByRole('button', { name: /^create$/i });
   fireEvent.click(save);
   fireEvent.click(save);
   resolve({ id: 50, name: 'Thing', muscle_group: 'core', is_custom: true });
   expect(await screen.findByText(/^logger:.+:Thing$/)).toBeInTheDocument();
   expect(createCustomExercise).toHaveBeenCalledTimes(1);
+});
+
+test('a custom bodyweight exercise is created with its body weight share', async () => {
+  createCustomExercise.mockResolvedValue({ id: 98, name: 'Ring Row', muscle_group: 'back', is_custom: true, body_weight_share: 60 });
+  renderAt('/workout/exercise-selector?draft=d1');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ring Row' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create “Ring Row”' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Back' }));
+  fireEvent.click(screen.getByRole('switch', { name: /uses body weight/i }));
+  fireEvent.change(screen.getByRole('slider', { name: /body weight share/i }), { target: { value: '60' } });
+  fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+
+  expect(await screen.findByText('logger:d1:Ring Row')).toBeInTheDocument();
+  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Ring Row', muscle_group: 'back', category: 'strength', body_weight_share: 60 });
 });
 
 test('saving a custom exercise shows a toast and opens it in the logger', async () => {
@@ -151,10 +165,10 @@ test('saving a custom exercise shows a toast and opens it in the logger', async 
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Zercher Squat' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create “Zercher Squat”' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Legs' }));
-  fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
 
   expect(await screen.findByText('logger:d1:Zercher Squat')).toBeInTheDocument();
-  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Zercher Squat', muscle_group: 'legs', category: 'strength' });
+  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Zercher Squat', muscle_group: 'legs', category: 'strength', body_weight_share: null });
   expect(mockSetExercises).toHaveBeenCalled();
   expect(screen.getByText('“Zercher Squat” added')).toBeInTheDocument();
 });
@@ -166,10 +180,10 @@ test('creating a custom Cardio exercise sends category cardio and opens it in th
   fireEvent.click(screen.getByRole('button', { name: 'Create “Assault Bike”' }));
   const sheet = screen.getByRole('dialog');
   fireEvent.click(within(sheet).getByRole('radio', { name: 'Cardio' }));
-  fireEvent.click(within(sheet).getByRole('button', { name: /^save$/i }));
+  fireEvent.click(within(sheet).getByRole('button', { name: /^create$/i }));
 
   expect(await screen.findByText('logger:d1:Assault Bike')).toBeInTheDocument();
-  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Assault Bike', muscle_group: 'legs', category: 'cardio' });
+  expect(createCustomExercise).toHaveBeenCalledWith({ name: 'Assault Bike', muscle_group: 'legs', category: 'cardio', body_weight_share: null });
 });
 
 test('failed custom save stays on the selector with an error toast', async () => {
@@ -179,11 +193,11 @@ test('failed custom save stays on the selector with an error toast', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Custom exercise' }));
   fireEvent.change(screen.getByLabelText(/exercise name/i), { target: { value: 'Thing' } });
   fireEvent.click(screen.getByRole('radio', { name: 'Core' }));
-  fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
   expect(await screen.findByText("Couldn't save the exercise. Please try again.")).toBeInTheDocument();
   // sheet stays open with the input kept, Save usable again
   expect(screen.getByLabelText(/exercise name/i)).toHaveValue('Thing');
-  expect(screen.getByRole('button', { name: /^save$/i })).toBeEnabled();
+  expect(screen.getByRole('button', { name: /^create$/i })).toBeEnabled();
   console.error.mockRestore();
 });
 

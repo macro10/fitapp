@@ -1324,11 +1324,47 @@ class BodyweightLoadAPITests(APITestCase):
         pe.refresh_from_db()
         self.assertEqual(float(pe.body_weight_used), 195.0)
 
-    def test_share_read_only_in_api(self):
+    def test_create_custom_exercise_with_share(self):
         res = self.client.post("/api/exercises/", {"name": "Mine", "muscle_group": "back", "body_weight_share": 50},
                                format="json")
         self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["body_weight_share"], 50)
+        self.assertEqual(Exercise.objects.get(id=res.data["id"]).body_weight_share, 50)
+
+    def test_create_without_share_is_plain_strength(self):
+        res = self.client.post("/api/exercises/", {"name": "Mine", "muscle_group": "back"}, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
         self.assertIsNone(res.data["body_weight_share"])
+
+    def test_create_share_validated(self):
+        for bad in (0, 5, 55, 110, -10):
+            res = self.client.post("/api/exercises/", {"name": f"Bad {bad}", "muscle_group": "back",
+                                                       "body_weight_share": bad}, format="json")
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertIn("body_weight_share", res.data["error"]["fields"])
+        self.assertFalse(Exercise.objects.filter(name__startswith="Bad").exists())
+
+    def test_create_share_rejected_for_cardio(self):
+        res = self.client.post("/api/exercises/", {"name": "Run", "muscle_group": "legs", "category": "cardio",
+                                                   "body_weight_share": 100}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("body_weight_share", res.data["error"]["fields"])
+        self.assertFalse(Exercise.objects.filter(name="Run").exists())
+
+    def test_share_cannot_change_on_update(self):
+        res = self.client.post("/api/exercises/", {"name": "Mine", "muscle_group": "back", "body_weight_share": 50},
+                               format="json")
+        url = f"/api/exercises/{res.data['id']}/"
+        for share in (70, None):
+            self.assertEqual(self.client.patch(url, {"body_weight_share": share}, format="json").status_code, 400)
+        plain = self.client.post("/api/exercises/", {"name": "Plain", "muscle_group": "back"}, format="json")
+        self.assertEqual(self.client.patch(f"/api/exercises/{plain.data['id']}/", {"body_weight_share": 50},
+                                           format="json").status_code, 400)
+        # renames still work, and sending the unchanged share is harmless
+        self.assertEqual(self.client.patch(url, {"name": "Mine 2", "body_weight_share": 50}, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(url, {"name": "Mine 3"}, format="json").status_code, 200)
+        ex = Exercise.objects.get(id=res.data["id"])
+        self.assertEqual((ex.name, ex.body_weight_share), ("Mine 3", 50))
 
 
 class BodyweightRecordsAPITests(APITestCase):

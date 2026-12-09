@@ -17,3 +17,13 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   });
 }
+
+// jsdom lacks ResizeObserver (Radix Switch measures its hidden form input with it)
+if (!window.ResizeObserver) {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  global.ResizeObserver = window.ResizeObserver;
+}
