@@ -1,6 +1,7 @@
 // Body Weight Entry helpers. Entries are { id, date: 'YYYY-MM-DD', weight, weight_unit }, stored in the
 // unit entered (ADR 0002); everything here returns values in the display `unit`.
 import { convertWeight, roundWeight } from './weight';
+import { formatShortDate } from './formatDate';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -42,4 +43,32 @@ export function changeVs30DaysAgo(entries, unit) {
   const earlier = sorted.find((e) => e.date <= cutoff);
   if (!earlier) return null;
   return roundWeight(entryWeight(sorted[0], unit) - entryWeight(earlier, unit)) + 0;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Date pill label: "Today", "Yesterday", else "Tue, Dec 1" (year added when it isn't today's). */
+export function formatDayLabel(dateKey, today = toDateKey()) {
+  if (dateKey === today) return 'Today';
+  if (dateKey === daysBefore(today, 1)) return 'Yesterday';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  if (Number.isNaN(date.getTime())) return '';
+  const [ty, tm, td] = today.split('-').map(Number);
+  return `${WEEKDAYS[date.getDay()]}, ${formatShortDate(dateKey, new Date(ty, tm - 1, td))}`;
+}
+
+/** Whole-number range the body weight wheel offers per unit, and where it starts with no entries. */
+export const WHEEL_RANGE = {
+  lb: { min: 50, max: 600, start: 160 },
+  kg: { min: 20, max: 300, start: 70 },
+};
+
+/** A weight split for the wheels: { whole, tenth }, clamped into the unit's wheel range. */
+export function wheelParts(weight, unit) {
+  const { min, max, start } = WHEEL_RANGE[unit] ?? WHEEL_RANGE.lb;
+  const n = Number(weight);
+  const value = weight === '' || weight == null || !Number.isFinite(n) ? start : n;
+  const tenths = Math.min(max * 10 + 9, Math.max(min * 10, Math.round(value * 10)));
+  return { whole: Math.floor(tenths / 10), tenth: tenths % 10 };
 }

@@ -75,12 +75,13 @@ test('empty state invites a first entry; no change shown', async () => {
   getBodyWeightEntries.mockResolvedValue([]);
   renderPage();
   expect(await screen.findByText('No body weight entries yet')).toBeInTheDocument();
-  expect(weightInput()).toHaveValue(null);
+  expect(weightInput()).toHaveValue(160); // wheel start for lb
   expect(dateInput()).toHaveValue('2026-12-08');
+  expect(screen.getByTestId('bw-date-label')).toHaveTextContent('Today');
   expect(screen.queryByText(/vs 30 days ago/)).not.toBeInTheDocument();
 });
 
-test('add: prefilled from the last entry converted to the preference, nudged by 0.1, sent in that unit', async () => {
+test('add: prefilled from the last entry converted to the preference, edited, sent in that unit', async () => {
   localStorage.setItem('weightUnit', 'kg');
   getProfile.mockResolvedValue({ weight_unit: 'kg' });
   getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-01', weight: 180, weight_unit: 'lb' }]);
@@ -89,7 +90,7 @@ test('add: prefilled from the last entry converted to the preference, nudged by 
 
   await waitFor(() => expect(weightInput()).toHaveValue(81.6)); // 180 lb → 81.65 kg
   expect(within(rows()[0]).getByText('81.6 kg')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Increase by 0.1' }));
+  fireEvent.change(weightInput(), { target: { value: '81.7' } });
   expect(weightInput()).toHaveValue(81.7);
   fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
 
@@ -124,6 +125,7 @@ test('an invalid weight is not sent', async () => {
   getBodyWeightEntries.mockResolvedValue([]);
   renderPage();
   await screen.findByText('No body weight entries yet');
+  fireEvent.change(weightInput(), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a weight');
   expect(saveBodyWeightEntry).not.toHaveBeenCalled();
@@ -234,4 +236,14 @@ test('a cleared date asks for one instead of saving on today', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Pick a date');
   expect(saveBodyWeightEntry).not.toHaveBeenCalled();
+});
+
+test('the date pill names the picked day', async () => {
+  getBodyWeightEntries.mockResolvedValue([]);
+  renderPage();
+  await screen.findByText('No body weight entries yet');
+  fireEvent.change(dateInput(), { target: { value: '2026-12-07' } });
+  expect(screen.getByTestId('bw-date-label')).toHaveTextContent('Yesterday');
+  fireEvent.change(dateInput(), { target: { value: '2026-12-01' } });
+  expect(screen.getByTestId('bw-date-label')).toHaveTextContent('Tue, Dec 1');
 });

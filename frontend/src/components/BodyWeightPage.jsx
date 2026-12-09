@@ -1,14 +1,14 @@
 // Body weight page (/body-weight), opened from Home's profile sheet.
-// Quick add (prefilled from the last entry, 0.1 steps, editable date; one entry per day, so a date that
-// already has one is replaced), "change vs 30 days ago", an all-time chart, and the list with delete + Undo.
+// Quick add (wheels for whole + tenths or a typed number, prefilled from the last entry, date pill that
+// opens the native picker; one entry per day, so a date that already has one is replaced), "change vs 30 days ago", an all-time chart, and the list with delete + Undo.
 // Entries are stored in the unit entered (ADR 0002) and shown in the user's Weight Unit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Minus, Plus, Scale, Trash2Icon } from "lucide-react";
+import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
 import { TopBar } from "./ui/top-bar";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { WheelPicker, WheelPickerWrapper } from "./ui/wheel-picker";
 import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
 import { deleteBodyWeightEntry, getBodyWeightEntries, saveBodyWeightEntry } from "../api";
@@ -16,10 +16,45 @@ import { useWeightUnit } from "../contexts/PreferencesContext";
 import { convertWeight, formatWeight, formatWeightNumber, roundWeight } from "../utils/weight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  changeVs30DaysAgo, entryWeight, prefillWeight, sortNewestFirst, toDateKey,
+  WHEEL_RANGE, changeVs30DaysAgo, entryWeight, formatDayLabel, prefillWeight, sortNewestFirst, toDateKey,
+  wheelParts,
 } from "../utils/bodyWeight";
 
 const MAX_WEIGHT = 9999.9; // backend: 5 digits, 1 decimal
+const WHEEL_ITEM_HEIGHT = 40; // same as the logger's wheels
+
+const wholeOptions = Object.fromEntries(
+  Object.entries(WHEEL_RANGE).map(([unit, { min, max }]) => [
+    unit,
+    Array.from({ length: max - min + 1 }, (_, i) => ({ label: String(min + i), value: String(min + i) })),
+  ])
+);
+const tenthOptions = Array.from({ length: 10 }, (_, i) => ({ label: `.${i}`, value: String(i) }));
+
+/** Whole + tenths wheels for a body weight (a typed value outside the wheel range shows clamped). */
+function WeightWheels({ weight, unit, onChange }) {
+  const { whole, tenth } = wheelParts(weight, unit);
+  return (
+    <div className="rounded-lg border bg-background" data-testid="bw-wheels">
+      <WheelPickerWrapper className="w-full border-0 bg-transparent">
+        <WheelPicker
+          options={wholeOptions[unit] ?? wholeOptions.lb}
+          value={String(whole)}
+          onValueChange={(v) => onChange(roundWeight(Number(v) + tenth / 10))}
+          infinite={false}
+          optionItemHeight={WHEEL_ITEM_HEIGHT}
+        />
+        <WheelPicker
+          options={tenthOptions}
+          value={String(tenth)}
+          onValueChange={(v) => onChange(roundWeight(whole + Number(v) / 10))}
+          infinite
+          optionItemHeight={WHEEL_ITEM_HEIGHT}
+        />
+      </WheelPickerWrapper>
+    </div>
+  );
+}
 
 /** Entries with `entry` put in (replacing any on its date), newest first. */
 const upsert = (entries, entry) =>
@@ -113,19 +148,12 @@ export default function BodyWeightPage() {
   useEffect(() => {
     if (status !== "ready" || prefilled.current) return;
     prefilled.current = true;
-    const p = prefillWeight(entries, unit);
-    if (p != null) typeWeight(String(p));
+    typeWeight(String(prefillWeight(entries, unit) ?? WHEEL_RANGE[unit]?.start ?? WHEEL_RANGE.lb.start));
   }, [status, entries, unit]);
 
   const goBack = () => {
     if (location.key && location.key !== "default") navigate(-1);
     else navigate("/");
-  };
-
-  const nudge = (delta) => {
-    const n = Number(weight);
-    const base = weight !== "" && Number.isFinite(n) ? n : 0;
-    typeWeight(String(Math.max(0, roundWeight(base + delta))));
   };
 
   const today = toDateKey();
@@ -192,40 +220,38 @@ export default function BodyWeightPage() {
     <div className="min-h-screen bg-background pb-[env(safe-area-inset-bottom,0px)]">
       <TopBar title="Body weight" onBack={goBack} />
       <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
-        <form onSubmit={submit} aria-label="Add body weight" className="space-y-3 rounded-xl border bg-card p-3">
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <label htmlFor="bw-weight" className="text-xs text-muted-foreground">
-                Weight ({unit})
-              </label>
-              <div className="flex items-center gap-1">
-                <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0"
-                  aria-label="Decrease by 0.1" onClick={() => nudge(-0.1)}>
-                  <Minus className="h-4 w-4" />
-                </Button>
-                <Input
-                  id="bw-weight"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.1"
-                  min="0.1"
-                  max={MAX_WEIGHT}
-                  value={weight}
-                  onChange={(e) => typeWeight(e.target.value)}
-                  className="text-center text-lg font-semibold tabular-nums"
-                />
-                <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0"
-                  aria-label="Increase by 0.1" onClick={() => nudge(0.1)}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-            <div className="w-[9.5rem]">
-              <label htmlFor="bw-date" className="text-xs text-muted-foreground">Date</label>
-              <Input id="bw-date" type="date" max={today} value={date}
-                onChange={(e) => setPickedDate(e.target.value)} />
-            </div>
+        <form onSubmit={submit} aria-label="Add body weight" className="space-y-4 rounded-xl border bg-card p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Log weight</h2>
+            {/* The native date input sits invisibly over the pill, so a tap opens the system picker */}
+            <label className="relative inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm font-medium focus-within:ring-2 focus-within:ring-ring">
+              <CalendarDays className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <span data-testid="bw-date-label">{date ? formatDayLabel(date, today) : "Pick a date"}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <input id="bw-date" aria-label="Date" type="date" max={today} value={date}
+                onChange={(e) => setPickedDate(e.target.value)}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+            </label>
           </div>
+
+          <div className="flex items-baseline justify-center gap-1.5">
+            <input
+              id="bw-weight"
+              aria-label={`Weight (${unit})`}
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              min="0.1"
+              max={MAX_WEIGHT}
+              value={weight}
+              onChange={(e) => typeWeight(e.target.value)}
+              className="w-36 rounded-md bg-transparent text-right text-4xl font-bold tabular-nums outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            <span className="w-8 text-lg font-medium text-muted-foreground">{unit}</span>
+          </div>
+
+          <WeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(String(n))} />
+
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
           <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={saving || status !== "ready"}>
             {replacing ? "Replace entry" : "Add entry"}
@@ -257,7 +283,7 @@ export default function BodyWeightPage() {
             )}
             <BodyWeightChart entries={entries} unit={unit} />
             <section aria-label="Entries">
-              <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Entries</h2>
+              <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">History</h2>
               <ul className="divide-y rounded-xl border bg-card">
                 {entries.map((e) => (
                   <li key={e.id} className="flex min-h-[3rem] items-center justify-between gap-2 pl-3 pr-1">

@@ -122,7 +122,7 @@ Workouts are automatically named based on muscle groups of exercises:
 - Home cards show a "Cardio" chip and "+ N min cardio" when a workout has cardio
 
 ### Body Weight
-- Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (prefilled from last entry in the preference, ±0.1, editable date, same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart, list with delete + Undo
+- Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (whole + tenths wheels via `ui/wheel-picker` plus a typed readout, prefilled from last entry in the preference or the wheel start 160 lb / 70 kg; date pill "Today"/"Yesterday"/"Tue, Dec 1" over a native date input; same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart, list with delete + Undo
 
 ### Analytics
 - **Weekly Volume**: Line chart of total volume over time
