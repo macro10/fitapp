@@ -210,3 +210,19 @@ test('the send message clears once a row action changes the list', async () => {
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Sent' })).not.toBeInTheDocument());
   expect(screen.queryByText('You already sent Noah a request')).not.toBeInTheDocument();
 });
+
+test('manage screen back button returns to the Feed when opened directly', async () => {
+  const { Routes, Route } = jest.requireActual('react-router-dom');
+  getFriends.mockResolvedValue(empty);
+  render(
+    <MemoryRouter initialEntries={['/friends/manage']}>
+      <Routes>
+        <Route path="/friends" element={<div>feed page</div>} />
+        <Route path="/friends/manage" element={<FriendsPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('heading', { name: 'Manage friends' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByText('feed page')).toBeInTheDocument();
+});

@@ -16,6 +16,7 @@ from .serializers import (
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
+    FeedItemSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -25,6 +26,7 @@ from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from .services.friendship_service import FriendshipService, FriendRequestError
+from .services.feed_service import FeedService, FEED_MAX_PAGE
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -374,3 +376,28 @@ def cancel_friend_request(request, request_id):
     if not FriendshipService.cancel(request.user, request_id):
         return _not_found()
     return Response(status=204)
+
+
+# --- Social: Feed ---
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def feed(request):
+    """
+    `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
+    `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb.
+    """
+    raw = request.query_params.get('page', '1')
+    try:
+        page = int(raw)
+    except (TypeError, ValueError):
+        page = 0
+    if not 1 <= page <= FEED_MAX_PAGE:
+        return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
+    workouts, has_next = FeedService.page(request.user, page)
+    return Response({
+        'results': FeedItemSerializer(workouts, many=True).data,
+        'next': page + 1 if has_next else None,
+        'has_friends': FeedService.has_friends(request.user),
+    })

@@ -2,6 +2,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, weekly_frequency,
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
+    feed,
 )
 from django.contrib.auth.models import User
 from rest_framework import serializers, viewsets
@@ -37,4 +38,5 @@ urlpatterns = router.urls + [
     path('friend-requests/<int:request_id>/', cancel_friend_request, name='friend-request-cancel'),
     path('friend-requests/<int:request_id>/accept/', accept_friend_request, name='friend-request-accept'),
     path('friend-requests/<int:request_id>/decline/', decline_friend_request, name='friend-request-decline'),
+    path('feed/', feed, name='feed'),
 ]

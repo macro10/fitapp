@@ -19,6 +19,7 @@ import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import FriendsPage from "./components/friends/FriendsPage";
+import FeedPage from "./components/friends/FeedPage";
 import { Toaster } from "./components/ui/toaster";
 
 function RequireAuth({ children }) {
@@ -47,8 +48,16 @@ function App() {
               >
                 <Route index element={<WorkoutListPage />} />
                 <Route path="analytics" element={<AnalyticsPage />} />
-                <Route path="friends" element={<FriendsPage />} />
+                <Route path="friends" element={<FeedPage />} />
               </Route>
+              <Route
+                path="/friends/manage"
+                element={
+                  <RequireAuth>
+                    <FriendsPage />
+                  </RequireAuth>
+                }
+              />
 
               <Route path="/auth" element={<AuthPage />} />
               

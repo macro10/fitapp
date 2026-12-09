@@ -385,3 +385,21 @@ class OutgoingFriendRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = FriendRequest
         fields = ['id', 'to', 'created_at']
+
+
+class FeedItemSerializer(serializers.ModelSerializer):
+    """
+    A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
+    Never carries body weight fields. `total_volume` is in lb; counts are annotated by FeedService.
+    """
+    workout_id = serializers.IntegerField(source='id', read_only=True)
+    user = PublicUserSerializer(read_only=True)
+    exercise_count = serializers.IntegerField(read_only=True)
+    total_sets = serializers.IntegerField(read_only=True)
+    cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
+
+    class Meta:
+        model = Workout
+        fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
+                  'cardio_duration_sec']
+        read_only_fields = fields
