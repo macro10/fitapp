@@ -24,7 +24,8 @@ import {
   stepFor,
   weightSteps,
 } from "../../utils/setEntry";
-import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
+import { formatSet, rowFromSets } from "../../utils/setLoad";
+import { WEIGHT_UNITS, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -405,7 +406,7 @@ export function ExerciseScreen({
     loggedForRef.current = null; // the list may return to a pre-log state
     undoRef.current = undoToast({
       title: `Set ${index + 1} deleted`,
-      description: `${removed.reps} × ${formatWeight(removed.weight, unit)}`,
+      description: formatSet(exercise, rowFromSets([removed], unit), 0, unit),
       onUndo: () => onRestoreSet(removed, index),
     });
   };
@@ -453,7 +454,7 @@ export function ExerciseScreen({
                       >
                         <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
                         <span className="font-medium num" data-testid="logged-set">
-                          {set.reps} × {formatWeight(set.weight, unit)}
+                          {formatSet(exercise, rowFromSets([set], unit), 0, unit)}
                         </span>
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">

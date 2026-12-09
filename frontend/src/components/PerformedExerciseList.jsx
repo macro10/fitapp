@@ -45,13 +45,13 @@ function ExerciseCard({ pe, exerciseMap }) {
       <div className="flex items-baseline justify-between gap-3">
         <ExerciseName pe={pe} name={name} />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe), unit)}
+          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe, exerciseMap), unit)}
         </span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
           <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit))}
+            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), performedExerciseInfo(pe, exerciseMap), pe)}
           </li>
         ))}
       </ul>

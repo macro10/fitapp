@@ -13,9 +13,10 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { TopBar } from "../ui/top-bar";
 import { Button } from "../ui/button";
 import { formatShortDate } from "../../utils/formatDate";
-import { convertWeight, formatWeight, formatWeightNumber, normalizeUnit } from "../../utils/weight";
+import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/weight";
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
+import { formatSet } from "../../utils/setLoad";
 import { formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 
 
@@ -167,7 +168,7 @@ export default function ExerciseDetailPage() {
                   {formatWeight(best.value, unit, best.unit || "lb")}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-                  {best.set?.reps} × {formatWeight(best.set?.weight, unit, normalizeUnit(best.set?.weight_unit))}
+                  {formatSet(exercise, { reps_per_set: [best.set?.reps], weights_per_set: [best.set?.weight], weight_unit: best.set?.weight_unit }, 0, unit)}
                   {formatShortDate(best.date) ? ` · ${formatShortDate(best.date)}` : ""}
                 </p>
               </section>
@@ -236,7 +237,7 @@ export default function ExerciseDetailPage() {
                   <li key={s.id} data-testid="session-row" className="rounded-xl border bg-card px-4 py-3">
                     <span className="block text-xs text-muted-foreground">{formatShortDate(s.date)}</span>
                     <span className="block text-sm tabular-nums">
-                      {isCardioEntry(s) ? formatCardioLine(s) : formatSessionSets(s, unit)}
+                      {isCardioEntry(s) ? formatCardioLine(s) : formatSessionSets(s, unit, exercise)}
                     </span>
                   </li>
                 ))}

@@ -3,6 +3,7 @@ import { groupSets } from './workoutDetail';
 import { defaultStep } from './setEntry';
 import { formatDistance, formatDuration } from './cardio';
 import { convertWeight, formatWeight, normalizeUnit, snapToStep } from './weight';
+import { formatSetWeight, loggedWeight } from './setLoad';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
 
@@ -24,11 +25,10 @@ export function percentTable(e1rmLb, unit = 'lb') {
  * A strength session as "3 × 8 @ 135 lb, 1 × 6 @ 145 lb" (sets × reps @ weight; consecutive equal
  * sets grouped; weight 0 → just "3 × 10"), in `unit`.
  */
-export function formatSessionSets(session, unit = 'lb') {
-  const from = normalizeUnit(session?.weight_unit);
+export function formatSessionSets(session, unit = 'lb', exercise = null) {
   return groupSets(session)
-    .map(({ reps, weight, count }) => {
-      const w = Number(weight) ? ` @ ${formatWeight(weight, unit, from)}` : '';
+    .map(({ reps, count, index }) => {
+      const w = loggedWeight(session, index) ? ` @ ${formatSetWeight(exercise, session, index, unit)}` : '';
       return `${count} × ${reps}${w}`;
     })
     .join(', ');
