@@ -918,7 +918,7 @@ class RecordsAPITests(APITestCase):
         best = self.get()["best_e1rm"]
         self.assertEqual(best["value"], 126.67)
         self.assertEqual(best["unit"], "lb")
-        self.assertEqual(best["set"], {"weight": 100.0, "reps": 8, "weight_unit": "lb", "body_weight_used": None, "body_weight_used_unit": None})
+        self.assertEqual(best["set"], {"weight": 100.0, "reps": 8, "weight_unit": "lb", "body_weight_share": None, "body_weight_used": None, "body_weight_used_unit": None})
         self.assertEqual(best["workout_id"], w.id)
         self.assertTrue(best["date"].startswith("2026-11-02"))
 
@@ -985,7 +985,7 @@ class RecordsAPITests(APITestCase):
             (w3.id, "heaviest", 225.97, 220.46),
             (w3.id, "e1rm", 263.64, 257.21),
         ])
-        self.assertEqual(self.get()["best_e1rm"]["set"], {"weight": 102.5, "reps": 5, "weight_unit": "kg", "body_weight_used": None, "body_weight_used_unit": None})
+        self.assertEqual(self.get()["best_e1rm"]["set"], {"weight": 102.5, "reps": 5, "weight_unit": "kg", "body_weight_share": None, "body_weight_used": None, "body_weight_used_unit": None})
 
     def test_deleting_a_workout_drops_its_prs(self):
         self.log(1, [5], [100])
@@ -1329,6 +1329,104 @@ class BodyweightLoadAPITests(APITestCase):
                                format="json")
         self.assertEqual(res.status_code, 201, res.data)
         self.assertIsNone(res.data["body_weight_share"])
+
+
+class BodyweightRecordsAPITests(APITestCase):
+    """Records of a Bodyweight Exercise: kinds reps / added / e1rm (on load), never heaviest."""
+
+    def setUp(self):
+        from .models import BodyWeightEntry
+        self.Entry = BodyWeightEntry
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.pushup = Exercise.objects.create(name="Push Up X", muscle_group="chest", body_weight_share=70)
+        self.client.force_authenticate(self.user)
+        self.day = 0
+
+    def entry(self, weight, unit="lb"):
+        from datetime import date
+        self.Entry.objects.update_or_create(user=self.user, date=date(2026, 1, 1),
+                                            defaults={"weight": weight, "weight_unit": unit})
+
+    def workout(self, reps, weights, unit="lb", exercise=None, legacy=False):
+        """A workout of one row; `legacy` = created directly without a Body Weight Used."""
+        from datetime import datetime, timezone as dt_tz
+        self.day += 1
+        when = datetime(2026, 2, self.day, 12, tzinfo=dt_tz.utc)
+        pe = {"exercise_id": (exercise or self.pullup).id, "sets": len(reps), "reps_per_set": list(reps),
+              "weights_per_set": list(weights), "weight_unit": unit}
+        if legacy:
+            w = Workout.objects.create(user=self.user, name="Old", date=when)
+            PerformedExercise.objects.create(workout=w, exercise=exercise or self.pullup, sets=len(reps),
+                                             reps_per_set=list(reps), weights_per_set=list(weights), weight_unit=unit)
+            return w.id
+        res = self.client.post("/api/workouts/", {"name": "W", "date": when.isoformat(), "total_volume": 0,
+                                                  "performed_exercises": [pe]}, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data["id"]
+
+    def records(self, exercise=None):
+        return self.client.get(f"/api/exercises/{(exercise or self.pullup).id}/records/").data
+
+    def prs(self, kind, exercise=None):
+        return [(p["workout_id"], p["value"], p["previous_best"], p["unit"])
+                for p in self.records(exercise)["prs"] if p["kind"] == kind]
+
+    def test_reps_pr_and_no_heaviest(self):
+        self.entry(200)
+        w1 = self.workout((8, 6), (0, 0))
+        w2 = self.workout((10, 5), (0, 0))
+        self.workout((10,), (0,))  # tie: no PR
+        kinds = {p["kind"] for p in self.records()["prs"]}
+        self.assertNotIn("heaviest", kinds)
+        self.assertEqual(self.prs("reps"), [(w2, 10, 8, "reps")])
+        self.assertNotIn(w1, [p["workout_id"] for p in self.records()["prs"]])  # first workout never a PR
+
+    def test_added_pr_only_with_body_weight_used_and_added(self):
+        self.entry(200)
+        self.workout((5,), (300,), legacy=True)  # typed body weight: never counts as added
+        self.workout((5,), (0,))  # no added weight: no added value
+        w3 = self.workout((5,), (10,))  # first added value: not a PR
+        w4 = self.workout((5,), (25,))
+        self.assertEqual(self.prs("added"), [(w4, 25, 10, "lb")])
+        self.assertNotIn(w3, [p[0] for p in self.prs("added")])
+
+    def test_added_pr_kg_lb_mix(self):
+        self.entry(200)
+        self.workout((5,), (10,), unit="kg")  # 22.05 lb
+        w2 = self.workout((5,), (25,), unit="lb")
+        self.assertEqual(self.prs("added"), [(w2, 25, 22.05, "lb")])
+
+    def test_legacy_rows_count_for_reps_and_e1rm(self):
+        self.entry(100)
+        self.workout((12,), (195,), legacy=True)  # e1rm 195 × 1.4 = 273
+        w2 = self.workout((15,), (0,))  # reps PR; 15 reps: no e1rm
+        w3 = self.workout((1,), (180,))  # load 280 > 273: e1rm PR
+        self.assertEqual(self.prs("reps"), [(w2, 15, 12, "reps")])
+        self.assertEqual(self.prs("e1rm"), [(w3, 280, 273, "lb")])
+        self.assertEqual(self.prs("added"), [])
+
+    def test_e1rm_on_load_with_kg_lb_mix(self):
+        self.entry(80, "kg")  # 176.37 lb
+        self.workout((1,), (0,), exercise=self.pushup)  # 0.7 × 176.37 = 123.46 lb
+        self.entry(200)
+        w2 = self.workout((1,), (5,), unit="kg", exercise=self.pushup)  # 0.7 × 200 + 11.02 = 151.02 lb
+        prs = self.prs("e1rm", self.pushup)
+        self.assertEqual(len(prs), 1)
+        self.assertEqual(prs[0][0], w2)
+        self.assertAlmostEqual(prs[0][1], 140 + 5 / 0.45359237, places=1)
+        self.assertAlmostEqual(prs[0][2], 0.7 * 80 / 0.45359237, places=1)
+        best = self.records(self.pushup)["best_e1rm"]
+        self.assertEqual(best["set"], {"weight": 5.0, "reps": 1, "weight_unit": "kg", "body_weight_share": 70,
+                                       "body_weight_used": 200.0, "body_weight_used_unit": "lb"})
+
+    def test_plain_strength_still_emits_heaviest(self):
+        bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.workout((5,), (100,), exercise=bench)
+        w2 = self.workout((5,), (110,), exercise=bench)
+        self.assertEqual(self.prs("heaviest", bench), [(w2, 110, 100, "lb")])
+        self.assertEqual(self.prs("reps", bench), [])
+        self.assertIsNone(self.records(bench)["best_e1rm"]["set"]["body_weight_share"])
 
 
 class BodyweightShareValidationTests(TestCase):

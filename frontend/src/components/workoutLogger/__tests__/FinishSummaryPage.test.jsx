@@ -109,6 +109,22 @@ test('one set earning both strength kinds shows Heaviest and Est. 1RM rows', asy
   expect(screen.getByText('2 new PRs')).toBeInTheDocument();
 });
 
+test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in the preference)', async () => {
+  mockUnit = 'kg';
+  getExerciseRecords.mockImplementation((id) => Promise.resolve(
+    String(id) === '1'
+      ? records([pr(20, 'e1rm', 263.64, 257.21), pr(20, 'added', 55.12, 44.09), pr(20, 'reps', 12, 10, 'reps')])
+      : records([])
+  ));
+  renderAt();
+  const rows = await screen.findAllByTestId('pr-row');
+  expect(rows.map((r) => r.textContent)).toEqual([
+    'Bench PressMost reps12 reps · prev 10 reps',
+    'Bench PressHeaviest added25 kg · prev 20 kg',
+    'Bench PressEst. 1RM119.6 kg · prev 116.7 kg',
+  ]);
+});
+
 test('PR weights shown in kg when the preference is kg', async () => {
   mockUnit = 'kg';
   getExerciseRecords.mockImplementation((id) => Promise.resolve(
