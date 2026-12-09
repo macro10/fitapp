@@ -17,6 +17,7 @@ import {
 } from "../utils/workoutDrafts";
 import { withValidSupersetGroups } from "../utils/workoutTemplate";
 import { isCardio, isCardioEntry } from "../utils/cardio";
+import { convertWeight, normalizeUnit } from "../utils/weight";
 
 export const CARDIO_WORKOUT_NAME = "Cardio Workout";
 
@@ -47,6 +48,7 @@ const toEntries = (data, draft) => {
     sets: d.sets,
     reps_per_set: d.reps_per_set,
     weights_per_set: d.weights_per_set,
+    weight_unit: normalizeUnit(d.weight_unit),
     ...(group != null ? { superset_group: group } : {}),
     // draft-only: the superset member logged most recently (a reopened superset continues after it)
     ...(group != null && d.last_logged ? { last_logged: true } : {}),
@@ -55,11 +57,13 @@ const toEntries = (data, draft) => {
 
 
 // Volume helpers (mirrors WorkoutListPage.jsx)
+// In lb: each row's weights are in its weight_unit (missing = lb).
 const calculateExerciseVolume = (performedExercise) => {
-  return (performedExercise.reps_per_set || []).reduce((total, reps, index) => {
+  const raw = (performedExercise.reps_per_set || []).reduce((total, reps, index) => {
     const weight = (performedExercise.weights_per_set || [])[index] || 0;
     return total + (reps || 0) * weight;
   }, 0);
+  return raw ? convertWeight(raw, performedExercise.weight_unit, 'lb') : 0;
 };
 
 const calculateTotalVolume = (exercises) => {

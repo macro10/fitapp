@@ -14,11 +14,12 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
-import { prefillSet } from '../../utils/setEntry';
+import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeight } from '../../utils/setEntry';
+import { useWeightUnit } from '../../contexts/PreferencesContext';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume } from '../../utils/workoutDetail';
-import { formatVolume } from '../../utils/weight';
+import { formatVolume, normalizeUnit } from '../../utils/weight';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
 import {
   cardioPrefill,
@@ -39,9 +40,6 @@ import { undoToast } from "../ui/undo-toast";
 import { toast } from "../../hooks/use-toast";
 
 import { Loader2, Plus, RotateCcw, Trash2Icon } from "lucide-react";
-
-// Weight Unit for every weight/volume shown here.
-const UNIT = 'lb';
 
 // Current time, re-rendering every second (drives the elapsed clock).
 function useNow(intervalMs = 1000) {
@@ -75,6 +73,8 @@ function WorkoutLogger({ draftId }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  // the preference: unit for newly started exercises and every weight/volume shown
+  const weightUnit = useWeightUnit();
   const {
     exercises,
     exerciseMap,
@@ -112,6 +112,7 @@ function WorkoutLogger({ draftId }) {
     sets,
     step,
     targetSets,
+    weightUnit: memberUnit,
     members,
     activeMember,
     isSuperset,
@@ -133,7 +134,7 @@ function WorkoutLogger({ draftId }) {
     insertSetAt,
     resetExerciseState,
     setStep
-  } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState);
+  } = useExerciseLogger(initialCurrentExercise, setCurrentExerciseState, weightUnit);
 
   // Sets logged on the exercise being logged (every member's, for a superset).
   const loggedSetCount = members.reduce((n, m) => n + m.sets.length, 0);
@@ -155,7 +156,7 @@ function WorkoutLogger({ draftId }) {
   } = useCancelWorkout(hasUnsavedWork, handleCancelConfirm);
 
   const { getExerciseDefaults } = useExerciseHistory();
-  const { sessions: historySessions, loading: historyLoading, error: historyError, lastSessionLine } = useExerciseSessionHistory(currentExercise?.id);
+  const { sessions: historySessions, loading: historyLoading, error: historyError } = useExerciseSessionHistory(currentExercise?.id);
 
   useEffect(() => {
     if (!user) {
@@ -184,6 +185,7 @@ function WorkoutLogger({ draftId }) {
         sets: m.sets.length,
         reps_per_set: m.sets.map((s) => s.reps),
         weights_per_set: m.sets.map((s) => s.weight),
+        weight_unit: m.weightUnit,
         ...(isSuperset && m.exercise.id === lastLogged ? { last_logged: true } : {}),
         // a reopened superset keeps its group (a member dropped on Done can rejoin it via Undo)
         ...(isSuperset && Array.isArray(returnEntry) && returnEntry[0]?.superset_group != null
@@ -285,12 +287,14 @@ function WorkoutLogger({ draftId }) {
     };
     if (entries.length > 1) {
       openSuperset(
-        list.map((m) => ({ exercise: m.exercise, sets: setsOf(m.entry) })),
+        list.map((m) => ({ exercise: m.exercise, sets: setsOf(m.entry), weightUnit: normalizeUnit(m.entry.weight_unit) })),
         { lastLogged: entries.find((e) => e.last_logged)?.exercise, returnIndex: at, returnEntry: entries }
       );
       return;
     }
-    handleExerciseSelect(list[0].exercise, null, { sets: setsOf(entries[0]), returnIndex: at, returnEntry: entries[0] });
+    handleExerciseSelect(list[0].exercise, null, {
+      sets: setsOf(entries[0]), weightUnit: normalizeUnit(entries[0].weight_unit), returnIndex: at, returnEntry: entries[0],
+    });
   };
 
   // A reopened exercise (or superset) left with zero sets is removed from the workout, with Undo.
@@ -348,16 +352,18 @@ function WorkoutLogger({ draftId }) {
   };
 
   // Wheel prefill for the next set: last session's same-index set → its last set →
-  // this session's last set / history defaults.
+  // this session's last set / history defaults. Past weights are converted into the
+  // exercise's unit and snapped (135 lb → 60 kg).
   const wheelDefaults = () => {
     const fallback = sets.length > 0
       ? { defaultReps: String(sets[sets.length - 1].reps), defaultWeight: String(sets[sets.length - 1].weight) }
-      : getExerciseDefaults(currentExercise.id);
-    const p = prefillSet(historySessions[0], sets.length, {
+      : getExerciseDefaults(currentExercise.id, memberUnit);
+    const p = prefillSet(sessionInUnit(historySessions[0], memberUnit), sets.length, {
       reps: Number(fallback.defaultReps),
       weight: Number(fallback.defaultWeight),
     });
-    return { defaultReps: String(p.reps), defaultWeight: String(p.weight) };
+    const weight = snapWeight(p.weight, undefined, memberUnit) ?? unitDefaultWeight(memberUnit);
+    return { defaultReps: String(p.reps), defaultWeight: String(weight) };
   };
 
   // Cardio: one entry per open, saved straight into the workout (never "in progress"). A new
@@ -418,9 +424,10 @@ function WorkoutLogger({ draftId }) {
         onDone={handleExerciseDone}
         onBack={handleExerciseBack}
         restTimerStart={restTimerStart}
-        lastSessionLine={lastSessionLine}
+        lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit)}
         historySessions={historySessions}
         lastSession={historySessions[0]}
+        unit={memberUnit}
         historyLoading={historyLoading}
         historyError={historyError}
         {...wheelDefaults()}
@@ -442,8 +449,10 @@ function WorkoutLogger({ draftId }) {
       workoutExercises={workoutExercises}
       inProgress={inProgress}
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
-      inProgressMembers={isSuperset ? members.map((m) => ({ name: m.exercise?.name, sets: m.sets })) : null}
+      inProgressMembers={isSuperset ? members.map((m) => ({ name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit })) : null}
       inProgressSets={members.flatMap((m) => m.sets)}
+      inProgressVolume={members.reduce((v, m) => v + setsVolume(m.sets, m.weightUnit), 0)}
+      unit={weightUnit}
       inProgressTarget={isSuperset ? null : targetSets}
       inProgressIndex={returnIndex}
       adjustInProgressIndex={adjustReturnIndex}
@@ -482,6 +491,8 @@ function WorkoutScreen({
   inProgressName,
   inProgressMembers,
   inProgressSets,
+  inProgressVolume,
+  unit,
   inProgressTarget,
   inProgressIndex,
   adjustInProgressIndex,
@@ -580,15 +591,15 @@ function WorkoutScreen({
         ? undefined
         : isCardioEntry(entry)
           ? formatCardioLine(entry)
-          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets, UNIT),
+          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets, unit, normalizeUnit(entry.weight_unit)),
       volume: !isGroup && isCardioEntry(entry)
         ? undefined
-        : formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0), UNIT, { label: true }),
+        : formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0), unit, { label: true }),
       members: isGroup
         ? entries.map((e, i) => ({
             key: e.id ?? `m-${i}`,
             name: names[i],
-            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, UNIT),
+            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit)),
           }))
         : undefined,
       onOpen: entries.every((e) => exerciseMap?.[e.exercise]) ? () => onOpenCompleted(index) : undefined,
@@ -606,7 +617,7 @@ function WorkoutScreen({
       key: `m-${i}`,
       name: m.name,
       detail: m.sets.length
-        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, UNIT)
+        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit)
         : "0 sets",
     })),
     onOpen: onResume,
@@ -660,12 +671,12 @@ function WorkoutScreen({
   const totalSets = workoutExercises.reduce((n, e) => n + (e.sets || 0), 0) +
     (inProgress ? inProgressSets.length : 0);
   const volume = workoutExercises.reduce((v, e) => v + exerciseVolume(e), 0) +
-    (inProgress ? setsVolume(inProgressSets) : 0);
+    (inProgress ? inProgressVolume : 0);
   // something to save: a logged set or a cardio entry
   const canFinish = totalSets > 0 || workoutExercises.some(isCardioEntry);
   const elapsed = formatElapsed(now - new Date(startedAt).getTime());
   const subtitle = totalCount
-    ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume, UNIT)} vol`
+    ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume, unit)} vol`
     : `${elapsed} · No exercises yet`;
 
   return (

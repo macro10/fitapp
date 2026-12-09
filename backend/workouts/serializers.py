@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from django.db import transaction
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, WEIGHT_UNITS
+from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.workout_template_service import WorkoutTemplateService
 from django.contrib.auth.models import User
@@ -63,7 +64,7 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
     Superset grouping is only written with the whole workout (see WorkoutSerializer),
     where it can be validated across members.
     The valid shape depends on the exercise's Kind (ADR 0001): strength = sets + reps
-    (+ weights), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
+    (+ weights) + weight_unit (lb|kg, ADR 0002), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
     """
     exercise = ExerciseSerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
@@ -79,6 +80,7 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
     distance_unit = serializers.ChoiceField(
         choices=PerformedExercise.DISTANCE_UNITS, allow_null=True, required=False
     )
+    weight_unit = serializers.ChoiceField(choices=WEIGHT_UNITS, allow_null=True, required=False)
 
     class Meta:
         model = PerformedExercise
@@ -101,7 +103,8 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
         )
         if is_cardio(exercise) and not legacy_strength_row:
             return self._validate_cardio(attrs, current)
-        return self._validate_strength(attrs, current)
+        # (only a legacy set-based *cardio* row may stay without a weight_unit)
+        return self._validate_strength(attrs, current, legacy=legacy_strength_row and is_cardio(exercise))
 
     def _validate_cardio(self, attrs, current):
         errors = {}
@@ -117,17 +120,21 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
             errors['distance'] = 'Distance and distance unit go together.'
         if current('superset_group') is not None:
             errors['superset_group'] = 'A cardio exercise cannot be in a superset.'
+        if current('weight_unit') is not None:
+            errors['weight_unit'] = 'A cardio entry has no weights.'
         if errors:
             raise serializers.ValidationError(errors)
         attrs.update(sets=0, reps_per_set=[], weights_per_set=[])
         return attrs
 
-    def _validate_strength(self, attrs, current):
+    def _validate_strength(self, attrs, current, legacy=False):
         errors = {
             field: 'Only cardio exercises take this field.'
             for field in CARDIO_FIELDS if current(field) is not None
         }
-        for field in ('sets', 'reps_per_set'):
+        # a legacy set-based cardio row predates weight units: it may stay without one
+        required = ('sets', 'reps_per_set') if legacy else ('sets', 'reps_per_set', 'weight_unit')
+        for field in required:
             if current(field) is None:
                 errors[field] = 'This field is required.'
         if errors:
@@ -163,8 +170,12 @@ class WorkoutSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
-        items = validated_data.pop('performed_exercises', [])
+        items = validated_data.pop('performed_exercises', None)
         validated_data['user'] = self.context['request'].user
+        if items is not None:
+            # stored in lb, each row converted from the unit it was entered in (ADR 0002)
+            validated_data['total_volume'] = workout_volume_lb(PerformedExercise(**item) for item in items)
+        items = items or []
         workout = super().create(validated_data)
         PerformedExercise.objects.bulk_create([
             PerformedExercise(workout=workout, **item) for item in items
@@ -289,5 +300,12 @@ class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
         model = PerformedExercise
         fields = [
             'id', 'workout_id', 'date', 'sets', 'reps_per_set', 'weights_per_set',
-            'duration_sec', 'distance', 'distance_unit',
+            'duration_sec', 'distance', 'distance_unit', 'weight_unit',
         ]
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    """The current user's preferences."""
+    class Meta:
+        model = UserProfile
+        fields = ('weight_unit',)

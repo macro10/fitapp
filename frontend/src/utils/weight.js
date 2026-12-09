@@ -1,6 +1,7 @@
 // The one place that converts and formats weights and volumes (Weight Unit: lb | kg).
 // Weights are stored in the unit they were entered in (ADR 0002); volume totals from the API
-// (`total_volume`, analytics) are in lb. Callers pass the unit to show; for now that is always lb.
+// (`total_volume`, analytics) are in lb. Callers pass the unit to show: the user's preference
+// (`useWeightUnit()`), and the unit a value was entered in as `from`.
 
 export const WEIGHT_UNITS = ['lb', 'kg'];
 export const DEFAULT_WEIGHT_UNIT = 'lb';

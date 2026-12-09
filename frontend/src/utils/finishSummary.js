@@ -1,5 +1,6 @@
 // Pure helpers for the finish summary screen (PRs, comparison with the last similar workout).
 import { isCardioEntry } from './cardio';
+import { convertWeight } from './weight';
 
 const KM_PER_UNIT = { km: 1, mi: 1.609344 };
 
@@ -22,11 +23,12 @@ const secPerKm = (entry) => {
 const exerciseIdOf = (pe) =>
   pe?.exercise && typeof pe.exercise === 'object' ? pe.exercise.id : pe?.exercise;
 
-/** Heaviest weight among the logged sets (the first `sets` entries); 0 with none. */
+/** Heaviest weight among the logged sets (the first `sets` entries), in lb (row's `weight_unit` converted); 0 with none. */
 export function topSetWeight(pe) {
   const n = pe?.sets ?? (pe?.weights_per_set || []).length;
   const weights = (pe?.weights_per_set || []).slice(0, n).map((w) => Number(w) || 0);
-  return weights.length ? Math.max(0, ...weights) : 0;
+  const top = weights.length ? Math.max(0, ...weights) : 0;
+  return top ? convertWeight(top, pe?.weight_unit, 'lb') : 0;
 }
 
 /**
@@ -35,7 +37,7 @@ export function topSetWeight(pe) {
  * sessions of `workoutId` itself are ignored, and with `workoutDate` so are sessions dated
  * at/after it. Exercises with no prior session (first time) or no history loaded are not PRs.
  * - Strength: top-set weight beats the max top-set weight of prior sessions →
- *   { exerciseId, weight, previousBest } (no `type`).
+ *   { exerciseId, weight, previousBest } (no `type`; both in lb, compared across units).
  * - Cardio (never duration): longest distance → { type: 'distance', exerciseId, distance, unit,
  *   previousBest } and fastest pace → { type: 'pace', exerciseId, paceSec, unit, previousBest }
  *   (whole sec per `unit`). Units are compared after converting; values are in the unit of this

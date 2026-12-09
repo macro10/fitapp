@@ -1,4 +1,4 @@
-import { formatWeightNumber } from './weight';
+import { convertWeight, formatWeightNumber } from './weight';
 import { keepsTemplateItem, templateTarget, withValidSupersetGroups } from './workoutTemplate';
 
 // Helpers for the saved-workout detail page (/workouts/:id).
@@ -35,16 +35,17 @@ export function groupSets(pe) {
   return groups;
 }
 
-/** "8 × 145" or "8 × 145 ×2" (weight shown in `unit`). */
-export function formatSetGroup({ reps, weight, count }, unit = 'lb') {
-  return `${reps} × ${formatWeightNumber(weight, unit)}${count > 1 ? ` ×${count}` : ''}`;
+/** "8 × 145" or "8 × 145 ×2" (weight stored in `from`, shown in `unit`). */
+export function formatSetGroup({ reps, weight, count }, unit = 'lb', from = 'lb') {
+  return `${reps} × ${formatWeightNumber(weight, unit, from)}${count > 1 ? ` ×${count}` : ''}`;
 }
 
-/** Σ reps × weight over the exercise's logged sets (the first `sets` entries). */
+/** Σ reps × weight over the exercise's logged sets (the first `sets` entries), in lb (row's `weight_unit` converted). */
 export function exerciseVolume(pe) {
   const reps = (pe?.reps_per_set || []).slice(0, pe?.sets ?? 0);
   const weights = pe?.weights_per_set || [];
-  return reps.reduce((sum, r, i) => sum + (r || 0) * (weights[i] || 0), 0);
+  const raw = reps.reduce((sum, r, i) => sum + (r || 0) * (weights[i] || 0), 0);
+  return raw ? convertWeight(raw, pe?.weight_unit, 'lb') : 0;
 }
 
 /** { volume, exerciseCount, setCount } — volume prefers the stored total. */

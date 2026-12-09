@@ -83,6 +83,24 @@ class Exercise(models.Model):
     class Meta:
         db_table = 'exercise'  # Optional: explicitly set table name
 
+WEIGHT_UNITS = [('lb', 'Pounds'), ('kg', 'Kilograms')]
+KG_PER_LB = 0.45359237
+
+
+def to_lb(weight, unit):
+  """A weight in `unit` (lb|kg; missing = lb) converted to lb."""
+  return weight / KG_PER_LB if unit == 'kg' else weight
+
+
+class UserProfile(models.Model):
+  """Per-user preferences, created lazily on first read."""
+  user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
+  weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, default='lb')
+
+  def __str__(self):
+    return f"{self.user.username}'s profile"
+
+
 class Workout(models.Model):
   user = models.ForeignKey(User, on_delete=models.CASCADE)
   date = models.DateTimeField(default=timezone.now)
@@ -105,6 +123,8 @@ class PerformedExercise(models.Model):
   duration_sec = models.PositiveIntegerField(null=True, blank=True)
   distance = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
   distance_unit = models.CharField(max_length=2, choices=DISTANCE_UNITS, null=True, blank=True)
+  # Weight Unit the weights were entered in (ADR 0002): required for strength, null for cardio
+  weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, null=True, blank=True)
 
   class Meta:
     ordering = ['id']  # list order = order logged (superset member order)

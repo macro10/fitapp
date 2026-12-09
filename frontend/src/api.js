@@ -14,6 +14,17 @@ export const getExerciseHistory = async (exerciseId, limit = 20) => {
   return response.data
 }
 
+// Current user's profile: { weight_unit: 'lb' | 'kg' }
+export const getProfile = async () => {
+  const response = await api.get(`${API_BASE}/api/profile/`)
+  return response.data
+}
+
+export const updateProfile = async (data) => {
+  const response = await api.patch(`${API_BASE}/api/profile/`, data)
+  return response.data
+}
+
 export const getWorkouts = async () => {
   const response = await api.get(`${API_BASE}/api/workouts/`)
   return response.data
@@ -70,6 +81,7 @@ export const createWorkoutWithExercises = async (date, performedExercises, name,
           sets: e.sets,
           reps_per_set: e.reps_per_set,
           weights_per_set: e.weights_per_set,
+          weight_unit: e.weight_unit === 'kg' ? 'kg' : 'lb',
           superset_group: e.superset_group ?? null,
         })),
   })

@@ -367,6 +367,7 @@ class SupersetWorkoutAPITests(APITestCase):
             "sets": len(reps),
             "reps_per_set": list(reps),
             "weights_per_set": [100] * len(reps),
+            "weight_unit": "lb",
         }
         if group is not None:
             item["superset_group"] = group
@@ -453,7 +454,7 @@ class SupersetTemplateAPITests(APITestCase):
 
     def test_save_as_template_copies_workout_superset_groups(self):
         workout = self.client.post("/api/workouts/", {"name": "W", "total_volume": 0, "performed_exercises": [
-            {"exercise_id": e.id, "sets": 1, "reps_per_set": [5], "weights_per_set": [100], "superset_group": g}
+            {"exercise_id": e.id, "sets": 1, "reps_per_set": [5], "weights_per_set": [100], "weight_unit": "lb", "superset_group": g}
             for e, g in [(self.squat, None), (self.bench, 7), (self.row, 7)]
         ]}, format="json").data
         # "Save as template" sends each performed exercise with its group
@@ -518,7 +519,10 @@ class CardioWorkoutAPITests(APITestCase):
         self.client.force_authenticate(self.user)
 
     def _strength(self, exercise, group=None):
-        item = {"exercise_id": exercise.id, "sets": 2, "reps_per_set": [10, 8], "weights_per_set": [100, 100]}
+        item = {
+            "exercise_id": exercise.id, "sets": 2, "reps_per_set": [10, 8], "weights_per_set": [100, 100],
+            "weight_unit": "lb",
+        }
         if group is not None:
             item["superset_group"] = group
         return item
@@ -716,3 +720,150 @@ class CardioTemplateAPITests(APITestCase):
 
         self.assertEqual(res.status_code, 400)
         self.assertEqual(WorkoutTemplate.objects.count(), 0)
+
+
+class UserProfileAPITests(APITestCase):
+    url = "/api/profile/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.client.force_authenticate(self.user)
+
+    def test_defaults_to_lb(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {"weight_unit": "lb"})
+
+    def test_patch_to_kg_and_read_back(self):
+        res = self.client.patch(self.url, {"weight_unit": "kg"}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.client.get(self.url).data["weight_unit"], "kg")
+
+    def test_user_scoped(self):
+        self.client.patch(self.url, {"weight_unit": "kg"}, format="json")
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(self.url).data["weight_unit"], "lb")
+
+    def test_invalid_unit_rejected(self):
+        res = self.client.patch(self.url, {"weight_unit": "stone"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(self.client.get(self.url).data["weight_unit"], "lb")
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+
+class WeightUnitAPITests(APITestCase):
+    url = "/api/workouts/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.run = Exercise.objects.create(name="Running", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def _pe(self, exercise, unit, weights=(100, 100), reps=(10, 10)):
+        item = {"exercise_id": exercise.id, "sets": len(reps), "reps_per_set": list(reps),
+                "weights_per_set": list(weights)}
+        if unit is not None:
+            item["weight_unit"] = unit
+        return item
+
+    def _post(self, items):
+        return self.client.post(self.url, {"name": "W", "total_volume": 0, "performed_exercises": items}, format="json")
+
+    def test_round_trip_in_detail_and_history(self):
+        res = self._post([self._pe(self.bench, "kg", weights=(61.25, 60))])
+        self.assertEqual(res.status_code, 201, res.data)
+        detail = self.client.get(f"{self.url}{res.data['id']}/").data
+        pe = detail["performed_exercises"][0]
+        self.assertEqual((pe["weight_unit"], pe["weights_per_set"]), ("kg", [61.25, 60]))
+        history = self.client.get(f"/api/exercises/{self.bench.id}/history/").data
+        self.assertEqual(history[0]["weight_unit"], "kg")
+
+    def test_strength_requires_weight_unit(self):
+        res = self._post([self._pe(self.bench, None)])
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("weight_unit", str(res.data["error"]["fields"]))
+        self.assertFalse(Workout.objects.exists())
+
+    def test_invalid_weight_unit_rejected(self):
+        res = self._post([self._pe(self.bench, "stone")])
+        self.assertEqual(res.status_code, 400)
+
+    def test_cardio_rejects_weight_unit(self):
+        res = self._post([{"exercise_id": self.run.id, "duration_sec": 600, "weight_unit": "kg"}])
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("weight_unit", str(res.data["error"]["fields"]))
+
+    def test_cardio_row_has_null_weight_unit(self):
+        res = self._post([{"exercise_id": self.run.id, "duration_sec": 600}])
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertIsNone(res.data["performed_exercises"][0]["weight_unit"])
+
+    def test_performed_exercise_endpoint_accepts_and_requires_weight_unit(self):
+        workout = Workout.objects.create(user=self.user)
+        ok = self.client.post("/api/performed-exercises/", {**self._pe(self.bench, "kg"), "workout": workout.id},
+                              format="json")
+        bad = self.client.post("/api/performed-exercises/", {**self._pe(self.bench, None), "workout": workout.id},
+                               format="json")
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(PerformedExercise.objects.get().weight_unit, "kg")
+        self.assertEqual(bad.status_code, 400)
+
+    def test_weight_unit_cannot_be_cleared_on_a_strength_row(self):
+        res = self._post([self._pe(self.bench, "kg")])
+        row_id = res.data["performed_exercises"][0]["id"]
+        bad = self.client.patch(f"/api/performed-exercises/{row_id}/", {"weight_unit": None}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(PerformedExercise.objects.get(id=row_id).weight_unit, "kg")
+
+    def test_performed_exercise_endpoint_keeps_total_volume_in_lb(self):
+        res = self._post([self._pe(self.bench, "lb")])  # 2000 lb
+        workout_id = res.data["id"]
+        row_id = res.data["performed_exercises"][0]["id"]
+        volume = lambda: Workout.objects.get(id=workout_id).total_volume
+        self.client.post("/api/performed-exercises/",
+                         {**self._pe(self.row, "kg"), "workout": workout_id}, format="json")
+        self.assertEqual(volume(), 6409)
+        self.client.patch(f"/api/performed-exercises/{row_id}/", {"weight_unit": "kg"}, format="json")
+        self.assertEqual(volume(), 8818)
+        self.client.delete(f"/api/performed-exercises/{row_id}/")
+        self.assertEqual(volume(), 4409)
+
+    def test_total_volume_of_kg_workout_is_in_lb(self):
+        # 10 × 100 kg × 2 sets = 2000 kg = 4409.2 lb
+        res = self._post([self._pe(self.bench, "kg")])
+        self.assertEqual(Workout.objects.get(id=res.data["id"]).total_volume, 4409)
+
+    def test_total_volume_of_mixed_workout_is_in_lb(self):
+        # 2000 lb + 2000 kg (4409.2 lb)
+        res = self._post([self._pe(self.bench, "lb"), self._pe(self.row, "kg")])
+        self.assertEqual(res.data["total_volume"], 6409)
+
+    def test_analytics_return_lb(self):
+        self._post([self._pe(self.bench, "lb"), self._pe(self.row, "kg")])
+        top = self.client.get("/api/analytics/top-workouts/").json()
+        self.assertEqual(round(top["top_workouts"][0]["total_volume"]), 6409)
+        weekly = self.client.get("/api/analytics/weekly-volume/").json()
+        self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 6409)
+
+
+class WeightUnitMigrationTests(TestCase):
+    def test_existing_strength_rows_become_lb_and_cardio_rows_stay_null(self):
+        user = User.objects.create_user(username="m", password="p")
+        workout = Workout.objects.create(user=user)
+        bench = Exercise.objects.create(name="Bench", muscle_group="chest")
+        run = Exercise.objects.create(name="Run", muscle_group="legs", category="cardio")
+        strength = PerformedExercise.objects.create(workout=workout, exercise=bench, sets=1, reps_per_set=[5],
+                                                    weights_per_set=[135])
+        cardio = PerformedExercise.objects.create(workout=workout, exercise=run, sets=0, reps_per_set=[],
+                                                  weights_per_set=[], duration_sec=600)
+        import_module('workouts.migrations.0015_weight_unit').strength_rows_to_lb(django_apps, None)
+        strength.refresh_from_db()
+        cardio.refresh_from_db()
+        self.assertEqual(strength.weight_unit, "lb")
+        self.assertIsNone(cardio.weight_unit)

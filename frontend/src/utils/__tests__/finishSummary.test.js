@@ -21,6 +21,9 @@ describe('topSetWeight', () => {
   test('max over logged sets only', () => {
     expect(topSetWeight(pe(1, [100, 120, 200], 2))).toBe(120);
   });
+  test('in lb: a kg row is converted', () => {
+    expect(topSetWeight({ ...pe(1, [100]), weight_unit: 'kg' })).toBeCloseTo(220.46, 2);
+  });
   test('0 with no sets', () => {
     expect(topSetWeight(pe(1, []))).toBe(0);
     expect(topSetWeight(null)).toBe(0);

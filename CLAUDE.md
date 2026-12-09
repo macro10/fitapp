@@ -81,14 +81,18 @@ fitapp/
 - `is_custom`, `owner` (for user-created exercises)
 - Extended metadata: `force`, `level`, `mechanic`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, `images` (JSON fields)
 
+### UserProfile
+- `user` (one-to-one, created lazily), `weight_unit` (`lb`|`kg`, default `lb`) — the Weight Unit preference
+
 ### Workout
 - `user`, `date`, `name` (auto-generated from muscle groups)
-- `total_volume` (precomputed: Σ reps × weight)
+- `total_volume` (precomputed: Σ reps × weight, always in lb — each row converted from its `weight_unit` first)
 
 ### PerformedExercise
 - `workout`, `exercise`, `sets`
 - `reps_per_set` (JSON array, e.g., `[10, 8, 8]`)
-- `weights_per_set` (JSON array, e.g., `[135, 135, 135]`)
+- `weights_per_set` (JSON array, e.g., `[135, 135, 135]`), in the row's `weight_unit`
+- `weight_unit` (`lb`|`kg`, ADR 0002): unit the weights were entered in; required for strength (frontend `api.js` sends lb when a draft row has none), null/rejected for cardio
 - Cardio fields (ADR 0001): nullable `duration_sec` (>0), `distance` (2 dp, >0) + `distance_unit` (`mi`|`km`, given together with distance). A cardio row has `sets=0`, `reps_per_set=[]`, `weights_per_set=[]` (adds 0 volume); strength rows have no cardio fields
 - `superset_group` (nullable int; members of one superset share it within a workout; ≥2 members, no duplicate exercise — also on TemplateExercise)
 
@@ -122,18 +126,22 @@ POST /api/login/              # Get JWT tokens
 POST /api/login/refresh/      # Refresh access token
 POST /api/register/           # Create account
 
+# Profile
+GET/PATCH   /api/profile/         # current user's preferences: { weight_unit: 'lb'|'kg' }
+
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)
 GET         /api/workouts/?summary=1   # Home list: id, date, name, total_volume, cardio_duration_sec
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
-GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first
+GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first (incl. weight_unit)
 GET/POST    /api/performed-exercises/
 
 # Analytics
 GET /api/analytics/weekly-volume/?start_date=&end_date=
 GET /api/analytics/weekly-frequency/?start_date=&end_date=
 GET /api/analytics/top-workouts/?limit=5
+# volumes from analytics and total_volume are in lb; the frontend converts to the preference
 ```
 
 ## Code Conventions
@@ -143,7 +151,8 @@ GET /api/analytics/top-workouts/?limit=5
 - UI primitives in `components/ui/` follow shadcn/ui patterns
 - Feature components organized by domain (`analytics/`, `workoutLogger/`)
 - Custom hooks in `hooks/` for reusable logic
-- Context providers for global state (Auth, Workout, Exercise)
+- Context providers for global state (Auth, Workout, Exercise, Preferences)
+- Weight Unit: `PreferencesContext` loads `/api/profile/` after login (cached in localStorage `weightUnit`); `useWeightUnit()` → `'lb'|'kg'` (lb without provider). Every weight/volume display goes through `utils/weight.js` (`formatWeight`, `formatVolume`, `convertWeight`); wheel per-unit steps/defaults in `utils/setEntry.js` (kg: 1.25|2.5, start 20, max 500; lb: 2.5|5, 45, 1000). A started exercise keeps its unit if the preference changes
 - Shared formatting helpers live in `frontend/src/utils/` (e.g. `formatShortDate` in `formatDate.js`: ISO date → `"Nov 28"` for the current year, `"Nov 28, 2025"` otherwise, `''` for missing/invalid input)
 
 ### Backend

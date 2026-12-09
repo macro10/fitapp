@@ -2,7 +2,7 @@ from django.db.models import Sum
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
@@ -11,6 +11,7 @@ from .serializers import (
     WorkoutSummarySerializer,
     WorkoutTemplateSerializer,
     ExerciseHistorySessionSerializer,
+    UserProfileSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -154,7 +155,20 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
         return PerformedExerciseService.get_user_performed_exercises(self.request.user)
 
     def perform_create(self, serializer):
-        PerformedExerciseService.create_performed_exercise(serializer.validated_data)
+        serializer.instance = PerformedExerciseService.create_performed_exercise(serializer.validated_data)
+
+    # total_volume (lb) is stored on the workout: keep it in step with its rows
+    def perform_update(self, serializer):
+        previous_workout = serializer.instance.workout
+        performed = serializer.save()
+        PerformedExerciseService.refresh_total_volume(performed.workout)
+        if previous_workout.pk != performed.workout_id:
+            PerformedExerciseService.refresh_total_volume(previous_workout)
+
+    def perform_destroy(self, instance):
+        workout = instance.workout
+        instance.delete()
+        PerformedExerciseService.refresh_total_volume(workout)
 
 class WorkoutTemplateViewSet(mixins.CreateModelMixin,
                              mixins.ListModelMixin,
@@ -183,6 +197,23 @@ class WorkoutTemplateViewSet(mixins.CreateModelMixin,
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+class UserProfileView(generics.RetrieveUpdateAPIView):
+    """
+    retrieve:
+    The current user's preferences (`weight_unit`: lb | kg, default lb).
+
+    partial_update:
+    Change the current user's preferences.
+    """
+    serializer_class = UserProfileSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def get_object(self):
+        profile, _ = UserProfile.objects.get_or_create(user=self.request.user)  # retries get on a create race
+        return profile
+
 
 class UserRegistrationView(generics.CreateAPIView):
     """

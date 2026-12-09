@@ -1,12 +1,12 @@
 // Pure helpers for the in-progress workout screen (set summaries, elapsed time).
-import { formatWeightNumber } from './weight';
+import { convertWeight, formatWeightNumber } from './weight';
 
 /**
  * One-line summary of logged sets: "4 × 145–165" (weight range), "3 × 50" (one weight),
  * "3 sets" when no weight was used, "" with no sets.
  */
-export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb') {
-  const fmtWeight = (w) => formatWeightNumber(w, unit);
+export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb', from = 'lb') {
+  const fmtWeight = (w) => formatWeightNumber(w, unit, from);
   const n = Math.max(0, sets || 0);
   if (n === 0) return '';
   const weights = Array.from({ length: n }, (_, i) => Number(weightsPerSet?.[i]) || 0);
@@ -26,9 +26,10 @@ export function formatElapsed(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-/** Σ reps × weight over sets given as [{ reps, weight }]. */
-export function setsVolume(sets = []) {
-  return (sets || []).reduce((sum, s) => sum + (Number(s?.reps) || 0) * (Number(s?.weight) || 0), 0);
+/** Σ reps × weight over sets given as [{ reps, weight }] entered in `from`, in lb. */
+export function setsVolume(sets = [], from = 'lb') {
+  const raw = (sets || []).reduce((sum, s) => sum + (Number(s?.reps) || 0) * (Number(s?.weight) || 0), 0);
+  return raw ? convertWeight(raw, from, 'lb') : 0;
 }
 
 /** Total seconds of cardio over performed exercises (rows with a duration); strength rows add 0. */
