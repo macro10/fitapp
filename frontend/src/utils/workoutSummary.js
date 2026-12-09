@@ -6,7 +6,8 @@ import { loggedWeight, rowFromSets, rowVolume } from './setLoad';
  * One-line summary of logged sets: "4 × 145–165" (weight range), "3 × 50" (one weight),
  * "3 sets" when no weight was used, "" with no sets.
  */
-export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb', from = 'lb') {
+// `bodyweight`: a Bodyweight Exercise row with a body weight → "3 × BW" / "3 × BW + 25" / "3 × BW + 20–25".
+export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb', from = 'lb', { bodyweight = false } = {}) {
   const fmtWeight = (w) => formatWeightNumber(w, unit, from);
   const n = Math.max(0, sets || 0);
   if (n === 0) return '';
@@ -14,8 +15,10 @@ export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = rep
   const weights = Array.from({ length: n }, (_, i) => loggedWeight(row, i) || 0);
   const min = Math.min(...weights);
   const max = Math.max(...weights);
+  const range = min === max ? fmtWeight(max) : `${fmtWeight(min)}–${fmtWeight(max)}`;
+  if (bodyweight) return max === 0 ? `${n} × BW` : `${n} × BW + ${range}`;
   if (max === 0) return `${n} ${n === 1 ? 'set' : 'sets'}`;
-  return min === max ? `${n} × ${fmtWeight(max)}` : `${n} × ${fmtWeight(min)}–${fmtWeight(max)}`;
+  return `${n} × ${range}`;
 }
 
 /** Elapsed ms → "4:05", "23:14", "1:02:09". Negative/invalid → "0:00". */
@@ -28,9 +31,9 @@ export function formatElapsed(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-/** Σ reps × load over sets given as [{ reps, weight }] entered in `from`, in lb. */
-export function setsVolume(sets = [], from = 'lb', exercise = null) {
-  return rowVolume(exercise, rowFromSets(sets, from));
+/** Σ reps × load over sets given as [{ reps, weight }] entered in `from`, in lb (`bodyWeight`: entry counted for a Bodyweight Exercise). */
+export function setsVolume(sets = [], from = 'lb', exercise = null, bodyWeight = null) {
+  return rowVolume(exercise, rowFromSets(sets, from, bodyWeight));
 }
 
 /** Total seconds of cardio over performed exercises (rows with a duration); strength rows add 0. */

@@ -28,7 +28,9 @@ export function percentTable(e1rmLb, unit = 'lb') {
 export function formatSessionSets(session, unit = 'lb', exercise = null) {
   return groupSets(session)
     .map(({ reps, count, index }) => {
-      const w = loggedWeight(session, index) ? ` @ ${formatSetWeight(exercise, session, index, unit)}` : '';
+      const shown = formatSetWeight(exercise, session, index, unit);
+      // weight 0 reads "3 × 10" (a bodyweight row still reads "@ BW")
+      const w = shown && (loggedWeight(session, index) || shown.startsWith('BW')) ? ` @ ${shown}` : '';
       return `${count} × ${reps}${w}`;
     })
     .join(', ');

@@ -16,6 +16,9 @@ import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
 import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeight } from '../../utils/setEntry';
 import { useWeightUnit } from '../../contexts/PreferencesContext';
+import { getBodyWeightEntries } from '../../api';
+import { isBodyweight } from '../../utils/setLoad';
+import { entryOnOrBefore, utcDateKey } from '../../utils/bodyWeight';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume } from '../../utils/workoutDetail';
@@ -342,6 +345,29 @@ function WorkoutLogger({ draftId }) {
     resetExerciseState();
   };
 
+  // Bodyweight Exercise in the draft: the Body Weight Entries (fetched on mount, so a weigh-in added
+  // on the body weight screen shows on return); sets count the entry on/before today.
+  const hasBodyweight = members.some((m) => isBodyweight(m.exercise)) ||
+    workoutExercises.some((e) => isBodyweight(exerciseMap?.[e.exercise]));
+  const [bodyWeightEntries, setBodyWeightEntries] = useState(null);
+  useEffect(() => {
+    if (!hasBodyweight) return undefined;
+    let cancelled = false;
+    getBodyWeightEntries()
+      .then((entries) => { if (!cancelled) setBodyWeightEntries(entries || []); })
+      .catch(() => { if (!cancelled) setBodyWeightEntries([]); });
+    return () => { cancelled = true; };
+  }, [hasBodyweight]);
+  // Matched by the UTC calendar date, as the server snapshots by the workout's (UTC) date.
+  const bodyWeightEntry = bodyWeightEntries ? entryOnOrBefore(bodyWeightEntries, utcDateKey()) : null;
+
+  // The body weight screen; the draft is kept so back returns to the same exercise screen.
+  const openBodyWeight = () => {
+    undoSetRef.current?.dismiss();
+    keepDraft();
+    navigate('/body-weight');
+  };
+
   // ←: back to the workout, keeping any logged sets in progress.
   const handleExerciseBack = () => {
     if (loggedSetCount === 0) closeEmptyExercise();
@@ -362,15 +388,22 @@ function WorkoutLogger({ draftId }) {
   // Wheel prefill for the next set: last session's same-index set → its last set →
   // this session's last set / history defaults. Past weights are converted into the
   // exercise's unit and snapped (135 lb → 60 kg).
+  // A Bodyweight Exercise starts at 0 added weight and skips a last session without a Body Weight
+  // Used (legacy: its weights were typed body weights, not added weight).
   const wheelDefaults = () => {
+    const bodyweight = isBodyweight(currentExercise);
     const fallback = sets.length > 0
       ? { defaultReps: String(sets[sets.length - 1].reps), defaultWeight: String(sets[sets.length - 1].weight) }
-      : getExerciseDefaults(currentExercise.id, memberUnit);
-    const p = prefillSet(sessionInUnit(historySessions[0], memberUnit), sets.length, {
+      : bodyweight
+        ? { defaultReps: getExerciseDefaults(currentExercise.id, memberUnit).defaultReps, defaultWeight: '0' }
+        : getExerciseDefaults(currentExercise.id, memberUnit);
+    const last = historySessions[0];
+    const lastUsable = bodyweight && last && last.body_weight_used == null ? null : last;
+    const p = prefillSet(sessionInUnit(lastUsable, memberUnit), sets.length, {
       reps: Number(fallback.defaultReps),
       weight: Number(fallback.defaultWeight),
     });
-    const weight = snapWeight(p.weight, undefined, memberUnit) ?? unitDefaultWeight(memberUnit);
+    const weight = snapWeight(p.weight, undefined, memberUnit) ?? (bodyweight ? 0 : unitDefaultWeight(memberUnit));
     return { defaultReps: String(p.reps), defaultWeight: String(weight) };
   };
 
@@ -432,8 +465,10 @@ function WorkoutLogger({ draftId }) {
         onDone={handleExerciseDone}
         onBack={handleExerciseBack}
         onOpenDetails={() => openExerciseDetails(currentExercise.id)}
+        bodyWeightEntry={bodyWeightEntry}
+        onOpenBodyWeight={openBodyWeight}
         restTimerStart={restTimerStart}
-        lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit)}
+        lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
         lastSession={historySessions[0]}
         unit={memberUnit}
@@ -458,9 +493,12 @@ function WorkoutLogger({ draftId }) {
       workoutExercises={workoutExercises}
       inProgress={inProgress}
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
-      inProgressMembers={isSuperset ? members.map((m) => ({ name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit })) : null}
+      inProgressMembers={isSuperset ? members.map((m) => ({
+        name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit, bodyweight: isBodyweight(m.exercise) && !!bodyWeightEntry,
+      })) : null}
       inProgressSets={members.flatMap((m) => m.sets)}
-      inProgressVolume={members.reduce((v, m) => v + setsVolume(m.sets, m.weightUnit), 0)}
+      inProgressVolume={members.reduce((v, m) => v + setsVolume(m.sets, m.weightUnit, m.exercise, bodyWeightEntry), 0)}
+      bodyWeightEntry={bodyWeightEntry}
       unit={weightUnit}
       inProgressTarget={isSuperset ? null : targetSets}
       inProgressIndex={returnIndex}
@@ -501,6 +539,7 @@ function WorkoutScreen({
   inProgressMembers,
   inProgressSets,
   inProgressVolume,
+  bodyWeightEntry,
   unit,
   inProgressTarget,
   inProgressIndex,
@@ -584,6 +623,13 @@ function WorkoutScreen({
   };
 
   // One row per done exercise; a superset is one card (at its first member) listing its members.
+  // A done Bodyweight Exercise row counts the current Body Weight Entry until saved (the server snapshots it).
+  const withBodyWeight = (e) => (isBodyweight(exerciseMap?.[e.exercise]) && bodyWeightEntry
+    ? { ...e, body_weight_used: bodyWeightEntry.weight, body_weight_used_unit: bodyWeightEntry.weight_unit }
+    : e);
+  const rowVolumeOf = (e) => exerciseVolume(withBodyWeight(e), exerciseMap);
+  const summaryOf = (e) => formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit),
+    { bodyweight: withBodyWeight(e) !== e });
   const doneRows = [];
   workoutExercises.forEach((entry, index) => {
     const group = supersetIndices(workoutExercises, index);
@@ -600,15 +646,15 @@ function WorkoutScreen({
         ? undefined
         : isCardioEntry(entry)
           ? formatCardioLine(entry)
-          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets, unit, normalizeUnit(entry.weight_unit)),
+          : summaryOf(entry),
       volume: !isGroup && isCardioEntry(entry)
         ? undefined
-        : formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0), unit, { label: true }),
+        : formatVolume(entries.reduce((v, e) => v + rowVolumeOf(e), 0), unit, { label: true }),
       members: isGroup
         ? entries.map((e, i) => ({
             key: e.id ?? `m-${i}`,
             name: names[i],
-            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit)),
+            detail: summaryOf(e),
           }))
         : undefined,
       onOpen: entries.every((e) => exerciseMap?.[e.exercise]) ? () => onOpenCompleted(index) : undefined,
@@ -626,7 +672,7 @@ function WorkoutScreen({
       key: `m-${i}`,
       name: m.name,
       detail: m.sets.length
-        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit)
+        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit, { bodyweight: m.bodyweight })
         : "0 sets",
     })),
     onOpen: onResume,
@@ -679,7 +725,7 @@ function WorkoutScreen({
   const totalCount = rows.length;
   const totalSets = workoutExercises.reduce((n, e) => n + (e.sets || 0), 0) +
     (inProgress ? inProgressSets.length : 0);
-  const volume = workoutExercises.reduce((v, e) => v + exerciseVolume(e), 0) +
+  const volume = workoutExercises.reduce((v, e) => v + rowVolumeOf(e), 0) +
     (inProgress ? inProgressVolume : 0);
   // something to save: a logged set or a cardio entry
   const canFinish = totalSets > 0 || workoutExercises.some(isCardioEntry);

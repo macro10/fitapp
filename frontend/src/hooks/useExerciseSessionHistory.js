@@ -3,14 +3,14 @@ import { getExerciseHistory } from '../api';
 import { formatShortDate } from '../utils/formatDate';
 import { formatCardioLine, isCardioEntry } from '../utils/cardio';
 import { formatWeightNumber, normalizeUnit } from '../utils/weight';
-import { loggedWeight } from '../utils/setLoad';
+import { isBodyweight, loggedWeight } from '../utils/setLoad';
 
 /**
  * One-line summary of a past session: "Last: 10/8/8 @ 135 · Nov 28".
  * Mixed weights show as a range ("@ 95–135"). A cardio session reads
  * "Last: 30:00 · 3.1 mi · 9:40/mi · Nov 28". Returns null when there is no session.
  */
-export function formatLastSession(session, now = new Date(), unit = 'lb') {
+export function formatLastSession(session, now = new Date(), unit = 'lb', exercise = null) {
   const formatWeight = (w) => formatWeightNumber(w, unit, normalizeUnit(session?.weight_unit));
   if (isCardioEntry(session)) {
     const line = formatCardioLine(session);
@@ -24,11 +24,12 @@ export function formatLastSession(session, now = new Date(), unit = 'lb') {
     .map((_, i) => loggedWeight(session, i))
     .filter((w) => w !== null);
   let weightPart = '';
-  if (weights.length) {
-    const lo = Math.min(...weights);
-    const hi = Math.max(...weights);
-    weightPart = lo === hi ? ` @ ${formatWeight(hi)}` : ` @ ${formatWeight(lo)}–${formatWeight(hi)}`;
-  }
+  const lo = weights.length ? Math.min(...weights) : 0;
+  const hi = weights.length ? Math.max(...weights) : 0;
+  const range = lo === hi ? formatWeight(hi) : `${formatWeight(lo)}–${formatWeight(hi)}`;
+  // a Bodyweight Exercise session with a Body Weight Used: "@ BW" / "@ BW + 25"
+  if (isBodyweight(exercise) && session.body_weight_used != null) weightPart = hi ? ` @ BW + ${range}` : ' @ BW';
+  else if (weights.length) weightPart = ` @ ${range}`;
   const date = formatShortDate(session.date, now);
   const datePart = date ? ` · ${date}` : '';
   return `Last: ${reps.join('/')}${weightPart}${datePart}`;

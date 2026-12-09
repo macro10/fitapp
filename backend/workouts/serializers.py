@@ -8,6 +8,7 @@ from rest_framework import serializers
 from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, WEIGHT_UNITS
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
+from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
 from django.contrib.auth.models import User
 
@@ -18,7 +19,8 @@ class ExerciseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Exercise
         fields = '__all__'
-        read_only_fields = ('owner', 'is_custom', 'id')
+        # body_weight_share: set by catalog migrations for now (custom exercises: a later ticket)
+        read_only_fields = ('owner', 'is_custom', 'id', 'body_weight_share')
 
     def validate_category(self, value):
         # Exercise Kind (cardio vs strength) is fixed once created: logged entries depend on it
@@ -83,11 +85,13 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
         choices=PerformedExercise.DISTANCE_UNITS, allow_null=True, required=False
     )
     weight_unit = serializers.ChoiceField(choices=WEIGHT_UNITS, allow_null=True, required=False)
+    # Body Weight Used (ADR 0003): snapshotted by the server on create; a client value is ignored
+    body_weight_used = serializers.DecimalField(max_digits=5, decimal_places=1, read_only=True, coerce_to_string=False)
 
     class Meta:
         model = PerformedExercise
         fields = '__all__'
-        read_only_fields = ('superset_group',)
+        read_only_fields = ('superset_group', 'body_weight_used', 'body_weight_used_unit')
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -149,7 +153,7 @@ class WorkoutPerformedExerciseSerializer(PerformedExerciseSerializer):
     superset_group = serializers.IntegerField(min_value=1, allow_null=True, required=False)
 
     class Meta(PerformedExerciseSerializer.Meta):
-        read_only_fields = ('workout',)
+        read_only_fields = ('workout', 'body_weight_used', 'body_weight_used_unit')
 
     def get_fields(self):
         return _limit_exercises_to_user(self, super().get_fields())
@@ -174,6 +178,10 @@ class WorkoutSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         items = validated_data.pop('performed_exercises', None)
         validated_data['user'] = self.context['request'].user
+        if items:
+            snapshot = body_weight_snapshot(validated_data['user'], validated_data.get('date'))
+            for item in items:
+                item.update(snapshot_fields(item['exercise'], snapshot))
         if items is not None:
             # stored in lb, each row converted from the unit it was entered in (ADR 0002)
             validated_data['total_volume'] = workout_volume_lb(PerformedExercise(**item) for item in items)
@@ -297,12 +305,14 @@ class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
     date = serializers.DateTimeField(source='workout.date', read_only=True)
     # a number, as on performed exercises
     distance = serializers.DecimalField(max_digits=7, decimal_places=2, read_only=True, coerce_to_string=False)
+    body_weight_used = serializers.DecimalField(max_digits=5, decimal_places=1, read_only=True, coerce_to_string=False)
 
     class Meta:
         model = PerformedExercise
         fields = [
             'id', 'workout_id', 'date', 'sets', 'reps_per_set', 'weights_per_set',
             'duration_sec', 'distance', 'distance_unit', 'weight_unit',
+            'body_weight_used', 'body_weight_used_unit',
         ]
 
 

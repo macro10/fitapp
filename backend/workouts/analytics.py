@@ -28,7 +28,7 @@ def get_weekly_volume_data(user, start_date=None, end_date=None):
     workouts = Workout.objects.filter(
         user=user,
         date__range=(start_date, end_date)
-    ).prefetch_related('performed_exercises')
+    ).prefetch_related('performed_exercises__exercise')
 
     # Initialize weekly volume dictionary
     weekly_volumes = {}
@@ -68,7 +68,7 @@ def get_weekly_volume_data(user, start_date=None, end_date=None):
 
 def get_top_workouts_by_volume(user, limit=5):
     """Get the top workouts by total volume for a user"""
-    workouts = Workout.objects.filter(user=user).prefetch_related('performed_exercises')
+    workouts = Workout.objects.filter(user=user).prefetch_related('performed_exercises__exercise')
     
     # Calculate volume for each workout
     workout_volumes = []

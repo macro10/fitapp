@@ -34,7 +34,7 @@ export function sessionVolume(session, exercise = null) {
  * { cardio: true, duration, distance, pace } ('—' for a missing distance/pace); its sets column
  * (for a table mixing kinds) is the cardio line, with no top set or volume.
  */
-export function formatHistoryRow(session, now = new Date(), unit = 'lb') {
+export function formatHistoryRow(session, now = new Date(), unit = 'lb', exercise = null) {
   if (isCardioEntry(session)) {
     const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
     return {
@@ -51,20 +51,25 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb') {
   }
   const top = topSetWeight(session);
   const from = normalizeUnit(session?.weight_unit);
+  const sets = sessionSets(session);
+  const bw = sets.length > 0 && formatSetWeight(exercise, session, sets[0].index, unit).startsWith('BW');
+  const topIndex = bw ? sets.reduce((best, s) => ((s.weight ?? 0) > (sets[best]?.weight ?? 0) ? sets.indexOf(s) : best), 0) : -1;
   return {
     id: session?.id,
     date: formatShortDate(session?.date, now),
     sets: sessionSets(session)
-      .map((s) => (s.weight === null ? String(s.reps) : `${s.reps}@${formatSetWeight(null, session, s.index, unit, { label: false })}`))
+      .map((s) => (s.weight === null && !bw ? String(s.reps) : `${s.reps}@${formatSetWeight(exercise, session, s.index, unit, { label: false })}`))
       .join(', '),
-    topSet: top === null ? '—' : formatWeightNumber(top, unit, from),
-    volume: formatVolume(sessionVolume(session), unit, { style: 'full' }),
+    topSet: bw
+      ? formatSetWeight(exercise, session, sets[topIndex].index, unit, { label: false })
+      : top === null ? '—' : formatWeightNumber(top, unit, from),
+    volume: formatVolume(sessionVolume(session, exercise), unit, { style: 'full' }),
   };
 }
 
 /** Rows for the history table: input is newest first; capped at HISTORY_ROW_LIMIT. */
-export function formatHistoryRows(sessions, now = new Date(), unit = 'lb') {
+export function formatHistoryRows(sessions, now = new Date(), unit = 'lb', exercise = null) {
   return (Array.isArray(sessions) ? sessions : [])
     .slice(0, HISTORY_ROW_LIMIT)
-    .map((s) => formatHistoryRow(s, now, unit));
+    .map((s) => formatHistoryRow(s, now, unit, exercise));
 }

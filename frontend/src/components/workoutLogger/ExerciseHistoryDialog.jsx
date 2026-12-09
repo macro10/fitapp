@@ -15,9 +15,9 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
  * Table of the user's past sessions of one exercise (newest first, last 20). Cardio sessions
  * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
  */
-export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, sessions = [], loading = false, error = false }) => {
+export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], loading = false, error = false }) => {
   const unit = useWeightUnit();
-  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), unit), [sessions, unit]);
+  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), unit, exercise), [sessions, unit, exercise]);
   const cardio = rows.length > 0 && rows.every((r) => r.cardio);
 
   return (

@@ -79,6 +79,7 @@ fitapp/
 - `name`, `muscle_group` (chest/back/shoulders/arms/legs/core)
 - `category`: `cardio` → Exercise Kind Cardio, anything else → Strength (frontend `isCardio` in `utils/cardio.js`)
 - `is_custom`, `owner` (for user-created exercises)
+- `body_weight_share` (nullable int 10–100 step 10, ADR 0003; read-only in API; rejected for cardio): set → Bodyweight Exercise (frontend `isBodyweight` in `utils/setLoad.js`); seeded by migration 0018 (Pullups=100)
 - Extended metadata: `force`, `level`, `mechanic`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, `images` (JSON fields)
 
 ### UserProfile
@@ -86,7 +87,7 @@ fitapp/
 
 ### BodyWeightEntry
 - `user`, `date` (DateField), `weight` (Decimal, 0.1 precision, >0), `weight_unit` (`lb`|`kg`, as entered per ADR 0002); unique per (user, date): posting an existing date replaces it
-- Tracked only: never used in any exercise number (load, volume, est. 1RM)
+- Used only via the Body Weight Used snapshot on Bodyweight Exercise rows (see PerformedExercise); never read live for past sets
 
 ### Workout
 - `user`, `date`, `name` (auto-generated from muscle groups)
@@ -98,6 +99,7 @@ fitapp/
 - `weights_per_set` (JSON array, e.g., `[135, 135, 135]`), in the row's `weight_unit`
 - `weight_unit` (`lb`|`kg`, ADR 0002): unit the weights were entered in; required for strength (frontend `api.js` sends lb when a draft row has none), null/rejected for cardio
 - Cardio fields (ADR 0001): nullable `duration_sec` (>0), `distance` (2 dp, >0) + `distance_unit` (`mi`|`km`, given together with distance). A cardio row has `sets=0`, `reps_per_set=[]`, `weights_per_set=[]` (adds 0 volume); strength rows have no cardio fields
+- `body_weight_used` + `body_weight_used_unit` (read-only snapshot, ADR 0003): Bodyweight Exercise rows get the user's Body Weight Entry on/before the workout's date at save; set load = share/100 × it (in row unit) + logged (added) weight (`set_load` in `services/performed_exercise_service.py`, `utils/setLoad.js`); null (legacy/no entry) → logged weight only. Reads "10 × BW" / "10 × BW + 25 lb"
 - `superset_group` (nullable int; members of one superset share it within a workout; ≥2 members, no duplicate exercise — also on TemplateExercise)
 
 ## Key Features & UX Patterns
@@ -105,6 +107,7 @@ fitapp/
 ### Workout Logging Flow
 1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
+   - Bodyweight Exercise: wheel = "Added weight" (starts 0; legacy last session w/o body_weight_used not prefilled), "Using 195 lb (Dec 8)" line (entry on/before today) → `/body-weight` (draft kept)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
 4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / cardio, vs last same-name workout, Save as template) → Done → Home
 
@@ -151,9 +154,9 @@ GET/POST    /api/workouts/        # POST may nest performed_exercises (created a
 GET         /api/workouts/?summary=1   # Home list: id, date, name, total_volume, cardio_duration_sec
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
-GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first (incl. weight_unit)
+GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first (incl. weight_unit, body_weight_used(_unit))
 GET         /api/exercises/{id}/records/   # user's Personal Records, computed on the fly (records_service.py):
-            #   best_e1rm {value (lb), set {weight, reps, weight_unit as entered}, workout_id, date} | null
+            #   best_e1rm {value (lb), set {weight, reps, weight_unit as entered, body_weight_used(_unit)}, workout_id, date} | null
             #   prs [{workout_id, date, kind heaviest|e1rm|distance|pace, value, previous_best, unit}] chronological;
             #     PR = visibly (0.1 lb+kg) beats all workouts before it (ordered by date, id); first workout never a PR
             #   series [{workout_id, date, value}] per workout: best est. 1RM (lb) | longest distance (km); series_unit

@@ -168,7 +168,7 @@ export default function ExerciseDetailPage() {
                   {formatWeight(best.value, unit, best.unit || "lb")}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-                  {formatSet(exercise, { reps_per_set: [best.set?.reps], weights_per_set: [best.set?.weight], weight_unit: best.set?.weight_unit }, 0, unit)}
+                  {formatSet(exercise, { reps_per_set: [best.set?.reps], weights_per_set: [best.set?.weight], weight_unit: best.set?.weight_unit, body_weight_used: best.set?.body_weight_used, body_weight_used_unit: best.set?.body_weight_used_unit }, 0, unit)}
                   {formatShortDate(best.date) ? ` · ${formatShortDate(best.date)}` : ""}
                 </p>
               </section>

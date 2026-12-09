@@ -24,8 +24,9 @@ import {
   stepFor,
   weightSteps,
 } from "../../utils/setEntry";
-import { formatSet, rowFromSets } from "../../utils/setLoad";
-import { WEIGHT_UNITS, normalizeUnit, weightFieldLabel } from "../../utils/weight";
+import { formatSet, isBodyweight, rowFromSets } from "../../utils/setLoad";
+import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
+import { formatShortDate } from "../../utils/formatDate";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -45,10 +46,13 @@ const weightOptionsByStep = Object.fromEntries(
 );
 
 // The set the wheels show for these defaults (snapped to what the wheels can display in `unit`).
-const seededValue = (reps, weight, unit) => ({
+const seededValue = (reps, weight, unit, fallbackWeight) => ({
   reps: clampReps(reps) ?? 10,
-  weight: snapWeight(weight, undefined, unit) ?? unitDefaultWeight(unit),
+  weight: snapWeight(weight, undefined, unit) ?? fallbackWeight,
 });
+
+// A Bodyweight Exercise's wheel holds the added weight (0 = body weight alone).
+const fieldLabel = (unit, bodyweight) => (bodyweight ? `Added weight (${unit})` : weightFieldLabel(unit));
 
 const Label = ({ children, ...props }) => (
   <span className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground" {...props}>
@@ -57,7 +61,7 @@ const Label = ({ children, ...props }) => (
 );
 
 /** Weight readout: tap to type a number. Commits on Enter/blur, Escape cancels. */
-function WeightValue({ weight, unit, onCommit }) {
+function WeightValue({ weight, unit, label, onCommit }) {
   const [draft, setDraft] = useState(null);
   // Enter/Escape unmount the input, which can fire blur too: settle each edit once.
   const settledRef = useRef(false);
@@ -78,7 +82,7 @@ function WeightValue({ weight, unit, onCommit }) {
         min={0}
         max={maxWeight(unit)}
         step="any"
-        aria-label={weightFieldLabel(unit)}
+        aria-label={label}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -105,7 +109,7 @@ function WeightValue({ weight, unit, onCommit }) {
 }
 
 /** Reps + weight wheels (controlled). The weight wheel's step is the step control's value (per `unit`). */
-function SetWheels({ value, step, unit, onChange, onStepChange }) {
+function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
   const setWeight = (w) => {
     if (w % step !== 0) onStepChange(stepFor(w, step, unit));
     onChange({ ...value, weight: w });
@@ -133,7 +137,7 @@ function SetWheels({ value, step, unit, onChange, onStepChange }) {
           </div>
         </div>
         <div className="flex-1">
-          <Label id="weight-label">{weightFieldLabel(unit)}</Label>
+          <Label id="weight-label">{label}</Label>
           <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
             <WheelPickerWrapper className="w-full">
               <WheelPicker
@@ -157,7 +161,7 @@ function SetWheels({ value, step, unit, onChange, onStepChange }) {
         >
           <Minus className="h-4 w-4" />{fmt(step)}
         </Button>
-        <WeightValue weight={value.weight} unit={unit} onCommit={setWeight} />
+        <WeightValue weight={value.weight} unit={unit} label={label} onCommit={setWeight} />
         <div role="radiogroup" aria-label="Weight step" className="flex overflow-hidden rounded-md border">
           {weightSteps(unit).map((s) => (
             <button
@@ -293,6 +297,9 @@ export function ExerciseScreen({
   onDone,
   onBack,
   onOpenDetails,
+  // Bodyweight Exercise: the Body Weight Entry the sets count (on/before today) and the link to edit it
+  bodyWeightEntry = null,
+  onOpenBodyWeight,
   restTimerStart = null,
   lastSessionLine = null,
   lastSession = null,
@@ -317,7 +324,10 @@ export function ExerciseScreen({
   const setNumber = sets.length + 1;
   const [historyOpen, setHistoryOpen] = useState(false);
   const unit = normalizeUnit(unitProp);
-  const seed = seededValue(defaultReps ?? "10", defaultWeight ?? String(unitDefaultWeight(unit)), unit);
+  const bodyweight = isBodyweight(exercise);
+  const startWeight = bodyweight ? 0 : unitDefaultWeight(unit);
+  const seed = seededValue(defaultReps ?? "10", defaultWeight ?? String(startWeight), unit, startWeight);
+  const asRow = (set) => rowFromSets([set], unit, bodyweight ? bodyWeightEntry : null);
   const [value, setValue] = useState(seed);
   const [step, setStep] = useState(() => stepFor(seed.weight, defaultStep(unit), unit));
   // True once the user changed the wheels for the next set; a late prefill
@@ -384,7 +394,7 @@ export function ExerciseScreen({
   const startEdit = (set) => {
     if (set.id === editingId) return;
     setEditingId(set.id);
-    loadValue({ reps: clampReps(set.reps) ?? 10, weight: snapWeight(set.weight, undefined, unit) ?? unitDefaultWeight(unit) });
+    loadValue({ reps: clampReps(set.reps) ?? 10, weight: snapWeight(set.weight, undefined, unit) ?? startWeight });
   };
 
   const cancelEdit = () => {
@@ -406,7 +416,7 @@ export function ExerciseScreen({
     loggedForRef.current = null; // the list may return to a pre-log state
     undoRef.current = undoToast({
       title: `Set ${index + 1} deleted`,
-      description: formatSet(exercise, rowFromSets([removed], unit), 0, unit),
+      description: formatSet(exercise, asRow(removed), 0, unit),
       onUndo: () => onRestoreSet(removed, index),
     });
   };
@@ -434,7 +444,7 @@ export function ExerciseScreen({
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
-              const last = lastSetLabel(lastSession, index, unit);
+              const last = lastSetLabel(lastSession, index, unit, exercise);
               const isEditing = set.id === editingId;
               return (
                 <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
@@ -454,7 +464,7 @@ export function ExerciseScreen({
                       >
                         <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
                         <span className="font-medium num" data-testid="logged-set">
-                          {formatSet(exercise, rowFromSets([set], unit), 0, unit)}
+                          {formatSet(exercise, asRow(set), 0, unit)}
                         </span>
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">
@@ -493,7 +503,27 @@ export function ExerciseScreen({
         )}
 
         <div className={cn("space-y-3", sets.length > 0 && "mt-auto")}>
-          <SetWheels value={value} step={step} unit={unit} onChange={changeValue} onStepChange={setStep} />
+          <SetWheels
+            value={value}
+            step={step}
+            unit={unit}
+            label={fieldLabel(unit, bodyweight)}
+            onChange={changeValue}
+            onStepChange={setStep}
+          />
+          {bodyweight && bodyWeightEntry && (
+            <p className="text-center text-sm text-muted-foreground num">
+              <button
+                type="button"
+                data-testid="body-weight-used"
+                onClick={onOpenBodyWeight}
+                className="rounded underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Using {formatWeight(bodyWeightEntry.weight, unit, normalizeUnit(bodyWeightEntry.weight_unit))}
+                {formatShortDate(bodyWeightEntry.date) ? ` (${formatShortDate(bodyWeightEntry.date)})` : ""}
+              </button>
+            </p>
+          )}
           {lastSessionLine && (
             <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">
               {lastSessionLine}
@@ -544,6 +574,7 @@ export function ExerciseScreen({
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         exerciseName={exercise?.name}
+        exercise={exercise}
         sessions={historySessions}
         loading={historyLoading}
         error={historyError}

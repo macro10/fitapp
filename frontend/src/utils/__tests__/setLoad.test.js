@@ -85,3 +85,82 @@ describe('formatSetGroup with a row', () => {
     expect(formatSetGroup(groupSets(row)[0], 'lb', 'kg', null, row)).toBe('5 × 220.5');
   });
 });
+
+describe('Bodyweight Exercise rows', () => {
+  const pullups = { id: 3, name: 'Pullups', category: 'strength', body_weight_share: 100 };
+  const pushups = { id: 4, name: 'Pushups', category: 'strength', body_weight_share: 70 };
+  const bwOnly = { sets: 2, reps_per_set: [10, 8], weights_per_set: [0, 0], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' };
+  const bwAdded = { sets: 1, reps_per_set: [6], weights_per_set: [25], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' };
+
+  it('BW only: load = share × body weight; reads "BW"', () => {
+    expect(setLoad(pullups, bwOnly, 0)).toBe(195);
+    expect(setLoad(pushups, bwOnly, 0)).toBeCloseTo(136.5, 6);
+    expect(rowVolume(pullups, bwOnly)).toBe(18 * 195);
+    expect(formatSet(pullups, bwOnly, 0, 'lb')).toBe('10 × BW');
+  });
+
+  it('BW + added: load = body weight + added; reads "BW + 25 lb"', () => {
+    expect(setLoad(pullups, bwAdded, 0)).toBe(220);
+    expect(formatSet(pullups, bwAdded, 0, 'lb')).toBe('6 × BW + 25 lb');
+    expect(formatSetWeight(pullups, bwAdded, 0, 'kg')).toBe('BW + 11.3 kg');
+  });
+
+  it('legacy row (no Body Weight Used): counts and reads the logged weight', () => {
+    const legacy = { sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb' };
+    expect(setLoad(pullups, legacy, 0)).toBe(195);
+    expect(formatSet(pullups, legacy, 0, 'lb')).toBe('10 × 195 lb');
+  });
+
+  it('a non-bodyweight exercise ignores a Body Weight Used', () => {
+    expect(setLoad(bench, bwAdded, 0)).toBe(25);
+    expect(formatSet(bench, bwAdded, 0, 'lb')).toBe('6 × 25 lb');
+  });
+
+  it('mixes a kg body weight entry with lb sets', () => {
+    const row = { sets: 1, reps_per_set: [5], weights_per_set: [10], weight_unit: 'lb', body_weight_used: 90, body_weight_used_unit: 'kg' };
+    expect(setLoad(pullups, row, 0)).toBeCloseTo(90 / KG_PER_LB + 10, 6);
+    expect(rowVolume(pullups, row)).toBeCloseTo(5 * (90 / KG_PER_LB + 10), 6);
+  });
+
+  it('rowFromSets with a body weight entry stands in for Body Weight Used', () => {
+    const row = rowFromSets([{ reps: 10, weight: 0 }, { reps: 8, weight: 5 }], 'kg', { weight: 195, weight_unit: 'lb' });
+    expect(row).toEqual({
+      sets: 2, reps_per_set: [10, 8], weights_per_set: [0, 5], weight_unit: 'kg',
+      body_weight_used: 195, body_weight_used_unit: 'lb',
+    });
+    expect(formatSet(pullups, row, 0, 'kg')).toBe('10 × BW');
+    expect(formatSet(pullups, row, 1, 'kg')).toBe('8 × BW + 5 kg');
+    expect(setLoad(pullups, row, 1)).toBeCloseTo(195 + 5 / KG_PER_LB, 6);
+    expect(rowFromSets([{ reps: 10, weight: 0 }], 'lb', null)).not.toHaveProperty('body_weight_used');
+  });
+});
+
+describe('bodyweight summaries', () => {
+  const pullups = { id: 3, name: 'Pullups', category: 'strength', body_weight_share: 100 };
+  const { formatSetSummary, setsVolume } = require('../workoutSummary');
+  const { lastSetLabel } = require('../setEntry');
+  const { formatLastSession } = require('../../hooks/useExerciseSessionHistory');
+  const session = { date: '2026-12-01', sets: 2, reps_per_set: [10, 8], weights_per_set: [0, 25], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' };
+  const legacy = { date: '2026-12-01', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb' };
+  const now = new Date(2026, 11, 8);
+
+  it('formatSetSummary reads BW for a bodyweight row', () => {
+    expect(formatSetSummary([10, 10], [0, 0], 2, 'lb', 'lb', { bodyweight: true })).toBe('2 × BW');
+    expect(formatSetSummary([10], [25], 1, 'lb', 'lb', { bodyweight: true })).toBe('1 × BW + 25');
+    expect(formatSetSummary([10], [0], 1, 'lb', 'lb')).toBe('1 set');
+  });
+
+  it('setsVolume counts a body weight entry', () => {
+    expect(setsVolume([{ reps: 10, weight: 0 }], 'lb', pullups, { weight: 195, weight_unit: 'lb' })).toBe(1950);
+    expect(setsVolume([{ reps: 10, weight: 0 }], 'lb', pullups)).toBe(0);
+  });
+
+  it('formatLastSession / lastSetLabel read BW; legacy sessions keep the logged weight', () => {
+    expect(formatLastSession(session, now, 'lb', pullups)).toBe('Last: 10/8 @ BW + 0–25 · Dec 1');
+    expect(formatLastSession({ ...session, weights_per_set: [0, 0] }, now, 'lb', pullups)).toBe('Last: 10/8 @ BW · Dec 1');
+    expect(formatLastSession(legacy, now, 'lb', pullups)).toBe('Last: 10 @ 195 · Dec 1');
+    expect(lastSetLabel(session, 0, 'lb', pullups)).toBe('last 10×BW');
+    expect(lastSetLabel(session, 1, 'lb', pullups)).toBe('last 8×BW+25');
+    expect(lastSetLabel(legacy, 0, 'lb', pullups)).toBe('last 10×195');
+  });
+});
