@@ -25,6 +25,8 @@ import {
   weightSteps,
 } from "../../utils/setEntry";
 import { formatSet, isBodyweight, rowFromSets } from "../../utils/setLoad";
+import { toDateKey } from "../../utils/bodyWeight";
+import { WeighInCard } from "./WeighInCard";
 import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 import { formatShortDate } from "../../utils/formatDate";
 
@@ -300,6 +302,8 @@ export function ExerciseScreen({
   // Bodyweight Exercise: the Body Weight Entry the sets count (on/before today) and the link to edit it
   bodyWeightEntry = null,
   onOpenBodyWeight,
+  // Bodyweight Exercise with no entry on/before today: { unit, initialWeight, onSave(weight), onSkip }
+  weighIn = null,
   restTimerStart = null,
   lastSessionLine = null,
   lastSession = null,
@@ -441,6 +445,7 @@ export function ExerciseScreen({
           onPressEnd={onMemberPressEnd}
           onAdd={onAddSuperset}
         />
+        {bodyweight && weighIn && !bodyWeightEntry && <WeighInCard key={`${weighIn.unit}:${weighIn.initialWeight}`} {...weighIn} />}
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
@@ -520,7 +525,9 @@ export function ExerciseScreen({
                 className="rounded underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Using {formatWeight(bodyWeightEntry.weight, unit, normalizeUnit(bodyWeightEntry.weight_unit))}
-                {formatShortDate(bodyWeightEntry.date) ? ` (${formatShortDate(bodyWeightEntry.date)})` : ""}
+                {bodyWeightEntry.date === toDateKey()
+                  ? " (Today)"
+                  : formatShortDate(bodyWeightEntry.date) ? ` (${formatShortDate(bodyWeightEntry.date)})` : ""}
               </button>
             </p>
           )}

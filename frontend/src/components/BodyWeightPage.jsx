@@ -8,7 +8,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
 import { TopBar } from "./ui/top-bar";
 import { Button } from "./ui/button";
-import { WheelPicker, WheelPickerWrapper } from "./ui/wheel-picker";
+import { BodyWeightWheels, toReadout } from "./BodyWeightWheels";
 import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
 import { deleteBodyWeightEntry, getBodyWeightEntries, saveBodyWeightEntry } from "../api";
@@ -17,47 +17,9 @@ import { convertWeight, formatWeight, formatWeightNumber, roundWeight } from "..
 import { formatShortDate } from "../utils/formatDate";
 import {
   WHEEL_RANGE, changeVs30DaysAgo, entryWeight, formatDayLabel, prefillWeight, sortNewestFirst, toDateKey,
-  wheelParts,
 } from "../utils/bodyWeight";
 
-/** A weight as the readout shows it: always one decimal ("195.0"). */
-const toReadout = (n) => Number(n).toFixed(1);
-
 const MAX_WEIGHT = 9999.9; // backend: 5 digits, 1 decimal
-const WHEEL_ITEM_HEIGHT = 40; // same as the logger's wheels
-
-const wholeOptions = Object.fromEntries(
-  Object.entries(WHEEL_RANGE).map(([unit, { min, max }]) => [
-    unit,
-    Array.from({ length: max - min + 1 }, (_, i) => ({ label: String(min + i), value: String(min + i) })),
-  ])
-);
-const tenthOptions = Array.from({ length: 10 }, (_, i) => ({ label: `.${i}`, value: String(i) }));
-
-/** Whole + tenths wheels for a body weight (a typed value outside the wheel range shows clamped). */
-function WeightWheels({ weight, unit, onChange }) {
-  const { whole, tenth } = wheelParts(weight, unit);
-  return (
-    <div className="rounded-lg border bg-background" data-testid="bw-wheels">
-      <WheelPickerWrapper className="w-full border-0 bg-transparent">
-        <WheelPicker
-          options={wholeOptions[unit] ?? wholeOptions.lb}
-          value={String(whole)}
-          onValueChange={(v) => onChange(roundWeight(Number(v) + tenth / 10))}
-          infinite={false}
-          optionItemHeight={WHEEL_ITEM_HEIGHT}
-        />
-        <WheelPicker
-          options={tenthOptions}
-          value={String(tenth)}
-          onValueChange={(v) => onChange(roundWeight(whole + Number(v) / 10))}
-          infinite
-          optionItemHeight={WHEEL_ITEM_HEIGHT}
-        />
-      </WheelPickerWrapper>
-    </div>
-  );
-}
 
 /** Entries with `entry` put in (replacing any on its date), newest first. */
 const upsert = (entries, entry) =>
@@ -253,7 +215,7 @@ export default function BodyWeightPage() {
             <span className="w-8 text-lg font-medium text-muted-foreground">{unit}</span>
           </div>
 
-          <WeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(toReadout(n))} />
+          <BodyWeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(toReadout(n))} />
 
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
           <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={saving || status !== "ready"}>

@@ -107,7 +107,7 @@ fitapp/
 ### Workout Logging Flow
 1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
-   - Bodyweight Exercise: wheel = "Added weight" (starts 0; legacy last session w/o body_weight_used not prefilled), "Using 195 lb (Dec 8)" line (entry on/before today) → `/body-weight` (draft kept)
+   - Bodyweight Exercise: wheel = "Added weight" (starts 0; legacy last session w/o body_weight_used not prefilled), "Using 195 lb (Dec 8)" line (entry on/before today) → `/body-weight` (draft kept); no entry on/before today → inline weigh-in card (`WeighInCard`, shared `BodyWeightWheels`, saved for local today; Save → "Using … (Today)", Skip hides it for that exercise in this draft, sessionStorage)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
 4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / cardio, vs last same-name workout, Save as template) → Done → Home
 
