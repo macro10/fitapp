@@ -128,3 +128,30 @@ test('own workout hides per-exercise volume for bodyweight rows (no Body Weight 
   await screen.findByRole('link', { name: 'Pull Up' });
   expect(screen.getByText('2 sets')).toBeInTheDocument();
 });
+
+test('lists all PR badges (no overflow), valueless bodyweight e1rm, weights in the viewer unit', async () => {
+  mockUnit = 'kg';
+  const prs = [
+    { exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 220.46, unit: 'lb' },
+    { exercise_id: 1, exercise_name: 'Bench Press', kind: 'e1rm', value: 264.55, unit: 'lb' },
+    { exercise_id: 3, exercise_name: 'Pull Up', kind: 'reps', value: 12, unit: 'reps' },
+    { exercise_id: 3, exercise_name: 'Pull Up', kind: 'e1rm', value: null, unit: 'lb' },
+    { exercise_id: 4, exercise_name: 'Run', kind: 'distance', value: 6, unit: 'km' },
+  ];
+  getFeedWorkout.mockResolvedValue({ ...workout, prs });
+  renderAt();
+  const section = await screen.findByRole('region', { name: 'Personal records' });
+  const badges = within(section).getAllByTestId('pr-badge');
+  expect(badges.map((b) => b.textContent)).toEqual([
+    'Bench Press · Heaviest 100 kg', 'Bench Press · Est. 1RM 120 kg', 'Pull Up · Most reps 12 reps',
+    'Pull Up · Est. 1RM', 'Run · Longest distance 6 km',
+  ]);
+  expect(screen.queryByTestId('pr-badge-more')).not.toBeInTheDocument();
+});
+
+test('no PRs → no PR section', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, prs: [] });
+  renderAt();
+  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
+  expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
+});

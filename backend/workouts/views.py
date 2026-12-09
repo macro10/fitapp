@@ -27,7 +27,7 @@ from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
-from .services.feed_service import FeedService, FEED_MAX_PAGE
+from .services.feed_service import FeedService, FEED_MAX_PAGE, workout_prs
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -387,7 +387,7 @@ def cancel_friend_request(request, request_id):
 def feed(request):
     """
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
-    `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb.
+    `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null).
     """
     raw = request.query_params.get('page', '1')
     try:
@@ -398,7 +398,9 @@ def feed(request):
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
     workouts, has_next = FeedService.page(request.user, page)
     return Response({
-        'results': FeedItemSerializer(workouts, many=True).data,
+        'results': FeedItemSerializer(
+            workouts, many=True, context={'prs': workout_prs(request.user, workouts)},
+        ).data,
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
     })
@@ -445,4 +447,6 @@ def feed_workout(request, workout_id):
     workout = FeedService.workout(request.user, workout_id)
     if workout is None:
         return _not_found()
-    return Response(SocialWorkoutSerializer(workout, context={'request': request}).data)
+    return Response(SocialWorkoutSerializer(
+        workout, context={'request': request, 'prs': workout_prs(request.user, [workout])},
+    ).data)

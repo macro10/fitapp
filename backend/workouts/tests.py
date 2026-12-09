@@ -1893,7 +1893,7 @@ class FeedAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "name", "exercise_count", "total_sets",
-                                     "total_volume", "cardio_duration_sec"})
+                                     "total_volume", "cardio_duration_sec", "prs"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2101,3 +2101,135 @@ class FriendWorkoutAPITests(APITestCase):
     def test_owner_only_workout_endpoint_still_404_for_friend(self):
         self.Friends.make_friends(self.me, self.noah)
         self.assertEqual(self.client.get(f"/api/workouts/{self.workout.id}/").status_code, 404)
+
+
+class FeedPRBadgeAPITests(APITestCase):
+    """PR badges on Feed Items and the read-only workout (social-feed 04): the records endpoint's PRs for that
+    workout, derived on read; a friend's bodyweight e1rm PR has no value (body weight privacy)."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as tz
+        from .services.friendship_service import FriendshipService
+        self.dt = lambda day: datetime(2026, 11, day, 12, tzinfo=tz.utc)
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up P", muscle_group="back", body_weight_share=100)
+        self.run = Exercise.objects.create(name="Run P", muscle_group="legs", category="cardio")
+        FriendshipService.make_friends(self.me, self.noah)
+        # noah: day 1 baseline (never a PR), day 2 PRs on everything, day 3 added + e1rm PRs only
+        self.w1 = self.workout(self.noah, 1, bench=(5, 100), pullup=(10, 0), run=(1800, "5.00"))
+        self.w2 = self.workout(self.noah, 2, bench=(5, 110), pullup=(12, 25), run=(2100, "6.00"))
+        self.w3 = self.workout(self.noah, 3, bench=(5, 110), pullup=(12, 30))
+        self.client.force_authenticate(self.me)
+
+    def workout(self, user, day, bench=None, pullup=None, run=None):
+        w = Workout.objects.create(user=user, date=self.dt(day), name="W")
+        if bench:
+            reps, weight = bench
+            PerformedExercise.objects.create(workout=w, exercise=self.bench, sets=1, reps_per_set=[reps],
+                                             weights_per_set=[weight], weight_unit="lb")
+        if pullup:
+            reps, added = pullup
+            PerformedExercise.objects.create(workout=w, exercise=self.pullup, sets=1, reps_per_set=[reps],
+                                             weights_per_set=[added], weight_unit="lb",
+                                             body_weight_used=180, body_weight_used_unit="lb")
+        if run:
+            sec, km = run
+            PerformedExercise.objects.create(workout=w, exercise=self.run, sets=0, reps_per_set=[],
+                                             weights_per_set=[], duration_sec=sec, distance=km, distance_unit="km")
+        return w
+
+    def feed_prs(self):
+        data = self.client.get("/api/feed/").data
+        return {item["workout_id"]: item["prs"] for item in data["results"]}
+
+    def records_prs(self, workout):
+        """The records endpoint's PRs of `workout` as its owner sees them, in the badge shape."""
+        self.client.force_authenticate(workout.user)
+        out = []
+        for ex in (self.bench, self.pullup, self.run):
+            for p in self.client.get(f"/api/exercises/{ex.id}/records/").json()["prs"]:
+                if p["workout_id"] == workout.id:
+                    out.append({"exercise_id": ex.id, "exercise_name": ex.name, "kind": p["kind"],
+                                "value": p["value"], "unit": p["unit"]})
+        self.client.force_authenticate(self.me)
+        return out
+
+    def key(self, prs):
+        return sorted((p["exercise_id"], p["kind"], p["value"], p["unit"]) for p in prs)
+
+    def test_feed_prs_match_records_for_owner(self):
+        expected = {w.id: self.records_prs(w) for w in (self.w1, self.w2, self.w3)}
+        self.client.force_authenticate(self.noah)
+        got = self.feed_prs()
+        for w in (self.w1, self.w2, self.w3):
+            self.assertEqual(self.key(got[w.id]), self.key(expected[w.id]), w.id)
+        self.assertEqual(
+            {(p["exercise_id"], p["kind"]) for p in got[self.w2.id]},
+            {(self.bench.id, "heaviest"), (self.bench.id, "e1rm"), (self.pullup.id, "reps"),
+             (self.pullup.id, "e1rm"), (self.run.id, "distance"), (self.run.id, "pace")},
+        )
+        self.assertEqual({(p["exercise_id"], p["kind"]) for p in got[self.w3.id]},
+                         {(self.pullup.id, "added"), (self.pullup.id, "e1rm")})
+        self.assertTrue(all(p["value"] is not None for ps in got.values() for p in ps))
+
+    def test_first_workout_never_a_pr(self):
+        self.assertEqual(self.feed_prs()[self.w1.id], [])
+
+    def test_friend_sees_bodyweight_e1rm_without_value_only(self):
+        got = self.feed_prs()
+        expected = {w.id: self.records_prs(w) for w in (self.w2, self.w3)}
+        for wid, prs in expected.items():
+            for p in prs:
+                if p["exercise_id"] == self.pullup.id and p["kind"] == "e1rm":
+                    p["value"] = None
+            self.assertEqual(self.key(got[wid]), self.key(prs))
+        bench_e1rm = next(p for p in got[self.w2.id] if p["kind"] == "e1rm" and p["exercise_id"] == self.bench.id)
+        self.assertIsNotNone(bench_e1rm["value"])
+        added = next(p for p in got[self.w3.id] if p["kind"] == "added")
+        self.assertEqual((added["value"], added["unit"]), (30.0, "lb"))
+        body = self.client.get("/api/feed/").content.decode()
+        self.assertNotIn("previous_best", body)
+        self.assertNotIn("body_weight_used", body)
+
+    def test_prs_use_each_owners_own_history(self):
+        # my heavier bench (earlier) doesn't stop noah's PR, and noah's history doesn't make mine one
+        mine = self.workout(self.me, 4, bench=(5, 300))
+        got = self.feed_prs()
+        self.assertIn((self.bench.id, "heaviest"), {(p["exercise_id"], p["kind"]) for p in got[self.w2.id]})
+        self.assertEqual(got[mine.id], [])
+
+    def test_prs_in_workout_order_with_name(self):
+        prs = self.feed_prs()[self.w2.id]
+        self.assertEqual([p["exercise_id"] for p in prs][:2], [self.bench.id, self.bench.id])
+        self.assertEqual(prs[0]["exercise_name"], "Bench Press")
+        self.assertEqual(set(prs[0]), {"exercise_id", "exercise_name", "kind", "value", "unit"})
+
+    def test_pr_disappears_when_earlier_workout_is_deleted_and_baseline_moves(self):
+        self.w1.delete()
+        self.assertEqual(self.feed_prs()[self.w2.id], [])
+
+    def test_feed_query_count_does_not_grow_with_items(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as small:
+            self.client.get("/api/feed/")
+        for day in range(4, 12):
+            self.workout(self.noah, day, bench=(5, 100 + day), pullup=(10, day), run=(1800, "5.00"))
+            self.workout(self.me, day, bench=(5, 100 + day))
+        with CaptureQueriesContext(connection) as big:
+            self.client.get("/api/feed/")
+        self.assertEqual(len(big), len(small))
+
+    def test_workout_view_carries_prs_with_same_redaction(self):
+        res = self.client.get(f"/api/feed/workouts/{self.w2.id}/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.key(res.data["prs"]), self.key(self.feed_prs()[self.w2.id]))
+        self.assertIsNone(next(p for p in res.data["prs"]
+                               if p["exercise_id"] == self.pullup.id and p["kind"] == "e1rm")["value"])
+        self.client.force_authenticate(self.noah)
+        own = self.client.get(f"/api/feed/workouts/{self.w2.id}/").data["prs"]
+        self.assertIsNotNone(next(p for p in own
+                                  if p["exercise_id"] == self.pullup.id and p["kind"] == "e1rm")["value"])
+        self.assertEqual(self.client.get(f"/api/feed/workouts/{self.w1.id}/").data["prs"], [])

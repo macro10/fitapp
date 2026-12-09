@@ -126,3 +126,42 @@ test('tapping a Feed Item opens its read-only workout', async () => {
   fireEvent.click(await screen.findByText('Chest Workout'));
   expect(await screen.findByText('friend workout page')).toBeInTheDocument();
 });
+
+const pr = (exercise_id, exercise_name, kind, value, unit = 'lb') => ({ exercise_id, exercise_name, kind, value, unit });
+const fivePrs = [
+  pr(1, 'Bench Press', 'heaviest', 225),
+  pr(1, 'Bench Press', 'e1rm', 262.5),
+  pr(3, 'Pull Up', 'reps', 12, 'reps'),
+  pr(3, 'Pull Up', 'e1rm', null),
+  pr(4, 'Run', 'distance', 6, 'km'),
+];
+
+test('PR badges: first 3, then "+N more"', async () => {
+  getFeed.mockResolvedValue(page([item(1, { prs: fivePrs }), item(2, { prs: [] })]));
+  renderPage();
+  const cards = await screen.findAllByTestId('feed-item');
+  const badges = within(cards[0]).getAllByTestId('pr-badge');
+  expect(badges.map((b) => b.textContent)).toEqual([
+    'Bench Press · Heaviest 225 lb', 'Bench Press · Est. 1RM 262.5 lb', 'Pull Up · Most reps 12 reps',
+  ]);
+  expect(within(cards[0]).getByTestId('pr-badge-more')).toHaveTextContent('+2 more');
+  expect(within(cards[1]).queryByTestId('pr-badge')).not.toBeInTheDocument();
+  expect(within(cards[1]).queryByTestId('pr-badge-more')).not.toBeInTheDocument();
+});
+
+test('exactly 3 PRs show no overflow; a valueless (friend bodyweight e1rm) badge has no number', async () => {
+  getFeed.mockResolvedValue(page([item(1, { prs: fivePrs.slice(2) })]));
+  renderPage();
+  const badges = await screen.findAllByTestId('pr-badge');
+  expect(badges.map((b) => b.textContent)).toEqual([
+    'Pull Up · Most reps 12 reps', 'Pull Up · Est. 1RM', 'Run · Longest distance 6 km',
+  ]);
+  expect(screen.queryByTestId('pr-badge-more')).not.toBeInTheDocument();
+});
+
+test('weight PR badges (lb from the API) are shown in the viewer’s kg', async () => {
+  mockUnit = 'kg';
+  getFeed.mockResolvedValue(page([item(1, { prs: [pr(1, 'Bench Press', 'heaviest', 220.46)] })]));
+  renderPage();
+  expect(await screen.findByTestId('pr-badge')).toHaveTextContent('Bench Press · Heaviest 100 kg');
+});

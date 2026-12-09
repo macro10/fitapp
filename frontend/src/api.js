@@ -197,7 +197,9 @@ export const cancelFriendRequest = async (requestId) => {
 };
 
 // Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
-// total_volume (lb), cardio_duration_sec }], next: page | null, has_friends }
+// total_volume (lb), cardio_duration_sec, prs }], next: page | null, has_friends }
+// prs (also on getFeedWorkout): [{ exercise_id, exercise_name, kind, value | null, unit }]; weights in lb;
+// value null = a friend's bodyweight Est. 1RM (body weight privacy)
 export const getFeed = async (page = 1) => {
   const response = await api.get(`${API_BASE}/api/feed/`, { params: { page } });
   return response.data;
@@ -224,7 +226,7 @@ export const redeemInviteLink = async (token) => {
 // A whole workout, own or a friend's, read-only: { workout_id, user, date, name, total_volume (lb), is_own,
 // performed_exercises: [{ id, exercise: { id, name, muscle_group, category, body_weight_share }, sets,
 // reps_per_set, weights_per_set, weight_unit, superset_group, duration_sec, distance, distance_unit,
-// uses_body_weight }] }. Never Body Weight Used. 404 = not available (deleted / not friends).
+// uses_body_weight }], prs (as getFeed) }. Never Body Weight Used. 404 = not available (deleted / not friends).
 export const getFeedWorkout = async (workoutId) => {
   const response = await api.get(`${API_BASE}/api/feed/workouts/${workoutId}/`);
   return response.data;
