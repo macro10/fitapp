@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../../lib/utils";
-import { HomeIcon, BarChart2Icon, PlusIcon } from "lucide-react";
+import { HomeIcon, BarChart2Icon, PlusIcon, UsersIcon } from "lucide-react";
 import { Button } from "./button";
 import { useRef } from "react";
 import { useToastOffset } from "../../hooks/useToastOffset";
@@ -9,7 +9,7 @@ export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
 /**
  * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
- * bar, then the Home / Progress tabs. Layout pads the page by the chrome's height, so nothing overlaps.
+ * bar, then the Home / Progress / Friends tabs. Layout pads the page by the chrome's height, so nothing overlaps.
  */
 export function BottomNav({ top = null }) {
   const location = useLocation();
@@ -40,9 +40,10 @@ export function BottomNav({ top = null }) {
           Start workout
         </Button>
       </div>
-      <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-2 px-4">
+      <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-3 px-4">
         {tab("/", HomeIcon, "Home")}
         {tab("/analytics", BarChart2Icon, "Progress")}
+        {tab("/friends", UsersIcon, "Friends")}
       </nav>
     </div>
   );

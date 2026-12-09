@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, WEIGHT_UNITS
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, WEIGHT_UNITS
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
@@ -352,3 +352,36 @@ class BodyWeightEntrySerializer(serializers.ModelSerializer):
         if value > timezone.localdate() + timedelta(days=1):
             raise serializers.ValidationError("Date can't be in the future.")
         return value
+
+
+class PublicUserSerializer(serializers.ModelSerializer):
+    """
+    The only shape another user appears in on social payloads (ADR 0004): `{id, username}`.
+    Future public profile fields (display name, avatar) get added here and nowhere else.
+    """
+    class Meta:
+        model = User
+        fields = ['id', 'username']
+        read_only_fields = fields
+
+
+class IncomingFriendRequestSerializer(serializers.ModelSerializer):
+    # `from` is a keyword, so the field is renamed in to_representation
+    from_user = PublicUserSerializer(read_only=True)
+
+    class Meta:
+        model = FriendRequest
+        fields = ['id', 'from_user', 'created_at']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['from'] = data.pop('from_user')
+        return data
+
+
+class OutgoingFriendRequestSerializer(serializers.ModelSerializer):
+    to = PublicUserSerializer(source='to_user', read_only=True)
+
+    class Meta:
+        model = FriendRequest
+        fields = ['id', 'to', 'created_at']

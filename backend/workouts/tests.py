@@ -1538,3 +1538,219 @@ class CatalogBodyweightSharesMigrationTests(TestCase):
     def test_shares_valid(self):
         shares = import_module(self.migration).SHARES
         self.assertTrue(all(s in range(10, 101, 10) for s in shares.values()))
+
+
+class FriendRequestAPITests(APITestCase):
+    """Friend Request lifecycle and Friendship management (social-feed 01)."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="Noah", password="pw")
+        self.sam = User.objects.create_user(username="sam", password="pw")
+        self.client.force_authenticate(self.me)
+
+    def as_(self, user):
+        self.client.force_authenticate(user)
+
+    def send(self, username):
+        return self.client.post("/api/friend-requests/", {"username": username}, format="json")
+
+    def overview(self):
+        res = self.client.get("/api/friends/")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def friend_names(self):
+        return [u["username"] for u in self.overview()["friends"]]
+
+    def befriend(self, a, b):
+        self.as_(a)
+        req = self.send(b.username).json()["request"]
+        self.as_(b)
+        self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/accept/").status_code, 200)
+
+    def test_send_is_case_insensitive_and_shows_on_both_sides(self):
+        res = self.send("nOaH")
+        self.assertEqual(res.status_code, 201, res.data)
+        body = res.json()
+        self.assertEqual(body["status"], "requested")
+        self.assertEqual(body["request"]["to"], {"id": self.noah.id, "username": "Noah"})
+        out = self.overview()
+        self.assertEqual([r["to"]["username"] for r in out["outgoing"]], ["Noah"])
+        self.assertEqual(out["incoming"], [])
+        self.assertEqual(out["friends"], [])
+        self.as_(self.noah)
+        inc = self.overview()["incoming"]
+        self.assertEqual(len(inc), 1)
+        self.assertEqual(inc[0]["from"], {"id": self.me.id, "username": "lifter"})
+        self.assertEqual(set(inc[0]), {"id", "from", "created_at"})
+
+    def test_public_user_shape_only(self):
+        self.befriend(self.me, self.noah)
+        self.as_(self.me)
+        self.assertEqual(self.overview()["friends"], [{"id": self.noah.id, "username": "Noah"}])
+
+    def test_unknown_self_blank_errors(self):
+        res = self.send("nobody")
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.data["error"]["message"], "No user with that username")
+        res = self.send("LIFTER")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["message"], "That's you")
+        self.assertEqual(self.send("  ").status_code, 400)
+        self.assertEqual(self.client.post("/api/friend-requests/", {}, format="json").status_code, 400)
+        self.assertEqual(self.overview()["outgoing"], [])
+
+    def test_partial_username_does_not_match(self):
+        self.assertEqual(self.send("noa").status_code, 404)
+
+    def test_already_friends_error(self):
+        self.befriend(self.me, self.noah)
+        self.as_(self.me)
+        res = self.send("noah")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["code"], "already_friends")
+        self.assertIn("already friends", res.data["error"]["message"])
+
+    def test_repeat_send_is_idempotent(self):
+        first = self.send("noah").json()
+        res = self.send("Noah")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["status"], "pending")
+        self.assertEqual(res.json()["request"]["id"], first["request"]["id"])
+        self.assertEqual(len(self.overview()["outgoing"]), 1)
+
+    def test_crossing_request_forms_friendship_at_once(self):
+        self.send("noah")
+        self.as_(self.noah)
+        res = self.send("lifter")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json(), {"status": "friends", "user": {"id": self.me.id, "username": "lifter"}})
+        out = self.overview()
+        self.assertEqual((out["incoming"], out["outgoing"]), ([], []))
+        self.assertEqual(self.friend_names(), ["lifter"])
+        self.as_(self.me)
+        out = self.overview()
+        self.assertEqual((out["incoming"], out["outgoing"]), ([], []))
+        self.assertEqual(self.friend_names(), ["Noah"])
+
+    def test_accept_forms_friendship_for_both(self):
+        req = self.send("noah").json()["request"]
+        self.as_(self.noah)
+        res = self.client.post(f"/api/friend-requests/{req['id']}/accept/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "friends", "user": {"id": self.me.id, "username": "lifter"}})
+        self.assertEqual(self.friend_names(), ["lifter"])
+        self.assertEqual(self.overview()["incoming"], [])
+        self.as_(self.me)
+        self.assertEqual(self.friend_names(), ["Noah"])
+        self.assertEqual(self.overview()["outgoing"], [])
+
+    def test_only_recipient_can_accept_or_decline(self):
+        req = self.send("noah").json()["request"]
+        for user in (self.me, self.sam):
+            self.as_(user)
+            self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/accept/").status_code, 404)
+            self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/decline/").status_code, 404)
+        self.as_(self.me)
+        self.assertEqual(self.friend_names(), [])
+        self.assertEqual(len(self.overview()["outgoing"]), 1)
+
+    def test_decline_is_silent_and_sender_may_ask_again(self):
+        req = self.send("noah").json()["request"]
+        self.as_(self.noah)
+        self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/decline/").status_code, 204)
+        self.assertEqual(self.overview()["incoming"], [])
+        self.as_(self.me)
+        out = self.overview()
+        self.assertEqual((out["outgoing"], out["friends"]), ([], []))
+        res = self.send("noah")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json()["status"], "requested")
+
+    def test_cancel_sender_only(self):
+        req = self.send("noah").json()["request"]
+        for user in (self.noah, self.sam):
+            self.as_(user)
+            self.assertEqual(self.client.delete(f"/api/friend-requests/{req['id']}/").status_code, 404)
+        self.as_(self.me)
+        self.assertEqual(self.client.delete(f"/api/friend-requests/{req['id']}/").status_code, 204)
+        self.assertEqual(self.overview()["outgoing"], [])
+        self.as_(self.noah)
+        self.assertEqual(self.overview()["incoming"], [])
+        self.as_(self.me)
+        self.assertEqual(self.client.delete(f"/api/friend-requests/{req['id']}/").status_code, 404)
+
+    def test_unfriend_removes_for_both(self):
+        self.befriend(self.me, self.noah)
+        self.befriend(self.me, self.sam)
+        self.as_(self.noah)
+        self.assertEqual(self.client.delete(f"/api/friends/{self.me.id}/").status_code, 204)
+        self.assertEqual(self.friend_names(), [])
+        self.as_(self.me)
+        self.assertEqual(self.friend_names(), ["sam"])
+        # not friends (any more) / self → 404
+        self.assertEqual(self.client.delete(f"/api/friends/{self.noah.id}/").status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/friends/{self.me.id}/").status_code, 404)
+        # may become friends again
+        self.assertEqual(self.send("noah").status_code, 201)
+
+    def test_friends_listed_by_username(self):
+        self.befriend(self.me, self.sam)
+        self.befriend(self.me, self.noah)
+        self.as_(self.me)
+        alex = User.objects.create_user(username="alex", password="pw")
+        self.befriend(self.me, alex)
+        self.as_(self.me)
+        self.assertEqual(self.friend_names(), ["alex", "Noah", "sam"])
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/friends/").status_code, 401)
+        self.assertEqual(self.send("noah").status_code, 401)
+
+    def test_existing_endpoints_stay_owner_only_for_friends(self):
+        self.befriend(self.me, self.noah)
+        workout = Workout.objects.create(user=self.noah, name="Chest Workout")
+        self.as_(self.me)
+        self.assertEqual(self.client.get(f"/api/workouts/{workout.id}/").status_code, 404)
+        self.assertEqual(self.client.get("/api/workouts/").json(), [])
+
+
+class FriendshipCheckTests(TestCase):
+    def test_is_self_or_friend(self):
+        from .services.friendship_service import FriendshipService, is_self_or_friend
+        a = User.objects.create_user(username="a", password="pw")
+        b = User.objects.create_user(username="b", password="pw")
+        self.assertTrue(is_self_or_friend(a, a))
+        self.assertFalse(is_self_or_friend(a, b))
+        FriendshipService.make_friends(b, a)
+        self.assertTrue(is_self_or_friend(a, b))
+        self.assertTrue(is_self_or_friend(b, a))
+        FriendshipService.unfriend(a, b.id)
+        self.assertFalse(is_self_or_friend(b, a))
+
+
+class FriendRequestEdgeCaseTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.client.force_authenticate(self.me)
+
+    def test_exact_case_wins_when_names_differ_only_in_case(self):
+        upper = User.objects.create_user(username="Bob", password="pw")
+        lower = User.objects.create_user(username="bob", password="pw")
+        res = self.client.post("/api/friend-requests/", {"username": "bob"}, format="json")
+        self.assertEqual(res.json()["request"]["to"]["id"], lower.id)
+        res = self.client.post("/api/friend-requests/", {"username": "Bob"}, format="json")
+        self.assertEqual(res.json()["request"]["to"]["id"], upper.id)
+        # the sender's own exact name never resolves to the look-alike
+        self.client.force_authenticate(lower)
+        self.assertEqual(self.client.post("/api/friend-requests/", {"username": "bob"}, format="json").status_code, 400)
+
+    def test_accept_after_cancel_is_404_and_forms_nothing(self):
+        noah = User.objects.create_user(username="noah", password="pw")
+        req = self.client.post("/api/friend-requests/", {"username": "noah"}, format="json").json()["request"]
+        self.client.delete(f"/api/friend-requests/{req['id']}/")
+        self.client.force_authenticate(noah)
+        self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/accept/").status_code, 404)
+        self.assertEqual(self.client.get("/api/friends/").json()["friends"], [])

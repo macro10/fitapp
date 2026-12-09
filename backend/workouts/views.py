@@ -13,6 +13,9 @@ from .serializers import (
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
     BodyWeightEntrySerializer,
+    PublicUserSerializer,
+    IncomingFriendRequestSerializer,
+    OutgoingFriendRequestSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -21,6 +24,7 @@ from .services.performed_exercise_service import PerformedExerciseService, body_
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
+from .services.friendship_service import FriendshipService, FriendRequestError
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -283,3 +287,90 @@ def weekly_frequency(request):
     end_date = parse_datetime(end_raw) if end_raw else None
     data = get_weekly_workout_frequency(request.user, start_date, end_date)
     return Response({'weekly_frequency': data})
+
+# --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---
+
+def _error(status, code, message):
+    """Same `{error: {code, message, status}}` shape as the global exception handler."""
+    return Response({'error': {'code': code, 'message': message, 'status': status}}, status=status)
+
+
+def _not_found():
+    return _error(404, 'not_found', 'Not found.')
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def friends_overview(request):
+    """The current user's friends plus incoming and outgoing pending Friend Requests (newest first)."""
+    user = request.user
+    return Response({
+        'friends': PublicUserSerializer(FriendshipService.friends_of(user), many=True).data,
+        'incoming': IncomingFriendRequestSerializer(FriendshipService.incoming(user), many=True).data,
+        'outgoing': OutgoingFriendRequestSerializer(FriendshipService.outgoing(user), many=True).data,
+    })
+
+
+@extend_schema(responses=None)
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def unfriend(request, user_id):
+    """End the Friendship with `user_id`, silently and for both sides."""
+    if not FriendshipService.unfriend(request.user, user_id):
+        return _not_found()
+    return Response(status=204)
+
+
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def send_friend_request(request):
+    """
+    `{username}` (case-insensitive exact). 201 `{status: requested, request}` | 200 `{status: pending, request}`
+    (already sent) | 201 `{status: friends, user}` (they had requested you). 404 unknown, 400 self / already friends.
+    """
+    username = request.data.get('username') if isinstance(request.data, dict) else None
+    try:
+        outcome, target, friend_request = FriendshipService.send_request(
+            request.user, username if isinstance(username, str) else '',
+        )
+    except FriendRequestError as e:
+        return _error(e.status, e.code, e.message)
+    if outcome == 'friends':
+        return Response({'status': 'friends', 'user': PublicUserSerializer(target).data}, status=201)
+    return Response(
+        {'status': outcome, 'request': OutgoingFriendRequestSerializer(friend_request).data},
+        status=201 if outcome == 'requested' else 200,
+    )
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def accept_friend_request(request, request_id):
+    """Recipient only (anyone else 404): forms the Friendship. `{status: friends, user}`"""
+    friend = FriendshipService.accept(request.user, request_id)
+    if friend is None:
+        return _not_found()
+    return Response({'status': 'friends', 'user': PublicUserSerializer(friend).data})
+
+
+@extend_schema(responses=None)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def decline_friend_request(request, request_id):
+    """Recipient only (anyone else 404). Silent: the request just disappears and may be sent again."""
+    if not FriendshipService.decline(request.user, request_id):
+        return _not_found()
+    return Response(status=204)
+
+
+@extend_schema(responses=None)
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def cancel_friend_request(request, request_id):
+    """Sender only (anyone else 404): take back a pending request."""
+    if not FriendshipService.cancel(request.user, request_id):
+        return _not_found()
+    return Response(status=204)

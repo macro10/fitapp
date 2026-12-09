@@ -89,6 +89,11 @@ fitapp/
 - `user`, `date` (DateField), `weight` (Decimal, 0.1 precision, >0), `weight_unit` (`lb`|`kg`, as entered per ADR 0002); unique per (user, date): posting an existing date replaces it
 - Used only via the Body Weight Used snapshot on Bodyweight Exercise rows (see PerformedExercise); never read live for past sets
 
+### Friendship / FriendRequest (social, ADR 0004)
+- `Friendship`: one row per pair (`user_low` < `user_high` by id, unique); unfriend deletes it (both sides)
+- `FriendRequest`: `from_user`, `to_user`, `created_at`, unique (from, to); deleted on accept/decline/cancel (decline silent)
+- `services/friendship_service.py`: `is_self_or_friend(viewer, owner)` = the one cross-user read check; other users appear only as `PublicUserSerializer` `{id, username}`. Existing endpoints stay owner-only
+
 ### Workout
 - `user`, `date`, `name` (auto-generated from muscle groups)
 - `total_volume` (precomputed: Σ reps × weight, always in lb — each row converted from its `weight_unit` first)
@@ -127,6 +132,9 @@ Workouts are automatically named based on muscle groups of exercises:
 ### Body Weight
 - Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (whole + tenths wheels via `ui/wheel-picker` plus a typed readout (always one decimal), prefilled from last entry in the preference or the wheel start 160 lb / 70 kg; date pill "Today"/"Yesterday"/"Tue, Dec 1" over a native date input; same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart (a "log another weigh-in" hint with one entry), list with delete + Undo
 
+### Friends
+- Bottom nav: Home | Progress | Friends. `/friends` (`components/friends/FriendsPage.jsx`): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
+
 ### Analytics
 - **Weekly Volume**: Line chart of total volume over time
 - **Weekly Sessions**: Bar chart of workouts per week
@@ -148,6 +156,15 @@ GET/PATCH   /api/profile/         # current user's preferences: { weight_unit: '
 GET    /api/body-weight/          # newest first: [{ id, date, weight, weight_unit }]
 POST   /api/body-weight/          # { date, weight, weight_unit }: 201 created | 200 replaced same-date entry
 DELETE /api/body-weight/{id}/
+
+# Social (users only as { id, username })
+GET    /api/friends/                      # { friends: [user] (by username), incoming: [{id, from, created_at}], outgoing: [{id, to, created_at}] }
+DELETE /api/friends/{user_id}/            # unfriend (404 if not friends)
+POST   /api/friend-requests/              # { username } iexact: 201 {status: requested, request} | 200 pending (idempotent) |
+                                          #   201 {status: friends, user} (crossing request) | 404 unknown | 400 self / already friends
+POST   /api/friend-requests/{id}/accept/  # recipient only (else 404) → {status: friends, user}
+POST   /api/friend-requests/{id}/decline/ # recipient only, 204
+DELETE /api/friend-requests/{id}/         # sender cancels, 204
 
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)

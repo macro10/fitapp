@@ -1,5 +1,8 @@
 from rest_framework.routers import DefaultRouter
-from .views import ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, weekly_frequency
+from .views import (
+    ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, weekly_frequency,
+    friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
+)
 from django.contrib.auth.models import User
 from rest_framework import serializers, viewsets
 from django.urls import path, include
@@ -28,4 +31,10 @@ urlpatterns = router.urls + [
     path('register/', UserRegistrationView.as_view(), name='user-register'),
     path('analytics/', include('workouts.api.analytics.urls')),
     path('analytics/weekly-frequency/', weekly_frequency, name='weekly-frequency'),
+    path('friends/', friends_overview, name='friends'),
+    path('friends/<int:user_id>/', unfriend, name='unfriend'),
+    path('friend-requests/', send_friend_request, name='friend-requests'),
+    path('friend-requests/<int:request_id>/', cancel_friend_request, name='friend-request-cancel'),
+    path('friend-requests/<int:request_id>/accept/', accept_friend_request, name='friend-request-accept'),
+    path('friend-requests/<int:request_id>/decline/', decline_friend_request, name='friend-request-decline'),
 ]
