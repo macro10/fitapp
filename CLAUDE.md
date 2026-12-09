@@ -84,6 +84,10 @@ fitapp/
 ### UserProfile
 - `user` (one-to-one, created lazily), `weight_unit` (`lb`|`kg`, default `lb`) — the Weight Unit preference
 
+### BodyWeightEntry
+- `user`, `date` (DateField), `weight` (Decimal, 0.1 precision, >0), `weight_unit` (`lb`|`kg`, as entered per ADR 0002); unique per (user, date): posting an existing date replaces it
+- Tracked only: never used in any exercise number (load, volume, est. 1RM)
+
 ### Workout
 - `user`, `date`, `name` (auto-generated from muscle groups)
 - `total_volume` (precomputed: Σ reps × weight, always in lb — each row converted from its `weight_unit` first)
@@ -112,6 +116,9 @@ Workouts are automatically named based on muscle groups of exercises:
 - Logic is `generateWorkoutName` in `hooks/useWorkoutLogger.js`
 - Home cards show a "Cardio" chip and "+ N min cardio" when a workout has cardio
 
+### Body Weight
+- Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (prefilled from last entry in the preference, ±0.1, editable date, same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart, list with delete + Undo
+
 ### Analytics
 - **Weekly Volume**: Line chart of total volume over time
 - **Weekly Sessions**: Bar chart of workouts per week
@@ -128,6 +135,11 @@ POST /api/register/           # Create account
 
 # Profile
 GET/PATCH   /api/profile/         # current user's preferences: { weight_unit: 'lb'|'kg' }
+
+# Body weight (user-scoped)
+GET    /api/body-weight/          # newest first: [{ id, date, weight, weight_unit }]
+POST   /api/body-weight/          # { date, weight, weight_unit }: 201 created | 200 replaced same-date entry
+DELETE /api/body-weight/{id}/
 
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)

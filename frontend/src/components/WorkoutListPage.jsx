@@ -9,7 +9,7 @@ import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
 import {
-  Activity, AlertTriangle, Check, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon, Scale,
+  Activity, AlertTriangle, Check, ChevronRight, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon, Scale,
   MoveVertical, RotateCcw, Shield, Target, Trash2Icon, User,
 } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -219,7 +219,7 @@ function EmptyState() {
   );
 }
 
-function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLogout }) {
+function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLogout, onOpenBodyWeight }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
@@ -241,6 +241,17 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
         </div>
         <WeightUnitSetting />
+        <button
+          type="button"
+          onClick={onOpenBodyWeight}
+          className="flex min-h-[3rem] w-full items-center justify-between border-t py-2 text-left text-sm hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex items-center gap-3">
+            <Activity className="h-4 w-4 text-muted-foreground" />
+            Body weight
+          </span>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </button>
         <div className="border-t pt-4">
           <Button variant="outline" className="h-12 w-full rounded-xl text-base text-destructive hover:text-destructive" onClick={onLogout}>
             <LogOutIcon className="mr-2 h-4 w-4" />
@@ -433,6 +444,7 @@ export default function WorkoutListPage() {
         isDark={isDark}
         onToggleDark={toggleDarkMode}
         onLogout={handleLogout}
+        onOpenBodyWeight={() => navigate("/body-weight")}
       />
     </div>
   );

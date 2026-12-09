@@ -1,8 +1,9 @@
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile, BodyWeightEntry
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
@@ -12,6 +13,7 @@ from .serializers import (
     WorkoutTemplateSerializer,
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
+    BodyWeightEntrySerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -228,6 +230,38 @@ class UserProfileView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         profile, _ = UserProfile.objects.get_or_create(user=self.request.user)  # retries get on a create race
         return profile
+
+
+class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
+                             mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """
+    list:
+    The current user's Body Weight Entries, newest first.
+
+    create:
+    Add an entry; one per day, so posting a date that already has one replaces its weight and unit (200).
+
+    destroy:
+    Delete an entry.
+    """
+    serializer_class = BodyWeightEntrySerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return BodyWeightEntry.objects.filter(user=self.request.user).order_by('-date')
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        lookup = {'user': request.user, 'date': data['date']}
+        defaults = {'weight': data['weight'], 'weight_unit': data['weight_unit']}
+        try:
+            with transaction.atomic():
+                entry, created = BodyWeightEntry.objects.update_or_create(**lookup, defaults=defaults)
+        except IntegrityError:  # a concurrent POST created that day's entry first: replace it
+            entry, created = BodyWeightEntry.objects.update_or_create(**lookup, defaults=defaults)
+        return Response(self.get_serializer(entry).data, status=201 if created else 200)
 
 
 class UserRegistrationView(generics.CreateAPIView):
