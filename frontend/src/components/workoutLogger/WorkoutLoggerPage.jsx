@@ -261,6 +261,14 @@ function WorkoutLogger({ draftId }) {
     );
   };
 
+  // The exercise's detail page; the draft (incl. the open exercise and its sets) is kept so
+  // back returns to the same exercise screen.
+  const openExerciseDetails = (exerciseId) => {
+    undoSetRef.current?.dismiss(); // a set-delete Undo can't outlive the logger
+    keepDraft();
+    navigate(`/exercises/${exerciseId}`);
+  };
+
   // Reopen a completed exercise (or a whole superset, from any of its members) to amend it: it
   // moves back into the exercise screen with its sets and returns to the same list position on Done.
   // A superset resumes at the member after the one logged most recently.
@@ -423,6 +431,7 @@ function WorkoutLogger({ draftId }) {
         onRestoreSet={(set, index) => insertSetAt(set, index, currentExercise.id)}
         onDone={handleExerciseDone}
         onBack={handleExerciseBack}
+        onOpenDetails={() => openExerciseDetails(currentExercise.id)}
         restTimerStart={restTimerStart}
         lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit)}
         historySessions={historySessions}

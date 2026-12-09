@@ -1700,3 +1700,24 @@ describe('cardio exercise', () => {
   });
 });
 
+
+test('tapping the exercise name opens its detail page; back resumes the exercise with its sets', () => {
+  seed();
+  render(
+    <MemoryRouter initialEntries={['/log/b']}>
+      <Routes>
+        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+        <Route path="/exercises/:id" element={<Probe label="exercise" />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(within(screen.getByRole('heading', { name: 'Squat' })).getByRole('button', { name: 'Squat' }));
+  expect(screen.getByText('exercise:2')).toBeInTheDocument();
+  const d = getDraft('b');
+  expect(d.current.exercise.id).toBe(2);
+  expect(d.current.sets).toHaveLength(1);
+  cleanup();
+  renderAt('/log/b');
+  expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
+  expect(screen.getAllByTestId('logged-set').map((r) => r.textContent)).toEqual(['5 × 225 lb']);
+});

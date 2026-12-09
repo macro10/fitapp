@@ -1,6 +1,7 @@
 // Read-only list of a saved workout's performed exercises (workout detail, finish summary):
 // one card per exercise with its grouped sets; superset members sit together under a
 // "Superset" label with a bracket, in member order.
+import { Link } from "react-router-dom";
 import {
   displayItems,
   exerciseVolume,
@@ -12,13 +13,27 @@ import { formatCardioLine, isCardioEntry } from "../utils/cardio";
 import { formatVolume, normalizeUnit } from "../utils/weight";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
+// The exercise name, linking to its detail page when the exercise id is known.
+function ExerciseName({ pe, name }) {
+  const id = pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
+  if (id == null) return <span className="truncate font-semibold">{name}</span>;
+  return (
+    <Link
+      to={`/exercises/${id}`}
+      className="truncate font-semibold underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground"
+    >
+      {name}
+    </Link>
+  );
+}
+
 function ExerciseCard({ pe, exerciseMap }) {
   const unit = useWeightUnit();
   const name = performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate font-semibold">{name}</span>
+        <ExerciseName pe={pe} name={name} />
         <span className="shrink-0 text-sm text-muted-foreground tabular-nums" data-testid="cardio-line">
           {formatCardioLine(pe)}
         </span>
@@ -28,7 +43,7 @@ function ExerciseCard({ pe, exerciseMap }) {
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate font-semibold">{name}</span>
+        <ExerciseName pe={pe} name={name} />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe), unit)}
         </span>

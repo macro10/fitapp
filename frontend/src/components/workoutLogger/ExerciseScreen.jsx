@@ -291,6 +291,7 @@ export function ExerciseScreen({
   onRestoreSet,
   onDone,
   onBack,
+  onOpenDetails,
   restTimerStart = null,
   lastSessionLine = null,
   lastSession = null,
@@ -416,6 +417,7 @@ export function ExerciseScreen({
         subtitle={subtitle}
         onBack={onBack}
         backLabel="Back to workout"
+        onTitleClick={onOpenDetails}
       />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">

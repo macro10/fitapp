@@ -18,12 +18,13 @@ import PerformedExerciseList from "../PerformedExerciseList";
 import { forgetHomeScroll } from "../../utils/homeScroll";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
-import { formatVolume, formatWeight } from "../../utils/weight";
+import { formatVolume } from "../../utils/weight";
 import {
   compareCardio, compareVolume, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
+import { formatPrValue, PR_LABEL } from "../../utils/exerciseDetail";
 
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 
@@ -98,13 +99,8 @@ const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt
 
 // PR value and previous best as display text, by kind. Weight PRs come in lb; shown in `unit`.
 function prText(pr, unit) {
-  const fmt = {
-    distance: (v) => `${formatDistance(v)} ${pr.unit}`,
-    pace: (v) => `${formatClock(v)}/${pr.unit}`,
-  }[pr.kind] || ((v) => formatWeight(v, unit, pr.unit || "lb"));
-  return [fmt(pr.value), fmt(pr.previous_best)];
+  return [formatPrValue(pr, pr.value, unit), formatPrValue(pr, pr.previous_best, unit)];
 }
-const PR_LABEL = { heaviest: "Heaviest", e1rm: "Est. 1RM", distance: "Longest distance", pace: "Fastest pace" };
 
 export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
