@@ -918,7 +918,7 @@ class RecordsAPITests(APITestCase):
         best = self.get()["best_e1rm"]
         self.assertEqual(best["value"], 126.67)
         self.assertEqual(best["unit"], "lb")
-        self.assertEqual(best["set"], {"weight": 100.0, "reps": 8, "weight_unit": "lb"})
+        self.assertEqual(best["set"], {"weight": 100.0, "reps": 8, "weight_unit": "lb", "body_weight_used": None, "body_weight_used_unit": None})
         self.assertEqual(best["workout_id"], w.id)
         self.assertTrue(best["date"].startswith("2026-11-02"))
 
@@ -985,7 +985,7 @@ class RecordsAPITests(APITestCase):
             (w3.id, "heaviest", 225.97, 220.46),
             (w3.id, "e1rm", 263.64, 257.21),
         ])
-        self.assertEqual(self.get()["best_e1rm"]["set"], {"weight": 102.5, "reps": 5, "weight_unit": "kg"})
+        self.assertEqual(self.get()["best_e1rm"]["set"], {"weight": 102.5, "reps": 5, "weight_unit": "kg", "body_weight_used": None, "body_weight_used_unit": None})
 
     def test_deleting_a_workout_drops_its_prs(self):
         self.log(1, [5], [100])
@@ -1141,3 +1141,226 @@ class BodyWeightAPITests(APITestCase):
     def test_requires_auth(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(self.url).status_code, 401)
+
+
+class BodyweightLoadAPITests(APITestCase):
+    """Bodyweight Exercises: Body Weight Used snapshotted on create (ADR 0003); load = share × BW + added."""
+    url = "/api/workouts/"
+
+    def setUp(self):
+        from .models import BodyWeightEntry
+        self.Entry = BodyWeightEntry
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.pushup = Exercise.objects.create(name="Push Up X", muscle_group="chest", body_weight_share=70)
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.client.force_authenticate(self.user)
+
+    def entry(self, day, weight, unit="lb", user=None):
+        return self.Entry.objects.create(user=user or self.user, date=day, weight=weight, weight_unit=unit)
+
+    def _pe(self, exercise, weights=(0, 0), reps=(10, 10), unit="lb", **extra):
+        return {"exercise_id": exercise.id, "sets": len(reps), "reps_per_set": list(reps),
+                "weights_per_set": list(weights), "weight_unit": unit, **extra}
+
+    def _post(self, items, date="2026-12-08T15:00:00Z"):
+        res = self.client.post(self.url, {"name": "W", "date": date, "total_volume": 0, "performed_exercises": items},
+                               format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        return res
+
+    def _rows(self, res):
+        return list(PerformedExercise.objects.filter(workout_id=res.data["id"]).order_by("id"))
+
+    def test_snapshot_uses_latest_entry_on_or_before_workout_date(self):
+        from datetime import date
+        self.entry(date(2026, 11, 1), 190)
+        self.entry(date(2026, 12, 8), 195)
+        self.entry(date(2026, 12, 9), 200)  # after the workout: not used
+        self.entry(date(2026, 12, 10), 999, user=self.other)
+        res = self._post([self._pe(self.pullup)])
+        pe = self._rows(res)[0]
+        self.assertEqual((float(pe.body_weight_used), pe.body_weight_used_unit), (195.0, "lb"))
+        detail = self.client.get(f"{self.url}{res.data['id']}/").data["performed_exercises"][0]
+        self.assertEqual((detail["body_weight_used"], detail["body_weight_used_unit"]), (195.0, "lb"))
+        self.assertEqual(detail["exercise"]["body_weight_share"], 100)
+        history = self.client.get(f"/api/exercises/{self.pullup.id}/history/").data[0]
+        self.assertEqual((history["body_weight_used"], history["body_weight_used_unit"]), (195.0, "lb"))
+
+    def test_past_dated_workout_uses_entry_of_then(self):
+        from datetime import date
+        self.entry(date(2026, 10, 1), 180)
+        self.entry(date(2026, 12, 1), 195)
+        pe = self._rows(self._post([self._pe(self.pullup)], date="2026-11-15T12:00:00Z"))[0]
+        self.assertEqual(float(pe.body_weight_used), 180.0)
+
+    def test_no_entry_means_null_and_logged_weight_only(self):
+        from datetime import date
+        self.entry(date(2026, 12, 20), 195)  # only later than the workout
+        res = self._post([self._pe(self.pullup, weights=(25, 25))])
+        pe = self._rows(res)[0]
+        self.assertIsNone(pe.body_weight_used)
+        self.assertIsNone(pe.body_weight_used_unit)
+        self.assertEqual(res.data["total_volume"], 500)
+
+    def test_client_sent_value_ignored(self):
+        res = self._post([self._pe(self.pullup, body_weight_used=150, body_weight_used_unit="kg")])
+        self.assertIsNone(self._rows(res)[0].body_weight_used)
+        from datetime import date
+        self.entry(date(2026, 12, 1), 195)
+        res = self._post([self._pe(self.pullup, body_weight_used=150, body_weight_used_unit="kg")])
+        pe = self._rows(res)[0]
+        self.assertEqual((float(pe.body_weight_used), pe.body_weight_used_unit), (195.0, "lb"))
+
+    def test_non_bodyweight_rows_never_get_one(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 195)
+        res = self._post([self._pe(self.bench, weights=(100, 100), body_weight_used=150)])
+        self.assertIsNone(self._rows(res)[0].body_weight_used)
+        self.assertEqual(res.data["total_volume"], 2000)
+
+    def test_later_entry_edit_or_delete_doesnt_change_it(self):
+        from datetime import date
+        e = self.entry(date(2026, 12, 1), 195)
+        res = self._post([self._pe(self.pullup)])
+        e.weight = 210
+        e.save()
+        self.client.post("/api/body-weight/", {"date": "2026-12-01", "weight": 220, "weight_unit": "lb"}, format="json")
+        pe = self._rows(res)[0]
+        pe.refresh_from_db()
+        self.assertEqual(float(pe.body_weight_used), 195.0)
+        self.Entry.objects.all().delete()
+        pe.refresh_from_db()
+        self.assertEqual(float(pe.body_weight_used), 195.0)
+        self.assertEqual(Workout.objects.get(id=res.data["id"]).total_volume, 3900)
+
+    def test_total_volume_uses_share_body_weight_and_added(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 200)
+        # pull-ups: 10 × (200 + 25) + 10 × 200 = 4250; push-ups 70%: 20 × 140 = 2800; bench 10 × 100
+        res = self._post([self._pe(self.pullup, weights=(25, 0)), self._pe(self.pushup, weights=(0,), reps=(20,)),
+                          self._pe(self.bench, weights=(100,), reps=(10,))])
+        self.assertEqual(res.data["total_volume"], 4250 + 2800 + 1000)
+
+    def test_kg_entry_with_lb_sets(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 90, "kg")  # 198.416 lb
+        res = self._post([self._pe(self.pullup, weights=(10,), reps=(10,), unit="lb")])
+        self.assertEqual(res.data["total_volume"], round(10 * (90 / 0.45359237 + 10)))
+        # lb entry with kg sets: 10 × (200 lb → 90.718 kg + 5 kg) in lb
+        self.Entry.objects.all().delete()
+        self.entry(date(2026, 12, 1), 200)
+        res = self._post([self._pe(self.pullup, weights=(5,), reps=(10,), unit="kg")])
+        self.assertEqual(res.data["total_volume"], round(10 * (200 + 5 / 0.45359237)))
+
+    def test_legacy_row_counts_logged_weight(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 200)
+        workout = Workout.objects.create(user=self.user, name="Old")
+        PerformedExercise.objects.create(workout=workout, exercise=self.pullup, sets=1, reps_per_set=[10],
+                                         weights_per_set=[195], weight_unit="lb")
+        from .analytics import workout_volume_lb
+        self.assertEqual(workout_volume_lb(workout.performed_exercises.all()), 1950)
+
+    def test_standalone_performed_exercise_snapshots(self):
+        from datetime import date, datetime, timezone as dt_tz
+        self.entry(date(2026, 12, 1), 200)
+        workout = Workout.objects.create(user=self.user, name="W", date=datetime(2026, 12, 8, 12, tzinfo=dt_tz.utc))
+        res = self.client.post("/api/performed-exercises/", {
+            "workout": workout.id, "body_weight_used": 120, **self._pe(self.pullup, weights=(10,), reps=(10,))},
+            format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual((res.data["body_weight_used"], res.data["body_weight_used_unit"]), (200.0, "lb"))
+        workout.refresh_from_db()
+        self.assertEqual(workout.total_volume, 2100)
+        res = self.client.post("/api/performed-exercises/", {
+            "workout": workout.id, **self._pe(self.bench, weights=(10,), reps=(10,))}, format="json")
+        self.assertIsNone(res.data["body_weight_used"])
+
+    def test_analytics_use_load(self):
+        from datetime import date
+        from django.utils import timezone as tz
+        self.entry(date(2000, 1, 1), 200)
+        self._post([self._pe(self.pullup, weights=(0,), reps=(10,))], date=tz.now().isoformat())
+        top = self.client.get("/api/analytics/top-workouts/").json()
+        self.assertEqual(top["top_workouts"][0]["total_volume"], 2000)
+        weekly = self.client.get("/api/analytics/weekly-volume/").json()
+        self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 2000)
+
+    def test_records_e1rm_uses_load(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 200)
+        self._post([self._pe(self.pullup, weights=(0,), reps=(1,))])
+        best = self.client.get(f"/api/exercises/{self.pullup.id}/records/").data["best_e1rm"]
+        self.assertAlmostEqual(best["value"], 200, places=1)
+        self.assertEqual((best["set"]["body_weight_used"], best["set"]["body_weight_used_unit"]), (200.0, "lb"))
+
+    def test_records_best_set_without_body_weight_used(self):
+        self._post([self._pe(self.bench, weights=(100,), reps=(1,))])
+        best = self.client.get(f"/api/exercises/{self.bench.id}/records/").data["best_e1rm"]
+        self.assertIsNone(best["set"]["body_weight_used"])
+
+    def test_patch_to_bodyweight_exercise_snapshots_body_weight(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 195)
+        pe = self._rows(self._post([self._pe(self.bench, weights=(0,), reps=(10,))]))[0]
+        self.assertIsNone(pe.body_weight_used)
+        res = self.client.patch(f"/api/performed-exercises/{pe.id}/", {"exercise_id": self.pullup.id}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        pe.refresh_from_db()
+        self.assertEqual(float(pe.body_weight_used), 195.0)
+        self.assertEqual(float(pe.workout.total_volume), 1950)
+        self.client.patch(f"/api/performed-exercises/{pe.id}/", {"exercise_id": self.bench.id}, format="json")
+        pe.refresh_from_db()
+        self.assertIsNone(pe.body_weight_used)
+
+    def test_patch_without_move_keeps_snapshot(self):
+        from datetime import date
+        self.entry(date(2026, 12, 1), 195)
+        pe = self._rows(self._post([self._pe(self.pullup, weights=(0,), reps=(10,))]))[0]
+        self.entry(date(2026, 12, 2), 150)
+        self.client.patch(f"/api/performed-exercises/{pe.id}/", {"reps_per_set": [12]}, format="json")
+        pe.refresh_from_db()
+        self.assertEqual(float(pe.body_weight_used), 195.0)
+
+    def test_share_read_only_in_api(self):
+        res = self.client.post("/api/exercises/", {"name": "Mine", "muscle_group": "back", "body_weight_share": 50},
+                               format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertIsNone(res.data["body_weight_share"])
+
+
+class BodyweightShareValidationTests(TestCase):
+    def test_share_step_range_and_not_cardio(self):
+        from django.core.exceptions import ValidationError
+        json_fields = ["primaryMuscles", "secondaryMuscles", "instructions", "images"]
+        for ok in (None, 10, 50, 100):
+            Exercise(name="A", muscle_group="back", body_weight_share=ok).full_clean(exclude=json_fields)
+        for bad in (0, 5, 15, 110):
+            with self.assertRaises(ValidationError, msg=bad):
+                Exercise(name="A", muscle_group="back", body_weight_share=bad).full_clean(exclude=json_fields)
+        with self.assertRaises(ValidationError):
+            Exercise(name="Run", muscle_group="legs", category="cardio", body_weight_share=100).full_clean(exclude=json_fields)
+
+
+class PullupsBodyweightMigrationTests(TestCase):
+    def run_migration(self):
+        import_module('workouts.migrations.0018_pullups_bodyweight').set_shares(django_apps, None)
+
+    def test_flags_catalog_pullups_only(self):
+        user = User.objects.create_user(username="m", password="p")
+        catalog = Exercise.objects.create(name="Pullups", muscle_group="back")
+        custom = Exercise.objects.create(name="Pullups", muscle_group="back", is_custom=True, owner=user)
+        other = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.run_migration()
+        for ex in (catalog, custom, other):
+            ex.refresh_from_db()
+        self.assertEqual((catalog.body_weight_share, custom.body_weight_share, other.body_weight_share), (100, None, None))
+        import_module('workouts.migrations.0018_pullups_bodyweight').clear_shares(django_apps, None)
+        catalog.refresh_from_db()
+        self.assertIsNone(catalog.body_weight_share)
+
+    def test_missing_name_skipped(self):
+        Exercise.objects.filter(name="Pullups").delete()
+        self.run_migration()  # no error

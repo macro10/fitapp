@@ -7,7 +7,7 @@ beating the best of every workout before it, visibly: weights must differ at dis
 exercise's first workout never produces one). Ties are not PRs.
 """
 from ..models import KG_PER_LB, PerformedExercise
-from .performed_exercise_service import logged_weight, set_load_lb
+from .performed_exercise_service import body_weight_share, logged_weight, set_load_lb
 
 E1RM_MAX_REPS = 12
 KM_PER_UNIT = {'km': 1.0, 'mi': 1.609344}
@@ -55,7 +55,10 @@ class _WorkoutBests:
                 self.heaviest = lb
             e = estimated_1rm(lb, reps)
             if e is not None and (self.e1rm is None or e > self.e1rm['value']):
-                self.e1rm = {'value': e, 'weight': weight, 'reps': reps, 'weight_unit': unit}
+                bw = pe.body_weight_used if body_weight_share(pe) is not None else None
+                self.e1rm = {'value': e, 'weight': weight, 'reps': reps, 'weight_unit': unit,
+                             'body_weight_used': float(bw) if bw is not None else None,
+                             'body_weight_used_unit': pe.body_weight_used_unit if bw is not None else None}
         # Cardio entries count only with both a distance and a duration
         if pe.distance is not None and pe.distance_unit in KM_PER_UNIT and pe.distance > 0 and pe.duration_sec:
             km = float(pe.distance) * KM_PER_UNIT[pe.distance_unit]
@@ -108,7 +111,9 @@ def compute_records(performed_exercises, is_cardio=False):
                     'value': cur,
                     'unit': 'lb',
                     'set': {'weight': b.e1rm['weight'], 'reps': b.e1rm['reps'],
-                            'weight_unit': b.e1rm['weight_unit']},
+                            'weight_unit': b.e1rm['weight_unit'],
+                            'body_weight_used': b.e1rm['body_weight_used'],
+                            'body_weight_used_unit': b.e1rm['body_weight_used_unit']},
                     'workout_id': w.id,
                     'date': w.date,
                 }
@@ -150,7 +155,7 @@ class RecordsService:
     def get_exercise_records(user, exercise):
         rows = (
             PerformedExercise.objects.filter(workout__user=user, exercise_id=exercise.id)
-            .select_related('workout')
+            .select_related('workout', 'exercise')
         )
         result = compute_records(rows, is_cardio=exercise.category == 'cardio')
         return {'exercise_id': exercise.id, **result}

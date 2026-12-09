@@ -1,8 +1,14 @@
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 
-# Create your models here.
+def validate_share_step(value):
+    if value is not None and value % 10:
+        raise ValidationError('Body weight share must be a multiple of 10.')
+
+
 class Exercise(models.Model):
     # Existing choices
     MUSCLE_GROUPS = [
@@ -76,9 +82,19 @@ class Exercise(models.Model):
     instructions = models.JSONField(default=list)
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='strength')
     images = models.JSONField(default=list)
+    # Body Weight Share (% of body weight moved, 10..100 in steps of 10); null = not a Bodyweight Exercise
+    body_weight_share = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MinValueValidator(10), MaxValueValidator(100), validate_share_step],
+    )
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        if self.body_weight_share is not None and self.category == 'cardio':
+            raise ValidationError({'body_weight_share': 'A cardio exercise cannot be a bodyweight exercise.'})
 
     class Meta:
         db_table = 'exercise'  # Optional: explicitly set table name
@@ -90,6 +106,12 @@ KG_PER_LB = 0.45359237
 def to_lb(weight, unit):
   """A weight in `unit` (lb|kg; missing = lb) converted to lb."""
   return weight / KG_PER_LB if unit == 'kg' else weight
+
+
+def convert_weight(weight, from_unit, to_unit):
+  """A weight in `from_unit` converted to `to_unit` (lb|kg; missing = lb)."""
+  lb = to_lb(weight, from_unit)
+  return lb * KG_PER_LB if to_unit == 'kg' else lb
 
 
 class UserProfile(models.Model):
@@ -125,6 +147,10 @@ class PerformedExercise(models.Model):
   distance_unit = models.CharField(max_length=2, choices=DISTANCE_UNITS, null=True, blank=True)
   # Weight Unit the weights were entered in (ADR 0002): required for strength, null for cardio
   weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, null=True, blank=True)
+  # Body Weight Used (ADR 0003): snapshot of the user's Body Weight Entry on/before the workout's date,
+  # set by the server on create for a Bodyweight Exercise (as entered, ADR 0002); never recomputed
+  body_weight_used = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+  body_weight_used_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, null=True, blank=True)
 
   class Meta:
     ordering = ['id']  # list order = order logged (superset member order)

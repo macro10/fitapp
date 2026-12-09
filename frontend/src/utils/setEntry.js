@@ -1,4 +1,5 @@
 import { sessionSets } from './exerciseHistory';
+import { isBodyweight } from './setLoad';
 import { convertWeight, formatWeightNumber, normalizeUnit, snapToStep } from './weight';
 
 export const MAX_WEIGHT = 1000;
@@ -78,8 +79,11 @@ export function prefillSet(lastSession, index, fallback) {
 }
 
 /** "last 10×145" for last session's set at `index`, or null when there is none. */
-export function lastSetLabel(lastSession, index, unit = 'lb') {
+export function lastSetLabel(lastSession, index, unit = 'lb', exercise = null) {
   const s = sessionSets(lastSession)[index];
   if (!s) return null;
+  if (isBodyweight(exercise) && lastSession?.body_weight_used != null) {
+    return s.weight ? `last ${s.reps}×BW+${formatWeightNumber(s.weight, unit, normalizeUnit(lastSession?.weight_unit))}` : `last ${s.reps}×BW`;
+  }
   return s.weight === null ? `last ${s.reps}` : `last ${s.reps}×${formatWeightNumber(s.weight, unit, normalizeUnit(lastSession?.weight_unit))}`;
 }

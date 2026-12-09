@@ -17,7 +17,7 @@ from .serializers import (
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
 from .services.exercise_service import ExerciseService
-from .services.performed_exercise_service import PerformedExerciseService
+from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
@@ -177,7 +177,15 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
     # total_volume (lb) is stored on the workout: keep it in step with its rows
     def perform_update(self, serializer):
         previous_workout = serializer.instance.workout
+        previous_exercise_id = serializer.instance.exercise_id
         performed = serializer.save()
+        # a row moved to another exercise/workout is a new row for Body Weight Used (ADR 0003)
+        if performed.exercise_id != previous_exercise_id or performed.workout_id != previous_workout.pk:
+            fields = snapshot_fields(
+                performed.exercise, body_weight_snapshot(performed.workout.user, performed.workout.date))
+            for name, value in fields.items():
+                setattr(performed, name, value)
+            performed.save(update_fields=list(fields))
         PerformedExerciseService.refresh_total_volume(performed.workout)
         if previous_workout.pk != performed.workout_id:
             PerformedExerciseService.refresh_total_volume(previous_workout)

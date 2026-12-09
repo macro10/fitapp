@@ -2,22 +2,42 @@
 // performed_exercise_service load helpers: setLoad here = set_load_lb there, in lb). Every number or display string built from a
 // logged set goes through here, so Bodyweight Exercises can change it in one spot.
 //
-// A row is a performed-exercise shape: { sets?, reps_per_set, weights_per_set, weight_unit }
-// (weights in the row's weight_unit, missing = lb, ADR 0002). In-progress sets
-// ([{ reps, weight }]) become a row via rowFromSets. `exercise` may be null.
+// A row is a performed-exercise shape: { sets?, reps_per_set, weights_per_set, weight_unit,
+// body_weight_used?, body_weight_used_unit? } (weights in the row's weight_unit, missing = lb,
+// ADR 0002). In-progress sets ([{ reps, weight }]) become a row via rowFromSets. `exercise` may be null.
+//
+// Bodyweight Exercise (exercise.body_weight_share set): a row with a Body Weight Used (ADR 0003)
+// loads share/100 × body weight (converted to the row's unit) + the logged (added) weight and reads
+// "10 × BW + 25 lb"; a row without one (legacy / no entry) counts and reads its logged weight.
 import { convertWeight, formatWeight, formatWeightNumber, normalizeUnit } from './weight';
 
 const toNumber = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 
-/** A row built from in-progress sets [{ reps, weight }] entered in `weightUnit`. */
-export function rowFromSets(sets = [], weightUnit = 'lb') {
+/**
+ * A row built from in-progress sets [{ reps, weight }] entered in `weightUnit`; `bodyWeight`
+ * (a Body Weight Entry { weight, weight_unit }) stands in for the Body Weight Used the server will snapshot.
+ */
+export function rowFromSets(sets = [], weightUnit = 'lb', bodyWeight = null) {
   const list = sets || [];
   return {
     sets: list.length,
     reps_per_set: list.map((s) => s?.reps),
     weights_per_set: list.map((s) => s?.weight),
     weight_unit: normalizeUnit(weightUnit),
+    ...(bodyWeight ? { body_weight_used: bodyWeight.weight, body_weight_used_unit: normalizeUnit(bodyWeight.weight_unit) } : {}),
   };
+}
+
+/** A Bodyweight Exercise: a strength exercise with a Body Weight Share. */
+export function isBodyweight(exercise) {
+  return exercise?.body_weight_share != null && exercise?.category !== 'cardio';
+}
+
+/** The share (10..100) when the row counts body weight (Bodyweight Exercise + Body Weight Used), else null. */
+function bodyWeightShare(exercise, row) {
+  if (!isBodyweight(exercise)) return null;
+  const bw = toNumber(row?.body_weight_used);
+  return Number.isFinite(bw) && bw > 0 ? Number(exercise.body_weight_share) : null;
 }
 
 /** The weight logged for set `i` as entered (row's unit), or null when none/invalid. */
@@ -26,9 +46,13 @@ export function loggedWeight(row, i) {
   return Number.isFinite(w) ? w : null;
 }
 
-/** The load of set `i` in the row's unit (today: the logged weight); 0 without one. */
+/** The load of set `i` in the row's unit: share × Body Weight Used + added, else the logged weight (0 without one). */
 function setLoadInRowUnit(exercise, row, i) {
-  return loggedWeight(row, i) ?? 0;
+  const added = loggedWeight(row, i) ?? 0;
+  const share = bodyWeightShare(exercise, row);
+  if (share === null) return added;
+  const body = convertWeight(Number(row.body_weight_used), row.body_weight_used_unit, row?.weight_unit);
+  return (share / 100) * body + added;
 }
 
 /** The load of set `i` in lb. */
@@ -53,16 +77,18 @@ export function rowVolume(exercise, row) {
 
 /**
  * The weight part of set `i` shown in `unit`: "135 lb" (or "135" with `label: false`);
- * '' when the set has no weight.
+ * a bodyweight row: "BW" / "BW + 25 lb"; '' when the set has no weight.
  */
 export function formatSetWeight(exercise, row, i, unit = 'lb', { label = true } = {}) {
   const w = loggedWeight(row, i);
-  if (w === null) return '';
   const from = normalizeUnit(row?.weight_unit);
-  return label ? formatWeight(w, unit, from) : formatWeightNumber(w, unit, from);
+  const fmt = (x) => (label ? formatWeight(x, unit, from) : formatWeightNumber(x, unit, from));
+  if (bodyWeightShare(exercise, row) !== null) return w ? `BW + ${fmt(w)}` : 'BW';
+  if (w === null) return '';
+  return fmt(w);
 }
 
-/** Set `i` as "10 × 135 lb" in `unit` (`label: false` → "10 × 135"). */
+/** Set `i` as "10 × 135 lb" in `unit` (`label: false` → "10 × 135"); bodyweight: "10 × BW + 25 lb". */
 export function formatSet(exercise, row, i, unit = 'lb', options = {}) {
   const reps = (row?.reps_per_set || [])[i];
   return `${reps} × ${formatSetWeight(exercise, row, i, unit, options)}`;

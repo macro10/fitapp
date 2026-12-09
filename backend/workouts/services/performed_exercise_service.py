@@ -1,5 +1,6 @@
-from ..models import PerformedExercise, Workout, to_lb
+from ..models import BodyWeightEntry, PerformedExercise, Workout, convert_weight, to_lb
 from django.contrib.auth.models import User
+from django.utils import timezone
 from typing import List
 from ..exceptions.exceptions import WorkoutPermissionError
 
@@ -15,9 +16,39 @@ def logged_weight(pe, index):
     return float(weights[index] or 0)
 
 
+def body_weight_share(pe):
+    """The row's Body Weight Share (10..100) when it counts body weight: a Bodyweight Exercise
+    with a Body Weight Used; None otherwise (the row then counts its logged weight only)."""
+    if pe.body_weight_used is None:
+        return None
+    exercise = getattr(pe, 'exercise', None)
+    return getattr(exercise, 'body_weight_share', None)
+
+
 def set_load(pe, index):
-    """The load of set `index` in the row's `weight_unit` (today: the logged weight)."""
-    return logged_weight(pe, index)
+    """The load of set `index` in the row's `weight_unit`: share × Body Weight Used + added weight
+    for a bodyweight row, else the logged weight."""
+    share = body_weight_share(pe)
+    if share is None:
+        return logged_weight(pe, index)
+    body = convert_weight(float(pe.body_weight_used), pe.body_weight_used_unit, pe.weight_unit)
+    return share / 100 * body + logged_weight(pe, index)
+
+
+def body_weight_snapshot(user, workout_date):
+    """The user's Body Weight Entry with the latest date on or before `workout_date` (a datetime,
+    default now), or None (ADR 0003)."""
+    when = workout_date or timezone.now()
+    day = timezone.localdate(when) if timezone.is_aware(when) else when.date()
+    return (BodyWeightEntry.objects.filter(user=user, date__lte=day).order_by('-date').first())
+
+
+def snapshot_fields(exercise, entry):
+    """Body Weight Used fields for a new row of `exercise`: the entry for a Bodyweight Exercise,
+    null otherwise (and for any client-sent value)."""
+    if entry is None or exercise is None or exercise.body_weight_share is None or exercise.category == 'cardio':
+        return {'body_weight_used': None, 'body_weight_used_unit': None}
+    return {'body_weight_used': entry.weight, 'body_weight_used_unit': entry.weight_unit}
 
 
 def set_load_lb(pe, index):
@@ -54,6 +85,8 @@ class PerformedExerciseService:
         """
         Create a new performed exercise for a workout
         """
+        data = {**data, **snapshot_fields(
+            data.get('exercise'), body_weight_snapshot(data['workout'].user, data['workout'].date))}
         performed = PerformedExercise.objects.create(**data)
         PerformedExerciseService.refresh_total_volume(performed.workout)
         return performed
@@ -62,7 +95,7 @@ class PerformedExerciseService:
     def refresh_total_volume(workout: Workout) -> None:
         """Recompute the workout's stored `total_volume` (lb) from its rows."""
         from ..analytics import workout_volume_lb
-        workout.total_volume = workout_volume_lb(workout.performed_exercises.all())
+        workout.total_volume = workout_volume_lb(workout.performed_exercises.select_related('exercise'))
         workout.save(update_fields=['total_volume'])
     
     @staticmethod
