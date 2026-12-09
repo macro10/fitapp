@@ -5,14 +5,15 @@ import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft } from '../../../utils/workoutDrafts';
-import { getBodyWeightEntries, getExerciseHistory } from '../../../api';
-import { daysBefore, utcDateKey } from '../../../utils/bodyWeight';
+import { getBodyWeightEntries, getExerciseHistory, saveBodyWeightEntry } from '../../../api';
+import { daysBefore, toDateKey, utcDateKey } from '../../../utils/bodyWeight';
 import { formatShortDate } from '../../../utils/formatDate';
 
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
   getBodyWeightEntries: jest.fn(),
+  saveBodyWeightEntry: jest.fn(),
 }));
 
 const mockExercises = [
@@ -48,7 +49,7 @@ const renderAt = (path) =>
   );
 
 const today = utcDateKey(); // entries match the server's (UTC) workout date
-const yesterday = daysBefore(today, 1);
+const yesterday = daysBefore(today, 2); // never the local "Today" (local and UTC dates differ by ≤ 1)
 const tomorrow = daysBefore(today, -1);
 const seedCurrent = (exercise, sets = [], weightUnit = mockUnit) =>
   saveDraft({ ...newDraft('bw'), current: { step: 1, exercise, sets, weightUnit } });
@@ -87,11 +88,11 @@ test('logged sets and the delete Undo read "BW" / "BW + added"', async () => {
 
 test('the line converts the entry into the preference', async () => {
   mockUnit = 'kg';
-  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: today, weight: 88.5, weight_unit: 'kg' }]);
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: yesterday, weight: 88.5, weight_unit: 'kg' }]);
   seedCurrent(pullups, [], 'kg');
   renderAt('/log/bw');
   expect(screen.getByText('Added weight (kg)')).toBeInTheDocument();
-  expect(await screen.findByTestId('body-weight-used')).toHaveTextContent(`Using 88.5 kg (${formatShortDate(today)})`);
+  expect(await screen.findByTestId('body-weight-used')).toHaveTextContent(`Using 88.5 kg (${formatShortDate(yesterday)})`);
 });
 
 test('tapping the line opens the body weight screen and keeps the draft', async () => {
@@ -100,6 +101,13 @@ test('tapping the line opens the body weight screen and keeps the draft', async 
   fireEvent.click(await screen.findByTestId('body-weight-used'));
   expect(screen.getByText('body weight screen')).toBeInTheDocument();
   expect(getDraft('bw').current.sets).toHaveLength(1);
+});
+
+test('an entry dated today reads "(Today)"', async () => {
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: toDateKey(), weight: 190, weight_unit: 'lb' }]);
+  seedCurrent(pullups);
+  renderAt('/log/bw');
+  expect(await screen.findByTestId('body-weight-used')).toHaveTextContent('Using 190 lb (Today)');
 });
 
 test('no entry on/before today: no line', async () => {
@@ -149,4 +157,110 @@ test('workout screen: a done bodyweight row reads "BW" and its volume counts bod
   const row = await screen.findByTestId('workout-exercise');
   await waitFor(() => expect(row).toHaveTextContent('2 × BW + 0–25'));
   expect(row).toHaveTextContent('4.2k lb'); // 10×195 + 10×220 = 4150
+});
+
+describe('weigh-in prompt', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  test('with an entry on/before today there is no card', async () => {
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('body-weight-used');
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
+
+  test('never for a non-bodyweight exercise', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    seedCurrent(mockExercises[0]);
+    renderAt('/log/bw');
+    await act(async () => {});
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
+
+  test('not shown when the entries fail to load', async () => {
+    getBodyWeightEntries.mockRejectedValue(new Error('down'));
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await act(async () => {});
+    expect(getBodyWeightEntries).toHaveBeenCalled();
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
+
+  test('no entry on/before today: card with wheels at the wheel start, Today, preference unit', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    mockUnit = 'kg';
+    seedCurrent(pullups, [], 'kg');
+    renderAt('/log/bw');
+    const card = await screen.findByTestId('weigh-in-card');
+    expect(card).toHaveTextContent('Today');
+    expect(screen.getByTestId('weigh-in-readout')).toHaveTextContent('70.0');
+    expect(card).toHaveTextContent('kg');
+    expect(screen.getByTestId('bw-wheels')).toBeInTheDocument();
+    expect(screen.queryByTestId('body-weight-used')).toBeNull();
+  });
+
+  test('Save posts the entry and swaps the card for the "Using" line', async () => {
+    getBodyWeightEntries.mockResolvedValue([{ id: 2, date: tomorrow, weight: 182.5, weight_unit: 'lb' }]);
+    saveBodyWeightEntry.mockImplementation(async (e) => ({ id: 7, ...e }));
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('weigh-in-card');
+    expect(screen.getByTestId('weigh-in-readout')).toHaveTextContent('182.5'); // prefilled from the latest entry
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saveBodyWeightEntry).toHaveBeenCalledWith({ date: toDateKey(), weight: 182.5, weight_unit: 'lb' });
+    const using = await screen.findByTestId('body-weight-used');
+    expect(using).toHaveTextContent(/^Using 182\.5 lb \(/);
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
+
+  test('a failed save keeps the card and says so', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    saveBodyWeightEntry.mockRejectedValue(new Error('nope'));
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('weigh-in-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText("Couldn't save body weight")).toBeInTheDocument();
+    expect(screen.getByTestId('weigh-in-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('body-weight-used')).toBeNull();
+  });
+
+  test('Skip hides the card; sets log without body weight', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('weigh-in-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+    expect(saveBodyWeightEntry).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+    expect(loggedSets()).toEqual(['10 × 0 lb']);
+  });
+
+  test('Skip lasts for this workout across a remount', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    seedCurrent(pullups);
+    const { unmount } = renderAt('/log/bw');
+    fireEvent.click((await screen.findByTestId('weigh-in-card')).querySelector('button'));
+    unmount();
+    renderAt('/log/bw');
+    await act(async () => {});
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
+
+  test('a prefill outside the wheel range is clamped', async () => {
+    getBodyWeightEntries.mockResolvedValue([{ id: 2, date: tomorrow, weight: 650, weight_unit: 'lb' }]);
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('weigh-in-card');
+    expect(screen.getByTestId('weigh-in-readout')).toHaveTextContent('600.9') // the wheels' top;
+  });
+
+  test('an entry dated the local today never re-prompts', async () => {
+    getBodyWeightEntries.mockResolvedValue([{ id: 3, date: [toDateKey(), utcDateKey()].sort()[1], weight: 180, weight_unit: 'lb' }]);
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await act(async () => {});
+    expect(screen.queryByTestId('weigh-in-card')).toBeNull();
+  });
 });

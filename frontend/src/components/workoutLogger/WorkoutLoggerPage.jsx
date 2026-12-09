@@ -16,9 +16,9 @@ import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
 import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeight } from '../../utils/setEntry';
 import { useWeightUnit } from '../../contexts/PreferencesContext';
-import { getBodyWeightEntries } from '../../api';
+import { getBodyWeightEntries, saveBodyWeightEntry } from '../../api';
 import { isBodyweight } from '../../utils/setLoad';
-import { entryOnOrBefore, utcDateKey } from '../../utils/bodyWeight';
+import { entryOnOrBefore, prefillWeight, toDateKey, utcDateKey, wheelParts } from '../../utils/bodyWeight';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume } from '../../utils/workoutDetail';
@@ -355,11 +355,45 @@ function WorkoutLogger({ draftId }) {
     let cancelled = false;
     getBodyWeightEntries()
       .then((entries) => { if (!cancelled) setBodyWeightEntries(entries || []); })
-      .catch(() => { if (!cancelled) setBodyWeightEntries([]); });
+      .catch(() => {}); // unknown (null): no line and no weigh-in prompt
     return () => { cancelled = true; };
   }, [hasBodyweight]);
   // Matched by the UTC calendar date, as the server snapshots by the workout's (UTC) date.
   const bodyWeightEntry = bodyWeightEntries ? entryOnOrBefore(bodyWeightEntries, utcDateKey()) : null;
+
+  // Weigh-in prompt: no entry on/before today (the later of the local and UTC dates, so an entry the
+  // user logged "today" never re-prompts). Skip hides it for that exercise in this workout (kept per
+  // draft in sessionStorage, so leaving for the detail/body weight screen doesn't bring it back).
+  const skippedKey = `weighInSkipped:${draftId}`;
+  const [weighInSkipped, setWeighInSkipped] = useState(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem(skippedKey)) || []); } catch { return new Set(); }
+  });
+  const skipWeighIn = (id) => setWeighInSkipped((prev) => {
+    const next = new Set(prev).add(id);
+    try { sessionStorage.setItem(skippedKey, JSON.stringify([...next])); } catch { /* best effort */ }
+    return next;
+  });
+  const latestToday = [toDateKey(), utcDateKey()].sort()[1];
+  const weighInFor = (exercise) => {
+    if (!isBodyweight(exercise) || !bodyWeightEntries || bodyWeightEntry || weighInSkipped.has(exercise.id)) return null;
+    if (entryOnOrBefore(bodyWeightEntries, latestToday)) return null;
+    const prefill = prefillWeight(bodyWeightEntries, weightUnit);
+    const { whole, tenth } = wheelParts(prefill, weightUnit); // clamped into the wheels' range
+    return {
+      unit: weightUnit,
+      initialWeight: whole + tenth / 10,
+      onSkip: () => skipWeighIn(exercise.id),
+      onSave: async (weight) => {
+        try {
+          // Dated the user's local today, like the Body weight page
+          const saved = await saveBodyWeightEntry({ date: toDateKey(), weight, weight_unit: weightUnit });
+          setBodyWeightEntries((prev) => [...(prev || []).filter((e) => e.date !== saved.date), saved]);
+        } catch {
+          toast({ title: "Couldn't save body weight", variant: "destructive" });
+        }
+      },
+    };
+  };
 
   // The body weight screen; the draft is kept so back returns to the same exercise screen.
   const openBodyWeight = () => {
@@ -467,6 +501,7 @@ function WorkoutLogger({ draftId }) {
         onOpenDetails={() => openExerciseDetails(currentExercise.id)}
         bodyWeightEntry={bodyWeightEntry}
         onOpenBodyWeight={openBodyWeight}
+        weighIn={weighInFor(currentExercise)}
         restTimerStart={restTimerStart}
         lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
