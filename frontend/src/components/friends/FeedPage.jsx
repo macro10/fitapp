@@ -10,6 +10,7 @@ import { formatVolume } from "../../utils/weight";
 import { relativeDay } from "../../utils/workoutWeeks";
 import { cardioCardText } from "../../utils/workoutSummary";
 import PrBadges from "./PrBadges";
+import { KudosButton, KudosCount, useKudos } from "./KudosButton";
 
 const FEED_PR_BADGES = 3;
 
@@ -18,9 +19,13 @@ export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip, PR badges (first 3); opens the read-only workout. */
+/**
+ * Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip, PR badges
+ * (first 3); opens the read-only workout. Kudos: a toggle on friends' items, just the count on the viewer's own.
+ */
 function FeedItem({ item }) {
   const unit = useWeightUnit();
+  const kudos = useKudos(item.workout_id, item);
   const name = (item.name || "").trim() || "Untitled Workout";
   const cardio = cardioCardText(item);
   const volume = Number(item.total_volume) || 0;
@@ -28,10 +33,10 @@ function FeedItem({ item }) {
   if (volume > 0) stats.push(formatVolume(volume, unit, { label: true }));
 
   return (
-    <li data-testid="feed-item">
+    <li data-testid="feed-item" className="overflow-hidden rounded-xl border bg-card shadow-card">
       <Link
         to={friendWorkoutPath(item.workout_id)}
-        className="block rounded-xl border bg-card p-3 shadow-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={`block p-3 ${item.is_own && !item.kudos_count ? "" : "pb-2"} transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
       >
         <div className="flex items-center gap-3">
           <UserAvatar user={item.user} className="h-9 w-9" />
@@ -54,6 +59,17 @@ function FeedItem({ item }) {
         </div>
         <PrBadges prs={item.prs} limit={FEED_PR_BADGES} className="mt-2" />
       </Link>
+      {item.is_own ? (
+        item.kudos_count > 0 && (
+          <div className="px-3 pb-3">
+            <KudosCount count={item.kudos_count} />
+          </div>
+        )
+      ) : (
+        <div className="px-3 pb-2">
+          <KudosButton kudos={kudos} />
+        </div>
+      )}
     </li>
   );
 }

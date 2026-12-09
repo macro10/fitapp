@@ -398,16 +398,22 @@ class FeedItemSerializer(serializers.ModelSerializer):
     total_sets = serializers.IntegerField(read_only=True)
     cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
     prs = serializers.SerializerMethodField()
+    kudos_count = serializers.IntegerField(read_only=True)
+    kudoed_by_me = serializers.BooleanField(read_only=True)
+    is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec', 'prs']
+                  'cardio_duration_sec', 'prs', 'kudos_count', 'kudoed_by_me', 'is_own']
         read_only_fields = fields
 
     def get_prs(self, obj):
         """PR badges from `context['prs']` (feed_service.workout_prs, batched per page)."""
         return self.context.get('prs', {}).get(obj.id, [])
+
+    def get_is_own(self, obj):
+        return obj.user_id == self.context['request'].user.pk
 
 
 class SocialExerciseSerializer(serializers.ModelSerializer):
@@ -439,16 +445,23 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):
-    """A friend's (or own) whole workout, read-only. `total_volume` in lb; no body weight fields."""
+    """
+    A friend's (or own) whole workout, read-only. `total_volume` in lb; no body weight fields.
+    Kudos fields come from FeedService.attach_kudos_givers.
+    """
     workout_id = serializers.IntegerField(source='id', read_only=True)
     user = PublicUserSerializer(read_only=True)
     performed_exercises = SocialPerformedExerciseSerializer(many=True, read_only=True)
     is_own = serializers.SerializerMethodField()
     prs = serializers.SerializerMethodField()
+    kudos_count = serializers.IntegerField(read_only=True)
+    kudoed_by_me = serializers.BooleanField(read_only=True)
+    kudos = PublicUserSerializer(source='kudos_givers', many=True, read_only=True)
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs']
+        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
+                  'kudos_count', 'kudoed_by_me', 'kudos']
         read_only_fields = fields
 
     def get_prs(self, obj):

@@ -1,9 +1,9 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FriendWorkoutPage from '../friends/FriendWorkoutPage';
-import { getFeedWorkout } from '../../api';
+import { getFeedWorkout, setKudos } from '../../api';
 
-jest.mock('../../api', () => ({ getFeedWorkout: jest.fn() }));
+jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setKudos: jest.fn() }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
@@ -20,6 +20,7 @@ const strength = (id, exercise, reps, weights, extra = {}) => ({
 
 const workout = {
   workout_id: 9, user: noah, is_own: false, date: '2026-12-04T15:00:00Z', name: 'Chest and Back Workout', total_volume: 2400,
+  kudos_count: 0, kudoed_by_me: false, kudos: [],
   performed_exercises: [
     strength(10, bench, [10, 8], [60, 60], { weight_unit: 'kg', superset_group: 1 }),
     strength(11, pullup, [10, 6], [0, 25], { uses_body_weight: true, superset_group: 1 }),
@@ -83,7 +84,7 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.queryAllByRole('link')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button')).toHaveLength(1); // Back only
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Give Kudos (0 Kudos)']);
 });
 
 test('404 shows not available, back to Feed', async () => {
@@ -154,4 +155,41 @@ test('no PRs → no PR section', async () => {
   renderAt();
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
+});
+
+const ana = { id: 5, username: 'ana' };
+const me = { id: 1, username: 'lifter' };
+
+test('lists who gave Kudos and toggles the viewer\'s own Kudos in the list', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, kudos_count: 1, kudos: [ana] });
+  setKudos.mockResolvedValueOnce({ kudos_count: 2, kudoed_by_me: true, kudos: [ana, me] });
+  setKudos.mockResolvedValueOnce({ kudos_count: 1, kudoed_by_me: false, kudos: [ana] });
+  renderAt();
+  const list = await screen.findByRole('list', { name: 'Kudos from' });
+  expect(within(list).getByText('ana')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Give Kudos/ }));
+  expect(await within(list).findByText('lifter')).toBeInTheDocument();
+  expect(setKudos).toHaveBeenLastCalledWith(9, true);
+  const takeBack = screen.getByRole('button', { name: /^Take back Kudos/ });
+  expect(within(takeBack).getByTestId('kudos-count')).toHaveTextContent('2');
+  fireEvent.click(takeBack);
+  await screen.findByRole('button', { name: /^Give Kudos/ });
+  await waitFor(() => expect(within(list).queryByText('lifter')).not.toBeInTheDocument());
+  expect(setKudos).toHaveBeenLastCalledWith(9, false);
+});
+
+test('own workout: who gave Kudos, count, but no Kudos button', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, user: me, is_own: true, kudos_count: 2, kudos: [noah, ana] });
+  renderAt();
+  const list = await screen.findByRole('list', { name: 'Kudos from' });
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['NBnoah_b', 'ANana']);
+  expect(screen.getByTestId('kudos-count')).toHaveTextContent('2 Kudos');
+  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
+});
+
+test('no Kudos yet on a friend\'s workout invites the first one', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  expect(await screen.findByText('Be the first to give Kudos.')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Kudos from' })).not.toBeInTheDocument();
 });

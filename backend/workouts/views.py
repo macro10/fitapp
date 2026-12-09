@@ -27,7 +27,7 @@ from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
-from .services.feed_service import FeedService, FEED_MAX_PAGE, workout_prs
+from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -399,7 +399,7 @@ def feed(request):
     workouts, has_next = FeedService.page(request.user, page)
     return Response({
         'results': FeedItemSerializer(
-            workouts, many=True, context={'prs': workout_prs(request.user, workouts)},
+            workouts, many=True, context={'request': request, 'prs': workout_prs(request.user, workouts)},
         ).data,
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
@@ -450,3 +450,26 @@ def feed_workout(request, workout_id):
     return Response(SocialWorkoutSerializer(
         workout, context={'request': request, 'prs': workout_prs(request.user, [workout])},
     ).data)
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def feed_workout_kudos(request, workout_id):
+    """
+    PUT gives Kudos, DELETE takes it back; both idempotent. Friend's workout only: own → 400,
+    anyone else's → 404 (ADR 0004). `{kudos_count, kudoed_by_me, kudos: [user]}`.
+    """
+    action = FeedService.give_kudos if request.method == 'PUT' else FeedService.take_back_kudos
+    try:
+        workout = action(request.user, workout_id)
+    except KudosError as e:
+        return _error(e.status, e.code, e.message)
+    if workout is None:
+        return _not_found()
+    FeedService.attach_kudos_givers(request.user, workout)
+    return Response({
+        'kudos_count': workout.kudos_count,
+        'kudoed_by_me': workout.kudoed_by_me,
+        'kudos': PublicUserSerializer(workout.kudos_givers, many=True).data,
+    })

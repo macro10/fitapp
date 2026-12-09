@@ -1,9 +1,9 @@
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
-import { getFeed } from '../../api';
+import { getFeed, setKudos } from '../../api';
 
-jest.mock('../../api', () => ({ getFeed: jest.fn() }));
+jest.mock('../../api', () => ({ getFeed: jest.fn(), setKudos: jest.fn() }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
@@ -12,7 +12,8 @@ const noah = { id: 2, username: 'noah_b' };
 const me = { id: 1, username: 'lifter' };
 const item = (id, extra = {}) => ({
   workout_id: id, user: noah, date: '2026-12-08T15:00:00Z', name: 'Chest Workout',
-  exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0, ...extra,
+  exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0,
+  kudos_count: 0, kudoed_by_me: false, is_own: false, ...extra,
 });
 const page = (results, next = null, hasFriends = true) => ({ results, next, has_friends: hasFriends });
 
@@ -164,4 +165,85 @@ test('weight PR badges (lb from the API) are shown in the viewer’s kg', async 
   getFeed.mockResolvedValue(page([item(1, { prs: [pr(1, 'Bench Press', 'heaviest', 220.46)] })]));
   renderPage();
   expect(await screen.findByTestId('pr-badge')).toHaveTextContent('Bench Press · Heaviest 100 kg');
+});
+
+test('Kudos toggle on a friend\'s card: give then take back, count follows the server', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+  // someone else gave Kudos meanwhile: the server's count wins over the optimistic one
+  setKudos.mockResolvedValueOnce({ kudos_count: 4, kudoed_by_me: true, kudos: [] });
+  setKudos.mockResolvedValueOnce({ kudos_count: 1, kudoed_by_me: false, kudos: [] });
+  renderPage();
+  const give = await screen.findByRole('button', { name: /^Give Kudos/ });
+  expect(give).toHaveAttribute('aria-pressed', 'false');
+  expect(within(give).getByTestId('kudos-count')).toHaveTextContent('2');
+  fireEvent.click(give);
+  const takeBack = screen.getByRole('button', { name: /^Take back Kudos/ });
+  expect(takeBack).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => expect(within(takeBack).getByTestId('kudos-count')).toHaveTextContent('4'));
+  expect(setKudos).toHaveBeenLastCalledWith(5, true);
+  fireEvent.click(takeBack);
+  const again = screen.getByRole('button', { name: /^Give Kudos/ });
+  await waitFor(() => expect(within(again).getByTestId('kudos-count')).toHaveTextContent('1'));
+  expect(setKudos).toHaveBeenLastCalledWith(5, false);
+  // tapping Kudos doesn't open the workout
+  expect(screen.queryByText('friend workout page')).not.toBeInTheDocument();
+});
+
+test('already-given Kudos shows pressed; a failed toggle reverts', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 1, kudoed_by_me: true })]));
+  setKudos.mockRejectedValue(new Error('network'));
+  renderPage();
+  const btn = await screen.findByRole('button', { name: /^Take back Kudos/ });
+  fireEvent.click(btn);
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update Kudos");
+  const reverted = screen.getByRole('button', { name: /^Take back Kudos/ });
+  expect(within(reverted).getByTestId('kudos-count')).toHaveTextContent('1');
+});
+
+test('own card has no Kudos button, just the count', async () => {
+  getFeed.mockResolvedValue(page([
+    item(6, { user: me, is_own: true, kudos_count: 3 }),
+    item(7, { user: me, is_own: true, kudos_count: 0 }),
+  ]));
+  renderPage();
+  const cards = await screen.findAllByTestId('feed-item');
+  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
+  expect(within(cards[0]).getByTestId('kudos-count')).toHaveTextContent('3 Kudos');
+  expect(within(cards[1]).queryByTestId('kudos-count')).not.toBeInTheDocument();
+});
+
+test('Kudos count is part of the button name for screen readers', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+  renderPage();
+  expect(await screen.findByRole('button', { name: 'Give Kudos (2 Kudos)' })).toBeInTheDocument();
+});
+
+test('rapid taps that both fail roll back to the server state, not an optimistic one', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+  let rejectFirst;
+  setKudos.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
+  setKudos.mockRejectedValueOnce(new Error('network'));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: /^Give Kudos/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Take back Kudos/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update Kudos");
+  await act(async () => rejectFirst(new Error('network')));
+  const btn = screen.getByRole('button', { name: /^Give Kudos/ });
+  expect(btn).toHaveAttribute('aria-pressed', 'false');
+  expect(within(btn).getByTestId('kudos-count')).toHaveTextContent('2');
+});
+
+test('a superseded failure then a failed latest tap keep the confirmed (given) state', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+  let resolveFirst;
+  setKudos.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+  setKudos.mockRejectedValueOnce(new Error('network'));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: /^Give Kudos/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Take back Kudos/ }));
+  await act(async () => resolveFirst({ kudos_count: 3, kudoed_by_me: true, kudos: [] }));
+  // the take-back failed: still given, as the server confirmed
+  await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+  const btn = screen.getByRole('button', { name: /^Take back Kudos/ });
+  expect(within(btn).getByTestId('kudos-count')).toHaveTextContent('3');
 });

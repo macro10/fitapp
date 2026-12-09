@@ -1893,7 +1893,8 @@ class FeedAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "name", "exercise_count", "total_sets",
-                                     "total_volume", "cardio_duration_sec", "prs"})
+                                     "total_volume", "cardio_duration_sec", "prs", "kudos_count", "kudoed_by_me",
+                                     "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2233,3 +2234,106 @@ class FeedPRBadgeAPITests(APITestCase):
         self.assertIsNotNone(next(p for p in own
                                   if p["exercise_id"] == self.pullup.id and p["kind"] == "e1rm")["value"])
         self.assertEqual(self.client.get(f"/api/feed/workouts/{self.w1.id}/").data["prs"], [])
+
+
+class KudosAPITests(APITestCase):
+    """Kudos (social-feed 05): friend's workout only, toggle, idempotent, visible only where the workout is."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as tz
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.ana = User.objects.create_user(username="ana", password="pw")
+        self.stranger = User.objects.create_user(username="stranger", password="pw")
+        self.workout = Workout.objects.create(
+            user=self.noah, date=datetime(2026, 12, 4, 12, tzinfo=tz.utc), name="W", total_volume=0)
+        self.mine = Workout.objects.create(
+            user=self.me, date=datetime(2026, 12, 3, 12, tzinfo=tz.utc), name="Mine", total_volume=0)
+        self.Friends.make_friends(self.me, self.noah)
+        self.url = f"/api/feed/workouts/{self.workout.id}/kudos/"
+        self.client.force_authenticate(self.me)
+
+    def feed_item(self, workout_id, user=None):
+        if user:
+            self.client.force_authenticate(user)
+        res = self.client.get("/api/feed/")
+        self.assertEqual(res.status_code, 200)
+        return next(i for i in res.data["results"] if i["workout_id"] == workout_id)
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.put(self.url).status_code, 401)
+        self.assertEqual(self.client.delete(self.url).status_code, 401)
+
+    def test_give_and_take_back_idempotent(self):
+        for _ in range(2):
+            res = self.client.put(self.url)
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data["kudos_count"], 1)
+            self.assertTrue(res.data["kudoed_by_me"])
+            self.assertEqual(res.data["kudos"], [{"id": self.me.id, "username": "lifter"}])
+        item = self.feed_item(self.workout.id)
+        self.assertEqual((item["kudos_count"], item["kudoed_by_me"]), (1, True))
+        for _ in range(2):
+            res = self.client.delete(self.url)
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual((res.data["kudos_count"], res.data["kudoed_by_me"], res.data["kudos"]), (0, False, []))
+        item = self.feed_item(self.workout.id)
+        self.assertEqual((item["kudos_count"], item["kudoed_by_me"]), (0, False))
+
+    def test_own_workout_is_400(self):
+        url = f"/api/feed/workouts/{self.mine.id}/kudos/"
+        res = self.client.put(url)
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["code"], "own_workout")
+        self.assertEqual(self.client.delete(url).status_code, 400)
+        self.assertEqual(self.mine.kudos.count(), 0)
+
+    def test_stranger_and_missing_are_404(self):
+        self.client.force_authenticate(self.stranger)
+        self.assertEqual(self.client.put(self.url).status_code, 404)
+        self.assertEqual(self.client.delete(self.url).status_code, 404)
+        self.assertEqual(self.workout.kudos.count(), 0)
+        self.client.force_authenticate(self.me)
+        self.assertEqual(self.client.put("/api/feed/workouts/999999/kudos/").status_code, 404)
+
+    def test_counts_and_who_gave_seen_by_everyone_who_sees_the_workout(self):
+        self.Friends.make_friends(self.ana, self.noah)
+        self.client.put(self.url)
+        self.client.force_authenticate(self.ana)
+        self.client.put(self.url)
+        # the owner sees both givers and has no Kudos of their own
+        item = self.feed_item(self.workout.id, self.noah)
+        self.assertEqual((item["kudos_count"], item["kudoed_by_me"]), (2, False))
+        data = self.client.get(f"/api/feed/workouts/{self.workout.id}/").data
+        self.assertEqual(data["kudos"], [{"id": self.me.id, "username": "lifter"},
+                                         {"id": self.ana.id, "username": "ana"}])
+        self.assertEqual((data["kudos_count"], data["kudoed_by_me"]), (2, False))
+        # another friend (not friends with ana) sees ana too, plus their own state
+        self.client.force_authenticate(self.me)
+        data = self.client.get(f"/api/feed/workouts/{self.workout.id}/").data
+        self.assertEqual((data["kudos_count"], data["kudoed_by_me"]), (2, True))
+
+    def test_unfriended_giver_no_longer_counts_and_stranger_sees_nothing(self):
+        self.client.put(self.url)
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.client.put(self.url).status_code, 404)
+        item = self.feed_item(self.workout.id, self.noah)
+        self.assertEqual(item["kudos_count"], 0)
+        self.assertEqual(self.client.get(f"/api/feed/workouts/{self.workout.id}/").data["kudos"], [])
+        # re-friending brings the kept Kudos back
+        self.Friends.make_friends(self.me, self.noah)
+        self.assertEqual(self.feed_item(self.workout.id)["kudos_count"], 1)
+
+    def test_kudos_deleted_with_the_workout(self):
+        from .models import Kudos
+        self.client.put(self.url)
+        self.workout.delete()
+        self.assertEqual(Kudos.objects.count(), 0)
+
+    def test_feed_items_without_kudos_and_is_own(self):
+        item = self.feed_item(self.mine.id)
+        self.assertEqual((item["kudos_count"], item["kudoed_by_me"], item["is_own"]), (0, False, True))
+        self.assertFalse(self.feed_item(self.workout.id)["is_own"])

@@ -235,3 +235,19 @@ class FriendRequest(models.Model):
 
   def __str__(self):
     return f"{self.from_user.username} -> {self.to_user.username}"
+
+
+class Kudos(models.Model):
+  """One user's Kudos on a friend's Workout (one kind, toggle); never on their own. Deleted with the workout."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='kudos_given')
+  workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name='kudos')
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['created_at', 'id']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'workout'], name='unique_kudos_per_user_workout'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username} kudos workout {self.workout_id}"
