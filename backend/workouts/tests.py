@@ -1364,3 +1364,43 @@ class PullupsBodyweightMigrationTests(TestCase):
     def test_missing_name_skipped(self):
         Exercise.objects.filter(name="Pullups").delete()
         self.run_migration()  # no error
+
+
+class CatalogBodyweightSharesMigrationTests(TestCase):
+    migration = 'workouts.migrations.0019_catalog_bodyweight_shares'
+
+    def run_migration(self):
+        import_module(self.migration).set_shares(django_apps, None)
+
+    def test_sets_shares_by_name_catalog_only(self):
+        user = User.objects.create_user(username="m", password="p")
+        expected = {"Chin-Up": 100, "Parallel Bar Dip": 100, "Bodyweight Squat": 90, "Pushups": 70,
+                    "Inverted Row": 60, "Incline Push-Up": 50, "Sit-Up": 50, "Hanging Leg Raise": 40,
+                    "Crunches": 30, "Bench Dips": 70}
+        catalog = {name: Exercise.objects.create(name=name, muscle_group="core") for name in expected}
+        excluded = [Exercise.objects.create(name=n, muscle_group="core")
+                    for n in ("Plank", "Band Assisted Pull-Up", "Dip Machine", "Burpees")]
+        custom = Exercise.objects.create(name="Pushups", muscle_group="chest", is_custom=True, owner=user)
+        pullups = Exercise.objects.create(name="Pullups", muscle_group="back", body_weight_share=100)
+        self.run_migration()
+        self.run_migration()  # idempotent
+        for name, share in expected.items():
+            catalog[name].refresh_from_db()
+            self.assertEqual(catalog[name].body_weight_share, share, name)
+        for ex in excluded + [custom]:
+            ex.refresh_from_db()
+            self.assertIsNone(ex.body_weight_share, ex.name)
+
+        import_module(self.migration).clear_shares(django_apps, None)
+        for ex in catalog.values():
+            ex.refresh_from_db()
+            self.assertIsNone(ex.body_weight_share, ex.name)
+        pullups.refresh_from_db()
+        self.assertEqual(pullups.body_weight_share, 100)  # owned by 0018
+
+    def test_missing_names_skipped(self):
+        self.run_migration()  # empty catalog: no error
+
+    def test_shares_valid(self):
+        shares = import_module(self.migration).SHARES
+        self.assertTrue(all(s in range(10, 101, 10) for s in shares.values()))
