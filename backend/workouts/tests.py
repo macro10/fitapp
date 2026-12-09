@@ -1076,3 +1076,68 @@ class RecordsAPITests(APITestCase):
             (w2.id, "distance", 4.0, 3.0, "mi"),
             (w2.id, "pace", 500, 600, "mi"),
         ])
+
+
+class BodyWeightAPITests(APITestCase):
+    url = "/api/body-weight/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.client.force_authenticate(self.user)
+
+    def add(self, date, weight, unit="lb"):
+        return self.client.post(self.url, {"date": date, "weight": weight, "weight_unit": unit}, format="json")
+
+    def test_create_returns_entry_in_entered_unit(self):
+        res = self.add("2026-12-01", 80.4, "kg")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["date"], "2026-12-01")
+        self.assertEqual(res.json()["weight"], 80.4)
+        self.assertEqual(res.data["weight_unit"], "kg")
+        self.assertIn("id", res.data)
+
+    def test_same_day_replaces(self):
+        first = self.add("2026-12-01", 180.0, "lb")
+        res = self.add("2026-12-01", 81.2, "kg")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["id"], first.data["id"])
+        listed = self.client.get(self.url).json()
+        self.assertEqual(len(listed), 1)
+        self.assertEqual((listed[0]["weight"], listed[0]["weight_unit"]), (81.2, "kg"))
+
+    def test_list_newest_first(self):
+        self.add("2026-11-01", 180)
+        self.add("2026-12-01", 178)
+        self.add("2026-11-15", 179)
+        dates = [e["date"] for e in self.client.get(self.url).data]
+        self.assertEqual(dates, ["2026-12-01", "2026-11-15", "2026-11-01"])
+
+    def test_delete(self):
+        entry = self.add("2026-12-01", 180).data
+        res = self.client.delete(f"{self.url}{entry['id']}/")
+        self.assertEqual(res.status_code, 204)
+        self.assertEqual(self.client.get(self.url).data, [])
+
+    def test_user_scoped(self):
+        entry = self.add("2026-12-01", 180).data
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(self.url).data, [])
+        self.assertEqual(self.client.delete(f"{self.url}{entry['id']}/").status_code, 404)
+        # other user's same date is their own entry, not a replace
+        self.assertEqual(self.add("2026-12-01", 150).status_code, 201)
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.get(self.url).json()[0]["weight"], 180.0)
+
+    def test_invalid_weight_rejected(self):
+        for bad in (0, -5, "abc", 80.25, None, 10000):
+            res = self.add("2026-12-01", bad)
+            self.assertEqual(res.status_code, 400, f"{bad}: {res.data}")
+        self.assertEqual(self.add("2026-12-01", 80, "stone").status_code, 400)
+        self.assertEqual(self.client.post(self.url, {"weight": 80, "weight_unit": "kg"}, format="json").status_code, 400)
+        self.assertEqual(self.add("2099-01-01", 80).status_code, 400)  # future date
+        self.assertEqual(self.client.get(self.url).data, [])
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)

@@ -12,12 +12,14 @@ from .serializers import (
     WorkoutTemplateSerializer,
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
+    BodyWeightEntrySerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService
 from .services.workout_template_service import WorkoutTemplateService
+from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -228,6 +230,31 @@ class UserProfileView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         profile, _ = UserProfile.objects.get_or_create(user=self.request.user)  # retries get on a create race
         return profile
+
+
+class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
+                             mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """
+    list:
+    The current user's Body Weight Entries, newest first.
+
+    create:
+    Add an entry; one per day, so posting a date that already has one replaces its weight and unit (200).
+
+    destroy:
+    Delete an entry.
+    """
+    serializer_class = BodyWeightEntrySerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return BodyWeightService.get_user_entries(self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        entry, created = BodyWeightService.save_entry(request.user, **serializer.validated_data)
+        return Response(self.get_serializer(entry).data, status=201 if created else 200)
 
 
 class UserRegistrationView(generics.CreateAPIView):

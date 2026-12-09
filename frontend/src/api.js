@@ -32,6 +32,22 @@ export const updateProfile = async (data) => {
   return response.data
 }
 
+// Body Weight Entries, newest first: [{ id, date: 'YYYY-MM-DD', weight, weight_unit }] (weight in the unit entered)
+export const getBodyWeightEntries = async () => {
+  const response = await api.get(`${API_BASE}/api/body-weight/`)
+  return response.data
+}
+
+// Create, or replace the entry already on that date: { date, weight, weight_unit } → entry
+export const saveBodyWeightEntry = async (entry) => {
+  const response = await api.post(`${API_BASE}/api/body-weight/`, entry)
+  return response.data
+}
+
+export const deleteBodyWeightEntry = async (id) => {
+  await api.delete(`${API_BASE}/api/body-weight/${id}/`)
+}
+
 export const getWorkouts = async () => {
   const response = await api.get(`${API_BASE}/api/workouts/`)
   return response.data

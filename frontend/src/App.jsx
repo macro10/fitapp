@@ -15,6 +15,7 @@ import { WorkoutProvider } from "./contexts/WorkoutContext";
 import { ExerciseProvider } from "./contexts/ExerciseContext";
 import ExerciseSelectorPage from "./components/workoutLogger/ExerciseSelectorPage";
 import WorkoutDetailPage from "./components/WorkoutDetailPage";
+import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import { Toaster } from "./components/ui/toaster";
 
@@ -54,6 +55,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <WorkoutLoggerPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/body-weight"
+                element={
+                  <RequireAuth>
+                    <BodyWeightPage />
                   </RequireAuth>
                 }
               />

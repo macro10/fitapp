@@ -1,9 +1,11 @@
+from datetime import timedelta
 from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, WEIGHT_UNITS
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, WEIGHT_UNITS
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.workout_template_service import WorkoutTemplateService
@@ -309,3 +311,22 @@ class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
         fields = ('weight_unit',)
+
+
+class BodyWeightEntrySerializer(serializers.ModelSerializer):
+    """A Body Weight Entry, in the unit it was entered in (ADR 0002)."""
+    weight = serializers.DecimalField(
+        max_digits=5, decimal_places=1, min_value=Decimal('0.1'), coerce_to_string=False,
+    )
+
+    class Meta:
+        model = BodyWeightEntry
+        fields = ('id', 'date', 'weight', 'weight_unit')
+        # (user, date) uniqueness is a create-or-replace, handled by the view, not a validation error
+        validators = []
+
+    def validate_date(self, value):
+        # One day of slack: the user's local "today" can be ahead of the server's
+        if value > timezone.localdate() + timedelta(days=1):
+            raise serializers.ValidationError("Date can't be in the future.")
+        return value

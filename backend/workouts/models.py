@@ -158,3 +158,20 @@ class TemplateExercise(models.Model):
   def __str__(self):
     target = f" x{self.target_sets}" if self.target_sets is not None else ""
     return f"{self.exercise.name}{target} in {self.template.name}"
+
+
+class BodyWeightEntry(models.Model):
+  """The user's body weight on a date (at most one per day); stored in the unit entered (ADR 0002)."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='body_weight_entries')
+  date = models.DateField()
+  weight = models.DecimalField(max_digits=5, decimal_places=1)
+  weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS)
+
+  class Meta:
+    ordering = ['-date']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'date'], name='unique_body_weight_per_user_date'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username}: {self.weight} {self.weight_unit} on {self.date}"
