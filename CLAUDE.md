@@ -109,11 +109,11 @@ fitapp/
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
    - Bodyweight Exercise: wheel = "Added weight" (starts 0; legacy last session w/o body_weight_used not prefilled), "Using 195 lb (Dec 8)" line (entry on/before today) → `/body-weight` (draft kept); no entry on/before today → inline weigh-in card (`WeighInCard`, shared `BodyWeightWheels`, saved for local today; Save → "Using … (Today)", Skip hides it for that exercise in this draft, sessionStorage)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
-4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / cardio, vs last same-name workout, Save as template) → Done → Home
+4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / bodyweight Most reps / Heaviest added / cardio, vs last same-name workout, Save as template) → Done → Home
 
 ### Exercise Detail Page
 - `/exercises/:id` (`components/exercises/ExerciseDetailPage.jsx`): opened by tapping the exercise name in the logger's (strength) exercise screen (draft kept via `keepDraft`, back resumes it), the workout view and the finish summary (`PerformedExerciseList` links); back = previous screen
-- Data: records endpoint + history endpoint. Strength: best Est. 1RM headline (set + date), % table 100→50% by 5% rounded to 5 lb / 2.5 kg (`utils/exerciseDetail.js`), Est. 1RM chart, PR list newest first, recent sessions ("sets × reps @ weight"). Cardio: PR list, distance chart, sessions, no % table
+- Data: records endpoint + history endpoint. Strength: best Est. 1RM headline (set + date; bodyweight "10 × BW + 25 lb (load 186 lb)"), % table 100→50% by 5% rounded to 5 lb / 2.5 kg (`utils/exerciseDetail.js`), Est. 1RM chart, PR list newest first, recent sessions ("sets × reps @ weight"). Cardio: PR list, distance chart, sessions, no % table
 - States: loading, error (Retry), never done (empty), no eligible set (sessions only). The logger's History dialog is separate and unchanged
 
 ### Auto-Naming
@@ -156,8 +156,9 @@ GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
 GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first (incl. weight_unit, body_weight_used(_unit))
 GET         /api/exercises/{id}/records/   # user's Personal Records, computed on the fly (records_service.py):
-            #   best_e1rm {value (lb), set {weight, reps, weight_unit as entered, body_weight_used(_unit)}, workout_id, date} | null
+            #   best_e1rm {value (lb), set {weight, reps, weight_unit as entered, body_weight_share, body_weight_used(_unit)}, workout_id, date} | null
             #   prs [{workout_id, date, kind heaviest|e1rm|distance|pace, value, previous_best, unit}] chronological;
+            #     Bodyweight Exercise: kinds reps (unit 'reps') | added (BW-used rows, added > 0) | e1rm (on load), no heaviest
             #     PR = visibly (0.1 lb+kg) beats all workouts before it (ordered by date, id); first workout never a PR
             #   series [{workout_id, date, value}] per workout: best est. 1RM (lb) | longest distance (km); series_unit
             #   Est. 1RM = Epley w×(1+reps/30), 1 rep = w, none for reps>12 or w=0

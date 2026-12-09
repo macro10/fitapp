@@ -5,8 +5,12 @@ Workouts are ordered by (date, id); a workout's PR of a kind is its best of that
 beating the best of every workout before it, visibly: weights must differ at display precision
 (0.1) in both lb and kg, cardio at its display precision in the entry's unit. No earlier value of that kind -> no PR (so an
 exercise's first workout never produces one). Ties are not PRs.
+
+Kinds: strength `heaviest` + `e1rm`; a Bodyweight Exercise `reps` (most reps in one set), `added` (heaviest
+added weight, only rows with a Body Weight Used and added > 0) + `e1rm` (on load), never `heaviest`. Rows
+without a Body Weight Used still count for `reps` and `e1rm` (on logged weight). Cardio `distance` + `pace`.
 """
-from ..models import KG_PER_LB, PerformedExercise
+from ..models import KG_PER_LB, PerformedExercise, to_lb
 from .performed_exercise_service import body_weight_share, logged_weight, set_load_lb
 
 E1RM_MAX_REPS = 12
@@ -44,19 +48,28 @@ class _WorkoutBests:
     def __init__(self, workout):
         self.workout = workout
         self.heaviest = None  # lb
+        self.reps = None  # most reps in one set
+        self.added = None  # heaviest added weight (lb), bodyweight rows with a Body Weight Used only
         self.e1rm = None  # {'value' (lb), 'weight', 'reps', 'weight_unit'}
         self.dist = None  # {'km', 'unit', 'distance'}
         self.pace = None  # {'spk' (sec per km), 'unit'}
 
     def add(self, pe):
         unit = pe.weight_unit or 'lb'
+        share = body_weight_share(pe)
         for reps, weight, lb in _logged_sets(pe):
             if lb > 0 and reps >= 1 and (self.heaviest is None or lb > self.heaviest):
                 self.heaviest = lb
+            if reps >= 1 and (self.reps is None or reps > self.reps):
+                self.reps = reps
+            added = to_lb(weight, unit)
+            if share is not None and added > 0 and reps >= 1 and (self.added is None or added > self.added):
+                self.added = added
             e = estimated_1rm(lb, reps)
             if e is not None and (self.e1rm is None or e > self.e1rm['value']):
-                bw = pe.body_weight_used if body_weight_share(pe) is not None else None
+                bw = pe.body_weight_used if share is not None else None
                 self.e1rm = {'value': e, 'weight': weight, 'reps': reps, 'weight_unit': unit,
+                             'body_weight_share': share,
                              'body_weight_used': float(bw) if bw is not None else None,
                              'body_weight_used_unit': pe.body_weight_used_unit if bw is not None else None}
         # Cardio entries count only with both a distance and a duration
@@ -80,7 +93,7 @@ def _event(workout, kind, value, previous_best, unit):
     }
 
 
-def compute_records(performed_exercises, is_cardio=False):
+def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
     """Records from one user's performed exercises of one exercise (any order)."""
     by_workout = {}
     for pe in performed_exercises:
@@ -92,11 +105,21 @@ def compute_records(performed_exercises, is_cardio=False):
 
     prs, series = [], []
     best_e1rm = None
-    prev_heaviest = prev_e1rm = prev_km = prev_spk = None
+    prev_heaviest = prev_reps = prev_added = prev_e1rm = prev_km = prev_spk = None
     for b in ordered:
         w = b.workout
+        # Bodyweight: most reps, heaviest added weight (lb at 2 dp)
+        if is_bodyweight and b.reps is not None:
+            if prev_reps is not None and b.reps > prev_reps:
+                prs.append(_event(w, 'reps', b.reps, prev_reps, 'reps'))
+            prev_reps = b.reps if prev_reps is None else max(prev_reps, b.reps)
+        if is_bodyweight and b.added is not None:
+            cur = _round2(b.added)
+            if prev_added is not None and _beats_weight(cur, prev_added):
+                prs.append(_event(w, 'added', cur, prev_added, 'lb'))
+            prev_added = cur if prev_added is None else max(prev_added, cur)
         # Strength (lb at 2 dp)
-        if b.heaviest is not None:
+        if not is_bodyweight and b.heaviest is not None:
             cur = _round2(b.heaviest)
             if prev_heaviest is not None and _beats_weight(cur, prev_heaviest):
                 prs.append(_event(w, 'heaviest', cur, prev_heaviest, 'lb'))
@@ -112,6 +135,7 @@ def compute_records(performed_exercises, is_cardio=False):
                     'unit': 'lb',
                     'set': {'weight': b.e1rm['weight'], 'reps': b.e1rm['reps'],
                             'weight_unit': b.e1rm['weight_unit'],
+                            'body_weight_share': b.e1rm['body_weight_share'],
                             'body_weight_used': b.e1rm['body_weight_used'],
                             'body_weight_used_unit': b.e1rm['body_weight_used_unit']},
                     'workout_id': w.id,
@@ -157,5 +181,7 @@ class RecordsService:
             PerformedExercise.objects.filter(workout__user=user, exercise_id=exercise.id)
             .select_related('workout', 'exercise')
         )
-        result = compute_records(rows, is_cardio=exercise.category == 'cardio')
+        is_cardio = exercise.category == 'cardio'
+        result = compute_records(rows, is_cardio=is_cardio,
+                                 is_bodyweight=not is_cardio and exercise.body_weight_share is not None)
         return {'exercise_id': exercise.id, **result}

@@ -16,8 +16,8 @@ import { formatShortDate } from "../../utils/formatDate";
 import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/weight";
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
-import { formatSet } from "../../utils/setLoad";
-import { formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { isBodyweight } from "../../utils/setLoad";
+import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 
 
 // Records + recent sessions of exercise `id`, keyed by id; `reload` refetches both.
@@ -168,7 +168,7 @@ export default function ExerciseDetailPage() {
                   {formatWeight(best.value, unit, best.unit || "lb")}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-                  {formatSet(exercise, { reps_per_set: [best.set?.reps], weights_per_set: [best.set?.weight], weight_unit: best.set?.weight_unit, body_weight_used: best.set?.body_weight_used, body_weight_used_unit: best.set?.body_weight_used_unit }, 0, unit)}
+                  {formatBestSet(best.set, exercise, unit)}
                   {formatShortDate(best.date) ? ` · ${formatShortDate(best.date)}` : ""}
                 </p>
               </section>
@@ -197,7 +197,7 @@ export default function ExerciseDetailPage() {
 
             {!cardio && !best && (
               <p className="mt-4 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground" data-testid="no-e1rm">
-                No estimated 1RM yet: it needs a weighted set of 1–12 reps.
+                {isBodyweight(exercise) ? "No estimated 1RM yet: it needs a set of 1–12 reps." : "No estimated 1RM yet: it needs a weighted set of 1–12 reps."}
               </p>
             )}
 

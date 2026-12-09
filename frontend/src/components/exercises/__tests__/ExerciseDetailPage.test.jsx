@@ -18,8 +18,9 @@ jest.mock('../../../contexts/PreferencesContext', () => ({ useWeightUnit: () => 
 const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest', category: 'strength' };
 const run = { id: 7, name: 'Running', muscle_group: 'legs', category: 'cardio' };
 const pushup = { id: 3, name: 'Push Up', muscle_group: 'chest', category: 'strength' };
+const dip = { id: 4, name: 'Parallel Bar Dip', muscle_group: 'chest', category: 'strength', body_weight_share: 100 };
 jest.mock('../../../contexts/ExerciseContext', () => ({
-  useExercises: () => ({ exerciseMap: { 1: bench, 7: run, 3: pushup }, loadExercises: () => Promise.resolve() }),
+  useExercises: () => ({ exerciseMap: { 1: bench, 7: run, 3: pushup, 4: dip }, loadExercises: () => Promise.resolve() }),
 }));
 
 const benchRecords = {
@@ -88,6 +89,62 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4 lb');
   expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1);
+});
+
+describe('bodyweight exercise', () => {
+  const dipRecords = {
+    exercise_id: 4,
+    best_e1rm: {
+      value: 248, unit: 'lb', workout_id: 30, date: '2026-11-28T18:00:00Z',
+      set: { weight: 25, reps: 10, weight_unit: 'lb', body_weight_share: 100, body_weight_used: 161, body_weight_used_unit: 'lb' },
+    },
+    prs: [
+      { workout_id: 30, date: '2026-11-28T18:00:00Z', kind: 'reps', value: 12, previous_best: 10, unit: 'reps' },
+      { workout_id: 30, date: '2026-11-28T18:00:00Z', kind: 'added', value: 25, previous_best: 10, unit: 'lb' },
+    ],
+    series: [{ workout_id: 20, date: '2026-11-20T18:00:00Z', value: 230 }, { workout_id: 30, date: '2026-11-28T18:00:00Z', value: 248 }],
+    series_unit: 'lb',
+  };
+  const dipSessions = [
+    { id: 300, workout_id: 30, date: '2026-11-28T18:00:00Z', sets: 2, reps_per_set: [10, 12], weights_per_set: [25, 0], weight_unit: 'lb', body_weight_used: 161, body_weight_used_unit: 'lb' },
+    { id: 100, workout_id: 10, date: '2026-11-01T18:00:00Z', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb', body_weight_used: null, body_weight_used_unit: null },
+  ];
+
+  test('best set in BW format with its load, % table on load, BW sessions, bodyweight PR labels', async () => {
+    mockApi(dipRecords, dipSessions);
+    renderAt('/exercises/4');
+    expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('248 lb');
+    expect(screen.getByText(/10 × BW \+ 25 lb \(load 186 lb\) · Nov 28/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%250 lb');
+    expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
+    const prs = screen.getAllByTestId('pr-row');
+    expect(prs[0]).toHaveTextContent('Heaviest added');
+    expect(prs[0]).toHaveTextContent('25 lb · prev 10 lb');
+    expect(prs[1]).toHaveTextContent('Most reps');
+    expect(prs[1]).toHaveTextContent('12 reps · prev 10 reps');
+    const sessions = screen.getAllByTestId('session-row');
+    expect(sessions[0]).toHaveTextContent('1 × 10 @ BW + 25 lb, 1 × 12 @ BW');
+    expect(sessions[1]).toHaveTextContent('1 × 10 @ 195 lb'); // legacy row as logged
+  });
+
+  test('only high-rep sets: no-1RM hint without "weighted"', async () => {
+    mockApi({ ...dipRecords, best_e1rm: null, series: [] }, dipSessions);
+    renderAt('/exercises/4');
+    expect(await screen.findByTestId('no-e1rm')).toHaveTextContent('No estimated 1RM yet: it needs a set of 1–12 reps.');
+  });
+
+  test('in kg: added weight and load in the preference', async () => {
+    mockUnit = 'kg';
+    mockApi(dipRecords, dipSessions);
+    renderAt('/exercises/4');
+    expect(await screen.findByText(/10 × BW \+ 11\.3 kg \(load 84\.4 kg\)/)).toBeInTheDocument();
+  });
+
+  test('best set without a Body Weight Used: logged weight, no load', async () => {
+    mockApi({ ...dipRecords, best_e1rm: { ...dipRecords.best_e1rm, set: { weight: 195, reps: 10, weight_unit: 'lb', body_weight_share: null, body_weight_used: null, body_weight_used_unit: null } } }, dipSessions);
+    renderAt('/exercises/4');
+    expect(await screen.findByText(/^10 × 195 lb · Nov 28$/)).toBeInTheDocument();
+  });
 });
 
 test('strength in kg: everything in the user unit, % table rounded to 2.5 kg', async () => {

@@ -53,9 +53,9 @@ function useRecords(exerciseIds) {
   return { byId: state.key === key ? state.byId : {}, ready: !key || state.key === key };
 }
 
-const PR_KINDS = ["heaviest", "e1rm", "distance", "pace"];
+const PR_KINDS = ["reps", "heaviest", "added", "e1rm", "distance", "pace"];
 
-// This workout's PR events, in workout order (per exercise: heaviest, e1rm, distance, pace).
+// This workout's PR events, in workout order (per exercise: reps, heaviest, added, e1rm, distance, pace).
 function workoutPRs(performed, recordsById, workoutId) {
   const ids = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))];
   return ids.flatMap((exerciseId) =>
