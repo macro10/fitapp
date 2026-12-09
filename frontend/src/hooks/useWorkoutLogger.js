@@ -17,7 +17,8 @@ import {
 } from "../utils/workoutDrafts";
 import { withValidSupersetGroups } from "../utils/workoutTemplate";
 import { isCardio, isCardioEntry } from "../utils/cardio";
-import { convertWeight, normalizeUnit } from "../utils/weight";
+import { normalizeUnit } from "../utils/weight";
+import { rowVolume } from "../utils/setLoad";
 
 export const CARDIO_WORKOUT_NAME = "Cardio Workout";
 
@@ -56,15 +57,10 @@ const toEntries = (data, draft) => {
 };
 
 
-// Volume helpers (mirrors WorkoutListPage.jsx)
-// In lb: each row's weights are in its weight_unit (missing = lb).
-const calculateExerciseVolume = (performedExercise) => {
-  const raw = (performedExercise.reps_per_set || []).reduce((total, reps, index) => {
-    const weight = (performedExercise.weights_per_set || [])[index] || 0;
-    return total + (reps || 0) * weight;
-  }, 0);
-  return raw ? convertWeight(raw, performedExercise.weight_unit, 'lb') : 0;
-};
+// Volume in lb over every set (load definition: utils/setLoad.js).
+const calculateExerciseVolume = (performedExercise) =>
+  rowVolume(typeof performedExercise.exercise === 'object' ? performedExercise.exercise : null,
+    { ...performedExercise, sets: null });
 
 const calculateTotalVolume = (exercises) => {
   return (exercises || []).reduce((total, ex) => total + calculateExerciseVolume(ex), 0);

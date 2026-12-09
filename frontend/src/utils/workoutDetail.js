@@ -1,4 +1,4 @@
-import { convertWeight, formatWeightNumber } from './weight';
+import { formatSet, loggedWeight, rowFromSets, rowVolume } from './setLoad';
 import { keepsTemplateItem, templateTarget, withValidSupersetGroups } from './workoutTemplate';
 
 // Helpers for the saved-workout detail page (/workouts/:id).
@@ -17,35 +17,38 @@ export function performedExerciseInfo(pe, exerciseMap = {}) {
 
 /**
  * Consecutive identical (reps, weight) sets collapsed into groups, in set order:
- * [{ reps, weight, count }]. Non-consecutive repeats stay separate so the list
- * still reads in the order the sets were done.
+ * [{ reps, weight, count, index }] (`index` = the group's first set). Non-consecutive repeats
+ * stay separate so the list still reads in the order the sets were done.
  */
 export function groupSets(pe) {
   const sets = pe?.sets ?? 0;
   const reps = pe?.reps_per_set || [];
-  const weights = pe?.weights_per_set || [];
   const groups = [];
   for (let i = 0; i < sets; i++) {
     const r = reps[i] ?? 0;
-    const w = weights[i] ?? 0;
+    const w = loggedWeight(pe, i) ?? 0;
     const last = groups[groups.length - 1];
     if (last && last.reps === r && last.weight === w) last.count++;
-    else groups.push({ reps: r, weight: w, count: 1 });
+    else groups.push({ reps: r, weight: w, count: 1, index: i });
   }
   return groups;
 }
 
-/** "8 × 145" or "8 × 145 ×2" (weight stored in `from`, shown in `unit`). */
-export function formatSetGroup({ reps, weight, count }, unit = 'lb', from = 'lb') {
-  return `${reps} × ${formatWeightNumber(weight, unit, from)}${count > 1 ? ` ×${count}` : ''}`;
+/**
+ * "8 × 145" or "8 × 145 ×2" in `unit`: the group's first set of `row` (with `exercise`), or
+ * without a row (or for a set missing its reps/weight) the group's own values (weight 0) in `from`.
+ */
+export function formatSetGroup(group, unit = 'lb', from = 'lb', exercise = null, row = null) {
+  const { reps, weight, count, index } = group;
+  const text = row && index != null && loggedWeight(row, index) !== null && (row.reps_per_set || [])[index] != null
+    ? formatSet(exercise, row, index, unit, { label: false })
+    : formatSet(exercise, rowFromSets([{ reps, weight }], from), 0, unit, { label: false });
+  return `${text}${count > 1 ? ` ×${count}` : ''}`;
 }
 
-/** Σ reps × weight over the exercise's logged sets (the first `sets` entries), in lb (row's `weight_unit` converted). */
-export function exerciseVolume(pe) {
-  const reps = (pe?.reps_per_set || []).slice(0, pe?.sets ?? 0);
-  const weights = pe?.weights_per_set || [];
-  const raw = reps.reduce((sum, r, i) => sum + (r || 0) * (weights[i] || 0), 0);
-  return raw ? convertWeight(raw, pe?.weight_unit, 'lb') : 0;
+/** Σ reps × load over the exercise's logged sets (the first `sets` entries), in lb. */
+export function exerciseVolume(pe, exerciseMap = {}) {
+  return rowVolume(performedExerciseInfo(pe, exerciseMap), { ...pe, sets: pe?.sets ?? 0 });
 }
 
 /** { volume, exerciseCount, setCount } — volume prefers the stored total. */

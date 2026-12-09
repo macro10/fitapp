@@ -6,7 +6,8 @@ beating the best of every workout before it, visibly: weights must differ at dis
 (0.1) in both lb and kg, cardio at its display precision in the entry's unit. No earlier value of that kind -> no PR (so an
 exercise's first workout never produces one). Ties are not PRs.
 """
-from ..models import KG_PER_LB, PerformedExercise, to_lb
+from ..models import KG_PER_LB, PerformedExercise
+from .performed_exercise_service import logged_weight, set_load_lb
 
 E1RM_MAX_REPS = 12
 KM_PER_UNIT = {'km': 1.0, 'mi': 1.609344}
@@ -22,15 +23,10 @@ def estimated_1rm(weight, reps):
 
 
 def _logged_sets(pe):
-    """(reps, weight) of the logged sets (first `sets` entries)."""
+    """(reps, logged weight as entered, load in lb) of the logged sets (first `sets` entries)."""
     reps = list(pe.reps_per_set or [])
-    weights = list(pe.weights_per_set or [])
-    n = pe.sets if pe.sets is not None else len(weights)
-    out = []
-    for i in range(min(n, len(reps))):
-        w = weights[i] if i < len(weights) else 0
-        out.append((reps[i] or 0, float(w or 0)))
-    return out
+    n = pe.sets if pe.sets is not None else len(pe.weights_per_set or [])
+    return [(reps[i] or 0, logged_weight(pe, i), set_load_lb(pe, i)) for i in range(min(n, len(reps)))]
 
 
 def _round2(x):
@@ -54,8 +50,7 @@ class _WorkoutBests:
 
     def add(self, pe):
         unit = pe.weight_unit or 'lb'
-        for reps, weight in _logged_sets(pe):
-            lb = to_lb(weight, unit)
+        for reps, weight, lb in _logged_sets(pe):
             if lb > 0 and reps >= 1 and (self.heaviest is None or lb > self.heaviest):
                 self.heaviest = lb
             e = estimated_1rm(lb, reps)

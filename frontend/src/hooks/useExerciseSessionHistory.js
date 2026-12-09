@@ -3,6 +3,7 @@ import { getExerciseHistory } from '../api';
 import { formatShortDate } from '../utils/formatDate';
 import { formatCardioLine, isCardioEntry } from '../utils/cardio';
 import { formatWeightNumber, normalizeUnit } from '../utils/weight';
+import { loggedWeight } from '../utils/setLoad';
 
 /**
  * One-line summary of a past session: "Last: 10/8/8 @ 135 · Nov 28".
@@ -20,8 +21,8 @@ export function formatLastSession(session, now = new Date(), unit = 'lb') {
   const reps = (session?.reps_per_set || []).filter((r) => Number.isFinite(Number(r)) && r !== null);
   if (reps.length === 0) return null;
   const weights = (session.weights_per_set || [])
-    .filter((w) => w !== null && w !== '' && Number.isFinite(Number(w)))
-    .map(Number);
+    .map((_, i) => loggedWeight(session, i))
+    .filter((w) => w !== null);
   let weightPart = '';
   if (weights.length) {
     const lo = Math.min(...weights);

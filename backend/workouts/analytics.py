@@ -4,17 +4,12 @@ from datetime import datetime, timedelta
 from django.db.models import F, Sum
 from django.db.models.functions import ExtractWeek, ExtractYear
 from django.utils import timezone
-from .models import Workout, PerformedExercise, to_lb
+from .models import Workout, PerformedExercise
+from .services.performed_exercise_service import volume_lb
 
 def calculate_volume_per_set(performed_exercise):
-    """Volume (Σ reps × weight) of a performed exercise, in lb: kg rows are converted first (ADR 0002)."""
-    reps_per_set = performed_exercise.reps_per_set or []
-    weights = performed_exercise.weights_per_set or [0] * len(reps_per_set)
-    unit = getattr(performed_exercise, 'weight_unit', None)
-    volume = 0
-    for reps, weight in zip(reps_per_set, weights):
-        volume += (reps or 0) * to_lb(weight or 0, unit)  # handle None weights as 0
-    return volume
+    """Volume (Σ reps × load) of a performed exercise, in lb (load definition: performed_exercise_service)."""
+    return volume_lb(performed_exercise)
 
 
 def workout_volume_lb(performed_exercises):
