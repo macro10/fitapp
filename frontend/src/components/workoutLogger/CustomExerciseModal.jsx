@@ -1,11 +1,15 @@
-// Custom exercise bottom sheet: name + Kind (Strength/Cardio) + muscle group. Muscle group is an
-// inline chip group (not a dropdown) so it can never cover Save/Cancel, and nothing is selected
-// until the user picks one. Cardio hides it (sent as legs, ignored for cardio). Kind is fixed
-// once created, so editing shows no toggle; `strengthOnly` (superset partner) hides it too.
+// Custom exercise bottom sheet: name + Kind (Strength/Cardio) + muscle group + "Uses body weight".
+// Muscle group is an inline chip group (not a dropdown) so it can never cover Create/Cancel, and
+// nothing is selected until the user picks one. Cardio hides it (sent as legs, ignored for cardio).
+// Kind is fixed once created, so editing shows no toggle; `strengthOnly` (superset partner) hides it too.
+// "Uses body weight" (strength, create only: the share is fixed afterwards) makes a Bodyweight
+// Exercise: its card (figure + % + caption + slider, default 100%) opens with a height animation.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
+import { BodyShareFigure } from "../ui/body-share-figure";
 import {
   Sheet,
   SheetContent,
@@ -17,9 +21,12 @@ import {
 } from "../ui/sheet";
 import { cn } from "../../lib/utils";
 import { isCardio } from "../../utils/cardio";
+import { SHARE_DEFAULT, SHARE_MAX, SHARE_MIN, SHARE_STEP, shareCaption } from "../../utils/bodyShare";
 
 const GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
 const KINDS = [["strength", "Strength"], ["cardio", "Cardio"]];
+const SHARE_TICKS = Array.from({ length: (SHARE_MAX - SHARE_MIN) / SHARE_STEP + 1 }, (_, i) => SHARE_MIN + i * SHARE_STEP);
+const sectionLabelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 const label = (g) => g.charAt(0).toUpperCase() + g.slice(1);
 const chipClass = (selected) =>
   cn(
@@ -34,8 +41,11 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
   const [name, setName] = useState("");
   const [group, setGroup] = useState(null);
   const [kind, setKind] = useState("strength");
+  const [usesBodyWeight, setUsesBodyWeight] = useState(false);
+  const [share, setShare] = useState(SHARE_DEFAULT);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false); // sync guard: two taps in one tick both see saving=false
+  const shareCardRef = useRef(null);
 
   // Prefill with whatever the user searched for when opening
   useEffect(() => {
@@ -43,12 +53,23 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
       setName(((editing ? editing.name : initialName) || "").trim());
       setGroup(editing?.muscle_group || null);
       setKind(isCardio(editing) ? "cardio" : "strength");
+      setUsesBodyWeight(false);
+      setShare(SHARE_DEFAULT);
       setSaving(false);
       savingRef.current = false;
     }
   }, [open, initialName, editing]);
 
   const cardio = kind === "cardio";
+
+  // Once the share card has opened, bring it fully into view above the pinned buttons.
+  useEffect(() => {
+    if (!usesBodyWeight) return undefined;
+    const t = setTimeout(() => shareCardRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 320);
+    return () => clearTimeout(t);
+  }, [usesBodyWeight]);
+  const showBodyWeight = !editing && !cardio;
+  const bodyweight = showBodyWeight && usesBodyWeight;
   const canSave = useMemo(() => name.trim().length >= 2 && (cardio || !!group), [name, group, cardio]);
 
   // Fields reset on open (above), not here, so the form doesn't blank during the slide-out.
@@ -72,6 +93,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
       instructions: [],
       category: kind,
       images: [],
+      body_weight_share: bodyweight ? share : null,
     });
     savingRef.current = false;
     setSaving(false);
@@ -86,7 +108,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
             e.preventDefault();
             handleSave();
           }}
-          className="flex flex-col"
+          className="flex min-h-full flex-col"
         >
           <SheetHeader>
             <SheetTitle>{editing ? "Edit custom exercise" : "Add custom exercise"}</SheetTitle>
@@ -97,9 +119,9 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
             </SheetDescription>
           </SheetHeader>
 
-          <div className="space-y-5">
+          <div className="flex-1 space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="custom-exercise-name">Exercise name</Label>
+              <Label htmlFor="custom-exercise-name" className={sectionLabelClass}>Exercise name</Label>
               <Input
                 id="custom-exercise-name"
                 autoFocus
@@ -112,8 +134,8 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
             {!editing && !strengthOnly && (
               <div className="space-y-2">
-                <span id="custom-exercise-kind" className="text-sm font-medium leading-none">
-                  Type
+                <span id="custom-exercise-kind" className={sectionLabelClass}>
+                  Kind
                 </span>
                 <div role="radiogroup" aria-labelledby="custom-exercise-kind" className="grid grid-cols-2 gap-2">
                   {KINDS.map(([value, text]) => (
@@ -134,7 +156,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
             {!cardio && (
               <div className="space-y-2">
-                <span id="custom-exercise-group" className="text-sm font-medium leading-none">
+                <span id="custom-exercise-group" className={sectionLabelClass}>
                   Muscle group
                 </span>
                 <div role="radiogroup" aria-labelledby="custom-exercise-group" className="grid grid-cols-3 gap-2">
@@ -156,11 +178,90 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                 </div>
               </div>
             )}
+
+            {showBodyWeight && (
+              <div>
+                <div className="flex min-h-[44px] items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <Label htmlFor="custom-exercise-bodyweight" className="text-sm font-medium">
+                      Uses body weight
+                    </Label>
+                    <p id="custom-exercise-bodyweight-help" className="mt-1 text-xs text-muted-foreground">
+                      Each set counts a share of your body weight.
+                    </p>
+                  </div>
+                  <Switch
+                    id="custom-exercise-bodyweight"
+                    checked={usesBodyWeight}
+                    onCheckedChange={setUsesBodyWeight}
+                    aria-describedby="custom-exercise-bodyweight-help"
+                  />
+                </div>
+
+                {/* grid-rows 0fr -> 1fr animates the card's height open/closed; closed is inert */}
+                <div
+                  className={cn(
+                    "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+                    usesBodyWeight ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  )}
+                  aria-hidden={!usesBodyWeight}
+                  inert={usesBodyWeight ? undefined : ""}
+                  data-testid="body-weight-share-card-wrap"
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <section
+                      ref={shareCardRef}
+                      aria-label="Body weight share"
+                      className="mt-3 scroll-mb-36 rounded-xl border bg-card px-4 pb-3 pt-4"
+                    >
+                      <div className="flex items-center gap-5">
+                        <BodyShareFigure share={share} height={96} />
+                        <div className="min-w-0">
+                          <p className={sectionLabelClass}>Share of body weight</p>
+                          <p className="mt-1 text-4xl font-bold leading-none tabular-nums" data-testid="share-value">
+                            {share}%
+                          </p>
+                          <p className="mt-2 min-h-[1.25rem] text-sm text-muted-foreground" data-testid="share-caption">
+                            {shareCaption(share)}
+                          </p>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={SHARE_MIN}
+                        max={SHARE_MAX}
+                        step={SHARE_STEP}
+                        value={share}
+                        onChange={(e) => setShare(Number(e.target.value))}
+                        aria-label="Body weight share"
+                        aria-valuetext={`${share}% of body weight`}
+                        className="mb-1 mt-3 block h-11 w-full cursor-pointer accent-primary"
+                      />
+                      <div className="flex justify-between px-[7px]" aria-hidden="true">
+                        {SHARE_TICKS.map((t) => (
+                          <span
+                            key={t}
+                            className={cn(
+                              "w-px rounded-full",
+                              t % 50 === 0 ? "h-2 bg-muted-foreground/60" : "h-1.5 bg-muted-foreground/30"
+                            )}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-1 flex justify-between text-[11px] text-muted-foreground tabular-nums" aria-hidden="true">
+                        <span>{SHARE_MIN}%</span>
+                        <span>{SHARE_MAX}%</span>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          <SheetFooter>
+          <SheetFooter className="sticky bottom-0 -mx-5 bg-raised px-5">
             <Button type="submit" className={sheetButtonClass} disabled={!canSave || saving}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : editing ? "Save" : "Create"}
             </Button>
             <Button type="button" variant="outline" className={sheetButtonClass} onClick={handleClose}>
               Cancel

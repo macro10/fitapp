@@ -68,12 +68,14 @@ export const createWorkout = async (date, name, total_volume) => {
   return response.data
 }
 
-// category: "cardio" makes a Cardio exercise; anything else (default) is Strength
-export const createCustomExercise = async ({ name, muscle_group, category = "strength" }) => {
+// category: "cardio" makes a Cardio exercise; anything else (default) is Strength.
+// body_weight_share (10..100 step 10, strength only) makes a Bodyweight Exercise; fixed once created.
+export const createCustomExercise = async ({ name, muscle_group, category = "strength", body_weight_share = null }) => {
   const response = await api.post(`${API_BASE}/api/exercises/`, {
     name,
     muscle_group,
     category,
+    ...(body_weight_share != null ? { body_weight_share } : {}),
   });
   return response.data;
 };

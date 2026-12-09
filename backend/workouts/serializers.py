@@ -19,14 +19,26 @@ class ExerciseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Exercise
         fields = '__all__'
-        # body_weight_share: set by catalog migrations for now (custom exercises: a later ticket)
-        read_only_fields = ('owner', 'is_custom', 'id', 'body_weight_share')
+        read_only_fields = ('owner', 'is_custom', 'id')
 
     def validate_category(self, value):
         # Exercise Kind (cardio vs strength) is fixed once created: logged entries depend on it
         if self.instance is not None and value != self.instance.category:
             raise serializers.ValidationError("An exercise's category can't be changed.")
         return value
+
+    def validate_body_weight_share(self, value):
+        # Body Weight Share is set on create only (range/step via the model validators): past loads depend on it
+        if self.instance is not None and value != self.instance.body_weight_share:
+            raise serializers.ValidationError("An exercise's body weight share can't be changed.")
+        return value
+
+    def validate(self, attrs):
+        category = attrs.get('category', getattr(self.instance, 'category', 'strength'))
+        if category == 'cardio' and attrs.get('body_weight_share') is not None:
+            raise serializers.ValidationError(
+                {'body_weight_share': 'A cardio exercise cannot be a bodyweight exercise.'})
+        return attrs
 
 def validate_superset_groups(items):
     """

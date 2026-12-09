@@ -79,7 +79,7 @@ fitapp/
 - `name`, `muscle_group` (chest/back/shoulders/arms/legs/core)
 - `category`: `cardio` → Exercise Kind Cardio, anything else → Strength (frontend `isCardio` in `utils/cardio.js`)
 - `is_custom`, `owner` (for user-created exercises)
-- `body_weight_share` (nullable int 10–100 step 10, ADR 0003; read-only in API; rejected for cardio): set → Bodyweight Exercise (frontend `isBodyweight` in `utils/setLoad.js`); seeded by migration 0018 (Pullups=100)
+- `body_weight_share` (nullable int 10–100 step 10, ADR 0003; settable on create only, rejected on update; rejected for cardio): set → Bodyweight Exercise (frontend `isBodyweight` in `utils/setLoad.js`); catalog seeded by migrations 0018/0019; custom via the dialog's "Uses body weight" switch + share card (`CustomExerciseModal`, figure `ui/body-share-figure.jsx`, captions `utils/bodyShare.js`); detail page header shows the figure + "70% of body weight"
 - Extended metadata: `force`, `level`, `mechanic`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, `images` (JSON fields)
 
 ### UserProfile

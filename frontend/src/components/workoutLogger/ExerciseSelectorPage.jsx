@@ -226,7 +226,7 @@ export default function ExerciseSelectorPage() {
   const openEdit = (exercise) => setSheet({ open: true, editing: exercise, initialName: "" });
   const closeSheet = () => setSheet((s) => ({ ...s, open: false }));
 
-  const handleSave = async ({ name, muscle_group, category }) => {
+  const handleSave = async ({ name, muscle_group, category, body_weight_share }) => {
     const editing = sheet.editing;
     try {
       if (editing) {
@@ -234,7 +234,7 @@ export default function ExerciseSelectorPage() {
         setExercises((prev) => prev.map((e) => (e.id === editing.id ? { ...e, ...saved } : e)));
         toast({ title: "Exercise updated", variant: "success", duration: 2000 });
       } else {
-        const saved = await createCustomExercise({ name, muscle_group, category });
+        const saved = await createCustomExercise({ name, muscle_group, category, body_weight_share });
         setExercises((prev) => [saved, ...prev]);
         toast({ title: `“${saved.name}” added`, variant: "success", duration: 2000 });
         handleSelect(saved);
