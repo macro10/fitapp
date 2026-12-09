@@ -1,0 +1,123 @@
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import FriendWorkoutPage from '../friends/FriendWorkoutPage';
+import { getFeedWorkout } from '../../api';
+
+jest.mock('../../api', () => ({ getFeedWorkout: jest.fn() }));
+
+let mockUnit = 'lb';
+jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
+
+const noah = { id: 2, username: 'noah_b' };
+const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest', category: 'strength', body_weight_share: null };
+const pullup = { id: 3, name: 'Pull Up', muscle_group: 'back', category: 'strength', body_weight_share: 100 };
+const run = { id: 4, name: 'Run', muscle_group: 'legs', category: 'cardio', body_weight_share: null };
+
+const strength = (id, exercise, reps, weights, extra = {}) => ({
+  id, exercise, sets: reps.length, reps_per_set: reps, weights_per_set: weights, weight_unit: 'lb',
+  superset_group: null, duration_sec: null, distance: null, distance_unit: null, uses_body_weight: false, ...extra,
+});
+
+const workout = {
+  workout_id: 9, user: noah, is_own: false, date: '2026-12-04T15:00:00Z', name: 'Chest and Back Workout', total_volume: 2400,
+  performed_exercises: [
+    strength(10, bench, [10, 8], [60, 60], { weight_unit: 'kg', superset_group: 1 }),
+    strength(11, pullup, [10, 6], [0, 25], { uses_body_weight: true, superset_group: 1 }),
+    {
+      id: 12, exercise: run, sets: 0, reps_per_set: [], weights_per_set: [], weight_unit: null,
+      superset_group: null, duration_sec: 1800, distance: 5, distance_unit: 'km', uses_body_weight: false,
+    },
+  ],
+};
+
+const renderAt = (path = '/friends/workouts/9') =>
+  render(
+    <MemoryRouter initialEntries={['/friends', path]} initialIndex={1}>
+      <Routes>
+        <Route path="/friends" element={<div>feed page</div>} />
+        <Route path="/friends/workouts/:id" element={<FriendWorkoutPage />} />
+        <Route path="/exercises/:id" element={<div>exercise detail</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockUnit = 'lb';
+});
+
+test('shows owner, name, stats, sets in the viewer unit, superset and cardio', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(getFeedWorkout).toHaveBeenCalledWith(9);
+  expect(screen.getByTestId('friend-workout-user')).toHaveTextContent('noah_b');
+  // 60 kg shown in lb
+  const benchSets = screen.getByRole('list', { name: 'Bench Press sets' });
+  expect(within(benchSets).getByText('10 × 132.3 lb')).toBeInTheDocument();
+  expect(screen.getByTestId('superset-group')).toHaveTextContent('Pull Up');
+  expect(screen.getByTestId('cardio-line')).toBeInTheDocument();
+});
+
+test('bodyweight sets read BW (no load, no body weight, no per-exercise volume)', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  const sets = await screen.findByRole('list', { name: 'Pull Up sets' });
+  expect(within(sets).getByText('10 × BW')).toBeInTheDocument();
+  expect(within(sets).getByText('6 × BW + 25 lb')).toBeInTheDocument();
+  const card = screen.getByTestId('superset-group');
+  expect(within(card).getByText('2 sets')).toBeInTheDocument();
+});
+
+test('converts bodyweight added weight to the viewer unit', async () => {
+  mockUnit = 'kg';
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  const sets = await screen.findByRole('list', { name: 'Pull Up sets' });
+  expect(within(sets).getByText('6 × BW + 11.3 kg')).toBeInTheDocument();
+});
+
+test('no exercise-detail links and no delete / template / repeat actions', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
+  expect(screen.queryAllByRole('link')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button')).toHaveLength(1); // Back only
+});
+
+test('404 shows not available, back to Feed', async () => {
+  getFeedWorkout.mockRejectedValue({ response: { status: 404 } });
+  renderAt();
+  expect(await screen.findByText('Workout not available')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Feed' }));
+  expect(await screen.findByText('feed page')).toBeInTheDocument();
+});
+
+test('a malformed id shows not available without a request', async () => {
+  renderAt('/friends/workouts/abc');
+  expect(await screen.findByText('Workout not available')).toBeInTheDocument();
+  expect(getFeedWorkout).not.toHaveBeenCalled();
+});
+
+test('network error offers Retry', async () => {
+  getFeedWorkout.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(workout);
+  renderAt();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+});
+
+test('Back returns to the Feed', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByText('feed page')).toBeInTheDocument();
+});
+
+test('own workout keeps exercise-detail links', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, is_own: true });
+  renderAt();
+  fireEvent.click(await screen.findByRole('link', { name: 'Bench Press' }));
+  expect(await screen.findByText('exercise detail')).toBeInTheDocument();
+});

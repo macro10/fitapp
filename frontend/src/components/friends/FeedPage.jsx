@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { Button } from "../ui/button";
@@ -11,10 +11,11 @@ import { relativeDay } from "../../utils/workoutWeeks";
 import { cardioCardText } from "../../utils/workoutSummary";
 
 export const MANAGE_FRIENDS_PATH = "/friends/manage";
+export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip. */
+/** Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip; opens the read-only workout. */
 function FeedItem({ item }) {
   const unit = useWeightUnit();
   const name = (item.name || "").trim() || "Untitled Workout";
@@ -24,26 +25,31 @@ function FeedItem({ item }) {
   if (volume > 0) stats.push(formatVolume(volume, unit, { label: true }));
 
   return (
-    <li data-testid="feed-item" className="rounded-xl border bg-card p-3 shadow-card">
-      <div className="flex items-center gap-3">
-        <UserAvatar user={item.user} className="h-9 w-9" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{item.user.username}</div>
-          <div className="text-xs text-muted-foreground" data-testid="feed-item-date">{relativeDay(item.date)}</div>
+    <li data-testid="feed-item">
+      <Link
+        to={friendWorkoutPath(item.workout_id)}
+        className="block rounded-xl border bg-card p-3 shadow-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex items-center gap-3">
+          <UserAvatar user={item.user} className="h-9 w-9" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium">{item.user.username}</div>
+            <div className="text-xs text-muted-foreground" data-testid="feed-item-date">{relativeDay(item.date)}</div>
+          </div>
         </div>
-      </div>
-      <div className="mt-2 font-semibold">{name}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground num">
-        <span data-testid="feed-item-stats">{stats.join(" · ")}</span>
-        {cardio && (
-          <span
-            data-testid="feed-item-cardio"
-            className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
-          >
-            {cardio}
-          </span>
-        )}
-      </div>
+        <div className="mt-2 font-semibold">{name}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground num">
+          <span data-testid="feed-item-stats">{stats.join(" · ")}</span>
+          {cardio && (
+            <span
+              data-testid="feed-item-cardio"
+              className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
+            >
+              {cardio}
+            </span>
+          )}
+        </div>
+      </Link>
     </li>
   );
 }

@@ -134,7 +134,7 @@ Workouts are automatically named based on muscle groups of exercises:
 - Profile sheet "Body weight" row → `/body-weight` (`components/BodyWeightPage.jsx`, helpers in `utils/bodyWeight.js`): quick add (whole + tenths wheels via `ui/wheel-picker` plus a typed readout (always one decimal), prefilled from last entry in the preference or the wheel start 160 lb / 70 kg; date pill "Today"/"Yesterday"/"Tue, Dec 1" over a native date input; same-day replace), change vs 30 days ago (latest minus most recent entry on/before 30 days before the latest; hidden if none), all-time chart (a "log another weigh-in" hint with one entry), list with delete + Undo
 
 ### Friends
-- Bottom nav: Home | Progress | Friends. `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; no friends → "Add friends" empty state (own items still listed); header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
+- Bottom nav: Home | Progress | Friends. `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; no friends → "Add friends" empty state (own items still listed); Feed Item tap → `/friends/workouts/:id` (`components/friends/FriendWorkoutPage.jsx`): read-only, `PerformedExerciseList` `social` mode (no exercise links, unit-labelled sets, bodyweight rows "10 × BW + 25 lb" via `uses_body_weight` with no per-exercise volume), no actions (own workout: `is_own` → normal mode), 404 → "Workout not available"; header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
 - Invite Link card on `/friends/manage` (copy + reset with confirm). `/invite/:token` (`friends/InviteRedeemPage.jsx`, outside RequireAuth): token kept in sessionStorage (`utils/inviteLink.js`, 1h TTL, cleared on logout / give-up) until a definitive answer; logged out → `/auth` (shows an invite hint), after login/register `postAuthPath()` returns to the invite; messages for friends / already_friends / own_link / invalid, Retry on network failure
 
 ### Analytics
@@ -173,6 +173,10 @@ POST   /api/invite-link/{token}/redeem/   # always 200 { status: friends|already
 GET    /api/feed/?page=N                  # 20/page, viewer + friends only (services/feed_service.py), date desc, id desc:
                                           #   { results: [{workout_id, user, date, name, exercise_count, total_sets, total_volume (lb),
                                           #   cardio_duration_sec}], next: N+1|null, has_friends }; bad page → 400; no body weight fields
+GET    /api/feed/workouts/{id}/           # own/friend's whole workout read-only (else 404, never 403): { workout_id, user, date, name,
+                                          #   total_volume (lb), is_own, performed_exercises: [{ id, exercise {id,name,muscle_group,category,
+                                          #   body_weight_share}, sets, reps/weights_per_set, weight_unit, superset_group, cardio fields,
+                                          #   uses_body_weight }] }; never Body Weight Used (flag only)
 
 # Resources
 GET/POST    /api/workouts/        # POST may nest performed_exercises (created atomically, incl. superset_group)

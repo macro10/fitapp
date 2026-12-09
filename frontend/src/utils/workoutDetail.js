@@ -35,14 +35,14 @@ export function groupSets(pe) {
 }
 
 /**
- * "8 × 145" or "8 × 145 ×2" in `unit`: the group's first set of `row` (with `exercise`), or
- * without a row (or for a set missing its reps/weight) the group's own values (weight 0) in `from`.
+ * "8 × 145" or "8 × 145 ×2" in `unit` ("8 × 145 lb" with `label`): the group's first set of `row` (with
+ * `exercise`), or without a row (or for a set missing its reps/weight) the group's own values (weight 0) in `from`.
  */
-export function formatSetGroup(group, unit = 'lb', from = 'lb', exercise = null, row = null) {
+export function formatSetGroup(group, unit = 'lb', from = 'lb', exercise = null, row = null, { label = false } = {}) {
   const { reps, weight, count, index } = group;
   const text = row && index != null && loggedWeight(row, index) !== null && (row.reps_per_set || [])[index] != null
-    ? formatSet(exercise, row, index, unit, { label: false })
-    : formatSet(exercise, rowFromSets([{ reps, weight }], from), 0, unit, { label: false });
+    ? formatSet(exercise, row, index, unit, { label })
+    : formatSet(exercise, rowFromSets([{ reps, weight }], from), 0, unit, { label });
   return `${text}${count > 1 ? ` ×${count}` : ''}`;
 }
 

@@ -17,6 +17,7 @@ from .serializers import (
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
+    SocialWorkoutSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutService
@@ -431,3 +432,17 @@ def redeem_invite_link(request, token):
     """
     outcome, owner = InviteLinkService.redeem(request.user, token)
     return Response({'status': outcome, 'user': PublicUserSerializer(owner).data if owner else None})
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def feed_workout(request, workout_id):
+    """
+    A whole workout read-only, own or a friend's (anyone else 404, never 403, ADR 0004).
+    Weights as entered + weight_unit, volume in lb; never Body Weight Used.
+    """
+    workout = FeedService.workout(request.user, workout_id)
+    if workout is None:
+        return _not_found()
+    return Response(SocialWorkoutSerializer(workout, context={'request': request}).data)

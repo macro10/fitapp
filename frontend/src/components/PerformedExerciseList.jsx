@@ -1,6 +1,9 @@
 // Read-only list of a saved workout's performed exercises (workout detail, finish summary):
 // one card per exercise with its grouped sets; superset members sit together under a
 // "Superset" label with a bracket, in member order.
+// `social` (a friend's workout, ADR 0004): no exercise-detail links (they'd open the viewer's own
+// records), set weights with their unit, and no per-exercise volume for Body Weight rows (it would
+// reveal the friend's body weight; the row carries only `uses_body_weight`).
 import { Link } from "react-router-dom";
 import {
   displayItems,
@@ -11,12 +14,13 @@ import {
 } from "../utils/workoutDetail";
 import { formatCardioLine, isCardioEntry } from "../utils/cardio";
 import { formatVolume, normalizeUnit } from "../utils/weight";
+import { readsAsBodyweight } from "../utils/setLoad";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
 // The exercise name, linking to its detail page when the exercise id is known.
-function ExerciseName({ pe, name }) {
+function ExerciseName({ pe, name, social }) {
   const id = pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
-  if (id == null) return <span className="truncate font-semibold">{name}</span>;
+  if (id == null || social) return <span className="truncate font-semibold">{name}</span>;
   return (
     <Link
       to={`/exercises/${id}`}
@@ -27,13 +31,16 @@ function ExerciseName({ pe, name }) {
   );
 }
 
-function ExerciseCard({ pe, exerciseMap }) {
+function ExerciseCard({ pe, exerciseMap, social }) {
   const unit = useWeightUnit();
-  const name = performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
+  const info = performedExerciseInfo(pe, exerciseMap);
+  const name = info?.name || "Exercise";
+  const setsText = `${pe.sets} ${pe.sets === 1 ? "set" : "sets"}`;
+  const hideVolume = social && readsAsBodyweight(info, pe);
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">
-        <ExerciseName pe={pe} name={name} />
+        <ExerciseName pe={pe} name={name} social={social} />
         <span className="shrink-0 text-sm text-muted-foreground tabular-nums" data-testid="cardio-line">
           {formatCardioLine(pe)}
         </span>
@@ -43,15 +50,15 @@ function ExerciseCard({ pe, exerciseMap }) {
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
-        <ExerciseName pe={pe} name={name} />
+        <ExerciseName pe={pe} name={name} social={social} />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe, exerciseMap), unit)}
+          {hideVolume ? setsText : `${setsText} · ${formatVolume(exerciseVolume(pe, exerciseMap), unit)}`}
         </span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
           <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), performedExerciseInfo(pe, exerciseMap), pe)}
+            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social })}
           </li>
         ))}
       </ul>
@@ -59,7 +66,7 @@ function ExerciseCard({ pe, exerciseMap }) {
   );
 }
 
-export default function PerformedExerciseList({ workout, exerciseMap, className = "" }) {
+export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false }) {
   return (
     <ul className={`space-y-2 ${className}`} aria-label="Exercises">
       {displayItems(workout).map((item) =>
@@ -69,14 +76,14 @@ export default function PerformedExerciseList({ workout, exerciseMap, className 
             <ul className="mt-2 space-y-3 border-l-2 border-primary/40 pl-3" aria-label={`Superset: ${item.members.map((pe) => performedExerciseInfo(pe, exerciseMap)?.name || "Exercise").join(", ")}`}>
               {item.members.map((pe, i) => (
                 <li key={pe.id ?? i} data-testid="superset-member">
-                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} />
+                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} social={social} />
                 </li>
               ))}
             </ul>
           </li>
         ) : (
           <li key={item.key} className="rounded-xl border bg-card px-4 py-3">
-            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} />
+            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} social={social} />
           </li>
         )
       )}
