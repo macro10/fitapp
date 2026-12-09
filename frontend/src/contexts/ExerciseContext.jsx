@@ -4,7 +4,7 @@ import api from "../apiClient";
 
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 const ExerciseContext = createContext(null);
-const CACHE_KEY = "EXERCISES_CACHE_v1";
+const CACHE_KEY = "EXERCISES_CACHE_v2"; // v2: catalog body_weight_share (migration 0019)
 
 export function ExerciseProvider({ children }) {
   const { user } = useAuth();
