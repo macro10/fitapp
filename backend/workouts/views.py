@@ -1,9 +1,8 @@
-from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile, BodyWeightEntry
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
@@ -20,6 +19,7 @@ from .services.workout_service import WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService
 from .services.workout_template_service import WorkoutTemplateService
+from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -248,19 +248,12 @@ class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return BodyWeightEntry.objects.filter(user=self.request.user).order_by('-date')
+        return BodyWeightService.get_user_entries(self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        lookup = {'user': request.user, 'date': data['date']}
-        defaults = {'weight': data['weight'], 'weight_unit': data['weight_unit']}
-        try:
-            with transaction.atomic():
-                entry, created = BodyWeightEntry.objects.update_or_create(**lookup, defaults=defaults)
-        except IntegrityError:  # a concurrent POST created that day's entry first: replace it
-            entry, created = BodyWeightEntry.objects.update_or_create(**lookup, defaults=defaults)
+        entry, created = BodyWeightService.save_entry(request.user, **serializer.validated_data)
         return Response(self.get_serializer(entry).data, status=201 if created else 200)
 
 

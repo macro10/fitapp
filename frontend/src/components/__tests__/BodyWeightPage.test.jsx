@@ -3,9 +3,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import BodyWeightPage from '../BodyWeightPage';
 import WorkoutListPage from '../WorkoutListPage';
 import { Toaster } from '../ui/toaster';
-import { PreferencesProvider } from '../../contexts/PreferencesContext';
+import { PreferencesProvider, usePreferences } from '../../contexts/PreferencesContext';
 import {
-  getProfile, getBodyWeightEntries, saveBodyWeightEntry, deleteBodyWeightEntry,
+  getProfile, updateProfile, getBodyWeightEntries, saveBodyWeightEntry, deleteBodyWeightEntry,
 } from '../../api';
 
 jest.mock('../../api', () => ({
@@ -39,6 +39,11 @@ const renderPage = (path = '/body-weight') =>
       </PreferencesProvider>
     </MemoryRouter>
   );
+
+function UnitButtons() {
+  const { setWeightUnit } = usePreferences();
+  return ['lb', 'kg'].map((u) => <button key={u} onClick={() => setWeightUnit(u)}>use {u}</button>);
+}
 
 const weightInput = () => screen.getByLabelText(/^Weight \(/);
 const dateInput = () => screen.getByLabelText('Date');
@@ -200,4 +205,33 @@ test('Undo keeps an entry saved for the same date after the delete', async () =>
   expect(saveBodyWeightEntry).toHaveBeenCalledTimes(1);
   expect(rows()).toHaveLength(1);
   expect(within(rows()[0]).getByText('178 lb')).toBeInTheDocument();
+});
+
+test('switching unit back and forth does not drift the input', async () => {
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-01', weight: 180, weight_unit: 'lb' }]);
+  updateProfile.mockImplementation(async (p) => p);
+  render(
+    <MemoryRouter initialEntries={['/body-weight']}>
+      <PreferencesProvider>
+        <UnitButtons />
+        <Routes><Route path="/body-weight" element={<BodyWeightPage />} /></Routes>
+      </PreferencesProvider>
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(weightInput()).toHaveValue(180));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'use kg' })));
+  expect(screen.getByLabelText('Weight (kg)')).toHaveValue(81.6);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'use lb' })));
+  expect(screen.getByLabelText('Weight (lb)')).toHaveValue(180);
+});
+
+test('a cleared date asks for one instead of saving on today', async () => {
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-01', weight: 180, weight_unit: 'lb' }]);
+  renderPage();
+  await waitFor(() => expect(weightInput()).toHaveValue(180));
+  fireEvent.change(dateInput(), { target: { value: '' } });
+  expect(dateInput()).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Pick a date');
+  expect(saveBodyWeightEntry).not.toHaveBeenCalled();
 });

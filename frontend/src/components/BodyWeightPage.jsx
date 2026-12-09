@@ -70,7 +70,7 @@ export default function BodyWeightPage() {
   const [entries, setEntries] = useState([]);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [weight, setWeight] = useState("");
-  const [pickedDate, setPickedDate] = useState(null); // null = today (stays current if the page is left open)
+  const [pickedDate, setPickedDate] = useState(null); // null = today (stays current if left open); '' = cleared
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
   const prefilled = useRef(false);
@@ -78,16 +78,25 @@ export default function BodyWeightPage() {
   entriesRef.current = entries;
 
   // The input is always in the current unit: re-convert it if the preference changes (e.g. arrives late)
+  // `exactWeight` keeps the unrounded converted value so switching back and forth doesn't drift.
   const inputUnit = useRef(unit);
+  const exactWeight = useRef(null);
   useEffect(() => {
     if (inputUnit.current === unit) return;
     const from = inputUnit.current;
     inputUnit.current = unit;
     setWeight((w) => {
-      const n = convertWeight(w, from, unit);
-      return w === "" || !Number.isFinite(n) ? w : String(roundWeight(n));
+      const n = convertWeight(exactWeight.current ?? w, from, unit);
+      if (w === "" || !Number.isFinite(n)) return w;
+      exactWeight.current = n;
+      return String(roundWeight(n));
     });
   }, [unit]);
+  const typeWeight = (value) => {
+    exactWeight.current = null;
+    setWeight(value);
+    setFormError(null);
+  };
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -105,7 +114,7 @@ export default function BodyWeightPage() {
     if (status !== "ready" || prefilled.current) return;
     prefilled.current = true;
     const p = prefillWeight(entries, unit);
-    if (p != null) setWeight(String(p));
+    if (p != null) typeWeight(String(p));
   }, [status, entries, unit]);
 
   const goBack = () => {
@@ -116,12 +125,11 @@ export default function BodyWeightPage() {
   const nudge = (delta) => {
     const n = Number(weight);
     const base = weight !== "" && Number.isFinite(n) ? n : 0;
-    setWeight(String(Math.max(0, roundWeight(base + delta))));
-    setFormError(null);
+    typeWeight(String(Math.max(0, roundWeight(base + delta))));
   };
 
   const today = toDateKey();
-  const date = pickedDate ?? today;
+  const date = pickedDate === null ? today : pickedDate;
   const replacing = entries.some((e) => e.date === date);
 
   const submit = async (ev) => {
@@ -140,7 +148,7 @@ export default function BodyWeightPage() {
     try {
       const saved = await saveBodyWeightEntry({ date, weight: n, weight_unit: unit });
       setEntries((prev) => upsert(prev, saved));
-      setWeight(String(n));
+      typeWeight(String(n));
     } catch {
       toast({ title: "Couldn't save body weight", variant: "destructive" });
     } finally {
@@ -203,7 +211,7 @@ export default function BodyWeightPage() {
                   min="0.1"
                   max={MAX_WEIGHT}
                   value={weight}
-                  onChange={(e) => { setWeight(e.target.value); setFormError(null); }}
+                  onChange={(e) => typeWeight(e.target.value)}
                   className="text-center text-lg font-semibold tabular-nums"
                 />
                 <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0"
@@ -215,11 +223,11 @@ export default function BodyWeightPage() {
             <div className="w-[9.5rem]">
               <label htmlFor="bw-date" className="text-xs text-muted-foreground">Date</label>
               <Input id="bw-date" type="date" max={today} value={date}
-                onChange={(e) => setPickedDate(e.target.value || null)} />
+                onChange={(e) => setPickedDate(e.target.value)} />
             </div>
           </div>
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-          <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={saving || status === "loading"}>
+          <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={saving || status !== "ready"}>
             {replacing ? "Replace entry" : "Add entry"}
           </Button>
         </form>
