@@ -20,6 +20,7 @@ import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
+import InviteRedeemPage from "./components/friends/InviteRedeemPage";
 import { Toaster } from "./components/ui/toaster";
 
 function RequireAuth({ children }) {
@@ -60,6 +61,8 @@ function App() {
               />
 
               <Route path="/auth" element={<AuthPage />} />
+              {/* handles logged-out itself: keeps the token through login / register */}
+              <Route path="/invite/:token" element={<InviteRedeemPage />} />
               
               <Route path="/log" element={<Navigate to="/" replace />} />
               <Route

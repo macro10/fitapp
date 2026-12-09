@@ -25,7 +25,7 @@ from .services.performed_exercise_service import PerformedExerciseService, body_
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
-from .services.friendship_service import FriendshipService, FriendRequestError
+from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -401,3 +401,33 @@ def feed(request):
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
     })
+
+
+# --- Invite Link ---
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def invite_link(request):
+    """`{token}`: the current user's Invite Link token (created on first call)."""
+    return Response({'token': InviteLinkService.get_token(request.user)})
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def reset_invite_link(request):
+    """`{token}`: a new token; the old link stops working at once."""
+    return Response({'token': InviteLinkService.reset(request.user)})
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def redeem_invite_link(request, token):
+    """
+    Always 200 `{status, user}`: friends (formed now) | already_friends | own_link (user = the link's owner)
+    | invalid (reset/unknown token, user null).
+    """
+    outcome, owner = InviteLinkService.redeem(request.user, token)
+    return Response({'status': outcome, 'user': PublicUserSerializer(owner).data if owner else None})

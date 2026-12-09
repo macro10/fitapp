@@ -84,6 +84,7 @@ fitapp/
 
 ### UserProfile
 - `user` (one-to-one, created lazily), `weight_unit` (`lb`|`kg`, default `lb`) — the Weight Unit preference
+- `invite_token` (nullable unique, URL-safe): the Invite Link secret, created on first `GET /api/invite-link/`, replaced on reset; never in `/api/profile/`
 
 ### BodyWeightEntry
 - `user`, `date` (DateField), `weight` (Decimal, 0.1 precision, >0), `weight_unit` (`lb`|`kg`, as entered per ADR 0002); unique per (user, date): posting an existing date replaces it
@@ -134,6 +135,7 @@ Workouts are automatically named based on muscle groups of exercises:
 
 ### Friends
 - Bottom nav: Home | Progress | Friends. `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; no friends → "Add friends" empty state (own items still listed); header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
+- Invite Link card on `/friends/manage` (copy + reset with confirm). `/invite/:token` (`friends/InviteRedeemPage.jsx`, outside RequireAuth): token kept in sessionStorage (`utils/inviteLink.js`, 1h TTL, cleared on logout / give-up) until a definitive answer; logged out → `/auth` (shows an invite hint), after login/register `postAuthPath()` returns to the invite; messages for friends / already_friends / own_link / invalid, Retry on network failure
 
 ### Analytics
 - **Weekly Volume**: Line chart of total volume over time
@@ -165,6 +167,9 @@ POST   /api/friend-requests/              # { username } iexact: 201 {status: re
 POST   /api/friend-requests/{id}/accept/  # recipient only (else 404) → {status: friends, user}
 POST   /api/friend-requests/{id}/decline/ # recipient only, 204
 DELETE /api/friend-requests/{id}/         # sender cancels, 204
+GET    /api/invite-link/                  # { token } (created on first call)
+POST   /api/invite-link/reset/            # { token } new; old stops working at once
+POST   /api/invite-link/{token}/redeem/   # always 200 { status: friends|already_friends|own_link|invalid, user|null } (inactive owner → invalid)
 GET    /api/feed/?page=N                  # 20/page, viewer + friends only (services/feed_service.py), date desc, id desc:
                                           #   { results: [{workout_id, user, date, name, exercise_count, total_sets, total_volume (lb),
                                           #   cardio_duration_sec}], next: N+1|null, has_friends }; bad page → 400; no body weight fields

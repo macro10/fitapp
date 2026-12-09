@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import api from "../apiClient";
+import { clearPendingInvite } from "../utils/inviteLink";
 
 const AuthContext = createContext(null);
 
@@ -46,6 +47,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    clearPendingInvite(); // a later login on this tab must not redeem it
     setUser(null);
   };
 

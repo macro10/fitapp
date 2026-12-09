@@ -4,6 +4,7 @@ import FriendsPage from '../friends/FriendsPage';
 import { Toaster } from '../ui/toaster';
 import {
   getFriends, sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, unfriend,
+  getInviteLink, resetInviteLink,
 } from '../../api';
 
 jest.mock('../../api', () => ({
@@ -13,6 +14,8 @@ jest.mock('../../api', () => ({
   declineFriendRequest: jest.fn(),
   cancelFriendRequest: jest.fn(),
   unfriend: jest.fn(),
+  getInviteLink: jest.fn(),
+  resetInviteLink: jest.fn(),
 }));
 
 const noah = { id: 2, username: 'Noah' };
@@ -37,6 +40,7 @@ const submit = () => fireEvent.click(screen.getByRole('button', { name: /Send re
 beforeEach(() => {
   jest.clearAllMocks();
   getFriends.mockResolvedValue(empty);
+  getInviteLink.mockResolvedValue({ token: 'tok-old' });
 });
 
 test('empty state shows the add form and a no-friends hint', async () => {
@@ -225,4 +229,48 @@ test('manage screen back button returns to the Feed when opened directly', async
   expect(await screen.findByRole('heading', { name: 'Manage friends' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByText('feed page')).toBeInTheDocument();
+});
+
+describe('invite link', () => {
+  const link = (t) => `${window.location.origin}/invite/${t}`;
+
+  test('shows the link and copies it', async () => {
+    const writeText = jest.fn().mockResolvedValue();
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderPage();
+    const box = await screen.findByLabelText('Your invite link');
+    expect(box).toHaveValue(link('tok-old'));
+    fireEvent.click(screen.getByRole('button', { name: /Copy link/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(link('tok-old')));
+    expect(await screen.findByText('Invite link copied')).toBeInTheDocument();
+  });
+
+  test('copy failure tells the user to copy by hand', async () => {
+    Object.assign(navigator, { clipboard: { writeText: jest.fn().mockRejectedValue(new Error('denied')) } });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
+    expect(await screen.findByText(/Couldn't copy/)).toBeInTheDocument();
+  });
+
+  test('reset asks first, then shows the new link', async () => {
+    resetInviteLink.mockResolvedValue({ token: 'tok-new' });
+    renderPage();
+    await screen.findByLabelText('Your invite link');
+    fireEvent.click(screen.getByRole('button', { name: /Reset link/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/old link stops working/)).toBeInTheDocument();
+    expect(resetInviteLink).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset link' }));
+    await waitFor(() => expect(screen.getByLabelText('Your invite link')).toHaveValue(link('tok-new')));
+    expect(resetInviteLink).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('New invite link ready')).toBeInTheDocument();
+  });
+
+  test('load failure offers retry', async () => {
+    getInviteLink.mockRejectedValueOnce(new Error('down'));
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Invite link' });
+    fireEvent.click(await within(region).findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Your invite link')).toHaveValue(link('tok-old'));
+  });
 });
