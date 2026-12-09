@@ -14,6 +14,13 @@ export const getExerciseHistory = async (exerciseId, limit = 20) => {
   return response.data
 }
 
+// Current user's Personal Records of one exercise (computed server-side; weights in lb):
+// { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit }], series, series_unit }
+export const getExerciseRecords = async (exerciseId) => {
+  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/records/`)
+  return response.data
+}
+
 // Current user's profile: { weight_unit: 'lb' | 'kg' }
 export const getProfile = async () => {
   const response = await api.get(`${API_BASE}/api/profile/`)

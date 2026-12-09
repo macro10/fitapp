@@ -1,12 +1,13 @@
 // Finish summary (/workouts/:id/summary), shown after a workout is saved.
-// Duration comes from the navigation state (absent on a deep link → not shown); PRs are
-// computed from each exercise's session history; the comparison uses the most recent
+// Duration comes from the navigation state (absent on a deep link → not shown); PRs are the
+// records endpoint's PR events whose workout_id is this workout (so a reopened older summary
+// is judged only against earlier workouts); the comparison uses the most recent
 // earlier workout with the same name from WorkoutContext. Two cardio-only workouts compare
 // total duration (+ distance) instead of volume; that needs the previous workout's details.
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lucide-react";
-import { getExerciseHistory, getWorkoutDetail } from "../../api";
+import { getExerciseRecords, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
@@ -19,38 +20,49 @@ import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
 import { formatVolume, formatWeight } from "../../utils/weight";
 import {
-  compareCardio, compareVolume, detectPRs, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
+  compareCardio, compareVolume, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
 
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 
-const HISTORY_LIMIT = 100; // the endpoint's max: enough sessions for a fair prior best
-
 const exerciseIdOf = (pe) =>
   pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
 
-// Session history per exercise in the workout: { [exerciseId]: sessions }. Exercises whose
-// history fails to load are left out (so they can't show a PR). `ready` once all settled.
-function useHistories(exerciseIds) {
+// Records per exercise in the workout: { [exerciseId]: records }. Exercises whose records
+// fail to load are left out (so they show no PR). `ready` once all settled.
+function useRecords(exerciseIds) {
   const key = exerciseIds.join(",");
   const [state, setState] = useState({ key: null, byId: {} });
   useEffect(() => {
     if (!key) return undefined;
     let alive = true;
     const ids = key.split(",");
-    Promise.allSettled(ids.map((id) => getExerciseHistory(id, HISTORY_LIMIT))).then((results) => {
+    Promise.allSettled(ids.map((id) => getExerciseRecords(id))).then((results) => {
       if (!alive) return;
       const byId = {};
       results.forEach((r, i) => {
-        if (r.status === "fulfilled" && Array.isArray(r.value)) byId[ids[i]] = r.value;
+        if (r.status === "fulfilled" && Array.isArray(r.value?.prs)) byId[ids[i]] = r.value;
       });
       setState({ key, byId });
     });
     return () => { alive = false; };
   }, [key]);
   return { byId: state.key === key ? state.byId : {}, ready: !key || state.key === key };
+}
+
+const PR_KINDS = ["heaviest", "e1rm", "distance", "pace"];
+
+// This workout's PR events, in workout order (per exercise: heaviest, e1rm, distance, pace).
+function workoutPRs(performed, recordsById, workoutId) {
+  const ids = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))];
+  return ids.flatMap((exerciseId) =>
+    (recordsById[exerciseId]?.prs || [])
+      .filter((pr) => pr.workout_id === workoutId && PR_KINDS.includes(pr.kind))
+      .sort((a, b) => PR_KINDS.indexOf(a.kind) - PR_KINDS.indexOf(b.kind))
+      .map((pr) => ({ ...pr, exerciseId }))
+  );
 }
 
 // Details (performed exercises) of workout `id` from `workouts`, else fetched; null id = none.
@@ -84,16 +96,15 @@ function Stat({ label, value }) {
 
 const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt(0));
 
-// PR value and previous best as display text, by PR type.
-// Weight PRs are in lb; shown in `unit`.
+// PR value and previous best as display text, by kind. Weight PRs come in lb; shown in `unit`.
 function prText(pr, unit) {
-  if (pr.type === "distance") {
-    return [`${formatDistance(pr.distance)} ${pr.unit}`, `${formatDistance(pr.previousBest)} ${pr.unit}`];
-  }
-  if (pr.type === "pace") return [`${formatClock(pr.paceSec)}/${pr.unit}`, `${formatClock(pr.previousBest)}/${pr.unit}`];
-  return [formatWeight(pr.weight, unit, "lb"), formatWeight(pr.previousBest, unit, "lb")];
+  const fmt = {
+    distance: (v) => `${formatDistance(v)} ${pr.unit}`,
+    pace: (v) => `${formatClock(v)}/${pr.unit}`,
+  }[pr.kind] || ((v) => formatWeight(v, unit, pr.unit || "lb"));
+  return [fmt(pr.value), fmt(pr.previous_best)];
 }
-const PR_LABEL = { distance: "Longest distance", pace: "Fastest pace" };
+const PR_LABEL = { heaviest: "Heaviest", e1rm: "Est. 1RM", distance: "Longest distance", pace: "Fastest pace" };
 
 export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
@@ -114,7 +125,7 @@ export default function FinishSummaryPage() {
     () => [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))].sort((a, b) => a - b),
     [performed]
   );
-  const { byId: histories, ready: historiesReady } = useHistories(exerciseIds);
+  const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
 
   const done = () => {
     forgetHomeScroll(); // Home opens at the top, with the new workout first
@@ -123,7 +134,7 @@ export default function FinishSummaryPage() {
 
   const duration = formatDuration(location.state?.durationMs);
   const stats = workout ? workoutStats(workout) : null;
-  const prs = historiesReady && workout ? detectPRs(performed, histories, workout.id, workout.date) : [];
+  const prs = recordsReady && workout ? workoutPRs(performed, records, workout.id) : [];
   const previous = workout ? findPreviousWorkout(workouts, workout) : null;
   // Cardio-only workout: load the previous one's details, unless its summary shows no cardio.
   const cardioCompare = !!previous && isCardioOnlyWorkout(workout) && Number(previous.cardio_duration_sec) !== 0;
@@ -189,15 +200,13 @@ export default function FinishSummaryPage() {
                 <ul className="space-y-2">
                   {prs.map((pr) => (
                     <li
-                      key={`${pr.exerciseId}-${pr.type || "weight"}`}
+                      key={`${pr.exerciseId}-${pr.kind}`}
                       data-testid="pr-row"
                       className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-semibold">{nameOf(pr.exerciseId)}</span>
-                        {PR_LABEL[pr.type] && (
-                          <span className="block text-xs text-muted-foreground">{PR_LABEL[pr.type]}</span>
-                        )}
+                        <span className="block text-xs text-muted-foreground">{PR_LABEL[pr.kind]}</span>
                       </span>
                       <span className="shrink-0 text-sm tabular-nums">
                         <span className="font-semibold">{prText(pr, unit)[0]}</span>

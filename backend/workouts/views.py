@@ -18,6 +18,9 @@ from .services.workout_service import WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService
 from .services.workout_template_service import WorkoutTemplateService
+from .services.records_service import RecordsService
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -71,6 +74,18 @@ class ExerciseViewSet(viewsets.ModelViewSet):
         limit = _parse_limit(request.query_params.get('limit'))
         sessions = PerformedExerciseService.get_exercise_history(request.user, exercise.id, limit)
         return Response(ExerciseHistorySessionSerializer(sessions, many=True).data)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=['get'])
+    def records(self, request, pk=None):
+        """
+        The requesting user's Personal Records of this exercise, computed from their logged workouts:
+        `best_e1rm` (lb, with its set as entered; null with no eligible set), chronological `prs`
+        (`workout_id`, `date`, `kind` heaviest|e1rm|distance|pace, `value`, `previous_best`, `unit`:
+        lb for weights, mi|km for distance, sec per mi|km for pace) and a per-workout chart `series`
+        (best est. 1RM in lb, or longest distance in km for cardio; see `series_unit`).
+        """
+        return Response(RecordsService.get_exercise_records(request.user, self.get_object()))
 
 
 HISTORY_DEFAULT_LIMIT = 20
