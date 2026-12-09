@@ -2,8 +2,9 @@
 // one card per exercise with its grouped sets; superset members sit together under a
 // "Superset" label with a bracket, in member order.
 // `social` (a friend's workout, ADR 0004): no exercise-detail links (they'd open the viewer's own
-// records), set weights with their unit, and no per-exercise volume for Body Weight rows (it would
-// reveal the friend's body weight; the row carries only `uses_body_weight`).
+// records) and set weights with their unit. Feed rows (own or a friend's) carry only `uses_body_weight`,
+// never Body Weight Used, so their Bodyweight rows show no per-exercise volume (it would be wrong, and
+// for a friend reveal their body weight).
 import { Link } from "react-router-dom";
 import {
   displayItems,
@@ -36,7 +37,8 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   const info = performedExerciseInfo(pe, exerciseMap);
   const name = info?.name || "Exercise";
   const setsText = `${pe.sets} ${pe.sets === 1 ? "set" : "sets"}`;
-  const hideVolume = social && readsAsBodyweight(info, pe);
+  // A row that reads as BW without a Body Weight Used (a feed row, own or a friend's) has no knowable volume.
+  const hideVolume = readsAsBodyweight(info, pe) && pe.body_weight_used == null;
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">

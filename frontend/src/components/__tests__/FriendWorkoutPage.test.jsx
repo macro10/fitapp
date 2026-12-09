@@ -121,3 +121,10 @@ test('own workout keeps exercise-detail links', async () => {
   fireEvent.click(await screen.findByRole('link', { name: 'Bench Press' }));
   expect(await screen.findByText('exercise detail')).toBeInTheDocument();
 });
+
+test('own workout hides per-exercise volume for bodyweight rows (no Body Weight Used in the feed payload)', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, is_own: true });
+  renderAt();
+  await screen.findByRole('link', { name: 'Pull Up' });
+  expect(screen.getByText('2 sets')).toBeInTheDocument();
+});

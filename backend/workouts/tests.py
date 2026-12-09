@@ -2087,7 +2087,8 @@ class FriendWorkoutAPITests(APITestCase):
         pe.body_weight_used_unit = None
         pe.save()
         data = self.client.get(self.url).data
-        self.assertFalse(data["performed_exercises"][1]["uses_body_weight"])
+        row = next(r for r in data["performed_exercises"] if r["exercise"]["id"] == self.pullup.id)
+        self.assertFalse(row["uses_body_weight"])
 
     def test_unfriended_or_deleted_is_404(self):
         self.Friends.make_friends(self.me, self.noah)
