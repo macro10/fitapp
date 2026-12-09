@@ -201,3 +201,35 @@ class BodyWeightEntry(models.Model):
 
   def __str__(self):
     return f"{self.user.username}: {self.weight} {self.weight_unit} on {self.date}"
+
+
+class Friendship(models.Model):
+  """A mutual Friendship: one row per pair, lower user id first (see FriendshipService)."""
+  user_low = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+  user_high = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['user_low', 'user_high'], name='unique_friendship_pair'),
+      models.CheckConstraint(condition=models.Q(user_low__lt=models.F('user_high')), name='friendship_low_id_first'),
+    ]
+
+  def __str__(self):
+    return f"{self.user_low.username} <-> {self.user_high.username}"
+
+
+class FriendRequest(models.Model):
+  """A pending Friend Request; deleted once accepted, declined or cancelled (decline leaves no trace)."""
+  from_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_friend_requests')
+  to_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='received_friend_requests')
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['-created_at', '-id']
+    constraints = [
+      models.UniqueConstraint(fields=['from_user', 'to_user'], name='unique_pending_friend_request'),
+    ]
+
+  def __str__(self):
+    return f"{self.from_user.username} -> {self.to_user.username}"

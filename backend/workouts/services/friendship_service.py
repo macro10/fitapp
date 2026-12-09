@@ -1,0 +1,138 @@
+from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.db.models.functions import Lower
+
+from ..models import Friendship, FriendRequest
+
+
+def _pair(a_id, b_id):
+    """Friendship row key: lower user id first (one row per pair)."""
+    return (a_id, b_id) if a_id < b_id else (b_id, a_id)
+
+
+def are_friends(a, b):
+    if a.pk == b.pk:
+        return False
+    low, high = _pair(a.pk, b.pk)
+    return Friendship.objects.filter(user_low_id=low, user_high_id=high).exists()
+
+
+def is_self_or_friend(viewer, owner):
+    """
+    The one cross-user read check (ADR 0004): may `viewer` see `owner`'s data?
+    Every social endpoint that returns another user's data goes through this.
+    """
+    return viewer.pk == owner.pk or are_friends(viewer, owner)
+
+
+class FriendRequestError(Exception):
+    """A request that can't be sent; `status` is the HTTP status, `code` a stable key."""
+
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+class FriendshipService:
+    @staticmethod
+    def friends_of(user):
+        """The user's friends, by username (case-insensitive)."""
+        return User.objects.filter(
+            Q(id__in=Friendship.objects.filter(user_low=user).values('user_high'))
+            | Q(id__in=Friendship.objects.filter(user_high=user).values('user_low'))
+        ).order_by(Lower('username'), 'id')
+
+    @staticmethod
+    def incoming(user):
+        return FriendRequest.objects.filter(to_user=user).select_related('from_user')
+
+    @staticmethod
+    def outgoing(user):
+        return FriendRequest.objects.filter(from_user=user).select_related('to_user')
+
+    @staticmethod
+    def make_friends(a, b):
+        """Form the Friendship (idempotent) and drop any pending requests between the two."""
+        low, high = _pair(a.pk, b.pk)
+        with transaction.atomic():
+            FriendRequest.objects.filter(
+                Q(from_user=a, to_user=b) | Q(from_user=b, to_user=a)
+            ).delete()
+            try:
+                with transaction.atomic():
+                    Friendship.objects.get_or_create(user_low_id=low, user_high_id=high)
+            except IntegrityError:
+                pass  # a concurrent call formed it
+
+    @staticmethod
+    def send_request(sender, username):
+        """
+        Send a Friend Request to the user named `username` (case-insensitive exact match).
+        Returns (outcome, target, request): outcome is 'requested' (new), 'pending' (already sent,
+        idempotent) or 'friends' (they had requested you: Friendship formed at once).
+        Raises FriendRequestError for blank / unknown / self / already friends.
+        """
+        username = (username or '').strip()
+        if not username:
+            raise FriendRequestError(400, 'username_required', 'Enter a username')
+        # Registration allows names differing only in case: an exact match wins, else the oldest iexact one
+        target = (User.objects.filter(username=username).first()
+                  or User.objects.filter(username__iexact=username).order_by('id').first())
+        if target is None:
+            raise FriendRequestError(404, 'unknown_user', 'No user with that username')
+        if target.pk == sender.pk:
+            raise FriendRequestError(400, 'self', "That's you")
+        if are_friends(sender, target):
+            raise FriendRequestError(400, 'already_friends', f"You're already friends with {target.username}")
+
+        if FriendRequest.objects.filter(from_user=target, to_user=sender).exists():
+            FriendshipService.make_friends(sender, target)
+            return 'friends', target, None
+        try:
+            with transaction.atomic():
+                request, created = FriendRequest.objects.get_or_create(from_user=sender, to_user=target)
+        except IntegrityError:  # concurrent duplicate send
+            request, created = FriendRequest.objects.get(from_user=sender, to_user=target), False
+        if FriendRequest.objects.filter(from_user=target, to_user=sender).exists():
+            # they sent theirs at the same moment: neither saw the other's, so form it now
+            FriendshipService.make_friends(sender, target)
+            return 'friends', target, None
+        return ('requested' if created else 'pending'), target, request
+
+    @staticmethod
+    def accept(user, request_id):
+        """Recipient accepts; returns the new friend or None if no such request addressed to `user`."""
+        request = FriendRequest.objects.filter(id=request_id, to_user=user).select_related('from_user').first()
+        if request is None:
+            return None
+        with transaction.atomic():
+            # only the delete that actually removes the row may form the Friendship (a cancel may have won)
+            deleted, _ = FriendRequest.objects.filter(id=request.id).delete()
+            if not deleted:
+                return None
+            FriendshipService.make_friends(user, request.from_user)
+        return request.from_user
+
+    @staticmethod
+    def decline(user, request_id):
+        """Recipient declines silently (the request just disappears; the sender may ask again)."""
+        deleted, _ = FriendRequest.objects.filter(id=request_id, to_user=user).delete()
+        return deleted > 0
+
+    @staticmethod
+    def cancel(user, request_id):
+        """Sender takes back a pending request."""
+        deleted, _ = FriendRequest.objects.filter(id=request_id, from_user=user).delete()
+        return deleted > 0
+
+    @staticmethod
+    def unfriend(user, friend_id):
+        """End the Friendship for both sides; False if they weren't friends."""
+        if friend_id == user.pk:
+            return False
+        low, high = _pair(user.pk, friend_id)
+        deleted, _ = Friendship.objects.filter(user_low_id=low, user_high_id=high).delete()
+        return deleted > 0

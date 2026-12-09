@@ -17,6 +17,7 @@ const renderAt = (path) =>
         <Route path="/" element={<Layout />}>
           <Route index element={<div>home page</div>} />
           <Route path="analytics" element={<div>progress page</div>} />
+          <Route path="friends" element={<div>friends page</div>} />
         </Route>
         <Route path="/log/:draftId" element={<Logger />} />
       </Routes>
@@ -82,4 +83,15 @@ test('a draft left for over a day shows its age instead of a huge clock', () => 
   startedAgo('d1', 2 * 24 * 60 * 60 * 1000 + 5000, { name: 'Old', isCustomName: true });
   renderAt('/');
   expect(screen.getByTestId('resume-bar')).toHaveTextContent('2d');
+});
+
+test('bottom nav has Home, Progress and Friends tabs; Friends opens the friends page', () => {
+  renderAt('/');
+  const nav = screen.getByRole('navigation');
+  const links = Array.from(nav.querySelectorAll('a')).map((a) => a.textContent);
+  expect(links).toEqual(['Home', 'Progress', 'Friends']);
+  fireEvent.click(screen.getByRole('link', { name: 'Friends' }));
+  expect(screen.getByText('friends page')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Friends' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
 });

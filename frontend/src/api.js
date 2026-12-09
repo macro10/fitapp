@@ -163,3 +163,35 @@ export const deleteTemplate = async (templateId) => {
   const response = await api.delete(`${API_BASE}/api/templates/${templateId}/`);
   return response.data;
 };
+
+// --- Social (users appear only as the public shape { id, username }) ---
+
+// { friends: [user], incoming: [{ id, from: user, created_at }], outgoing: [{ id, to: user, created_at }] }
+export const getFriends = async () => {
+  const response = await api.get(`${API_BASE}/api/friends/`);
+  return response.data;
+};
+
+export const unfriend = async (userId) => {
+  await api.delete(`${API_BASE}/api/friends/${userId}/`);
+};
+
+// → { status: 'requested'|'pending', request } | { status: 'friends', user };
+// errors (404 unknown, 400 self/already friends) carry error.message for display
+export const sendFriendRequest = async (username) => {
+  const response = await api.post(`${API_BASE}/api/friend-requests/`, { username });
+  return response.data;
+};
+
+export const acceptFriendRequest = async (requestId) => {
+  const response = await api.post(`${API_BASE}/api/friend-requests/${requestId}/accept/`);
+  return response.data;
+};
+
+export const declineFriendRequest = async (requestId) => {
+  await api.post(`${API_BASE}/api/friend-requests/${requestId}/decline/`);
+};
+
+export const cancelFriendRequest = async (requestId) => {
+  await api.delete(`${API_BASE}/api/friend-requests/${requestId}/`);
+};
