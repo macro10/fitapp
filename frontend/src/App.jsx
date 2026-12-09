@@ -21,6 +21,7 @@ import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
+import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
 import { Toaster } from "./components/ui/toaster";
 
 function RequireAuth({ children }) {
@@ -56,6 +57,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <FriendsPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/friends/workouts/:id"
+                element={
+                  <RequireAuth>
+                    <FriendWorkoutPage />
                   </RequireAuth>
                 }
               />

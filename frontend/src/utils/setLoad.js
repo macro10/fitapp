@@ -9,6 +9,8 @@
 // Bodyweight Exercise (exercise.body_weight_share set): a row with a Body Weight Used (ADR 0003)
 // loads share/100 × body weight (converted to the row's unit) + the logged (added) weight and reads
 // "10 × BW + 25 lb"; a row without one (legacy / no entry) counts and reads its logged weight.
+// A friend's row (social, ADR 0004) never carries Body Weight Used, only `uses_body_weight: true`:
+// it reads "10 × BW (+ added)" the same way, but its load/volume can't be known here.
 import { convertWeight, formatWeight, formatWeightNumber, normalizeUnit } from './weight';
 
 const toNumber = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
@@ -38,6 +40,11 @@ function bodyWeightShare(exercise, row) {
   if (!isBodyweight(exercise)) return null;
   const bw = toNumber(row?.body_weight_used);
   return Number.isFinite(bw) && bw > 0 ? Number(exercise.body_weight_share) : null;
+}
+
+/** Whether the row's sets read "BW (+ added)": it counts body weight, or is a friend's row flagged as doing so. */
+export function readsAsBodyweight(exercise, row) {
+  return bodyWeightShare(exercise, row) !== null || (isBodyweight(exercise) && row?.uses_body_weight === true);
 }
 
 /** The weight logged for set `i` as entered (row's unit), or null when none/invalid. */
@@ -83,7 +90,7 @@ export function formatSetWeight(exercise, row, i, unit = 'lb', { label = true } 
   const w = loggedWeight(row, i);
   const from = normalizeUnit(row?.weight_unit);
   const fmt = (x) => (label ? formatWeight(x, unit, from) : formatWeightNumber(x, unit, from));
-  if (bodyWeightShare(exercise, row) !== null) return w ? `BW + ${fmt(w)}` : 'BW';
+  if (readsAsBodyweight(exercise, row)) return w ? `BW + ${fmt(w)}` : 'BW';
   if (w === null) return '';
   return fmt(w);
 }

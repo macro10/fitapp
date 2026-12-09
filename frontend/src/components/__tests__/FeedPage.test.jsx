@@ -22,6 +22,7 @@ const renderPage = () =>
       <Routes>
         <Route path="/friends" element={<FeedPage />} />
         <Route path="/friends/manage" element={<div>manage page</div>} />
+        <Route path="/friends/workouts/:id" element={<div>friend workout page</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -117,4 +118,11 @@ test('load error shows Retry', async () => {
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('feed-item')).toBeInTheDocument();
+});
+
+test('tapping a Feed Item opens its read-only workout', async () => {
+  getFeed.mockResolvedValue(page([item(42)]));
+  renderPage();
+  fireEvent.click(await screen.findByText('Chest Workout'));
+  expect(await screen.findByText('friend workout page')).toBeInTheDocument();
 });

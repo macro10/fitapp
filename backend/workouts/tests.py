@@ -1999,3 +1999,105 @@ class InviteLinkAPITests(APITestCase):
         self.me.save()
         self.client.force_authenticate(self.noah)
         self.assertEqual(self.redeem(t), {"status": "invalid", "user": None})
+
+
+class FriendWorkoutAPITests(APITestCase):
+    """Friend's read-only workout view (social-feed 03): self/friend only (stranger 404), no Body Weight Used."""
+
+    def setUp(self):
+        from datetime import date
+        from .models import BodyWeightEntry
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.stranger = User.objects.create_user(username="stranger", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up V", muscle_group="back", body_weight_share=100)
+        self.dip = Exercise.objects.create(name="Dip V", muscle_group="chest", body_weight_share=70)
+        self.run = Exercise.objects.create(name="Run V", muscle_group="legs", category="cardio")
+        BodyWeightEntry.objects.create(user=self.noah, date=date(2026, 12, 1), weight=183.4, weight_unit="lb")
+        self.client.force_authenticate(self.noah)
+        res = self.client.post("/api/workouts/", {
+            "name": "Chest and Back Workout", "date": "2026-12-04T15:00:00Z", "total_volume": 0,
+            "performed_exercises": [
+                {"exercise_id": self.bench.id, "sets": 2, "reps_per_set": [10, 8],
+                 "weights_per_set": [60, 60], "weight_unit": "kg", "superset_group": 1},
+                {"exercise_id": self.pullup.id, "sets": 2, "reps_per_set": [10, 10],
+                 "weights_per_set": [0, 25], "weight_unit": "lb", "superset_group": 1},
+                {"exercise_id": self.run.id, "sets": 0, "reps_per_set": [], "weights_per_set": [],
+                 "duration_sec": 1800, "distance": "5.00", "distance_unit": "km"},
+            ],
+        }, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.workout = Workout.objects.get(id=res.data["id"])
+        self.url = f"/api/feed/workouts/{self.workout.id}/"
+        self.client.force_authenticate(self.me)
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+    def test_stranger_gets_404_not_403(self):
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.client.force_authenticate(self.stranger)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_friend_gets_the_workout(self):
+        self.Friends.make_friends(self.me, self.noah)
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        data = res.data
+        self.assertEqual(data["workout_id"], self.workout.id)
+        self.assertEqual(data["user"], {"id": self.noah.id, "username": "noah"})
+        self.assertFalse(data["is_own"])
+        self.assertEqual(data["name"], "Chest and Back Workout")
+        self.assertEqual(data["total_volume"], self.workout.total_volume)
+        pes = data["performed_exercises"]
+        self.assertEqual([pe["exercise"]["name"] for pe in pes], ["Bench Press", "Pull Up V", "Run V"])
+        bench, pullup, run = pes
+        self.assertEqual((bench["reps_per_set"], bench["weights_per_set"], bench["weight_unit"]), ([10, 8], [60, 60], "kg"))
+        self.assertEqual(bench["superset_group"], pullup["superset_group"])
+        self.assertIsNotNone(bench["superset_group"])
+        self.assertFalse(bench["uses_body_weight"])
+        self.assertEqual(pullup["exercise"]["body_weight_share"], 100)
+        self.assertTrue(pullup["uses_body_weight"])
+        self.assertEqual(pullup["weights_per_set"], [0, 25])
+        self.assertEqual((run["duration_sec"], run["distance_unit"]), (1800, "km"))
+        self.assertEqual(float(run["distance"]), 5.0)
+
+    def test_owner_gets_own_workout(self):
+        self.client.force_authenticate(self.noah)
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["is_own"])
+
+    def test_no_body_weight_used_in_payload(self):
+        self.Friends.make_friends(self.me, self.noah)
+        body = self.client.get(self.url).content.decode()
+        self.assertNotIn("body_weight_used", body)
+        self.assertNotIn("183.4", body)
+        for pe in self.client.get(self.url).data["performed_exercises"]:
+            self.assertEqual(set(pe["exercise"]), {"id", "name", "muscle_group", "category", "body_weight_share"})
+
+    def test_legacy_bodyweight_row_without_snapshot_is_not_flagged(self):
+        self.Friends.make_friends(self.me, self.noah)
+        pe = self.workout.performed_exercises.get(exercise=self.pullup)
+        pe.body_weight_used = None
+        pe.body_weight_used_unit = None
+        pe.save()
+        data = self.client.get(self.url).data
+        row = next(r for r in data["performed_exercises"] if r["exercise"]["id"] == self.pullup.id)
+        self.assertFalse(row["uses_body_weight"])
+
+    def test_unfriended_or_deleted_is_404(self):
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.unfriend(self.noah, self.me.id)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.Friends.make_friends(self.me, self.noah)
+        self.workout.delete()
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_owner_only_workout_endpoint_still_404_for_friend(self):
+        self.Friends.make_friends(self.me, self.noah)
+        self.assertEqual(self.client.get(f"/api/workouts/{self.workout.id}/").status_code, 404)

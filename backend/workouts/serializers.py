@@ -403,3 +403,47 @@ class FeedItemSerializer(serializers.ModelSerializer):
         fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
                   'cardio_duration_sec']
         read_only_fields = fields
+
+
+class SocialExerciseSerializer(serializers.ModelSerializer):
+    """The exercise fields a friend needs to read a set (name, Kind, Body Weight Share)."""
+
+    class Meta:
+        model = Exercise
+        fields = ['id', 'name', 'muscle_group', 'category', 'body_weight_share']
+        read_only_fields = fields
+
+
+class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
+    """
+    A performed exercise in a friend's read-only workout (ADR 0004). Body Weight Used is never
+    included (ADR 0003 privacy): `uses_body_weight` only says the row's sets read "10 × BW (+ added)".
+    """
+    exercise = SocialExerciseSerializer(read_only=True)
+    distance = serializers.DecimalField(max_digits=7, decimal_places=2, read_only=True, coerce_to_string=False)
+    uses_body_weight = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PerformedExercise
+        fields = ['id', 'exercise', 'sets', 'reps_per_set', 'weights_per_set', 'weight_unit', 'superset_group',
+                  'duration_sec', 'distance', 'distance_unit', 'uses_body_weight']
+        read_only_fields = fields
+
+    def get_uses_body_weight(self, obj):
+        return obj.exercise.body_weight_share is not None and obj.body_weight_used is not None
+
+
+class SocialWorkoutSerializer(serializers.ModelSerializer):
+    """A friend's (or own) whole workout, read-only. `total_volume` in lb; no body weight fields."""
+    workout_id = serializers.IntegerField(source='id', read_only=True)
+    user = PublicUserSerializer(read_only=True)
+    performed_exercises = SocialPerformedExerciseSerializer(many=True, read_only=True)
+    is_own = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Workout
+        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises']
+        read_only_fields = fields
+
+    def get_is_own(self, obj):
+        return obj.user_id == self.context['request'].user.pk

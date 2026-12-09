@@ -2,7 +2,7 @@ from django.db.models import Count, IntegerField, Q, Sum
 from django.db.models.functions import Coalesce
 
 from ..models import Friendship, Workout
-from .friendship_service import visible_owner_ids
+from .friendship_service import is_self_or_friend, visible_owner_ids
 
 FEED_PAGE_SIZE = 20
 FEED_MAX_PAGE = 100_000  # keeps the offset in range of any DB integer
@@ -34,3 +34,16 @@ class FeedService:
     @staticmethod
     def has_friends(viewer):
         return Friendship.objects.filter(Q(user_low=viewer) | Q(user_high=viewer)).exists()
+
+    @staticmethod
+    def workout(viewer, workout_id):
+        """A whole workout the viewer may see (own or a friend's, ADR 0004), else None (callers answer 404)."""
+        workout = (
+            Workout.objects.select_related('user')
+            .prefetch_related('performed_exercises__exercise')
+            .filter(id=workout_id)
+            .first()
+        )
+        if workout is None or not is_self_or_friend(viewer, workout.user):
+            return None
+        return workout
