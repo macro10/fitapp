@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { UserMinusIcon, UserPlusIcon } from "lucide-react";
 import {
   getFriends,
@@ -13,6 +14,7 @@ import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 import { ConfirmSheet } from "../ui/sheet";
 import { UserAvatar } from "../ui/user-avatar";
+import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
@@ -104,9 +106,13 @@ function AddFriendForm({ onSent, listChanged }) {
   );
 }
 
-/** Friends tab (for now): add by exact username, incoming / sent requests, friends list with unfriend. */
+/** Manage friends (from the Feed's header): add by exact username, incoming / sent requests, friends with unfriend. */
 export default function FriendsPage() {
   const { toast } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // back to the Feed: pop it when we came from it, else replace (direct link, reload)
+  const goBack = () => (location.state?.fromFeed ? navigate(-1) : navigate("/friends", { replace: true }));
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
@@ -247,13 +253,12 @@ export default function FriendsPage() {
   }
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 pt-4">
-      <header className="mb-5">
-        <div className="text-xs font-medium text-muted-foreground">FitApp</div>
-        <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Friends</h1>
-      </header>
-      <AddFriendForm onSent={load} listChanged={actions} />
-      {body}
+    <div className="min-h-screen pb-8">
+      <TopBar title="Manage friends" onBack={goBack} />
+      <main className="container mx-auto max-w-3xl px-4 pt-4">
+        <AddFriendForm onSent={load} listChanged={actions} />
+        {body}
+      </main>
       <ConfirmSheet
         open={!!confirmUnfriend}
         onOpenChange={(open) => { if (!open) setConfirmUnfriend(null); }}

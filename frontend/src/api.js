@@ -195,3 +195,10 @@ export const declineFriendRequest = async (requestId) => {
 export const cancelFriendRequest = async (requestId) => {
   await api.delete(`${API_BASE}/api/friend-requests/${requestId}/`);
 };
+
+// Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
+// total_volume (lb), cardio_duration_sec }], next: page | null, has_friends }
+export const getFeed = async (page = 1) => {
+  const response = await api.get(`${API_BASE}/api/feed/`, { params: { page } });
+  return response.data;
+};

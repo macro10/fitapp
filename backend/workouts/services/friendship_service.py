@@ -26,6 +26,16 @@ def is_self_or_friend(viewer, owner):
     return viewer.pk == owner.pk or are_friends(viewer, owner)
 
 
+def visible_owner_ids(viewer):
+    """
+    Bulk form of `is_self_or_friend`: ids of every user whose data `viewer` may see (self + friends).
+    For list endpoints like the Feed; keep the two in step.
+    """
+    low = Friendship.objects.filter(user_low=viewer).values_list('user_high_id', flat=True)
+    high = Friendship.objects.filter(user_high=viewer).values_list('user_low_id', flat=True)
+    return {viewer.pk, *low, *high}
+
+
 class FriendRequestError(Exception):
     """A request that can't be sent; `status` is the HTTP status, `code` a stable key."""
 

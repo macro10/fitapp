@@ -1754,3 +1754,155 @@ class FriendRequestEdgeCaseTests(APITestCase):
         self.client.force_authenticate(noah)
         self.assertEqual(self.client.post(f"/api/friend-requests/{req['id']}/accept/").status_code, 404)
         self.assertEqual(self.client.get("/api/friends/").json()["friends"], [])
+
+
+class FeedAPITests(APITestCase):
+    """Feed of workout summaries (social-feed 02): own + friends only, all history, ordered, paged."""
+    url = "/api/feed/"
+
+    def setUp(self):
+        from datetime import datetime, timezone as tz
+        from .services.friendship_service import FriendshipService
+        self.dt = lambda day, hour=12: datetime(2026, 12, day, hour, tzinfo=tz.utc)
+        self.Friends = FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.stranger = User.objects.create_user(username="stranger", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up F", muscle_group="back", body_weight_share=100)
+        self.run = Exercise.objects.create(name="Run F", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.me)
+
+    def workout(self, user, day, hour=12, name="W", volume=0):
+        return Workout.objects.create(user=user, date=self.dt(day, hour), name=name, total_volume=volume)
+
+    def befriend(self, a, b):
+        self.Friends.make_friends(a, b)
+
+    def get(self, page=None):
+        res = self.client.get(self.url, {"page": page} if page is not None else {})
+        self.assertEqual(res.status_code, 200, getattr(res, "data", None))
+        return res.data
+
+    def ids(self, data):
+        return [item["workout_id"] for item in data["results"]]
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+    def test_own_and_friends_workouts_never_strangers(self):
+        mine = self.workout(self.me, 3)
+        friends = self.workout(self.noah, 4)
+        self.workout(self.stranger, 5)
+        self.befriend(self.me, self.noah)
+        data = self.get()
+        self.assertEqual(self.ids(data), [friends.id, mine.id])
+        self.assertTrue(data["has_friends"])
+        self.assertEqual(data["results"][0]["user"], {"id": self.noah.id, "username": "noah"})
+
+    def test_no_friends_shows_only_own(self):
+        mine = self.workout(self.me, 3)
+        self.workout(self.noah, 4)
+        data = self.get()
+        self.assertEqual(self.ids(data), [mine.id])
+        self.assertFalse(data["has_friends"])
+
+    def test_pending_request_is_not_friendship(self):
+        from .models import FriendRequest
+        FriendRequest.objects.create(from_user=self.me, to_user=self.noah)
+        self.workout(self.noah, 4)
+        self.assertEqual(self.ids(self.get()), [])
+
+    def test_history_from_before_the_friendship_is_included(self):
+        old = self.workout(self.noah, 1)
+        self.befriend(self.noah, self.me)
+        self.assertEqual(self.ids(self.get()), [old.id])
+
+    def test_unfriend_hides_both_ways(self):
+        mine = self.workout(self.me, 3)
+        theirs = self.workout(self.noah, 4)
+        self.befriend(self.me, self.noah)
+        self.Friends.unfriend(self.noah, self.me.id)
+        self.assertEqual(self.ids(self.get()), [mine.id])
+        self.client.force_authenticate(self.noah)
+        self.assertEqual(self.ids(self.get()), [theirs.id])
+
+    def test_deleted_workout_is_gone(self):
+        self.befriend(self.me, self.noah)
+        w = self.workout(self.noah, 4)
+        keep = self.workout(self.noah, 3)
+        self.client.force_authenticate(self.noah)
+        self.assertEqual(self.client.delete(f"/api/workouts/{w.id}/").status_code, 204)
+        self.client.force_authenticate(self.me)
+        self.assertEqual(self.ids(self.get()), [keep.id])
+
+    def test_order_newest_date_then_id(self):
+        self.befriend(self.me, self.noah)
+        a = self.workout(self.me, 2)
+        b = self.workout(self.noah, 5, hour=9)
+        c = self.workout(self.me, 5, hour=18)
+        d = self.workout(self.noah, 5, hour=18)  # same datetime as c: higher id first
+        self.assertEqual(self.ids(self.get()), [d.id, c.id, b.id, a.id])
+
+    def test_pages_of_20_with_next(self):
+        self.befriend(self.me, self.noah)
+        made = [self.workout(self.me if i % 2 else self.noah, 1 + i % 28, hour=i % 24) for i in range(45)]
+        expected = [w.id for w in sorted(made, key=lambda w: (w.date, w.id), reverse=True)]
+        p1 = self.get()
+        self.assertEqual(self.ids(p1), expected[:20])
+        self.assertEqual(p1["next"], 2)
+        p2 = self.get(2)
+        self.assertEqual(self.ids(p2), expected[20:40])
+        self.assertEqual(p2["next"], 3)
+        p3 = self.get(3)
+        self.assertEqual(self.ids(p3), expected[40:])
+        self.assertIsNone(p3["next"])
+        self.assertEqual(self.get(4)["results"], [])
+
+    def test_exactly_20_has_no_next(self):
+        for i in range(20):
+            self.workout(self.me, 1 + i)
+        data = self.get()
+        self.assertEqual(len(data["results"]), 20)
+        self.assertIsNone(data["next"])
+
+    def test_bad_page_is_400(self):
+        for bad in ("0", "-1", "x", "100001", "100000000000000000000"):
+            res = self.client.get(self.url, {"page": bad})
+            self.assertEqual(res.status_code, 400, bad)
+
+    def test_item_fields_counts_volume_cardio_and_no_body_weight(self):
+        from datetime import date
+        from .models import BodyWeightEntry
+        self.befriend(self.me, self.noah)
+        BodyWeightEntry.objects.create(user=self.noah, date=date(2026, 12, 1), weight=180, weight_unit="lb")
+        self.client.force_authenticate(self.noah)
+        res = self.client.post("/api/workouts/", {
+            "name": "Chest and Back Workout", "date": "2026-12-04T15:00:00Z", "total_volume": 0,
+            "performed_exercises": [
+                {"exercise_id": self.bench.id, "sets": 3, "reps_per_set": [10, 8, 8],
+                 "weights_per_set": [60, 60, 60], "weight_unit": "kg"},
+                {"exercise_id": self.pullup.id, "sets": 2, "reps_per_set": [10, 10],
+                 "weights_per_set": [0, 25], "weight_unit": "lb"},
+                {"exercise_id": self.run.id, "sets": 0, "reps_per_set": [], "weights_per_set": [],
+                 "duration_sec": 1800},
+            ],
+        }, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.client.force_authenticate(self.me)
+        item = self.get()["results"][0]
+        self.assertEqual(set(item), {"workout_id", "user", "date", "name", "exercise_count", "total_sets",
+                                     "total_volume", "cardio_duration_sec"})
+        self.assertEqual(item["workout_id"], res.data["id"])
+        self.assertEqual(item["name"], "Chest and Back Workout")
+        self.assertEqual(item["exercise_count"], 3)
+        self.assertEqual(item["total_sets"], 5)
+        self.assertEqual(item["cardio_duration_sec"], 1800)
+        self.assertEqual(item["total_volume"], Workout.objects.get(id=res.data["id"]).total_volume)
+        self.assertNotIn("body_weight", str(self.client.get(self.url).content))
+
+    def test_empty_workout_counts_zero(self):
+        self.workout(self.me, 3)
+        item = self.get()["results"][0]
+        self.assertEqual((item["exercise_count"], item["total_sets"], item["cardio_duration_sec"]), (0, 0, 0))
