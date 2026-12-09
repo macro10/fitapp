@@ -20,6 +20,9 @@ import {
   wheelParts,
 } from "../utils/bodyWeight";
 
+/** A weight as the readout shows it: always one decimal ("195.0"). */
+const toReadout = (n) => Number(n).toFixed(1);
+
 const MAX_WEIGHT = 9999.9; // backend: 5 digits, 1 decimal
 const WHEEL_ITEM_HEIGHT = 40; // same as the logger's wheels
 
@@ -124,7 +127,7 @@ export default function BodyWeightPage() {
       const n = convertWeight(exactWeight.current ?? w, from, unit);
       if (w === "" || !Number.isFinite(n)) return w;
       exactWeight.current = n;
-      return String(roundWeight(n));
+      return toReadout(roundWeight(n));
     });
   }, [unit]);
   const typeWeight = (value) => {
@@ -148,7 +151,7 @@ export default function BodyWeightPage() {
   useEffect(() => {
     if (status !== "ready" || prefilled.current) return;
     prefilled.current = true;
-    typeWeight(String(prefillWeight(entries, unit) ?? WHEEL_RANGE[unit]?.start ?? WHEEL_RANGE.lb.start));
+    typeWeight(toReadout(prefillWeight(entries, unit) ?? WHEEL_RANGE[unit]?.start ?? WHEEL_RANGE.lb.start));
   }, [status, entries, unit]);
 
   const goBack = () => {
@@ -176,7 +179,7 @@ export default function BodyWeightPage() {
     try {
       const saved = await saveBodyWeightEntry({ date, weight: n, weight_unit: unit });
       setEntries((prev) => upsert(prev, saved));
-      typeWeight(String(n));
+      typeWeight(toReadout(n));
     } catch {
       toast({ title: "Couldn't save body weight", variant: "destructive" });
     } finally {
@@ -250,7 +253,7 @@ export default function BodyWeightPage() {
             <span className="w-8 text-lg font-medium text-muted-foreground">{unit}</span>
           </div>
 
-          <WeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(String(n))} />
+          <WeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(toReadout(n))} />
 
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
           <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={saving || status !== "ready"}>
@@ -282,6 +285,11 @@ export default function BodyWeightPage() {
               </dl>
             )}
             <BodyWeightChart entries={entries} unit={unit} />
+            {entries.length === 1 && (
+              <p data-testid="bw-trend-hint" className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                Log another weigh-in to see your trend chart.
+              </p>
+            )}
             <section aria-label="Entries">
               <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">History</h2>
               <ul className="divide-y rounded-xl border bg-card">

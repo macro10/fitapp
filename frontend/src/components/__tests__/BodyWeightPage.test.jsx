@@ -247,3 +247,31 @@ test('the date pill names the picked day', async () => {
   fireEvent.change(dateInput(), { target: { value: '2026-12-01' } });
   expect(screen.getByTestId('bw-date-label')).toHaveTextContent('Tue, Dec 1');
 });
+
+test('readout always shows one decimal (prefill and save)', async () => {
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-01', weight: 195, weight_unit: 'lb' }]);
+  saveBodyWeightEntry.mockResolvedValue({ id: 2, date: '2026-12-08', weight: 196, weight_unit: 'lb' });
+  renderPage();
+  await waitFor(() => expect(weightInput().value).toBe('195.0'));
+  fireEvent.change(weightInput(), { target: { value: '196' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+  await waitFor(() => expect(weightInput().value).toBe('196.0'));
+});
+
+test('one entry: a trend hint stands in for the chart; two entries: no hint', async () => {
+  getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-08', weight: 195, weight_unit: 'lb' }]);
+  saveBodyWeightEntry.mockResolvedValue({ id: 2, date: '2026-12-07', weight: 196, weight_unit: 'lb' });
+  renderPage();
+  expect(await screen.findByTestId('bw-trend-hint')).toHaveTextContent('Log another weigh-in to see your trend chart.');
+  fireEvent.change(dateInput(), { target: { value: '2026-12-07' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(screen.queryByTestId('bw-trend-hint')).not.toBeInTheDocument();
+});
+
+test('empty state shows no trend hint', async () => {
+  getBodyWeightEntries.mockResolvedValue([]);
+  renderPage();
+  await screen.findByText('No body weight entries yet');
+  expect(screen.queryByTestId('bw-trend-hint')).not.toBeInTheDocument();
+});

@@ -27,7 +27,8 @@ function WheelPicker({
   return (
     <WheelPickerPrimitive.WheelPicker
       classNames={{
-        optionItem: "text-muted-foreground",
+        // Same size/weight as the highlighted row, so every row reads as the app font (lib default is 14px)
+        optionItem: "text-base font-medium text-muted-foreground",
         highlightWrapper:
           "bg-accent text-foreground font-semibold",
         ...classNames,
