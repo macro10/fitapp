@@ -397,12 +397,17 @@ class FeedItemSerializer(serializers.ModelSerializer):
     exercise_count = serializers.IntegerField(read_only=True)
     total_sets = serializers.IntegerField(read_only=True)
     cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
+    prs = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec']
+                  'cardio_duration_sec', 'prs']
         read_only_fields = fields
+
+    def get_prs(self, obj):
+        """PR badges from `context['prs']` (feed_service.workout_prs, batched per page)."""
+        return self.context.get('prs', {}).get(obj.id, [])
 
 
 class SocialExerciseSerializer(serializers.ModelSerializer):
@@ -439,11 +444,16 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
     user = PublicUserSerializer(read_only=True)
     performed_exercises = SocialPerformedExerciseSerializer(many=True, read_only=True)
     is_own = serializers.SerializerMethodField()
+    prs = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises']
+        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs']
         read_only_fields = fields
+
+    def get_prs(self, obj):
+        """PR badges from `context['prs']` (feed_service.workout_prs)."""
+        return self.context.get('prs', {}).get(obj.id, [])
 
     def get_is_own(self, obj):
         return obj.user_id == self.context['request'].user.pk

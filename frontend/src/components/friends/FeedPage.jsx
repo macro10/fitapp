@@ -9,13 +9,16 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { formatVolume } from "../../utils/weight";
 import { relativeDay } from "../../utils/workoutWeeks";
 import { cardioCardText } from "../../utils/workoutSummary";
+import PrBadges from "./PrBadges";
+
+const FEED_PR_BADGES = 3;
 
 export const MANAGE_FRIENDS_PATH = "/friends/manage";
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip; opens the read-only workout. */
+/** Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip, PR badges (first 3); opens the read-only workout. */
 function FeedItem({ item }) {
   const unit = useWeightUnit();
   const name = (item.name || "").trim() || "Untitled Workout";
@@ -49,6 +52,7 @@ function FeedItem({ item }) {
             </span>
           )}
         </div>
+        <PrBadges prs={item.prs} limit={FEED_PR_BADGES} className="mt-2" />
       </Link>
     </li>
   );

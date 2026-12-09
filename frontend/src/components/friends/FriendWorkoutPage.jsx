@@ -1,6 +1,6 @@
 // A Feed Item's whole workout, read-only (/friends/workouts/:id): own or a friend's (ADR 0004).
 // Reuses PerformedExerciseList in its `social` mode: no exercise-detail links, bodyweight sets read
-// "10 × BW + 25 lb" (never a load or body weight); the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
+// "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
 // 404 (deleted, or no longer friends) → "not available".
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -9,6 +9,7 @@ import { getFeedWorkout } from "../../api";
 import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
+import PrBadges from "./PrBadges";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
@@ -131,6 +132,13 @@ export default function FriendWorkoutPage() {
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
+
+            {workout.prs?.length > 0 && (
+              <section className="mt-4" aria-label="Personal records">
+                <h2 className="mb-2 text-sm font-semibold">Personal records</h2>
+                <PrBadges prs={workout.prs} />
+              </section>
+            )}
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
