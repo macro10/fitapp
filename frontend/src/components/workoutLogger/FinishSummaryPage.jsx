@@ -24,8 +24,7 @@ import {
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
 
-// Weight Unit for every weight/volume shown here.
-const UNIT = "lb";
+import { useWeightUnit } from "../../contexts/PreferencesContext";
 
 const HISTORY_LIMIT = 100; // the endpoint's max: enough sessions for a fair prior best
 
@@ -86,12 +85,13 @@ function Stat({ label, value }) {
 const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt(0));
 
 // PR value and previous best as display text, by PR type.
-function prText(pr) {
+// Weight PRs are in lb; shown in `unit`.
+function prText(pr, unit) {
   if (pr.type === "distance") {
     return [`${formatDistance(pr.distance)} ${pr.unit}`, `${formatDistance(pr.previousBest)} ${pr.unit}`];
   }
   if (pr.type === "pace") return [`${formatClock(pr.paceSec)}/${pr.unit}`, `${formatClock(pr.previousBest)}/${pr.unit}`];
-  return [formatWeight(pr.weight, UNIT), formatWeight(pr.previousBest, UNIT)];
+  return [formatWeight(pr.weight, unit, "lb"), formatWeight(pr.previousBest, unit, "lb")];
 }
 const PR_LABEL = { distance: "Longest distance", pace: "Fastest pace" };
 
@@ -99,6 +99,7 @@ export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
+  const unit = useWeightUnit();
   const location = useLocation();
   const { workouts, loading: workoutsLoading } = useWorkouts();
   const { exerciseMap } = useExercises();
@@ -174,7 +175,7 @@ export default function FinishSummaryPage() {
 
             <dl className={`mt-6 grid gap-2 ${duration ? "grid-cols-2" : "grid-cols-3"}`}>
               {duration && <Stat label="Duration" value={duration} />}
-              <Stat label="Volume" value={formatVolume(stats.volume, UNIT, { label: true })} />
+              <Stat label="Volume" value={formatVolume(stats.volume, unit, { label: true })} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
@@ -199,8 +200,8 @@ export default function FinishSummaryPage() {
                         )}
                       </span>
                       <span className="shrink-0 text-sm tabular-nums">
-                        <span className="font-semibold">{prText(pr)[0]}</span>
-                        <span className="text-muted-foreground"> · prev {prText(pr)[1]}</span>
+                        <span className="font-semibold">{prText(pr, unit)[0]}</span>
+                        <span className="text-muted-foreground"> · prev {prText(pr, unit)[1]}</span>
                       </span>
                     </li>
                   ))}
@@ -227,7 +228,7 @@ export default function FinishSummaryPage() {
                       </p>
                     ) : (
                       <p className="font-semibold tabular-nums">
-                        {signed(comparison.delta, (v) => formatVolume(v, UNIT, { label: true }))}
+                        {signed(comparison.delta, (v) => formatVolume(v, unit, { label: true }))}
                         {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
                       </p>
                     )}

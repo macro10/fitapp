@@ -1,5 +1,5 @@
 // Merged exercise screen: header with exercise + set progress, logged sets list (tap to edit),
-// wheels with typed weight / ±step / 2.5|5 step control, and a sticky bottom bar
+// wheels with typed weight / ±step / step control (lb 2.5|5, kg 1.25|2.5), and a sticky bottom bar
 // (rest timer, History, "Log set N" / "Update set N", Done / Cancel edit).
 import { useEffect, useRef, useState } from "react";
 import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
@@ -14,18 +14,17 @@ import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
 import { cn } from "../../lib/utils";
 import {
   MAX_REPS,
-  MAX_WEIGHT,
-  WEIGHT_STEPS,
   clampReps,
+  defaultStep,
+  defaultWeight as unitDefaultWeight,
   lastSetLabel,
+  maxWeight,
   nudgeWeight,
   snapWeight,
   stepFor,
+  weightSteps,
 } from "../../utils/setEntry";
-import { formatWeight, weightFieldLabel } from "../../utils/weight";
-
-// Weight Unit for every weight/volume shown here.
-const UNIT = "lb";
+import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -38,14 +37,16 @@ const options = (count, step, start = 0) =>
 const WHEEL_ITEM_HEIGHT = 40;
 
 const repOptions = options(MAX_REPS, 1, 1); // 1–30
+// "lb:2.5" → wheel options 0–max for that unit and step
 const weightOptionsByStep = Object.fromEntries(
-  WEIGHT_STEPS.map((step) => [step, options(MAX_WEIGHT / step + 1, step)])
+  WEIGHT_UNITS.flatMap((unit) =>
+    weightSteps(unit).map((step) => [`${unit}:${step}`, options(maxWeight(unit) / step + 1, step)]))
 );
 
-// The set the wheels show for these defaults (snapped to what the wheels can display).
-const seededValue = (reps, weight) => ({
+// The set the wheels show for these defaults (snapped to what the wheels can display in `unit`).
+const seededValue = (reps, weight, unit) => ({
   reps: clampReps(reps) ?? 10,
-  weight: snapWeight(weight) ?? 45,
+  weight: snapWeight(weight, undefined, unit) ?? unitDefaultWeight(unit),
 });
 
 const Label = ({ children, ...props }) => (
@@ -55,7 +56,7 @@ const Label = ({ children, ...props }) => (
 );
 
 /** Weight readout: tap to type a number. Commits on Enter/blur, Escape cancels. */
-function WeightValue({ weight, onCommit }) {
+function WeightValue({ weight, unit, onCommit }) {
   const [draft, setDraft] = useState(null);
   // Enter/Escape unmount the input, which can fire blur too: settle each edit once.
   const settledRef = useRef(false);
@@ -64,7 +65,7 @@ function WeightValue({ weight, onCommit }) {
     const settle = (save) => {
       if (settledRef.current) return;
       settledRef.current = true;
-      const w = save ? snapWeight(draft) : null;
+      const w = save ? snapWeight(draft, undefined, unit) : null;
       if (w !== null) onCommit(w);
       setDraft(null);
     };
@@ -74,9 +75,9 @@ function WeightValue({ weight, onCommit }) {
         type="number"
         inputMode="decimal"
         min={0}
-        max={MAX_WEIGHT}
+        max={maxWeight(unit)}
         step="any"
-        aria-label={weightFieldLabel(UNIT)}
+        aria-label={weightFieldLabel(unit)}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -102,15 +103,15 @@ function WeightValue({ weight, onCommit }) {
   );
 }
 
-/** Reps + weight wheels (controlled). The weight wheel's step is the 2.5 | 5 control's value. */
-function SetWheels({ value, step, onChange, onStepChange }) {
+/** Reps + weight wheels (controlled). The weight wheel's step is the step control's value (per `unit`). */
+function SetWheels({ value, step, unit, onChange, onStepChange }) {
   const setWeight = (w) => {
-    if (w % step !== 0) onStepChange(stepFor(w, step));
+    if (w % step !== 0) onStepChange(stepFor(w, step, unit));
     onChange({ ...value, weight: w });
   };
   const chooseStep = (s) => {
     onStepChange(s);
-    if (value.weight % s !== 0) onChange({ ...value, weight: snapWeight(value.weight, s) });
+    if (value.weight % s !== 0) onChange({ ...value, weight: snapWeight(value.weight, s, unit) });
   };
 
   return (
@@ -131,11 +132,11 @@ function SetWheels({ value, step, onChange, onStepChange }) {
           </div>
         </div>
         <div className="flex-1">
-          <Label id="weight-label">{weightFieldLabel(UNIT)}</Label>
+          <Label id="weight-label">{weightFieldLabel(unit)}</Label>
           <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
             <WheelPickerWrapper className="w-full">
               <WheelPicker
-                options={weightOptionsByStep[step]}
+                options={weightOptionsByStep[`${unit}:${step}`]}
                 value={fmt(value.weight)}
                 onValueChange={(v) => setWeight(Number(v))}
                 infinite={false}
@@ -151,13 +152,13 @@ function SetWheels({ value, step, onChange, onStepChange }) {
           variant="outline"
           className="h-11 min-w-[3.5rem] num"
           aria-label={`Decrease weight by ${fmt(step)}`}
-          onClick={() => setWeight(nudgeWeight(value.weight, -step))}
+          onClick={() => setWeight(nudgeWeight(value.weight, -step, unit))}
         >
           <Minus className="h-4 w-4" />{fmt(step)}
         </Button>
-        <WeightValue weight={value.weight} onCommit={setWeight} />
+        <WeightValue weight={value.weight} unit={unit} onCommit={setWeight} />
         <div role="radiogroup" aria-label="Weight step" className="flex overflow-hidden rounded-md border">
-          {WEIGHT_STEPS.map((s) => (
+          {weightSteps(unit).map((s) => (
             <button
               key={s}
               type="button"
@@ -178,7 +179,7 @@ function SetWheels({ value, step, onChange, onStepChange }) {
           variant="outline"
           className="h-11 min-w-[3.5rem] num"
           aria-label={`Increase weight by ${fmt(step)}`}
-          onClick={() => setWeight(nudgeWeight(value.weight, step))}
+          onClick={() => setWeight(nudgeWeight(value.weight, step, unit))}
         >
           <Plus className="h-4 w-4" />{fmt(step)}
         </Button>
@@ -297,7 +298,9 @@ export function ExerciseScreen({
   historyLoading = false,
   historyError = false,
   defaultReps = "10",
-  defaultWeight = "45",
+  defaultWeight,
+  // Weight Unit the sets are entered in (wheel steps/defaults follow it)
+  unit: unitProp = "lb",
   members = [],
   activeMember = 0,
   finishedMembers = [],
@@ -311,9 +314,10 @@ export function ExerciseScreen({
 }) {
   const setNumber = sets.length + 1;
   const [historyOpen, setHistoryOpen] = useState(false);
-  const seed = seededValue(defaultReps, defaultWeight);
+  const unit = normalizeUnit(unitProp);
+  const seed = seededValue(defaultReps ?? "10", defaultWeight ?? String(unitDefaultWeight(unit)), unit);
   const [value, setValue] = useState(seed);
-  const [step, setStep] = useState(() => stepFor(seed.weight, 5));
+  const [step, setStep] = useState(() => stepFor(seed.weight, defaultStep(unit), unit));
   // True once the user changed the wheels for the next set; a late prefill
   // (history loading) or a delete/undo must not overwrite their values.
   const [dirty, setDirty] = useState(false);
@@ -330,7 +334,7 @@ export function ExerciseScreen({
 
   const loadValue = (v) => {
     setValue(v);
-    setStep((s) => stepFor(v.weight, s));
+    setStep((s) => stepFor(v.weight, s, unit));
     setDirty(false);
   };
 
@@ -378,7 +382,7 @@ export function ExerciseScreen({
   const startEdit = (set) => {
     if (set.id === editingId) return;
     setEditingId(set.id);
-    loadValue({ reps: clampReps(set.reps) ?? 10, weight: snapWeight(set.weight) ?? 45 });
+    loadValue({ reps: clampReps(set.reps) ?? 10, weight: snapWeight(set.weight, undefined, unit) ?? unitDefaultWeight(unit) });
   };
 
   const cancelEdit = () => {
@@ -400,7 +404,7 @@ export function ExerciseScreen({
     loggedForRef.current = null; // the list may return to a pre-log state
     undoRef.current = undoToast({
       title: `Set ${index + 1} deleted`,
-      description: `${removed.reps} × ${formatWeight(removed.weight, UNIT)}`,
+      description: `${removed.reps} × ${formatWeight(removed.weight, unit)}`,
       onUndo: () => onRestoreSet(removed, index),
     });
   };
@@ -427,7 +431,7 @@ export function ExerciseScreen({
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
-              const last = lastSetLabel(lastSession, index, UNIT);
+              const last = lastSetLabel(lastSession, index, unit);
               const isEditing = set.id === editingId;
               return (
                 <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
@@ -447,7 +451,7 @@ export function ExerciseScreen({
                       >
                         <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
                         <span className="font-medium num" data-testid="logged-set">
-                          {set.reps} × {formatWeight(set.weight, UNIT)}
+                          {set.reps} × {formatWeight(set.weight, unit)}
                         </span>
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">
@@ -486,7 +490,7 @@ export function ExerciseScreen({
         )}
 
         <div className={cn("space-y-3", sets.length > 0 && "mt-auto")}>
-          <SetWheels value={value} step={step} onChange={changeValue} onStepChange={setStep} />
+          <SetWheels value={value} step={step} unit={unit} onChange={changeValue} onStepChange={setStep} />
           {lastSessionLine && (
             <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">
               {lastSessionLine}

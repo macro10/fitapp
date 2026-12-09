@@ -4,15 +4,22 @@ from datetime import datetime, timedelta
 from django.db.models import F, Sum
 from django.db.models.functions import ExtractWeek, ExtractYear
 from django.utils import timezone
-from .models import Workout, PerformedExercise
+from .models import Workout, PerformedExercise, to_lb
 
 def calculate_volume_per_set(performed_exercise):
-    """Calculate total volume for a performed exercise"""
+    """Volume (Σ reps × weight) of a performed exercise, in lb: kg rows are converted first (ADR 0002)."""
+    reps_per_set = performed_exercise.reps_per_set or []
+    weights = performed_exercise.weights_per_set or [0] * len(reps_per_set)
+    unit = getattr(performed_exercise, 'weight_unit', None)
     volume = 0
-    for reps, weight in zip(performed_exercise.reps_per_set, 
-                          performed_exercise.weights_per_set or [0] * len(performed_exercise.reps_per_set)):
-        volume += reps * (weight or 0)  # handle None weights as 0
+    for reps, weight in zip(reps_per_set, weights):
+        volume += (reps or 0) * to_lb(weight or 0, unit)  # handle None weights as 0
     return volume
+
+
+def workout_volume_lb(performed_exercises):
+    """A workout's total volume in lb, rounded to a whole number (as stored in `total_volume`)."""
+    return round(sum(calculate_volume_per_set(pe) for pe in performed_exercises))
 
 def get_weekly_volume_data(user, start_date=None, end_date=None):
     """Get weekly workout volume data for a user"""
@@ -79,7 +86,7 @@ def get_top_workouts_by_volume(user, limit=5):
             'id': workout.id,
             'date': workout.date,
             'name': workout.name,
-            'total_volume': total_volume,
+            'total_volume': round(total_volume),
             'exercise_count': workout.performed_exercises.count()
         })
     

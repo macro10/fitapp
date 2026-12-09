@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { STEPS } from '../constants/workout';
 import { makeId } from '../utils/workoutDrafts';
+import { normalizeUnit } from '../utils/weight';
 
 // Drafts saved before the merged exercise screen may sit on the old Review step.
 const normalizeStep = (step) => (step === STEPS.REVIEW ? STEPS.LOG_SETS : step);
@@ -8,8 +9,9 @@ const normalizeStep = (step) => (step === STEPS.REVIEW ? STEPS.LOG_SETS : step);
 const withSetIds = (sets) =>
   (sets || []).filter(Boolean).map(s => (s.id == null ? { ...s, id: makeId() } : s));
 
-const member = (exercise, sets = [], targetSets = null) =>
-  ({ exercise, sets: withSetIds(sets), targetSets: targetSets ?? null });
+// `weightUnit`: the Weight Unit the member's sets are entered in (missing = lb, e.g. old drafts).
+const member = (exercise, sets = [], targetSets = null, weightUnit) =>
+  ({ exercise, sets: withSetIds(sets), targetSets: targetSets ?? null, weightUnit: normalizeUnit(weightUnit) });
 
 // Members from a saved `current`: a superset's `members`, else its single exercise
 // (drafts from before supersets only have the latter).
@@ -17,9 +19,9 @@ const initialMembers = (initial) => {
   if (Array.isArray(initial?.members) && initial.members.length > 1) {
     return initial.members
       .filter(m => m && m.exercise)
-      .map(m => member(m.exercise, m.sets, m.targetSets));
+      .map(m => member(m.exercise, m.sets, m.targetSets, m.weightUnit));
   }
-  return initial?.exercise ? [member(initial.exercise, initial.sets, initial.targetSets)] : [];
+  return initial?.exercise ? [member(initial.exercise, initial.sets, initial.targetSets, initial.weightUnit)] : [];
 };
 
 const clampIndex = (i, n) => (Number.isInteger(i) && i >= 0 && i < n ? i : 0);
@@ -30,10 +32,14 @@ const clampIndex = (i, n) => (Number.isInteger(i) && i >= 0 && i < n ? i : 0);
  * Seeded from `initial` (the draft's saved `current`); every change is reported via
  * `onChange({ exercise, sets, step, targetSets, returnIndex, returnEntry[, members, active, lastLogged] })`
  * so the draft owner can persist it. `exercise`/`sets`/`targetSets` are the current member's.
+ * `weightUnit` (the preference) is the unit a newly started member is entered in; a member keeps
+ * its unit (reported as `weightUnit`) even if the preference changes.
  * `step` is LOG_SETS while the exercise screen is open; SELECT_EXERCISE with an exercise
  * and sets means the user stepped back to the workout and the exercise is still in progress.
  */
-export const useExerciseLogger = (initial, onChange) => {
+export const useExerciseLogger = (initial, onChange, weightUnit = 'lb') => {
+  const prefRef = useRef(weightUnit);
+  prefRef.current = weightUnit;
   const [members, setMembers] = useState(() => initialMembers(initial));
   const [active, setActive] = useState(() => clampIndex(initial?.active, initialMembers(initial).length));
   // Exercise id of the member whose set was logged most recently (the rotation continues after it).
@@ -50,6 +56,7 @@ export const useExerciseLogger = (initial, onChange) => {
   const currentExercise = current?.exercise ?? null;
   const sets = current?.sets ?? [];
   const targetSets = current?.targetSets ?? null;
+  const currentUnit = current?.weightUnit ?? normalizeUnit(weightUnit);
   const isSuperset = members.length > 1;
   const isFinished = (m) => finished.has(m?.exercise?.id);
   const activeCount = members.filter(m => !isFinished(m)).length;
@@ -80,6 +87,7 @@ export const useExerciseLogger = (initial, onChange) => {
       sets: cur?.sets ?? [],
       step,
       targetSets: cur?.targetSets ?? null,
+      ...(cur ? { weightUnit: cur.weightUnit } : {}),
       returnIndex,
       returnEntry,
       // lastLogged survives a lone exercise too: a partner added later continues the round after it
@@ -88,10 +96,12 @@ export const useExerciseLogger = (initial, onChange) => {
     });
   }, [members, active, lastLogged, step, returnIndex, returnEntry]);
 
-  // `opts.sets` seeds already-logged sets, `opts.returnIndex` records the list position and
-  // `opts.returnEntry` the original entry (all used when reopening a completed exercise).
+  // `opts.sets` seeds already-logged sets, `opts.weightUnit` their unit, `opts.returnIndex` records
+  // the list position and `opts.returnEntry` the original entry (all used when reopening a completed
+  // exercise). Without `opts.sets` the exercise starts in the preference.
   const handleExerciseSelect = useCallback((exercise, target = null, opts = {}) => {
-    setMembers([member(exercise, opts.sets, target)]);
+    const unit = opts.sets ? opts.weightUnit : prefRef.current;
+    setMembers([member(exercise, opts.sets, target, unit)]);
     setActive(0);
     setFinished(new Set());
     setLastLogged(null);
@@ -100,13 +110,15 @@ export const useExerciseLogger = (initial, onChange) => {
     setStep(STEPS.LOG_SETS);
   }, []);
 
-  // Open a superset: `list` is its members in order ([{ exercise, sets, targetSets? }]).
+  // Open a superset: `list` is its members in order ([{ exercise, sets, targetSets?, weightUnit? }];
+  // a member with sets keeps its weightUnit (missing = lb), one without starts in the preference).
   // A reopened one continues after `opts.lastLogged` (an exercise id), else after the last member
   // with the most sets; one with no sets yet (from a template) starts at its first member
   // (`opts.lastLogged` is then ignored).
   // `opts.returnIndex`/`opts.returnEntry` as for handleExerciseSelect.
   const openSuperset = useCallback((list, opts = {}) => {
-    const next = list.map(m => member(m.exercise, m.sets, m.targetSets));
+    const next = list.map(m => member(m.exercise, m.sets, m.targetSets,
+      m.sets?.length ? m.weightUnit : prefRef.current));
     let lastIdx = next.findIndex(m => m.exercise?.id === opts.lastLogged);
     if (next.every(m => m.sets.length === 0)) {
       lastIdx = next.length - 1; // first member is current; no set logged yet
@@ -127,7 +139,7 @@ export const useExerciseLogger = (initial, onChange) => {
   // the round: right after the member logged most recently. Before any set, the current stays.
   const addMember = (exercise, target = null) => {
     if (members.length === 0 || members.some(m => m.exercise?.id === exercise.id)) return;
-    const next = [...members, member(exercise, [], target)];
+    const next = [...members, member(exercise, [], target, prefRef.current)];
     setMembers(next);
     // no record of the last log (e.g. a reopened exercise): its sets count as the last logged
     const lastIdx = lastLogged != null
@@ -234,6 +246,7 @@ export const useExerciseLogger = (initial, onChange) => {
     sets,
     step,
     targetSets,
+    weightUnit: currentUnit,
     members,
     activeMember: active,
     isSuperset,

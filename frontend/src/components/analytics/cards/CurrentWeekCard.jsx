@@ -5,8 +5,10 @@ import { Dumbbell, TrendingUp, TrendingDown, CalendarDays } from "lucide-react";
 import { subMonths, startOfISOWeek, endOfISOWeek } from "date-fns";
 import { getWeeklyVolumeAnalytics } from "../../../api";
 import { formatVolume } from "../../../utils/weight";
+import { useWeightUnit } from "../../../contexts/PreferencesContext";
 
 export default function CurrentWeekCard() {
+  const unit = useWeightUnit();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     latest: 0,     // current week-to-date total
@@ -111,7 +113,7 @@ export default function CurrentWeekCard() {
     : "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 ring-yellow-400/20"; // neutral for small negatives (0..-20%)
 
   // formatting and clamped widths
-  const formatNum = (n) => formatVolume(n, "lb", { style: "full", compactFrom: 100000, digits: 3, locale: null });
+  const formatNum = (n) => formatVolume(n, unit, { style: "full", compactFrom: 100000, digits: 1, locale: null });
 
   const clampedProgress = Math.max(0, Math.min(progressPct, 100));
   const clampedMarker = Math.max(0, Math.min(markerLeftPct, 100));

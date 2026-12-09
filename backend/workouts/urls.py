@@ -1,5 +1,5 @@
 from rest_framework.routers import DefaultRouter
-from .views import ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, weekly_frequency
+from .views import ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, weekly_frequency
 from django.contrib.auth.models import User
 from rest_framework import serializers, viewsets
 from django.urls import path, include
@@ -23,6 +23,7 @@ router.register(r'templates', WorkoutTemplateViewSet, basename='template')
 router.register(r'users', UserViewSet)
 
 urlpatterns = router.urls + [
+    path('profile/', UserProfileView.as_view(), name='user-profile'),
     path('register/', UserRegistrationView.as_view(), name='user-register'),
     path('analytics/', include('workouts.api.analytics.urls')),
     path('analytics/weekly-frequency/', weekly_frequency, name='weekly-frequency'),

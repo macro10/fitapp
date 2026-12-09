@@ -10,6 +10,7 @@ import AuthPage from "./components/AuthPage";
 import Layout from "./components/Layout";
 import AnalyticsPage from "./components/analytics/AnalyticsPage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
 import { ExerciseProvider } from "./contexts/ExerciseContext";
 import ExerciseSelectorPage from "./components/workoutLogger/ExerciseSelectorPage";
@@ -28,6 +29,7 @@ function RequireAuth({ children }) {
 function App() {
   return (
     <AuthProvider>
+     <PreferencesProvider>
       <WorkoutProvider>
         <ExerciseProvider>
           <Router>
@@ -84,6 +86,7 @@ function App() {
           <Toaster />
         </ExerciseProvider>
       </WorkoutProvider>
+     </PreferencesProvider>
     </AuthProvider>
   );
 }

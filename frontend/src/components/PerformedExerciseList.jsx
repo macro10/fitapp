@@ -9,12 +9,11 @@ import {
   performedExerciseInfo,
 } from "../utils/workoutDetail";
 import { formatCardioLine, isCardioEntry } from "../utils/cardio";
-import { formatVolume } from "../utils/weight";
-
-// Weight Unit for every weight/volume shown here.
-const UNIT = "lb";
+import { formatVolume, normalizeUnit } from "../utils/weight";
+import { useWeightUnit } from "../contexts/PreferencesContext";
 
 function ExerciseCard({ pe, exerciseMap }) {
+  const unit = useWeightUnit();
   const name = performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
   if (isCardioEntry(pe)) {
     return (
@@ -31,13 +30,13 @@ function ExerciseCard({ pe, exerciseMap }) {
       <div className="flex items-baseline justify-between gap-3">
         <span className="truncate font-semibold">{name}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe), UNIT)}
+          {pe.sets} {pe.sets === 1 ? "set" : "sets"} · {formatVolume(exerciseVolume(pe), unit)}
         </span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
           <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-            {formatSetGroup(g, UNIT)}
+            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit))}
           </li>
         ))}
       </ul>

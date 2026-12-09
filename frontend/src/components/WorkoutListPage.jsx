@@ -9,7 +9,7 @@ import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
 import {
-  Activity, AlertTriangle, Check, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon,
+  Activity, AlertTriangle, Check, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon, Scale,
   MoveVertical, RotateCcw, Shield, Target, Trash2Icon, User,
 } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -17,14 +17,13 @@ import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
-import { formatVolume } from "../utils/weight";
+import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
+import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
 import {
   groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName, workoutHasCardio,
 } from "../utils/workoutWeeks";
 import { cardioCardText } from "../utils/workoutSummary";
 
-// Weight Unit for every weight/volume shown here.
-const UNIT = "lb";
 
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
   return (
@@ -59,6 +58,7 @@ function weekDeltaText({ count, lastCount }) {
 
 /** Home hero: this week's sessions + volume, comparison to last week and a Mon–Sun activity strip. */
 function WeekHero({ workouts, today }) {
+  const unit = useWeightUnit();
   const activity = useMemo(() => weekActivity(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section
@@ -74,7 +74,7 @@ function WeekHero({ workouts, today }) {
             <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
           </div>
           <div>
-            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume, UNIT)}</div>
+            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume, unit)}</div>
             <div className="mt-1 text-xs text-muted-foreground">volume</div>
           </div>
         </div>
@@ -112,11 +112,11 @@ function WeekHero({ workouts, today }) {
 }
 
 /** "1.9k + 30 min cardio"; a cardio-only workout (no volume) reads "30 min cardio". */
-function rowStatsText(workout) {
+function rowStatsText(workout, unit) {
   const cardio = cardioCardText(workout);
   const volume = Number(workout.total_volume) || 0;
-  if (!cardio) return formatVolume(volume, UNIT);
-  return volume > 0 ? `${formatVolume(volume, UNIT)} ${cardio}` : cardio.replace(/^\+ /, "");
+  if (!cardio) return formatVolume(volume, unit);
+  return volume > 0 ? `${formatVolume(volume, unit)} ${cardio}` : cardio.replace(/^\+ /, "");
 }
 
 /**
@@ -128,6 +128,7 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
   const name = (workout.name || "").trim() || "Untitled Workout";
   const Icon = workoutIcon(name);
   const hasCardio = workoutHasCardio(workout);
+  const unit = useWeightUnit();
 
   return (
     <li data-testid="workout-row">
@@ -155,7 +156,7 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
                 )}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground num" data-testid="workout-row-stats">
-                {relativeDay(workout.date, now)} · {rowStatsText(workout)}
+                {relativeDay(workout.date, now)} · {rowStatsText(workout, unit)}
               </span>
             </span>
           </button>
@@ -239,6 +240,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           </label>
           <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
         </div>
+        <WeightUnitSetting />
         <div className="border-t pt-4">
           <Button variant="outline" className="h-12 w-full rounded-xl text-base text-destructive hover:text-destructive" onClick={onLogout}>
             <LogOutIcon className="mr-2 h-4 w-4" />
@@ -250,8 +252,46 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
   );
 }
 
+/** "Weight unit: lb | kg": saved to the account; a failed save reverts with a toast. */
+function WeightUnitSetting() {
+  const { weightUnit, setWeightUnit } = usePreferences();
+  const { toast } = useToast();
+  const choose = async (unit) => {
+    if (unit === weightUnit) return;
+    const ok = await setWeightUnit(unit);
+    if (!ok) toast({ title: "Couldn't save weight unit", variant: "destructive" });
+  };
+  return (
+    <div className="flex min-h-[3rem] items-center justify-between border-t py-2">
+      <span id="weight-unit-label" className="flex items-center gap-3 text-sm">
+        <Scale className="h-4 w-4 text-muted-foreground" />
+        Weight unit
+      </span>
+      <div role="radiogroup" aria-labelledby="weight-unit-label" className="flex overflow-hidden rounded-md border">
+        {WEIGHT_UNITS.map((u) => (
+          <button
+            key={u}
+            type="button"
+            role="radio"
+            aria-checked={weightUnit === u}
+            onClick={() => choose(u)}
+            className={cn(
+              "h-11 min-w-[2.75rem] px-3 text-sm font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              weightUnit === u ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
+            )}
+          >
+            {u}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function WorkoutListPage() {
   const { user, username, logout } = useAuth();
+  const weightUnit = useWeightUnit();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -345,7 +385,7 @@ export default function WorkoutListPage() {
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
             <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground num">
-              {weekHeaderText(g)}
+              {weekHeaderText(g, weightUnit)}
             </h2>
             <ul className="space-y-2">
               {g.workouts.map((w) => (

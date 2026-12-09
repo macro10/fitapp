@@ -12,7 +12,8 @@ import {
 } from 'recharts';
 import { subMonths } from 'date-fns';
 import { getWeeklyVolumeAnalytics } from '../../../api';
-import { formatVolume } from '../../../utils/weight';
+import { convertWeight, formatVolume } from '../../../utils/weight';
+import { useWeightUnit } from '../../../contexts/PreferencesContext';
 import { format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
 
 const getAccentColor = () => {
@@ -52,7 +53,16 @@ const formatWeekRangeLabel = (weekStr) => {
   }
 };
 
+// API volumes are lb; plotted in `unit` so the axis ticks are round in that unit.
+const inUnit = (rows, unit) =>
+  rows.map((d) => ({
+    ...d,
+    totalVolume: d.totalVolume == null ? d.totalVolume : convertWeight(d.totalVolume, 'lb', unit),
+    avgVolumePerWorkout: d.avgVolumePerWorkout == null ? d.avgVolumePerWorkout : convertWeight(d.avgVolumePerWorkout, 'lb', unit),
+  }));
+
 const WeeklyVolumeChart = () => {
+  const unit = useWeightUnit();
   const [data, setData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -111,7 +121,7 @@ const WeeklyVolumeChart = () => {
     <div className="weekly-volume-chart w-full select-none outline-none focus:outline-none focus-visible:outline-none [-webkit-tap-highlight-color:transparent]">
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart
-          data={data}
+          data={inUnit(data, unit)}
           margin={{ top: 20, right: 16, left: 0, bottom: 8 }}
         >
           <defs>
@@ -142,7 +152,7 @@ const WeeklyVolumeChart = () => {
             stroke="#888888"
             tick={{ fill: '#9CA3AF' }}
             width={42}
-            tickFormatter={(value) => (value === 0 ? '' : formatVolume(value, 'lb', { style: 'k', digits: 0 }))}
+            tickFormatter={(value) => (value === 0 ? '' : formatVolume(value, unit, { from: unit, style: 'k', digits: 0 }))}
             tickCount={4}
             axisLine={{ stroke: 'rgba(148, 163, 184, 0.45)', strokeWidth: 1.25, strokeLinecap: 'round' }}
             tickLine={false}
@@ -160,7 +170,7 @@ const WeeklyVolumeChart = () => {
             formatter={(value, name) => {
               const isTotal = name === 'Total' || name === 'Total Volume';
               const color = isTotal ? accent : '#94a3b8';
-              return [formatVolume(value, 'lb', { style: 'k' }), name, { color }];
+              return [formatVolume(value, unit, { from: unit, style: 'k' }), name, { color }];
             }}
             labelFormatter={(label) => formatWeekRangeLabel(label)}
             wrapperStyle={{ zIndex: 1000 }}

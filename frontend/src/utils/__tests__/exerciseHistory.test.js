@@ -93,3 +93,16 @@ describe('cardio sessions', () => {
     expect(formatHistoryRow({ id: 1, duration_sec: null, reps_per_set: [5], weights_per_set: [100] }).cardio).toBeUndefined();
   });
 });
+
+describe('kg sessions', () => {
+  const kg = { id: 9, date: '2026-01-02', reps_per_set: [10], weights_per_set: [100], weight_unit: 'kg' };
+
+  it('sessionVolume is in lb', () => {
+    expect(sessionVolume(kg)).toBeCloseTo(2204.62, 2);
+  });
+
+  it('formatHistoryRow shows a kg session in kg and in lb', () => {
+    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'kg')).toMatchObject({ sets: '10@100', topSet: '100', volume: '1,000' });
+    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'lb')).toMatchObject({ sets: '10@220.5', topSet: '220.5' });
+  });
+});

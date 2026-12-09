@@ -9,13 +9,15 @@ import {
   SheetTitle,
 } from "../ui/sheet";
 import { formatHistoryRows, HISTORY_ROW_LIMIT } from "../../utils/exerciseHistory";
+import { useWeightUnit } from "../../contexts/PreferencesContext";
 
 /**
  * Table of the user's past sessions of one exercise (newest first, last 20). Cardio sessions
  * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
  */
 export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, sessions = [], loading = false, error = false }) => {
-  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), "lb"), [sessions]);
+  const unit = useWeightUnit();
+  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), unit), [sessions, unit]);
   const cardio = rows.length > 0 && rows.every((r) => r.cardio);
 
   return (

@@ -21,8 +21,8 @@ test('creates the workout with its performed exercises in one request', async ()
     name: 'Push',
     total_volume: 1000,
     performed_exercises: [
-      { exercise_id: 1, sets: 1, reps_per_set: [5], weights_per_set: [100], superset_group: null },
-      { exercise_id: 2, sets: 1, reps_per_set: [5], weights_per_set: [100], superset_group: 3 },
+      { exercise_id: 1, sets: 1, reps_per_set: [5], weights_per_set: [100], weight_unit: 'lb', superset_group: null },
+      { exercise_id: 2, sets: 1, reps_per_set: [5], weights_per_set: [100], weight_unit: 'lb', superset_group: 3 },
     ],
   });
   expect(w.id).toBe(7);

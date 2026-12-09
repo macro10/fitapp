@@ -1,5 +1,5 @@
 import { formatShortDate } from './formatDate';
-import { formatVolume, formatWeightNumber } from './weight';
+import { convertWeight, formatVolume, formatWeightNumber, normalizeUnit } from './weight';
 import { formatCardioLine, formatDistance, formatDuration, formatPace, isCardioEntry } from './cardio';
 
 export const HISTORY_ROW_LIMIT = 20;
@@ -22,9 +22,10 @@ export function topSetWeight(session) {
   return weights.length ? Math.max(...weights) : null;
 }
 
-/** Σ reps × weight (sets without a weight count as 0). */
+/** Σ reps × weight (sets without a weight count as 0), in lb (the session's `weight_unit` converted). */
 export function sessionVolume(session) {
-  return sessionSets(session).reduce((sum, s) => sum + s.reps * (s.weight ?? 0), 0);
+  const raw = sessionSets(session).reduce((sum, s) => sum + s.reps * (s.weight ?? 0), 0);
+  return raw ? convertWeight(raw, session?.weight_unit, 'lb') : 0;
 }
 
 /**
@@ -48,13 +49,14 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb') {
     };
   }
   const top = topSetWeight(session);
+  const from = normalizeUnit(session?.weight_unit);
   return {
     id: session?.id,
     date: formatShortDate(session?.date, now),
     sets: sessionSets(session)
-      .map((s) => (s.weight === null ? String(s.reps) : `${s.reps}@${formatWeightNumber(s.weight, unit)}`))
+      .map((s) => (s.weight === null ? String(s.reps) : `${s.reps}@${formatWeightNumber(s.weight, unit, from)}`))
       .join(', '),
-    topSet: top === null ? '—' : formatWeightNumber(top, unit),
+    topSet: top === null ? '—' : formatWeightNumber(top, unit, from),
     volume: formatVolume(sessionVolume(session), unit, { style: 'full' }),
   };
 }

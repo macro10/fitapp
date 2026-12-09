@@ -4,6 +4,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "../../ui/card";
 import { Separator } from "../../ui/separator";
 import { getTopWorkouts } from "../../../api";
 import { formatVolume } from "../../../utils/weight";
+import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { format } from "date-fns";
 import { TrophyIcon } from "lucide-react";
 
@@ -39,6 +40,7 @@ function StatPill({ icon: Icon, value, label }) {
 }
 
 export default function TopWorkoutsCard() {
+  const unit = useWeightUnit();
   const [data, setData] = useState(null);
   const [visibleCount, setVisibleCount] = useState(10);
   const [loading, setLoading] = useState(true);
@@ -162,7 +164,7 @@ export default function TopWorkoutsCard() {
                       </span>
                     </div>
                     <div className="mt-3 flex items-center gap-2 pl-[3.75rem]">
-                      <StatPill value={formatVolume(workout.total_volume, "lb")} label="vol" />
+                      <StatPill value={formatVolume(workout.total_volume, unit)} label="vol" />
                       <StatPill
                         value={
                           workout?.exercise_count ??

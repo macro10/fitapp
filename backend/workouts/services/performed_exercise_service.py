@@ -27,7 +27,16 @@ class PerformedExerciseService:
         """
         Create a new performed exercise for a workout
         """
-        return PerformedExercise.objects.create(**data)
+        performed = PerformedExercise.objects.create(**data)
+        PerformedExerciseService.refresh_total_volume(performed.workout)
+        return performed
+
+    @staticmethod
+    def refresh_total_volume(workout: Workout) -> None:
+        """Recompute the workout's stored `total_volume` (lb) from its rows."""
+        from ..analytics import workout_volume_lb
+        workout.total_volume = workout_volume_lb(workout.performed_exercises.all())
+        workout.save(update_fields=['total_volume'])
     
     @staticmethod
     def verify_workout_ownership(workout: Workout, user: User) -> bool:

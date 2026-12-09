@@ -19,6 +19,7 @@ import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
 import { repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
 import { formatVolume } from "../utils/weight";
+import { useWeightUnit } from "../contexts/PreferencesContext";
 
 function Stat({ label, value }) {
   return (
@@ -43,6 +44,7 @@ function DetailSkeleton() {
 }
 
 export default function WorkoutDetailPage() {
+  const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
@@ -162,7 +164,7 @@ export default function WorkoutDetailPage() {
             </p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolume(stats.volume, "lb")} />
+              <Stat label="Volume" value={formatVolume(stats.volume, unit)} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>

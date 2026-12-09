@@ -59,3 +59,14 @@ describe('cardio totals', () => {
     expect(cardioCardText({ cardio_duration_sec: 0 })).toBe('');
   });
 });
+
+test('setsVolume converts kg sets to lb', () => {
+  expect(setsVolume([{ reps: 10, weight: 100 }], 'kg')).toBeCloseTo(2204.62, 2);
+  expect(setsVolume([{ reps: 10, weight: 100 }])).toBe(1000);
+  expect(setsVolume([], 'kg')).toBe(0);
+});
+
+test('formatSetSummary shows kg-entered sets in lb and lb sets in kg', () => {
+  expect(formatSetSummary([5, 5], [100, 100], 2, 'lb', 'kg')).toBe('2 × 220.5');
+  expect(formatSetSummary([5, 5], [135, 225], 2, 'kg', 'lb')).toBe('2 × 61.2–102.1');
+});
