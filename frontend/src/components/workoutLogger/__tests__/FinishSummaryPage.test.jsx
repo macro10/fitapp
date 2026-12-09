@@ -2,12 +2,17 @@ import { StrictMode } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FinishSummaryPage from '../FinishSummaryPage';
-import { getExerciseHistory, getWorkoutDetail, createTemplate } from '../../../api';
+import { getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
 jest.mock('../../../api', () => ({
-  getExerciseHistory: jest.fn(),
+  getExerciseRecords: jest.fn(),
   getWorkoutDetail: jest.fn(),
   createTemplate: jest.fn(),
+}));
+let mockUnit = 'lb';
+jest.mock('../../../contexts/PreferencesContext', () => ({
+  useWeightUnit: () => mockUnit,
+  usePreferences: () => ({ weightUnit: mockUnit, setWeightUnit: async () => true }),
 }));
 jest.mock('../../../hooks/use-toast', () => ({ useToast: () => ({ toast: jest.fn() }) }));
 
@@ -35,12 +40,14 @@ jest.mock('../../../contexts/ExerciseContext', () => ({ useExercises: () => mock
 
 const setWorkouts = (workouts) => { mockWorkoutCtx = { workouts }; };
 
-const history = {
-  1: [
-    { workout_id: 20, sets: 3, weights_per_set: [145, 155, 165] }, // this workout
-    { workout_id: 12, sets: 2, weights_per_set: [150, 160] },
-  ],
-  5: [{ workout_id: 12, sets: 2, weights_per_set: [55, 55] }],
+const pr = (workout_id, kind, value, previous_best, unit = 'lb') => ({
+  workout_id, date: '2026-12-05T18:00:00Z', kind, value, previous_best, unit,
+});
+const records = (prs) => ({ best_e1rm: null, prs, series: [], series_unit: 'lb' });
+// Server-computed records: PRs of other workouts (an earlier one, and a later one) are ignored here
+const recordsById = {
+  1: records([pr(12, 'heaviest', 160, 150), pr(20, 'heaviest', 165, 160), pr(25, 'e1rm', 300, 200)]),
+  5: records([pr(12, 'heaviest', 55, 50)]),
 };
 
 const renderAt = (state = { durationMs: 47 * 60000 }) =>
@@ -56,9 +63,10 @@ const renderAt = (state = { durationMs: 47 * 60000 }) =>
   );
 
 beforeEach(() => {
+  mockUnit = 'lb';
   sessionStorage.clear();
-  getExerciseHistory.mockReset();
-  getExerciseHistory.mockImplementation((id) => Promise.resolve(history[id] || []));
+  getExerciseRecords.mockReset();
+  getExerciseRecords.mockImplementation((id) => Promise.resolve(recordsById[id] || records([])));
   getWorkoutDetail.mockReset();
   createTemplate.mockReset();
   setWorkouts([saved, earlier, other, older]);
@@ -77,12 +85,43 @@ test('shows duration, volume, exercises and sets', async () => {
   await screen.findAllByTestId('pr-row');
 });
 
-test('calls out PRs against prior sessions, ignoring this workout', async () => {
+test('shows only the PR events of this workout from the records endpoint', async () => {
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench Press165 lb · prev 160 lb']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lb']);
   expect(screen.getByText('New PR')).toBeInTheDocument();
-  expect(getExerciseHistory).toHaveBeenCalledWith('1', 100);
+  expect(getExerciseRecords).toHaveBeenCalledWith('1');
+  expect(getExerciseRecords).toHaveBeenCalledWith('5');
+});
+
+test('one set earning both strength kinds shows Heaviest and Est. 1RM rows', async () => {
+  getExerciseRecords.mockImplementation((id) => Promise.resolve(
+    String(id) === '1'
+      ? records([pr(20, 'e1rm', 192.5, 180.33), pr(20, 'heaviest', 165, 160)])
+      : records([])
+  ));
+  renderAt();
+  const rows = await screen.findAllByTestId('pr-row');
+  expect(rows.map((r) => r.textContent)).toEqual([
+    'Bench PressHeaviest165 lb · prev 160 lb',
+    'Bench PressEst. 1RM192.5 lb · prev 180.3 lb',
+  ]);
+  expect(screen.getByText('2 new PRs')).toBeInTheDocument();
+});
+
+test('PR weights shown in kg when the preference is kg', async () => {
+  mockUnit = 'kg';
+  getExerciseRecords.mockImplementation((id) => Promise.resolve(
+    String(id) === '1'
+      ? records([pr(20, 'heaviest', 225.97, 220.46), pr(20, 'e1rm', 263.64, 257.21)])
+      : records([])
+  ));
+  renderAt();
+  const rows = await screen.findAllByTestId('pr-row');
+  expect(rows.map((r) => r.textContent)).toEqual([
+    'Bench PressHeaviest102.5 kg · prev 100 kg',
+    'Bench PressEst. 1RM119.6 kg · prev 116.7 kg',
+  ]);
 });
 
 test('shows the volume change vs the most recent workout with the same name', async () => {
@@ -94,10 +133,10 @@ test('shows the volume change vs the most recent workout with the same name', as
 });
 
 test('no PRs and no previous workout: PR section hidden, neutral comparison copy', async () => {
-  getExerciseHistory.mockImplementation(() => Promise.resolve([]));
+  getExerciseRecords.mockImplementation(() => Promise.resolve(records([])));
   setWorkouts([saved, other]);
   renderAt();
-  await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+  await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
   await waitFor(() => expect(screen.getByRole('region', { name: /compared with last time/i }))
     .toHaveTextContent(/first time logging this workout/i));
   expect(screen.queryByRole('region', { name: /personal records/i })).toBeNull();
@@ -111,10 +150,10 @@ test('while the workout list is loading, the comparison shows a neutral loading 
   await screen.findAllByTestId('pr-row');
 });
 
-test('history failures just hide PRs', async () => {
-  getExerciseHistory.mockRejectedValue(new Error('down'));
+test('records failures just hide PRs', async () => {
+  getExerciseRecords.mockRejectedValue(new Error('down'));
   renderAt();
-  await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+  await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
   await new Promise((r) => setTimeout(r, 0));
   expect(screen.queryByTestId('pr-row')).toBeNull();
   expect(screen.getByText('Workout saved')).toBeInTheDocument();
@@ -181,7 +220,7 @@ describe('superset grouping', () => {
     expect(stat('Exercises')).toBe('3');
     expect(stat('Volume')).toBe('5.0k lb');
     const prs = await screen.findAllByTestId('pr-row');
-    expect(prs.map((r) => r.textContent)).toEqual(['Bench Press165 lb · prev 160 lb']);
+    expect(prs.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lb']);
   });
 
   test('a workout without supersets lists each exercise on its own, no Superset label', async () => {
@@ -212,25 +251,19 @@ describe('cardio', () => {
 
   beforeEach(() => {
     mockExerciseCtx.exerciseMap = { 1: bench, 5: row, 4: running };
-    getExerciseHistory.mockImplementation(() => Promise.resolve([
-      { workout_id: 20, date: '2026-12-05T18:00:00Z', duration_sec: 1800, distance: '5.00', distance_unit: 'km', sets: 0, weights_per_set: [] },
-      { workout_id: 12, date: '2026-12-01T18:00:00Z', duration_sec: 1500, distance: '3.00', distance_unit: 'mi', sets: 0, weights_per_set: [] },
-    ]));
+    getExerciseRecords.mockImplementation(() => Promise.resolve(records([pr(20, 'distance', 5, 4.83, 'km')])));
     getWorkoutDetail.mockImplementation((id) => Promise.resolve(id === 12 ? cardioEarlierDetail : null));
     setWorkouts([cardioSaved, cardioEarlier]);
   });
 
-  test('cardio PRs: longest distance (converted units); no pace PR when slower', async () => {
+  test('cardio PRs: longest distance', async () => {
     renderAt();
     const rows = await screen.findAllByTestId('pr-row');
-    // 5 km > 3 mi (4.83 km); 6:00/km is slower than 8:20/mi (5:11/km)
     expect(rows.map((r) => r.textContent)).toEqual(['RunningLongest distance5 km · prev 4.83 km']);
   });
 
   test('cardio PRs: fastest pace', async () => {
-    getExerciseHistory.mockImplementation(() => Promise.resolve([
-      { workout_id: 12, date: '2026-12-01T18:00:00Z', duration_sec: 2400, distance: '6', distance_unit: 'km', sets: 0, weights_per_set: [] },
-    ]));
+    getExerciseRecords.mockImplementation(() => Promise.resolve(records([pr(20, 'pace', 360, 400, 'km')])));
     renderAt();
     const rows = await screen.findAllByTestId('pr-row');
     expect(rows.map((r) => r.textContent)).toEqual(['RunningFastest pace6:00/km · prev 6:40/km']);

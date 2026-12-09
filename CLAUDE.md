@@ -102,7 +102,7 @@ fitapp/
 1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
-4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs, vs last same-name workout, Save as template) → Done → Home
+4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / cardio, vs last same-name workout, Save as template) → Done → Home
 
 ### Auto-Naming
 Workouts are automatically named based on muscle groups of exercises:
@@ -135,6 +135,12 @@ GET         /api/workouts/?summary=1   # Home list: id, date, name, total_volume
 GET/PATCH/DELETE /api/workouts/{id}/
 GET/POST    /api/exercises/
 GET         /api/exercises/{id}/history/?limit=20   # user's sessions of it, newest first (incl. weight_unit)
+GET         /api/exercises/{id}/records/   # user's Personal Records, computed on the fly (records_service.py):
+            #   best_e1rm {value (lb), set {weight, reps, weight_unit as entered}, workout_id, date} | null
+            #   prs [{workout_id, date, kind heaviest|e1rm|distance|pace, value, previous_best, unit}] chronological;
+            #     PR = visibly (0.1 lb+kg) beats all workouts before it (ordered by date, id); first workout never a PR
+            #   series [{workout_id, date, value}] per workout: best est. 1RM (lb) | longest distance (km); series_unit
+            #   Est. 1RM = Epley w×(1+reps/30), 1 rep = w, none for reps>12 or w=0
 GET/POST    /api/performed-exercises/
 
 # Analytics

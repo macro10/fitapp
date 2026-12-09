@@ -867,3 +867,212 @@ class WeightUnitMigrationTests(TestCase):
         cardio.refresh_from_db()
         self.assertEqual(strength.weight_unit, "lb")
         self.assertIsNone(cardio.weight_unit)
+
+
+class RecordsAPITests(APITestCase):
+    """GET /api/exercises/{id}/records/: est. 1RM, PR events and chart series, all weights in lb."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.run = Exercise.objects.create(name="Running", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def _workout(self, day, user=None, hour=12):
+        from datetime import datetime, timezone as dt_tz
+        return Workout.objects.create(user=user or self.user, date=datetime(2026, 11, day, hour, tzinfo=dt_tz.utc))
+
+    def log(self, day, reps, weights, unit="lb", user=None, workout=None):
+        workout = workout or self._workout(day, user)
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.bench, sets=len(reps),
+            reps_per_set=list(reps), weights_per_set=list(weights), weight_unit=unit,
+        )
+        return workout
+
+    def cardio(self, day, duration, distance=None, unit=None):
+        workout = self._workout(day)
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+            duration_sec=duration, distance=distance, distance_unit=unit,
+        )
+        return workout
+
+    def get(self, exercise=None):
+        res = self.client.get(f"/api/exercises/{(exercise or self.bench).id}/records/")
+        self.assertEqual(res.status_code, 200)
+        return res.json()
+
+    def prs(self, exercise=None):
+        return [(p["workout_id"], p["kind"], p["value"], p["previous_best"], p["unit"])
+                for p in self.get(exercise)["prs"]]
+
+    def test_unauthenticated_is_401(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(f"/api/exercises/{self.bench.id}/records/").status_code, 401)
+
+    def test_epley_best_e1rm_with_its_set(self):
+        self.log(1, [5, 3], [100, 110])  # 116.67, 121.0
+        w = self.log(2, [8], [100])  # 126.67
+        best = self.get()["best_e1rm"]
+        self.assertEqual(best["value"], 126.67)
+        self.assertEqual(best["unit"], "lb")
+        self.assertEqual(best["set"], {"weight": 100.0, "reps": 8, "weight_unit": "lb"})
+        self.assertEqual(best["workout_id"], w.id)
+        self.assertTrue(best["date"].startswith("2026-11-02"))
+
+    def test_one_rep_is_its_weight(self):
+        self.log(1, [1], [200])
+        self.assertEqual(self.get()["best_e1rm"]["value"], 200)
+
+    def test_over_12_reps_and_weight_0_excluded(self):
+        self.log(1, [13, 5], [200, 0])
+        data = self.get()
+        self.assertIsNone(data["best_e1rm"])
+        self.assertEqual(data["series"], [])
+        self.log(2, [12], [100])  # eligible: 140
+        self.assertEqual(self.get()["best_e1rm"]["value"], 140)
+
+    def test_unlogged_trailing_sets_ignored(self):
+        PerformedExercise.objects.create(
+            workout=self._workout(1), exercise=self.bench, sets=1,
+            reps_per_set=[5, 5], weights_per_set=[100, 300], weight_unit="lb",
+        )
+        self.assertEqual(self.get()["best_e1rm"]["value"], 116.67)
+
+    def test_first_workout_is_not_a_pr(self):
+        self.log(1, [5], [100])
+        self.assertEqual(self.get()["prs"], [])
+
+    def test_heaviest_and_e1rm_events(self):
+        self.log(1, [5], [100])  # heaviest 100, e1rm 116.67
+        w2 = self.log(2, [10], [100])  # e1rm 133.33 (same weight, more reps)
+        w3 = self.log(3, [3], [140])  # heaviest 140, e1rm 154 -> both from one set
+        self.assertEqual(self.prs(), [
+            (w2.id, "e1rm", 133.33, 116.67, "lb"),
+            (w3.id, "heaviest", 140, 100, "lb"),
+            (w3.id, "e1rm", 154, 133.33, "lb"),
+        ])
+        self.assertTrue(self.get()["prs"][0]["date"].startswith("2026-11-02"))
+
+    def test_ties_are_not_prs(self):
+        self.log(1, [5], [100])
+        self.log(2, [5], [100])
+        self.assertEqual(self.prs(), [])
+
+    def test_judged_only_against_earlier_workouts(self):
+        self.log(1, [5], [100])
+        self.log(3, [5], [150])
+        w2 = self.log(2, [5], [120])  # logged last, dated before the 150: a PR over the 100
+        prs = self.prs()
+        self.assertIn((w2.id, "heaviest", 120, 100, "lb"), prs)
+        self.assertEqual([p[3] for p in prs if p[1] == "heaviest"], [100, 120])
+
+    def test_same_date_ordered_by_workout_id(self):
+        first = self._workout(1)
+        second = self._workout(1)
+        self.log(1, [5], [100], workout=second)
+        self.log(1, [5], [120], workout=first)
+        # `first` has the lower id so it comes first: `second` (100) is no PR
+        self.assertEqual(self.prs(), [])
+
+    def test_mixed_units_compared_in_lb(self):
+        self.log(1, [5], [100], unit="kg")  # 220.46 lb
+        self.log(2, [5], [220])  # less than 100 kg: no PR
+        w3 = self.log(3, [5], [102.5], unit="kg")  # 225.97 lb
+        self.assertEqual([(p[0], p[1], p[2], p[3]) for p in self.prs()], [
+            (w3.id, "heaviest", 225.97, 220.46),
+            (w3.id, "e1rm", 263.64, 257.21),
+        ])
+        self.assertEqual(self.get()["best_e1rm"]["set"], {"weight": 102.5, "reps": 5, "weight_unit": "kg"})
+
+    def test_deleting_a_workout_drops_its_prs(self):
+        self.log(1, [5], [100])
+        w2 = self.log(2, [5], [120])
+        self.assertTrue(any(p[0] == w2.id for p in self.prs()))
+        self.client.delete(f"/api/workouts/{w2.id}/")
+        data = self.get()
+        self.assertEqual(data["prs"], [])
+        self.assertEqual(data["best_e1rm"]["value"], 116.67)
+
+    def test_series_one_point_per_workout_in_order(self):
+        w1 = self.log(1, [5], [100])
+        w2 = self.log(2, [1], [90], workout=None)
+        self.log(2, [10], [90], workout=w2)  # two rows of one workout: best of both
+        self.assertEqual(
+            [(p["workout_id"], p["value"]) for p in self.get()["series"]],
+            [(w1.id, 116.67), (w2.id, 120)],
+        )
+
+    def test_other_users_excluded(self):
+        self.log(1, [5], [100])
+        self.log(2, [5], [300], user=self.other)
+        self.log(3, [5], [120])
+        self.assertEqual([p[3] for p in self.prs()], [100, 116.67])
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.get()["prs"], [])
+
+    def test_cardio_distance_and_pace_prs(self):
+        self.cardio(1, 1800, "3.10", "mi")
+        self.cardio(2, 1500, "2.50", "mi")  # 600 s/mi: slower than 580.6
+        w3 = self.cardio(3, 1800, "3.50", "mi")
+        prs = self.prs(self.run)
+        self.assertIn((w3.id, "distance", 3.5, 3.1, "mi"), prs)
+        self.assertIn((w3.id, "pace", 514, 581, "mi"), prs)
+        data = self.get(self.run)
+        self.assertIsNone(data["best_e1rm"])
+        self.assertEqual(data["series_unit"], "km")
+        self.assertEqual(len(data["series"]), 3)
+
+    def test_cardio_never_pr_for_duration_alone_or_without_distance(self):
+        self.cardio(1, 1800)
+        self.cardio(2, 3600, "3.00", "mi")  # first with a distance: not a PR
+        self.cardio(3, 7200)
+        self.assertEqual(self.prs(self.run), [])
+
+    def test_cardio_mixed_units_converted(self):
+        self.cardio(1, 1620, "3.00", "mi")  # 4.83 km, 540 s/mi
+        w2 = self.cardio(2, 1800, "5.00", "km")  # 360 s/km = 579 s/mi: slower
+        self.assertEqual(self.prs(self.run), [(w2.id, "distance", 5.0, 4.83, "km")])
+
+    def test_cardio_gain_invisible_at_display_precision_is_no_pr(self):
+        self.cardio(1, 1800, "3.11", "mi")  # 5.005 km -> 5.01 km
+        self.cardio(2, 1900, "5.01", "km")  # slower pace too
+        self.assertEqual(self.prs(self.run), [])
+
+    def test_weight_gain_invisible_at_display_precision_is_no_pr(self):
+        self.log(1, [5], [220.45])  # 99.99 kg
+        self.log(2, [5], [100], unit="kg")  # 220.46 lb: shown as 100 kg vs 100 kg
+        self.assertEqual(self.prs(), [])
+
+    def test_zero_rep_set_never_heaviest(self):
+        self.log(1, [5], [100])
+        self.log(2, [5, 0], [100, 300])
+        self.assertEqual(self.prs(), [])
+
+    def test_cardio_distance_without_duration_ignored(self):
+        self.cardio(1, 1800, "5.00", "km")
+        PerformedExercise.objects.create(
+            workout=self._workout(2), exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+            duration_sec=None, distance="6.00", distance_unit="km",
+        )
+        self.assertEqual(self.prs(self.run), [])
+
+    def test_cardio_pace_equal_at_whole_seconds_is_no_pr(self):
+        self.cardio(1, 1741, "3.00", "mi")  # 580.3 s/mi
+        self.cardio(2, 1740, "3.00", "mi")  # 580.0 s/mi: both 9:40/mi
+        self.assertEqual(self.prs(self.run), [])
+
+    def test_cardio_two_entries_in_one_workout_use_best_of_each(self):
+        self.cardio(1, 1800, "3.00", "mi")  # 600 s/mi
+        w2 = self._workout(2)
+        for duration, distance in ((500, "1.00"), (2400, "4.00")):
+            PerformedExercise.objects.create(
+                workout=w2, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+                duration_sec=duration, distance=distance, distance_unit="mi",
+            )
+        self.assertEqual(self.prs(self.run), [
+            (w2.id, "distance", 4.0, 3.0, "mi"),
+            (w2.id, "pace", 500, 600, "mi"),
+        ])
