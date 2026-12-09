@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { Card, CardHeader, CardTitle, CardContent } from "../../ui/card";
 import { Separator } from "../../ui/separator";
 import { getTopWorkouts } from "../../../api";
+import { formatVolume } from "../../../utils/weight";
 import { format } from "date-fns";
 import { TrophyIcon } from "lucide-react";
 
-const formatVolume = (volume) => (volume >= 1000 ? `${(volume / 1000).toFixed(1)}k` : `${volume}`);
 const formatTimeOfDay = (dateStr) =>
   new Date(dateStr).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -162,7 +162,7 @@ export default function TopWorkoutsCard() {
                       </span>
                     </div>
                     <div className="mt-3 flex items-center gap-2 pl-[3.75rem]">
-                      <StatPill value={formatVolume(workout.total_volume)} label="vol" />
+                      <StatPill value={formatVolume(workout.total_volume, "lb")} label="vol" />
                       <StatPill
                         value={
                           workout?.exercise_count ??

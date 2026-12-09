@@ -22,6 +22,10 @@ import {
   snapWeight,
   stepFor,
 } from "../../utils/setEntry";
+import { formatWeight, weightFieldLabel } from "../../utils/weight";
+
+// Weight Unit for every weight/volume shown here.
+const UNIT = "lb";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -72,7 +76,7 @@ function WeightValue({ weight, onCommit }) {
         min={0}
         max={MAX_WEIGHT}
         step="any"
-        aria-label="Weight (lb)"
+        aria-label={weightFieldLabel(UNIT)}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -127,7 +131,7 @@ function SetWheels({ value, step, onChange, onStepChange }) {
           </div>
         </div>
         <div className="flex-1">
-          <Label id="weight-label">Weight (lb)</Label>
+          <Label id="weight-label">{weightFieldLabel(UNIT)}</Label>
           <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
             <WheelPickerWrapper className="w-full">
               <WheelPicker
@@ -396,7 +400,7 @@ export function ExerciseScreen({
     loggedForRef.current = null; // the list may return to a pre-log state
     undoRef.current = undoToast({
       title: `Set ${index + 1} deleted`,
-      description: `${removed.reps} × ${removed.weight} lb`,
+      description: `${removed.reps} × ${formatWeight(removed.weight, UNIT)}`,
       onUndo: () => onRestoreSet(removed, index),
     });
   };
@@ -423,7 +427,7 @@ export function ExerciseScreen({
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
-              const last = lastSetLabel(lastSession, index);
+              const last = lastSetLabel(lastSession, index, UNIT);
               const isEditing = set.id === editingId;
               return (
                 <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
@@ -443,7 +447,7 @@ export function ExerciseScreen({
                       >
                         <span className="w-5 text-sm text-muted-foreground num">{index + 1}</span>
                         <span className="font-medium num" data-testid="logged-set">
-                          {set.reps} × {set.weight} lb
+                          {set.reps} × {formatWeight(set.weight, UNIT)}
                         </span>
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">

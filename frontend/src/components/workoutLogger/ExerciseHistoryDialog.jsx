@@ -15,7 +15,7 @@ import { formatHistoryRows, HISTORY_ROW_LIMIT } from "../../utils/exerciseHistor
  * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
  */
 export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, sessions = [], loading = false, error = false }) => {
-  const rows = useMemo(() => formatHistoryRows(sessions), [sessions]);
+  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), "lb"), [sessions]);
   const cardio = rows.length > 0 && rows.every((r) => r.cardio);
 
   return (

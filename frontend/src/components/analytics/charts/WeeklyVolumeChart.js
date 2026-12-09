@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { subMonths } from 'date-fns';
 import { getWeeklyVolumeAnalytics } from '../../../api';
+import { formatVolume } from '../../../utils/weight';
 import { format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
 
 const getAccentColor = () => {
@@ -141,7 +142,7 @@ const WeeklyVolumeChart = () => {
             stroke="#888888"
             tick={{ fill: '#9CA3AF' }}
             width={42}
-            tickFormatter={(value) => (value === 0 ? '' : `${Math.round(value / 1000)}k`)}
+            tickFormatter={(value) => (value === 0 ? '' : formatVolume(value, 'lb', { style: 'k', digits: 0 }))}
             tickCount={4}
             axisLine={{ stroke: 'rgba(148, 163, 184, 0.45)', strokeWidth: 1.25, strokeLinecap: 'round' }}
             tickLine={false}
@@ -159,7 +160,7 @@ const WeeklyVolumeChart = () => {
             formatter={(value, name) => {
               const isTotal = name === 'Total' || name === 'Total Volume';
               const color = isTotal ? accent : '#94a3b8';
-              return [`${(value / 1000).toFixed(1)}k`, name, { color }];
+              return [formatVolume(value, 'lb', { style: 'k' }), name, { color }];
             }}
             labelFormatter={(label) => formatWeekRangeLabel(label)}
             wrapperStyle={{ zIndex: 1000 }}

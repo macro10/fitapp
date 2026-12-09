@@ -17,7 +17,8 @@ import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExe
 import { prefillSet } from '../../utils/setEntry';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
-import { exerciseVolume, formatVolume } from '../../utils/workoutDetail';
+import { exerciseVolume } from '../../utils/workoutDetail';
+import { formatVolume } from '../../utils/weight';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
 import {
   cardioPrefill,
@@ -38,6 +39,9 @@ import { undoToast } from "../ui/undo-toast";
 import { toast } from "../../hooks/use-toast";
 
 import { Loader2, Plus, RotateCcw, Trash2Icon } from "lucide-react";
+
+// Weight Unit for every weight/volume shown here.
+const UNIT = 'lb';
 
 // Current time, re-rendering every second (drives the elapsed clock).
 function useNow(intervalMs = 1000) {
@@ -576,15 +580,15 @@ function WorkoutScreen({
         ? undefined
         : isCardioEntry(entry)
           ? formatCardioLine(entry)
-          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets),
+          : formatSetSummary(entry.reps_per_set, entry.weights_per_set, entry.sets, UNIT),
       volume: !isGroup && isCardioEntry(entry)
         ? undefined
-        : `${formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0))} lb`,
+        : formatVolume(entries.reduce((v, e) => v + exerciseVolume(e), 0), UNIT, { label: true }),
       members: isGroup
         ? entries.map((e, i) => ({
             key: e.id ?? `m-${i}`,
             name: names[i],
-            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets),
+            detail: formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, UNIT),
           }))
         : undefined,
       onOpen: entries.every((e) => exerciseMap?.[e.exercise]) ? () => onOpenCompleted(index) : undefined,
@@ -602,7 +606,7 @@ function WorkoutScreen({
       key: `m-${i}`,
       name: m.name,
       detail: m.sets.length
-        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length)
+        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, UNIT)
         : "0 sets",
     })),
     onOpen: onResume,
@@ -661,7 +665,7 @@ function WorkoutScreen({
   const canFinish = totalSets > 0 || workoutExercises.some(isCardioEntry);
   const elapsed = formatElapsed(now - new Date(startedAt).getTime());
   const subtitle = totalCount
-    ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume)} vol`
+    ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume, UNIT)} vol`
     : `${elapsed} · No exercises yet`;
 
   return (

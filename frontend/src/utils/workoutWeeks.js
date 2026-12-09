@@ -1,7 +1,7 @@
 // Home list helpers: group completed workouts by ISO week (Mon–Sun, local time) with
 // header stats, short relative-day labels for rows, and draft elapsed time.
 import { formatShortDate } from './formatDate';
-import { formatVolume } from './workoutDetail';
+import { formatVolume } from './weight';
 import { workoutCardioSec } from './workoutSummary';
 
 const DAY_MS = 86400000;
@@ -34,7 +34,7 @@ export function weekLabel(start, now = new Date()) {
 /** "This week · 3 workouts · 22.1k" */
 export function weekHeaderText(group) {
   const n = group.count;
-  return `${group.label} · ${n} ${n === 1 ? 'workout' : 'workouts'} · ${formatVolume(group.volume)}`;
+  return `${group.label} · ${n} ${n === 1 ? 'workout' : 'workouts'} · ${formatVolume(group.volume, 'lb')}`;
 }
 
 /**
