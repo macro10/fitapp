@@ -118,6 +118,8 @@ class UserProfile(models.Model):
   """Per-user preferences, created lazily on first read."""
   user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
   weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, default='lb')
+  # Invite Link secret (URL-safe): generated on first request, replaced on reset (old link dies at once)
+  invite_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username}'s profile"

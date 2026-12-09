@@ -6,6 +6,7 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { cn } from "../lib/utils";
+import { pendingInvite, postAuthPath } from "../utils/inviteLink";
 
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -120,10 +121,11 @@ export default function AuthPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (isAuthenticated) navigate("/", { replace: true });
+    if (isAuthenticated) navigate(postAuthPath(), { replace: true });
   }, [isAuthenticated, navigate]);
 
   const isLogin = mode === "login";
+  const [invited] = useState(() => !!pendingInvite());
 
   const switchMode = (next) => {
     if (next === mode || submittingRef.current) return;
@@ -158,7 +160,7 @@ export default function AuthPage() {
     try {
       if (isLogin) await login(username.trim(), password);
       else await register(username.trim(), password);
-      navigate("/", { replace: true });
+      navigate(postAuthPath(), { replace: true });
     } catch (err) {
       if (err?.accountCreated) {
         // Registered but auto-login failed: send them to Login with the username kept.
@@ -189,6 +191,11 @@ export default function AuthPage() {
         </div>
         <h1 className="text-3xl font-bold tracking-tight">FitApp</h1>
         <p className="text-muted-foreground">Log every set. See every gain.</p>
+        {invited && (
+          <p role="status" className="mt-2 rounded-lg bg-muted px-3 py-2 text-sm">
+            Sign in or create an account to accept your friend's invite.
+          </p>
+        )}
       </header>
 
       <div className="mx-auto w-full max-w-sm">

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { UserMinusIcon, UserPlusIcon } from "lucide-react";
+import { CopyIcon, RotateCcwIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import {
   getFriends,
   sendFriendRequest,
@@ -8,7 +8,10 @@ import {
   declineFriendRequest,
   cancelFriendRequest,
   unfriend,
+  getInviteLink,
+  resetInviteLink,
 } from "../../api";
+import { inviteUrl } from "../../utils/inviteLink";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
@@ -103,6 +106,106 @@ function AddFriendForm({ onSent, listChanged }) {
         </p>
       )}
     </form>
+  );
+}
+
+/** The user's Invite Link: copy to share, reset to kill the old one. */
+function InviteLinkCard() {
+  const { toast } = useToast();
+  const [token, setToken] = useState(null);
+  const [error, setError] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resettingRef = useRef(false);
+
+  const load = useCallback(async () => {
+    setError(false);
+    try {
+      setToken((await getInviteLink()).token);
+    } catch {
+      setError(true);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl(token));
+      toast({ title: "Invite link copied" });
+    } catch {
+      toast({ title: "Couldn't copy. Select the link and copy it.", variant: "destructive" });
+    }
+  };
+
+  const reset = async () => {
+    setConfirmReset(false);
+    if (resettingRef.current) return; // a double tap on confirm must not issue two links
+    resettingRef.current = true;
+    setResetting(true);
+    try {
+      setToken((await resetInviteLink()).token);
+      toast({ title: "New invite link ready", description: "The old link no longer works." });
+    } catch {
+      toast({ title: "Couldn't reset your invite link", variant: "destructive" });
+    } finally {
+      resettingRef.current = false;
+      setResetting(false);
+    }
+  };
+
+  return (
+    <section aria-label="Invite link" className="mb-6">
+      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Invite link</h2>
+      {error ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2">
+          <span className="text-sm text-muted-foreground">Couldn't load your invite link.</span>
+          <Button size="sm" variant="outline" onClick={load}>Retry</Button>
+        </div>
+      ) : !token ? (
+        <Skeleton aria-label="Loading invite link" className="h-11 w-full rounded-xl" />
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <Input
+              readOnly
+              aria-label="Your invite link"
+              value={inviteUrl(token)}
+              onFocus={(e) => e.target.select()}
+              className="text-sm text-muted-foreground"
+            />
+            <Button type="button" className="h-11 shrink-0" onClick={copy}>
+              <CopyIcon className="mr-1 h-4 w-4" />
+              Copy link
+            </Button>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Anyone who opens it becomes your friend.</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="shrink-0 text-muted-foreground"
+              disabled={resetting}
+              onClick={() => setConfirmReset(true)}
+            >
+              <RotateCcwIcon className="mr-1 h-3.5 w-3.5" />
+              Reset link
+            </Button>
+          </div>
+        </>
+      )}
+      <ConfirmSheet
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        icon={RotateCcwIcon}
+        title="Reset your invite link?"
+        description="The old link stops working right away. Friends you already have stay friends."
+        confirmLabel="Reset link"
+        cancelLabel="Cancel"
+        onConfirm={reset}
+      />
+    </section>
   );
 }
 
@@ -257,6 +360,7 @@ export default function FriendsPage() {
       <TopBar title="Manage friends" onBack={goBack} />
       <main className="container mx-auto max-w-3xl px-4 pt-4">
         <AddFriendForm onSent={load} listChanged={actions} />
+        <InviteLinkCard />
         {body}
       </main>
       <ConfirmSheet

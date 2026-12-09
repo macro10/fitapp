@@ -202,3 +202,21 @@ export const getFeed = async (page = 1) => {
   const response = await api.get(`${API_BASE}/api/feed/`, { params: { page } });
   return response.data;
 };
+
+// Invite Link: { token } (created on first call)
+export const getInviteLink = async () => {
+  const response = await api.get(`${API_BASE}/api/invite-link/`);
+  return response.data;
+};
+
+// → { token }: the old link stops working at once
+export const resetInviteLink = async () => {
+  const response = await api.post(`${API_BASE}/api/invite-link/reset/`);
+  return response.data;
+};
+
+// → { status: 'friends'|'already_friends'|'own_link'|'invalid', user: { id, username } | null }
+export const redeemInviteLink = async (token) => {
+  const response = await api.post(`${API_BASE}/api/invite-link/${encodeURIComponent(token)}/redeem/`);
+  return response.data;
+};

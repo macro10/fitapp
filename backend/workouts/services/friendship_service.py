@@ -1,9 +1,11 @@
+import secrets
+
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from ..models import Friendship, FriendRequest
+from ..models import Friendship, FriendRequest, UserProfile
 
 
 def _pair(a_id, b_id):
@@ -146,3 +148,48 @@ class FriendshipService:
         low, high = _pair(user.pk, friend_id)
         deleted, _ = Friendship.objects.filter(user_low_id=low, user_high_id=high).delete()
         return deleted > 0
+
+
+def _new_invite_token():
+    return secrets.token_urlsafe(24)
+
+
+class InviteLinkService:
+    """The user's personal Invite Link: opening it forms the Friendship directly (no approval)."""
+
+    @staticmethod
+    def get_token(user):
+        """The current token, created on first call (a concurrent first call can't overwrite it)."""
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        if not profile.invite_token:
+            UserProfile.objects.filter(pk=profile.pk, invite_token__isnull=True).update(
+                invite_token=_new_invite_token(),
+            )
+            profile.refresh_from_db(fields=['invite_token'])
+        return profile.invite_token
+
+    @staticmethod
+    def reset(user):
+        """Issue a new token; the old one stops working at once."""
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.invite_token = _new_invite_token()
+        profile.save(update_fields=['invite_token'])
+        return profile.invite_token
+
+    @staticmethod
+    def redeem(user, token):
+        """
+        Returns (outcome, owner): 'friends' (formed now) | 'already_friends' | 'own_link' | 'invalid' (owner None).
+        """
+        owner = None
+        if isinstance(token, str) and token:
+            profile = UserProfile.objects.filter(invite_token=token, user__is_active=True).select_related('user').first()
+            owner = profile.user if profile else None
+        if owner is None:
+            return 'invalid', None
+        if owner.pk == user.pk:
+            return 'own_link', owner
+        if are_friends(user, owner):
+            return 'already_friends', owner
+        FriendshipService.make_friends(user, owner)
+        return 'friends', owner

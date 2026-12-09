@@ -1906,3 +1906,96 @@ class FeedAPITests(APITestCase):
         self.workout(self.me, 3)
         item = self.get()["results"][0]
         self.assertEqual((item["exercise_count"], item["total_sets"], item["cardio_duration_sec"]), (0, 0, 0))
+
+
+class InviteLinkAPITests(APITestCase):
+    """Invite Link: get once, reset invalidates, redeem outcomes (social-feed 06)."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.client.force_authenticate(self.me)
+
+    def token(self):
+        res = self.client.get("/api/invite-link/")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()["token"]
+
+    def redeem(self, token):
+        res = self.client.post(f"/api/invite-link/{token}/redeem/")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def friend_ids(self):
+        return [u["id"] for u in self.client.get("/api/friends/").json()["friends"]]
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/invite-link/").status_code, 401)
+        self.assertEqual(self.client.post("/api/invite-link/x/redeem/").status_code, 401)
+
+    def test_get_creates_once_and_is_per_user(self):
+        t = self.token()
+        self.assertTrue(len(t) >= 20)
+        self.assertEqual(self.token(), t)
+        self.client.force_authenticate(self.noah)
+        self.assertNotEqual(self.token(), t)
+
+    def test_redeem_forms_friendship_both_sides(self):
+        t = self.token()
+        self.client.force_authenticate(self.noah)
+        body = self.redeem(t)
+        self.assertEqual(body, {"status": "friends", "user": {"id": self.me.id, "username": "lifter"}})
+        self.assertEqual(self.friend_ids(), [self.me.id])
+        self.client.force_authenticate(self.me)
+        self.assertEqual(self.friend_ids(), [self.noah.id])
+
+    def test_redeem_clears_pending_requests_between_them(self):
+        t = self.token()
+        self.client.post("/api/friend-requests/", {"username": "noah"}, format="json")
+        self.client.force_authenticate(self.noah)
+        self.assertEqual(self.redeem(t)["status"], "friends")
+        overview = self.client.get("/api/friends/").json()
+        self.assertEqual(overview["incoming"], [])
+
+    def test_already_friends(self):
+        t = self.token()
+        self.client.force_authenticate(self.noah)
+        self.redeem(t)
+        body = self.redeem(t)
+        self.assertEqual(body["status"], "already_friends")
+        self.assertEqual(body["user"]["username"], "lifter")
+        self.assertEqual(self.friend_ids(), [self.me.id])
+
+    def test_own_link(self):
+        body = self.redeem(self.token())
+        self.assertEqual(body["status"], "own_link")
+        self.assertEqual(self.friend_ids(), [])
+
+    def test_invalid_token(self):
+        self.token()
+        self.assertEqual(self.redeem("nope-not-a-token"), {"status": "invalid", "user": None})
+        self.assertEqual(self.friend_ids(), [])
+
+    def test_reset_invalidates_old_token_at_once(self):
+        old = self.token()
+        res = self.client.post("/api/invite-link/reset/")
+        self.assertEqual(res.status_code, 200)
+        new = res.json()["token"]
+        self.assertNotEqual(new, old)
+        self.assertEqual(self.token(), new)
+        self.client.force_authenticate(self.noah)
+        self.assertEqual(self.redeem(old)["status"], "invalid")
+        self.assertEqual(self.friend_ids(), [])
+        self.assertEqual(self.redeem(new)["status"], "friends")
+
+    def test_profile_endpoint_does_not_expose_token(self):
+        self.token()
+        self.assertNotIn("invite_token", self.client.get("/api/profile/").json())
+
+    def test_deactivated_owner_link_is_invalid(self):
+        t = self.token()
+        self.me.is_active = False
+        self.me.save()
+        self.client.force_authenticate(self.noah)
+        self.assertEqual(self.redeem(t), {"status": "invalid", "user": None})
