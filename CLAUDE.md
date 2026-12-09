@@ -108,6 +108,11 @@ fitapp/
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
 4. Finish workout → saving state (Retry on failure, draft kept) → summary `/workouts/:id/summary` (stats, PRs from the records endpoint: Heaviest / Est. 1RM / cardio, vs last same-name workout, Save as template) → Done → Home
 
+### Exercise Detail Page
+- `/exercises/:id` (`components/exercises/ExerciseDetailPage.jsx`): opened by tapping the exercise name in the logger's (strength) exercise screen (draft kept via `keepDraft`, back resumes it), the workout view and the finish summary (`PerformedExerciseList` links); back = previous screen
+- Data: records endpoint + history endpoint. Strength: best Est. 1RM headline (set + date), % table 100→50% by 5% rounded to 5 lb / 2.5 kg (`utils/exerciseDetail.js`), Est. 1RM chart, PR list newest first, recent sessions ("sets × reps @ weight"). Cardio: PR list, distance chart, sessions, no % table
+- States: loading, error (Retry), never done (empty), no eligible set (sessions only). The logger's History dialog is separate and unchanged
+
 ### Auto-Naming
 Workouts are automatically named based on muscle groups of exercises:
 - Single group: "Chest Workout"
@@ -218,7 +223,8 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 
 - **Muscle group analytics** (volume distribution, balance scores, recency) documented in README but not yet implemented in UI
 - **No edit mode**: Can't modify completed workouts or individual sets after saving
-- **Exercise details**: Exercise images/instructions exist in data model but aren't displayed in UI
+- **Exercise details**: Exercise images/instructions exist in data model but aren't displayed in UI (not on the exercise detail page either)
+- **Cardio screen** title doesn't link to the detail page (its in-progress fields aren't in the draft)
 
 ## Testing
 
