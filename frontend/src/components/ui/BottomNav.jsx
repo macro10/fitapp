@@ -4,6 +4,7 @@ import { HomeIcon, BarChart2Icon, PlusIcon, UsersIcon } from "lucide-react";
 import { Button } from "./button";
 import { useRef } from "react";
 import { useToastOffset } from "../../hooks/useToastOffset";
+import { useSocialBadge, FRIENDS_TAB_PATH } from "../../hooks/useSocialBadge";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
@@ -16,17 +17,30 @@ export function BottomNav({ top = null }) {
   const navigate = useNavigate();
   const ref = useRef(null);
   useToastOffset(ref);
+  const friendsCount = useSocialBadge(location.pathname);
 
-  const tab = (to, Icon, label) => (
+  const tab = (to, Icon, label, count = 0) => (
     <Link
       to={to}
+      aria-label={count > 0 ? `${label}, ${count} new` : undefined}
       aria-current={location.pathname === to ? "page" : undefined}
       className={cn(
         "flex h-full flex-col items-center justify-center gap-1 transition-colors",
         location.pathname === to ? "text-primary" : "text-muted-foreground"
       )}
     >
-      <Icon className="h-6 w-6" />
+      <span className="relative">
+        <Icon className="h-6 w-6" />
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            data-testid={`${label.toLowerCase()}-badge`}
+            className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[hsl(var(--destructive))] px-1 text-[10px] font-semibold leading-none text-destructive-foreground"
+          >
+            {count > 9 ? "9+" : count}
+          </span>
+        )}
+      </span>
       <span className="text-xs font-medium">{label}</span>
     </Link>
   );
@@ -43,7 +57,7 @@ export function BottomNav({ top = null }) {
       <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-3 px-4">
         {tab("/", HomeIcon, "Home")}
         {tab("/analytics", BarChart2Icon, "Progress")}
-        {tab("/friends", UsersIcon, "Friends")}
+        {tab(FRIENDS_TAB_PATH, UsersIcon, "Friends", friendsCount)}
       </nav>
     </div>
   );

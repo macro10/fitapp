@@ -28,6 +28,7 @@ from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
+from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -473,3 +474,22 @@ def feed_workout_kudos(request, workout_id):
         'kudoed_by_me': workout.kudoed_by_me,
         'kudos': PublicUserSerializer(workout.kudos_givers, many=True).data,
     })
+
+
+# --- Friends tab badge ---
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def social_badge(request):
+    """`{incoming_requests, new_kudos}`: pending incoming Friend Requests + Kudos received since last seen."""
+    return Response(SocialBadgeService.badge(request.user))
+
+
+@extend_schema(request=None, responses=None)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def social_seen(request):
+    """The user opened the Friends tab: Kudos received until now stop counting. 204."""
+    SocialBadgeService.mark_seen(request.user)
+    return Response(status=204)

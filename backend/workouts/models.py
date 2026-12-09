@@ -120,6 +120,8 @@ class UserProfile(models.Model):
   weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, default='lb')
   # Invite Link secret (URL-safe): generated on first request, replaced on reset (old link dies at once)
   invite_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
+  # Friends tab badge: Kudos received after this count as new; null = never opened (all count)
+  social_seen_at = models.DateTimeField(null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username}'s profile"

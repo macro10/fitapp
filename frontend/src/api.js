@@ -240,3 +240,14 @@ export const setKudos = async (workoutId, given) => {
   const response = given ? await api.put(url) : await api.delete(url);
   return response.data;
 };
+
+// Friends tab badge: { incoming_requests, new_kudos } (Kudos received since the tab was last opened).
+export const getSocialBadge = async () => {
+  const response = await api.get(`${API_BASE}/api/social/badge/`);
+  return response.data;
+};
+
+// The user opened the Friends tab: clears the Kudos part of the badge (pending requests keep counting). 204.
+export const markSocialSeen = async () => {
+  await api.post(`${API_BASE}/api/social/seen/`);
+};
