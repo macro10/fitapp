@@ -14,6 +14,7 @@ from django.db import transaction
 
 from ..models import PerformedExercise, StrengthGoal, to_lb
 from .body_weight_service import BodyWeightService
+from .lift_trend_service import trend_fields
 from .performed_exercise_service import snapshot_fields
 from .records_service import beats_weight, compute_records, estimated_1rm, logged_sets
 
@@ -103,8 +104,9 @@ class StrengthGoalService:
         return StrengthGoal.objects.filter(user=user).select_related('exercise')
 
     @staticmethod
-    def progress(user, goals):
-        """{goal id: {best, start_e1rm, target_e1rm, progress}} from the user's logged workouts (one query)."""
+    def progress(user, goals, today):
+        """{goal id: {best, start_e1rm, target_e1rm, progress, trend, projected_month, deadline_outlook, points}}
+        from the user's logged workouts (one query)."""
         if not goals:
             return {}
         rows = _rows_by_exercise(user, goals)
@@ -116,11 +118,13 @@ class StrengthGoalService:
             if start is None and series:
                 start = series[0]['value']
             target = _target_e1rm(goal)
+            points = [{'workout_day': p['workout_day'], 'value': p['value']} for p in series]
             result[goal.id] = {
                 'best': best,
                 'start_e1rm': start,
                 'target_e1rm': target,
                 'progress': _percent(start, best and best['value'], target),
+                **trend_fields(points, today, target, goal.deadline),
             }
         return result
 

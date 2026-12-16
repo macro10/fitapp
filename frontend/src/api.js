@@ -167,8 +167,10 @@ export const deleteTemplate = async (templateId) => {
 // A goal: { id, exercise: { id, name, muscle_group, category, body_weight_share }, weight, weight_unit, reps,
 // deadline, created_at, best (as records' best_e1rm) | null, start_e1rm, target_e1rm (lb | null), progress (0-100) }
 
-export const getStrengthGoals = async () => {
-  const response = await api.get(`${API_BASE}/api/strength-goals/`);
+// today: local 'YYYY-MM-DD'. Each goal also has its Lift Trend: trend 'rising'|'stalled'|'falling'|'unknown',
+// projected_month 'YYYY-MM' | null, deadline_outlook 'ahead'|'behind'|null, points [{ workout_day, value (lb) }]
+export const getStrengthGoals = async (today) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/`, { params: { today } });
   return response.data;
 };
 

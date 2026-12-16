@@ -1,4 +1,5 @@
 // Strength Goal display and form helpers. A goal and a best set read weight first ("225 lb × 5").
+import { formatMonth } from './formatDate';
 import { convertWeight, formatWeight, normalizeUnit } from './weight';
 import { defaultStep, defaultWeight, maxWeight, snapWeight } from './setEntry';
 import { formatSetWeight, isBodyweight, setLoad } from './setLoad';
@@ -12,6 +13,20 @@ export function formatGoalTarget(goal, unit = 'lb') {
   const weight = formatWeight(goal.weight, unit, goal.weight_unit);
   if (!isBodyweight(goal.exercise)) return `${weight} × ${goal.reps}`;
   return `${Number(goal.weight) ? `+${weight}` : 'BW'} × ${goal.reps}`;
+}
+
+/** Lift Trend as worded in the app (neutral: stalled is "Steady"). */
+export const TREND_LABELS = {
+  rising: 'Rising',
+  stalled: 'Steady',
+  falling: 'Below your best',
+  unknown: 'Not enough yet to tell',
+};
+
+/** When the target may be reached: against the deadline if there is one, else the month; '' when unknown. */
+export function formatOutlook(goal) {
+  if (goal.deadline_outlook) return goal.deadline_outlook === 'ahead' ? 'On pace for your date' : 'Likely after your date';
+  return goal.projected_month ? `Around ${formatMonth(goal.projected_month)}` : '';
 }
 
 const rowOf = (set) => ({ ...set, reps_per_set: [set.reps], weights_per_set: [set.weight] });
