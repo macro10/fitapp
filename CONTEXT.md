@@ -60,7 +60,7 @@ A round mark a user's Heaviest Lift on a barbell exercise has reached: a plate w
 _Avoid_: Badge, achievement, level
 
 **Gender**:
-Optional: female, male or prefer not to say. It only picks which body figure the user sees; private to the user.
+Female or male, chosen by the user. It only picks which body figure they see; private to the user.
 _Avoid_: Sex, body type
 
 **Body Weight Entry**:
