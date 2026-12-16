@@ -84,7 +84,7 @@ A weight and rep count a user aims to lift on one strength exercise (e.g. 225 lb
 _Avoid_: PR goal, target max
 
 **Streak**:
-The run of weeks in which a user met their Habit Goal. One missed week in any four is forgiven: it does not end the streak, and does not add to it. Weeks before the first Habit Goal never count.
+The run of weeks in which a user met their Habit Goal. One missed week in any four is forgiven: it does not end the streak, and does not add to it. Weeks before the first Habit Goal never count, and the week a goal starts after a time without one is never a miss.
 _Avoid_: Daily streak, chain
 
 **Break**:
@@ -92,7 +92,7 @@ A stretch of up to four weeks a user marks in advance as time off. Its weeks nei
 _Avoid_: Pause, freeze, rest week
 
 **Week Status**:
-Where the current week stands against the Habit Goal: Done, On Track, Last Chance (a day was skipped and every remaining one is needed) or Missed (no longer reachable).
+Where the current week stands against the Habit Goal: Done, On Track, Last Chance (a day was skipped and every remaining one is needed) or Missed (no longer reachable). A week inside a Break shows Break instead.
 _Avoid_: Pace (that is cardio)
 
 **Lift Trend**:

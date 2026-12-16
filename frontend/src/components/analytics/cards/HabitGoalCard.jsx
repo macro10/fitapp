@@ -1,91 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, RotateCcw } from "lucide-react";
-import { getHabitGoal, removeHabitGoal, setHabitGoal } from "../../../api";
+import { RotateCcw } from "lucide-react";
+import { cancelBreak, changeBreak, getHabitGoal, planBreak, removeHabitGoal, setHabitGoal } from "../../../api";
 import { useAuth } from "../../../contexts/AuthContext";
 import { toDateKey } from "../../../utils/bodyWeight";
-import { goalWeekDays, isSetupHidden, pendingText, rememberSetupHidden, weekWords } from "../../../utils/habitGoal";
+import { GOAL_QUESTION, isSetupHidden, pendingText, rememberSetupHidden, setupText } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { Skeleton } from "../../ui/skeleton";
+import HabitGoalDialog from "./HabitGoalDialog";
 import HabitGoalPicker from "./HabitGoalPicker";
-
-const QUESTION = "How many days a week do you want to train?";
-const RADIUS = 45;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-
-const setupText = (suggested) =>
-  `${suggested ? `You've averaged about ${suggested} a week lately. ` : ""}Start with something you can keep.`;
-
-function Ring({ done, target }) {
-  const filled = Math.min(done / target, 1) * CIRCUMFERENCE;
-  return (
-    <div role="img" aria-label={`${done} of ${target} days this week`} className="relative h-[104px] w-[104px] shrink-0">
-      <svg viewBox="0 0 104 104" fill="none" strokeWidth="11" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="52" cy="52" r={RADIUS} className="stroke-muted" />
-        {filled > 0 && (
-          <circle
-            cx="52" cy="52" r={RADIUS} className="stroke-primary" strokeLinecap="round"
-            strokeDasharray={`${filled} ${CIRCUMFERENCE}`}
-          />
-        )}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center tabular-nums" aria-hidden="true">
-        <span className="text-3xl font-bold leading-8 tracking-tight">{done}</span>
-        <span className="text-[13px] leading-4 text-muted-foreground">of {target}</span>
-      </div>
-    </div>
-  );
-}
-
-function DayDot({ day }) {
-  const label = [day.name, day.isToday && "today", day.active && "trained"].filter(Boolean).join(", ");
-  const fill = day.active ? "bg-primary text-primary-foreground" : day.isToday ? "" : day.isFuture ? "bg-muted" : "bg-muted/50 ring-1 ring-inset ring-border";
-  return (
-    <li
-      aria-label={label}
-      className={`flex flex-col items-center gap-1.5 text-xs ${day.isToday ? "text-foreground" : "text-muted-foreground"}`}
-    >
-      <span aria-hidden="true">{day.letter}</span>
-      <span
-        aria-hidden="true"
-        className={`flex h-7 w-7 items-center justify-center rounded-full ${fill} ${day.isToday ? "border-2 border-foreground" : ""}`}
-      >
-        {day.active && <Check className="h-3.5 w-3.5" strokeWidth={3.5} />}
-      </span>
-    </li>
-  );
-}
-
-function GoalWeek({ goal, today, onEdit }) {
-  const days = goalWeekDays(goal, today);
-  const { title, line } = weekWords(goal, days);
-  const pending = pendingText(goal.pending);
-  return (
-    <Card className="flex flex-col gap-4 rounded-2xl p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Weekly goal</h2>
-        <Button
-          type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
-          className="-my-2.5 -mr-3 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
-        >
-          Edit
-        </Button>
-      </div>
-      <div className="flex items-center gap-5">
-        <Ring done={goal.week.done} target={goal.days_per_week} />
-        <div className="min-w-0">
-          {title && <p className="text-2xl font-semibold leading-[30px] tracking-tight">{title}</p>}
-          <p className={`text-[15px] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
-        </div>
-      </div>
-      <ul role="list" aria-label="Days trained this week" className="flex justify-between">
-        {days.map((day) => <DayDot key={day.name} day={day} />)}
-      </ul>
-      {pending && <p className="text-[13px] leading-[18px] text-muted-foreground">{pending}</p>}
-    </Card>
-  );
-}
+import HabitGoalWeek from "./HabitGoalWeek";
 
 /** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onGoal(days | null)` tells the page. */
 export default function HabitGoalCard({ onGoal }) {
@@ -100,9 +24,9 @@ export default function HabitGoalCard({ onGoal }) {
   const opener = useRef(null); // the button that opened the dialog: focus goes back to it
   const openEditor = (e) => {
     opener.current = e.currentTarget;
+    if (loaded.today !== toDateKey()) load(); // left open past midnight: the dialog offers dates
     setEditing(true);
   };
-  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     const call = ++latest.current;
@@ -159,7 +83,6 @@ export default function HabitGoalCard({ onGoal }) {
 
   const goal = loaded?.goal;
   const hasGoal = goal && goal.days_per_week !== null;
-  const ending = goal?.pending?.days_per_week === null;
 
   let content;
   if (!goal) {
@@ -176,7 +99,7 @@ export default function HabitGoalCard({ onGoal }) {
       </div>
     );
   } else if (hasGoal) {
-    content = <GoalWeek goal={goal} today={loaded.today} onEdit={openEditor} />;
+    content = <HabitGoalWeek goal={goal} today={loaded.today} onEdit={openEditor} />;
   } else if (setupHidden || goal.pending) {
     content = (
       <div className="flex flex-wrap items-center gap-x-3">
@@ -190,7 +113,7 @@ export default function HabitGoalCard({ onGoal }) {
     content = (
       <Card className="flex flex-col gap-4 rounded-2xl p-5 pb-3">
         <div>
-          <h2 className="text-[22px] font-semibold leading-7 md:text-[22px]">{QUESTION}</h2>
+          <h2 className="text-[22px] font-semibold leading-7 md:text-[22px]">{GOAL_QUESTION}</h2>
           <p className="mt-2 text-[15px] leading-[21px] text-muted-foreground">{setupText(goal.suggested_days_per_week)}</p>
         </div>
         <HabitGoalPicker initial={goal.suggested_days_per_week} onSave={save}>
@@ -203,29 +126,20 @@ export default function HabitGoalCard({ onGoal }) {
   return (
     <section ref={section} tabIndex={-1} aria-label="Weekly goal" className="min-w-0 focus:outline-none">
       {content}
-      {/* Stays open while saving, so a failed save is always seen */}
-      <Dialog open={editing} onOpenChange={(open) => !saving && setEditing(open)}>
-        <DialogContent
-          className="w-[calc(100%-2rem)] rounded-2xl"
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            (opener.current?.isConnected ? opener.current : section.current)?.focus();
-          }}
-        >
-          <DialogHeader className="pr-6 text-left">
-            <DialogTitle className="text-[22px] leading-7 md:text-[22px]">{QUESTION}</DialogTitle>
-            <DialogDescription>
-              {hasGoal ? "Pick something you can keep." : setupText(goal?.suggested_days_per_week)}
-            </DialogDescription>
-          </DialogHeader>
-          <HabitGoalPicker
-            initial={goal?.pending?.days_per_week ?? goal?.days_per_week ?? goal?.suggested_days_per_week}
-            onSave={save}
-            onRemove={hasGoal && !ending ? remove : undefined}
-            onSaving={setSaving}
-          />
-        </DialogContent>
-      </Dialog>
+      {goal && (
+        <HabitGoalDialog
+          open={editing}
+          onOpenChange={setEditing}
+          returnFocus={() => (opener.current?.isConnected ? opener.current : section.current)?.focus()}
+          goal={goal}
+          today={loaded.today}
+          onSave={save}
+          onRemove={remove}
+          onPlanBreak={(startsOn, weeks) => change((today) => planBreak(startsOn, weeks, today))}
+          onChangeBreak={(id, weeks) => change((today) => changeBreak(id, weeks, today))}
+          onCancelBreak={(id) => change((today) => cancelBreak(id, today))}
+        />
+      )}
     </section>
   );
 }

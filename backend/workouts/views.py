@@ -16,6 +16,8 @@ from .serializers import (
     BodyWeightEntrySerializer,
     StrengthGoalBestQuerySerializer,
     StrengthGoalSerializer,
+    BreakLengthSerializer,
+    BreakSerializer,
     HabitGoalSerializer,
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
@@ -29,7 +31,7 @@ from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
-from .services.habit_goal_service import HabitGoalService
+from .services.habit_goal_service import BreakService, HabitGoalService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
@@ -354,7 +356,7 @@ def weekly_frequency(request):
     data = get_weekly_workout_frequency(request.user, *parse_day_range(request.query_params))
     return Response({'weekly_frequency': data})
 
-# --- Habit Goal (private to the user) ---
+# --- Habit Goal, Streak and Breaks (private to the user) ---
 
 @extend_schema(
     parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
@@ -365,7 +367,8 @@ def weekly_frequency(request):
 def habit_goal(request):
     """
     `?today=` (local date) on every method; all answer `{days_per_week | null, pending: {days_per_week | null, starts_on}
-    | null, week: {starts_on, workout_days, done, status}, suggested_days_per_week | null}`.
+    | null, week: {starts_on, workout_days, done, status}, suggested_days_per_week | null, streak: {current, longest,
+    forgiven, recent: {met, of}} | null, break: {id, starts_on, ends_on, weeks} | null}`. `break`: the running or next one.
     PUT `{days_per_week: 1-7}`: from this week if it has no goal, else next Monday. DELETE: no goal from next Monday.
     In the week the very first goal starts, both apply at once.
     """
@@ -376,6 +379,42 @@ def habit_goal(request):
         HabitGoalService.set_goal(request.user, serializer.validated_data['days_per_week'], today)
     elif request.method == 'DELETE':
         HabitGoalService.set_goal(request.user, None, today)
+    return Response(HabitGoalService.overview(request.user, today))
+
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=BreakSerializer, responses={201: OpenApiTypes.OBJECT},
+)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def plan_break(request):
+    """Plan a Break: `{starts_on: a Monday, this week's or later, weeks: 1-4}`. Answers like `habit-goal/`."""
+    today = parse_today(request.query_params, changing=True)
+    serializer = BreakSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    BreakService.plan(request.user, today=today, **serializer.validated_data)
+    return Response(HabitGoalService.overview(request.user, today), status=201)
+
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=BreakLengthSerializer, responses=OpenApiTypes.OBJECT,
+)
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def change_break(request, break_id):
+    """
+    PATCH `{weeks: 1-4}` changes the length; DELETE cancels a planned Break or ends a running one, keeping the weeks
+    already passed. Both answer like `habit-goal/`.
+    """
+    today = parse_today(request.query_params, changing=True)
+    if request.method == 'PATCH':
+        serializer = BreakLengthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        BreakService.change_length(request.user, break_id, serializer.validated_data['weeks'], today)
+    else:
+        BreakService.cancel(request.user, break_id, today)
     return Response(HabitGoalService.overview(request.user, today))
 
 

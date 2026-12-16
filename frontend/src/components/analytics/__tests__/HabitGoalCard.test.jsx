@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import HabitGoalCard from '../cards/HabitGoalCard';
-import { getHabitGoal, removeHabitGoal, setHabitGoal } from '../../../api';
+import { cancelBreak, changeBreak, getHabitGoal, planBreak, removeHabitGoal, setHabitGoal } from '../../../api';
 
 jest.mock('../../../api', () => ({
   getHabitGoal: jest.fn(),
   setHabitGoal: jest.fn(),
   removeHabitGoal: jest.fn(),
+  planBreak: jest.fn(),
+  changeBreak: jest.fn(),
+  cancelBreak: jest.fn(),
 }));
 
 let mockUsername;
@@ -13,12 +16,16 @@ jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ username: 
 
 const at = (day, hour = 12) => jest.setSystemTime(new Date(2026, 11, day, hour));
 
-const goalOf = ({ days = 3, status = 'on_track', trained = [14], pending = null, suggested = null } = {}) => ({
+const goalOf = ({ days = 3, status = 'on_track', trained = [14], pending = null, suggested = null, streak = null, brk = null } = {}) => ({
   days_per_week: days,
   pending,
   week: { starts_on: '2026-12-14', workout_days: trained.map((d) => `2026-12-${d}`), done: trained.length, status },
   suggested_days_per_week: suggested,
+  streak,
+  break: brk,
 });
+const breakOf = (starts_on, ends_on, weeks) => ({ id: 7, starts_on, ends_on, weeks });
+const streakOf = (current, longest, forgiven, met, of) => ({ current, longest, forgiven, recent: { met, of } });
 const noGoal = (more) => goalOf({ days: null, status: null, trained: [], ...more });
 
 const show = async (goal) => {
@@ -79,8 +86,8 @@ test('a missed week shows only the count', async () => {
   expect(screen.queryByText(/track|doable|hit|missed|behind|Train/i)).not.toBeInTheDocument();
 });
 
-test.each(['done', 'on_track', 'last_chance', 'missed'])('no warning colors when %s', async (status) => {
-  const { container } = await show(goalOf({ status }));
+test.each(['done', 'on_track', 'last_chance', 'missed', 'break'])('no warning colors when %s', async (status) => {
+  const { container } = await show(goalOf({ status, brk: status === 'break' ? breakOf('2026-12-14', '2026-12-20', 1) : null }));
   expect(container.innerHTML).not.toMatch(/red-|yellow|amber|orange|destructive/);
 });
 
@@ -244,4 +251,168 @@ describe('focus after the dialog closes', () => {
     fireEvent.click(button('Not now'));
     expect(screen.getByRole('region', { name: 'Weekly goal' })).toHaveFocus();
   });
+});
+
+describe('Streak', () => {
+  const fact = (label) => screen.getByText(label).parentElement;
+
+  test('with a forgiven week and recent weeks on goal', async () => {
+    await show(goalOf({ streak: streakOf(11, 11, 1, 11, 12) }));
+    expect(fact('Streak, 1 week forgiven')).toHaveTextContent('11 weeks');
+    expect(fact('Recent weeks on goal')).toHaveTextContent('11 of 12');
+  });
+
+  test('nothing forgiven, first week just met: no "0 of 0"', async () => {
+    await show(goalOf({ status: 'done', streak: streakOf(1, 1, 0, 0, 0) }));
+    expect(fact('Streak')).toHaveTextContent(/1 week$/);
+    expect(screen.queryByText('Recent weeks on goal')).not.toBeInTheDocument();
+  });
+
+  test('after one ends, only the longest is shown', async () => {
+    await show(goalOf({ streak: streakOf(0, 9, 0, 8, 12) }));
+    expect(fact('Longest streak')).toHaveTextContent('9 weeks');
+    expect(screen.queryByText(/^Streak|ended|lost|0 weeks/)).not.toBeInTheDocument();
+  });
+
+  test.each([['null', null], ['no finished week', streakOf(0, 0, 0, 0, 0)]])('hidden when there is nothing to show: %s', async (_, streak) => {
+    await show(goalOf({ streak }));
+    expect(screen.queryByText(/streak|Recent weeks/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Break', () => {
+  const coming = breakOf('2026-12-21', '2027-01-03', 2);
+  const edit = () => fireEvent.click(button('Edit weekly goal'));
+  const openPlan = () => { edit(); fireEvent.click(button('Taking time off?')); };
+
+  test('a Break week: when it ends, the Streak is safe, ring and days stay', async () => {
+    await show(goalOf({ status: 'break', streak: streakOf(5, 9, 0, 5, 6), brk: breakOf('2026-12-14', '2027-01-03', 3) }));
+    expect(screen.getByText('On a break')).toBeInTheDocument();
+    expect(screen.getByText('Back on Monday, Jan 4. Your streak is safe.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '1 of 3 days this week' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(7);
+    expect(screen.queryByText(/^Break from/)).not.toBeInTheDocument();
+  });
+
+  test('a Break week without a Streak', async () => {
+    await show(goalOf({ status: 'break', streak: streakOf(0, 9, 0, 5, 6), brk: breakOf('2026-12-14', '2026-12-20', 1) }));
+    expect(screen.getByText('Back on Monday, Dec 21.')).toBeInTheDocument();
+  });
+
+  test('a coming Break is one quiet line; planning is offered only in the dialog', async () => {
+    await show(goalOf({ brk: coming }));
+    expect(screen.getByText('Break from Dec 21 to Jan 3')).toBeInTheDocument();
+    expect(screen.getByText("You're on track")).toBeInTheDocument();
+    edit();
+    expect(screen.queryByRole('button', { name: 'Taking time off?' })).not.toBeInTheDocument();
+  });
+
+  test('plan one: this week, next week or a later Monday, 1-4 weeks, dates in words', async () => {
+    await show(goalOf());
+    expect(screen.queryByText('Taking time off?')).not.toBeInTheDocument();
+    openPlan();
+    expect(screen.getByRole('heading', { name: 'Plan a break' })).toHaveFocus();
+    const starts = screen.getByLabelText('Starts');
+    expect([...starts.options].map((o) => o.textContent)).toEqual([
+      'This week (Dec 14)', 'Next week (Dec 21)', 'Dec 28', 'Jan 4', 'Jan 11', 'Jan 18', 'Jan 25', 'Feb 1', 'Feb 8',
+    ]);
+    expect(screen.getByText('Monday, Dec 21 to Sunday, Dec 27. Back on Monday, Dec 28.')).toBeInTheDocument();
+    fireEvent.change(starts, { target: { value: '2026-12-28' } });
+    fireEvent.click(button('2 weeks'));
+    expect(screen.getByText('Monday, Dec 28 to Sunday, Jan 10. Back on Monday, Jan 11.')).toBeInTheDocument();
+    planBreak.mockResolvedValue(goalOf({ brk: breakOf('2026-12-28', '2027-01-10', 2) }));
+    fireEvent.click(button('Plan break'));
+    expect(await screen.findByText('Break from Dec 28 to Jan 10')).toBeInTheDocument();
+    expect(planBreak).toHaveBeenCalledWith('2026-12-28', 2, '2026-12-16');
+    await waitFor(() => expect(button('Edit weekly goal')).toHaveFocus());
+  });
+
+  test('Back returns to the goal', async () => {
+    await show(goalOf());
+    openPlan();
+    fireEvent.click(button('Back'));
+    expect(screen.getByRole('heading', { name: /How many days/ })).toHaveFocus();
+    expect(button('Taking time off?')).toBeInTheDocument();
+  });
+
+  test('stays open while saving and says what the server refused', async () => {
+    await show(goalOf());
+    openPlan();
+    let fail;
+    planBreak.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    fireEvent.click(button('Plan break'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    const text = 'You have a Break from Jan 4 to Jan 17. Leave at least one week between Breaks.';
+    await act(async () => fail({ response: { data: { error: { code: 'invalid', message: 'raw', fields: { starts_on: [text] } } } } }));
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+
+    planBreak.mockRejectedValue(new Error('offline'));
+    fireEvent.click(button('Plan break'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save. Please try again."));
+  });
+
+  test('change the length of a coming Break', async () => {
+    await show(goalOf({ brk: coming }));
+    edit();
+    fireEvent.click(button('Change length'));
+    expect(button('2 weeks')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('1 week'));
+    changeBreak.mockResolvedValue(goalOf({ brk: breakOf('2026-12-21', '2026-12-27', 1) }));
+    fireEvent.click(button('Save'));
+    expect(await screen.findByText('Break from Dec 21 to Dec 27')).toBeInTheDocument();
+    expect(changeBreak).toHaveBeenCalledWith(7, 1, '2026-12-16');
+  });
+
+  test('cancel a coming Break', async () => {
+    await show(goalOf({ brk: coming }));
+    edit();
+    expect(screen.queryByText(/can't be undone/)).not.toBeInTheDocument();
+    cancelBreak.mockResolvedValue(goalOf());
+    fireEvent.click(button('Cancel break'));
+    await waitFor(() => expect(screen.queryByText(/^Break from/)).not.toBeInTheDocument());
+    expect(cancelBreak).toHaveBeenCalledWith(7, '2026-12-16');
+  });
+
+  test('a running Break: in its first week it just ends', async () => {
+    await show(goalOf({ status: 'break', brk: breakOf('2026-12-14', '2026-12-27', 2) }));
+    edit();
+    expect(screen.getByText('On a break until Dec 27')).toBeInTheDocument();
+    expect(button('End break')).toBeInTheDocument();
+    expect(screen.queryByText(/can't be undone/)).not.toBeInTheDocument();
+  });
+
+  test('after a week, ending says it is final, and passed weeks are not offered as a length', async () => {
+    await show(goalOf({ status: 'break', brk: breakOf('2026-12-07', '2026-12-27', 3) }));
+    edit();
+    expect(screen.getByText(/can't be undone/)).toBeInTheDocument();
+    cancelBreak.mockRejectedValue({ response: { data: { error: { code: 'break_over', message: 'This Break is already over.' } } } });
+    fireEvent.click(button('End break'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This Break is already over.');
+    fireEvent.click(button('Change length'));
+    expect(screen.queryByRole('button', { name: '1 week' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^\d weeks$/ })).toHaveLength(3);
+  });
+
+  test('the last of four weeks has no other length', async () => {
+    await show(goalOf({ status: 'break', brk: breakOf('2026-11-23', '2026-12-20', 4) }));
+    edit();
+    expect(screen.queryByRole('button', { name: 'Change length' })).not.toBeInTheDocument();
+  });
+
+  test('a Break left after the goal was removed can still be cancelled', async () => {
+    localStorage.setItem('habitGoalSetupHidden:noah', '1');
+    await show(noGoal({ brk: coming }));
+    fireEvent.click(button('Set a weekly goal'));
+    expect(button('Cancel break')).toBeInTheDocument();
+  });
+});
+
+test('left open past midnight, the dialog fetches the new day first', async () => {
+  await show(goalOf());
+  expect(getHabitGoal).toHaveBeenLastCalledWith('2026-12-16');
+  at(17);
+  fireEvent.click(button('Edit weekly goal'));
+  await waitFor(() => expect(getHabitGoal).toHaveBeenLastCalledWith('2026-12-17'));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });

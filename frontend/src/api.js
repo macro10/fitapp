@@ -308,3 +308,19 @@ export const removeHabitGoal = async (today) => {
   const response = await api.delete(`${API_BASE}/api/habit-goal/`, { params: { today } });
   return response.data;
 };
+
+// Break: `startsOn` = a Monday (YYYY-MM-DD), 1-4 weeks. All three answer with the whole habit-goal body.
+export const planBreak = async (startsOn, weeks, today) => {
+  const response = await api.post(`${API_BASE}/api/habit-goal/breaks/`, { starts_on: startsOn, weeks }, { params: { today } });
+  return response.data;
+};
+
+export const changeBreak = async (id, weeks, today) => {
+  const response = await api.patch(`${API_BASE}/api/habit-goal/breaks/${id}/`, { weeks }, { params: { today } });
+  return response.data;
+};
+
+export const cancelBreak = async (id, today) => {
+  const response = await api.delete(`${API_BASE}/api/habit-goal/breaks/${id}/`, { params: { today } });
+  return response.data;
+};

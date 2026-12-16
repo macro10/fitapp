@@ -3,7 +3,7 @@ from .views import (
     ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, StrengthGoalViewSet, weekly_frequency,
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
     invite_link, reset_invite_link, redeem_invite_link,
-    feed, feed_workout, feed_workout_kudos, social_badge, social_seen, habit_goal,
+    feed, feed_workout, feed_workout_kudos, social_badge, social_seen, habit_goal, plan_break, change_break,
 )
 from django.contrib.auth.models import User
 from rest_framework import serializers, viewsets
@@ -35,6 +35,8 @@ urlpatterns = router.urls + [
     path('analytics/', include('workouts.api.analytics.urls')),
     path('analytics/weekly-frequency/', weekly_frequency, name='weekly-frequency'),
     path('habit-goal/', habit_goal, name='habit-goal'),
+    path('habit-goal/breaks/', plan_break, name='breaks'),
+    path('habit-goal/breaks/<int:break_id>/', change_break, name='break'),
     path('friends/', friends_overview, name='friends'),
     path('friends/<int:user_id>/', unfriend, name='unfriend'),
     path('friend-requests/', send_friend_request, name='friend-requests'),

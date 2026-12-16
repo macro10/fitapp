@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -268,6 +270,30 @@ class HabitGoal(models.Model):
 
   def __str__(self):
     return f"{self.user.username}: {self.days_per_week or 'no'} days per week from {self.starts_on}"
+
+
+class Break(models.Model):
+  """
+  1-4 whole weeks off from `starts_on` (a Monday), skipped by the Streak. A user's Breaks have at least one week
+  between them (see BreakService).
+  """
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='breaks')
+  starts_on = models.DateField()
+  weeks = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(4)])
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'starts_on'], name='unique_break_per_user_week'),
+    ]
+
+  @property
+  def ends_on(self):
+    """The Sunday it ends."""
+    return self.starts_on + timedelta(days=7 * self.weeks - 1)
+
+  def __str__(self):
+    return f"{self.user.username}: Break from {self.starts_on} to {self.ends_on}"
 
 
 class Friendship(models.Model):
