@@ -84,7 +84,8 @@ const ReachedLink = () => (
   </Link>
 );
 
-export default function StrengthGoalsCard() {
+/** `onReady()`: once it has an answer or failed. */
+export default function StrengthGoalsCard({ onReady }) {
   const unit = useWeightUnit();
   const today = toDateKey();
   const [status, setStatus] = useState("loading"); // loading | ready | error
@@ -101,6 +102,7 @@ export default function StrengthGoalsCard() {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (status !== "loading") onReady?.(); }, [status, onReady]);
 
   if (status === "loading") {
     return <div role="status" aria-label="Loading strength goals" className="h-28 animate-pulse rounded-2xl bg-muted" />;

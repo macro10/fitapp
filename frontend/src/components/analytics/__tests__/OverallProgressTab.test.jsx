@@ -1,15 +1,30 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import OverallProgressTab from '../tabs/OverallProgressTab';
 
-jest.mock('../cards/HabitGoalCard', () => ({ onGoal }) => <button onClick={() => onGoal(3)}>habit</button>);
-jest.mock('../cards/StrengthGoalsCard', () => () => <div>strength</div>);
+let mockReady;
+jest.mock('../cards/HabitGoalCard', () => ({ onGoal, onChange, onAsking, onReady }) => {
+  mockReady.habit = onReady;
+  mockReady.asking = onAsking;
+  return <button onClick={() => { onGoal(3); onChange(); }}>habit</button>;
+});
+jest.mock('../cards/NextStepCard', () => ({ refresh, quiet, onReady }) => {
+  mockReady.next = onReady;
+  return <div>{quiet ? 'quiet' : 'next'} {refresh}</div>;
+});
+jest.mock('../cards/StrengthGoalsCard', () => ({ onReady }) => {
+  mockReady.goals = onReady;
+  return <div>strength</div>;
+});
 jest.mock('../cards/ConsistencyCard', () => ({ goal }) => <div>consistency {String(goal)}</div>);
 jest.mock('../cards/MuscleBalanceCard', () => () => <div>muscles</div>);
 jest.mock('../cards/RecentRecordsCard', () => () => <div>records</div>);
 
+beforeEach(() => { mockReady = {}; });
+afterEach(() => jest.useRealTimers());
+
 test('the Habit Goal comes first, and no card can widen the page', () => {
   const { container } = render(<OverallProgressTab />);
-  expect(container).toHaveTextContent(/^habitstrengthconsistency nullmusclesrecords$/);
+  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmusclesrecords$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
 });
 
@@ -17,4 +32,33 @@ test('Consistency gets the Habit Goal for its line', () => {
   render(<OverallProgressTab />);
   fireEvent.click(screen.getByText('habit'));
   expect(screen.getByText('consistency 3')).toBeInTheDocument();
+});
+
+test('a changed Habit Goal or Break loads the Next Step again', () => {
+  render(<OverallProgressTab />);
+  fireEvent.click(screen.getByText('habit'));
+  expect(screen.getByText('next 1')).toBeInTheDocument();
+});
+
+test('the cards under the first one appear together, once the top ones have their answers', () => {
+  render(<OverallProgressTab />);
+  act(() => { mockReady.next(); mockReady.goals(); mockReady.goals(); });
+  expect(screen.getByText('strength').parentElement).toHaveClass('hidden');
+  act(() => mockReady.habit());
+  expect(screen.getByText('strength').parentElement).toHaveClass('contents');
+});
+
+test('a slow answer does not hold the page back', () => {
+  jest.useFakeTimers();
+  render(<OverallProgressTab />);
+  act(() => jest.advanceTimersByTime(799));
+  expect(screen.getByText('strength').parentElement).toHaveClass('hidden');
+  act(() => jest.advanceTimersByTime(1));
+  expect(screen.getByText('strength').parentElement).toHaveClass('contents');
+});
+
+test('no suggestion while the Habit Goal setup is asking', () => {
+  render(<OverallProgressTab />);
+  act(() => mockReady.asking(true));
+  expect(screen.getByText('quiet 0')).toBeInTheDocument();
 });

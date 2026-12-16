@@ -11,8 +11,9 @@ import HabitGoalDialog from "./HabitGoalDialog";
 import HabitGoalPicker from "./HabitGoalPicker";
 import HabitGoalWeek from "./HabitGoalWeek";
 
-/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onGoal(days | null)` tells the page. */
-export default function HabitGoalCard({ onGoal }) {
+/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onGoal(days | null)` tells the page; `onChange()` after a saved change;
+ * `onAsking(bool)` while the setup card shows; `onReady()` once it has an answer or failed. */
+export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   const { username } = useAuth();
   const [loaded, setLoaded] = useState(null); // { goal, today }: the answer and the local date it is for
   const [failed, setFailed] = useState(false);
@@ -54,6 +55,12 @@ export default function HabitGoalCard({ onGoal }) {
     if (target !== undefined) onGoal?.(target);
   }, [target, onGoal]);
 
+  const asking = Boolean(loaded) && target === null && !setupHidden && !loaded.goal.pending;
+  useEffect(() => { onAsking?.(asking); }, [asking, onAsking]);
+
+  const answered = Boolean(loaded) || failed;
+  useEffect(() => { if (answered) onReady?.(); }, [answered, onReady]);
+
   // The button that was pressed is gone once a goal appears or goes away
   useEffect(() => {
     if (!moveFocus.current) return;
@@ -74,6 +81,7 @@ export default function HabitGoalCard({ onGoal }) {
     moveFocus.current = (goal.days_per_week === null) !== (loaded.goal.days_per_week === null);
     setLoaded({ goal, today });
     setEditing(false);
+    onChange?.();
   };
   const save = (days) => change((today) => setHabitGoal(days, today));
   const remove = async () => {

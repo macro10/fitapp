@@ -348,3 +348,15 @@ export const cancelBreak = async (id, today) => {
   const response = await api.delete(`${API_BASE}/api/habit-goal/breaks/${id}/`, { params: { today } });
   return response.data;
 };
+
+// Next Step: the one suggestion on Progress, or null. Every one has a kind and a topic (for "Not now"), plus:
+// habit { days_left } | lift { reason 'untrained'|'stalled', exercise, best | null, last_trained, days_since }
+// | muscle { muscle_group, last_trained, days_since, recent_sets, usual_sets }
+export const getNextStep = async (today) => {
+  const response = await api.get(`${API_BASE}/api/next-step/`, { params: { today } });
+  return response.data.next_step;
+};
+
+export const dismissNextStep = async (topic, today) => {
+  await api.post(`${API_BASE}/api/next-step/dismiss/`, { topic, today });
+};

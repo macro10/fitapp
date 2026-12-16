@@ -4012,3 +4012,231 @@ class RecentRecordsAPITests(APITestCase):
         with CaptureQueriesContext(connection) as queries:
             self.records()
         self.assertEqual(len(queries), 1)
+
+
+class NextStepAPITests(HabitGoalTestCase):
+    """/api/next-step/: at most one suggestion, in a fixed order, and "Not now"."""
+    url = '/api/next-step/'
+
+    def setUp(self):
+        super().setUp()
+        self.bench = Exercise.objects.create(name='Bench', muscle_group='chest')
+        self.squat = Exercise.objects.create(name='Squat', muscle_group='legs')
+        self.row = Exercise.objects.create(name='Row', muscle_group='back')
+
+    def log(self, exercise, *days_ago, weight=200, user=None):
+        for days in days_ago:
+            workout = Workout.objects.create(
+                user=user or self.user, workout_day=date.fromisoformat(self.today) - timedelta(days=days))
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise, sets=1, reps_per_set=[1], weights_per_set=[weight], weight_unit='lb')
+
+    def aim(self, exercise, user=None):
+        return StrengthGoal.objects.create(
+            user=user or self.user, exercise=exercise, weight=400, weight_unit='lb', reps=1)
+
+    def step(self, today=None):
+        return self.get(today)['next_step']
+
+    def topic(self, today=None):
+        step = self.step(today)
+        return step and step['topic']
+
+    def dismissed(self, topic, day, count=1):
+        from workouts.models import NextStepDismissal
+        return NextStepDismissal.objects.create(user=self.user, topic=topic, last_dismissed_on=day, count=count)
+
+    def not_now(self, topic, status=204, **body):
+        res = self.client.post(f'{self.url}dismiss/', {'topic': topic, 'today': self.today, **body}, format='json')
+        self.assertEqual(res.status_code, status, res.content)
+
+    def test_nothing_to_say(self):
+        self.assertEqual(self.get(), {'next_step': None})
+        self.aim(self.bench)  # never trained
+        self.assertIsNone(self.step())
+
+    def test_habit_only_at_last_chance(self):
+        self.now('2026-12-19')  # Saturday
+        self.had_goal(3)
+        self.assertIsNone(self.step())  # missed
+        self.train('2026-12-14')
+        self.assertEqual(self.step(), {'kind': 'habit', 'topic': 'habit', 'days_left': 2})
+        self.train('2026-12-19')
+        self.assertIsNone(self.step())  # today is done; a second workout wouldn't count
+        self.now('2026-12-20')
+        self.assertEqual(self.step(), {'kind': 'habit', 'topic': 'habit', 'days_left': 1})
+        self.train('2026-12-20')
+        self.assertIsNone(self.step())  # done
+
+    def test_a_planned_rest_day_early_in_the_week_is_left_alone(self):
+        self.had_goal(6)
+        for day, expected in (('2026-12-15', None), ('2026-12-18', None)):
+            self.now(day)
+            self.assertEqual(self.topic(), expected, day)
+
+    def test_just_back_from_a_break(self):
+        from workouts.models import Break
+        self.log(self.bench, 60, 20)
+        self.aim(self.bench)
+        Break.objects.create(user=self.user, starts_on='2026-11-30', weeks=2)
+        self.assertIsNone(self.step())
+        self.now('2026-12-21')
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+
+    def test_a_muscle_given_up_long_ago_is_left_alone(self):
+        self.log(Exercise.objects.create(name='Plank', muscle_group='core'), 400)
+        self.log(self.squat, 60, 11)
+        self.assertEqual(self.topic(), 'muscle:legs')
+        self.not_now('muscle:legs')
+        self.assertIsNone(self.step('2026-12-17'))
+
+    def test_nothing_on_a_break(self):
+        from workouts.models import Break
+        self.now('2026-12-19')
+        self.had_goal(3)
+        self.train('2026-12-14')
+        self.log(self.squat, 20)
+        Break.objects.create(user=self.user, starts_on='2026-12-14', weeks=1)
+        self.assertIsNone(self.step())
+
+    def test_order_habit_lift_muscle(self):
+        self.now('2026-12-19')
+        self.had_goal(3)
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        self.log(self.squat, 20)
+        self.assertEqual(self.topic(), 'habit')
+        self.dismissed('habit', '2026-12-18')
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        self.dismissed(f'lift:{self.bench.id}', '2026-12-18')
+        self.assertEqual(self.topic(), 'muscle:legs')
+
+    def test_stalled_lift(self):
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual((step['kind'], step['reason'], step['days_since']), ('lift', 'stalled', 3))
+        self.assertEqual((step['exercise']['id'], step['exercise']['name']), (self.bench.id, 'Bench'))
+        self.assertEqual((step['best']['set']['weight'], step['best']['set']['reps']), (200, 1))
+
+    def test_a_best_from_before_the_trend_is_not_where_it_holds(self):
+        self.log(self.bench, 200, weight=300)
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual(step['reason'], 'stalled')
+        self.assertIsNone(step['best'])
+
+    def test_untrained_lift_from_the_fourteenth_day(self):
+        self.log(self.bench, 14)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual((step['reason'], step['last_trained'], step['days_since']), ('untrained', '2026-12-02', 14))
+        self.assertNotEqual(self.step('2026-12-15')['kind'], 'lift')
+
+    def test_a_falling_lift_is_left_alone(self):
+        self.log(self.bench, 40, weight=300)
+        self.log(self.bench, 5, 3)
+        self.aim(self.bench)
+        self.assertIsNone(self.step())
+
+    def test_the_oldest_goal_comes_first(self):
+        self.log(self.bench, 15)
+        self.log(self.squat, 30)
+        self.aim(self.bench)
+        self.aim(self.squat)
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+
+    def test_the_neglected_muscle_untrained_longest(self):
+        self.log(self.bench, 60, 12)
+        self.log(self.squat, 60, 20)
+        self.log(self.row, 60, 1)
+        step = self.step()
+        self.assertEqual((step['kind'], step['muscle_group'], step['last_trained'], step['days_since']),
+                         ('muscle', 'legs', '2026-11-26', 20))
+        self.assertIn('usual_sets', step)
+
+    def test_a_resting_week_is_left_alone(self):
+        self.log(self.bench, 15, 8)
+        self.assertIsNone(self.step())
+
+    def test_not_now_silences_the_day_and_hides_the_topic_for_14_days(self):
+        self.log(self.squat, 60, 20)
+        self.log(self.bench, 60, 12)
+        self.not_now('muscle:legs')
+        self.assertIsNone(self.step())
+        self.assertEqual(self.topic('2026-12-17'), 'muscle:chest')
+        self.assertEqual(self.topic('2026-12-29'), 'muscle:chest')
+        self.assertEqual(self.topic('2026-12-30'), 'muscle:legs')
+
+    def test_a_double_tap_counts_once(self):
+        self.not_now('habit')
+        self.not_now('habit')
+        self.assertEqual([d.count for d in self.user.next_step_dismissals.all()], [1])
+
+    def test_the_third_not_now_is_for_good(self):
+        self.log(self.squat, 60, 20)
+        for day in ('2026-12-16', '2026-12-30', '2027-01-13'):
+            self.now(day)
+            self.assertEqual(self.topic(), 'muscle:legs')
+            self.not_now('muscle:legs')
+        self.assertIsNone(self.step('2027-12-01'))
+
+    def set_bench_goal(self):
+        res = self.client.post('/api/strength-goals/', {
+            'exercise_id': self.bench.id, 'weight': 300, 'weight_unit': 'lb', 'reps': 1, 'today': self.today,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+
+    def test_a_new_goal_clears_only_its_lift(self):
+        self.log(self.bench, 20)
+        self.dismissed(f'lift:{self.bench.id}', '2026-12-01', count=3)
+        other = self.dismissed(f'lift:{self.squat.id}', '2026-12-01', count=3)
+        self.set_bench_goal()
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        other.refresh_from_db()
+        self.assertEqual(other.count, 3)
+
+    def test_a_new_goal_does_not_end_the_quiet_day(self):
+        self.log(self.bench, 20)
+        self.not_now(f'lift:{self.bench.id}')
+        self.set_bench_goal()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.topic('2026-12-17'), f'lift:{self.bench.id}')
+
+    def test_refused_dismissals(self):
+        other = User.objects.create_user(username='other', password='password123')
+        hidden = Exercise.objects.create(name='Theirs', muscle_group='legs', is_custom=True, owner=other)
+        for topic in ('', 'habit:1', 'muscle:neck', 'muscle:', 'lift:', 'lift:x', 'lift:0', 'lift:99999999',
+                      f'lift:0{self.bench.id}', f'lift:{hidden.id}', 'x' * 50):
+            self.not_now(topic, status=400)
+        for today in ('2026-12-20', 'soon', None):
+            self.not_now('habit', status=400, today=today)
+        self.assertFalse(self.user.next_step_dismissals.exists())
+
+    def test_private_to_the_user(self):
+        other = User.objects.create_user(username='other', password='password123')
+        self.log(self.bench, 20, user=other)
+        self.aim(self.bench, user=other)
+        self.assertIsNone(self.step())
+        self.not_now(f'lift:{self.bench.id}')
+        self.client.force_authenticate(other)
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.not_now('habit', status=401)
+
+    def test_queries_do_not_grow_with_goals(self):
+        self.log(self.row, 20, 1)
+        self.log(self.bench, 1)
+        self.aim(self.bench)
+        with CaptureQueriesContext(connection) as one:
+            self.step()
+        self.log(self.squat, 1)
+        self.aim(self.squat)
+        self.aim(self.row)
+        with self.assertNumQueries(len(one)):
+            self.step()
+        self.not_now('habit')
+        with self.assertNumQueries(1):  # a quiet day needs nothing else
+            self.step()
