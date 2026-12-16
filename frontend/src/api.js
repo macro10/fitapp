@@ -182,6 +182,13 @@ export const getStrengthGoals = async (today) => {
   return response.data;
 };
 
+// Goals reached, newest first: [{ id, exercise, weight, weight_unit, reps, reached_on 'YYYY-MM-DD', workout_id }].
+// createWorkout's response has the same as `reached_goals`: those the new workout reached
+export const getReachedStrengthGoals = async () => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/reached/`);
+  return response.data;
+};
+
 export const getStrengthGoal = async (goalId) => {
   const response = await api.get(`${API_BASE}/api/strength-goals/${goalId}/`);
   return response.data;

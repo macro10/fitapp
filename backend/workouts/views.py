@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Sum
 from django.http import Http404
 from django.shortcuts import render
@@ -14,6 +15,7 @@ from .serializers import (
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
     BodyWeightEntrySerializer,
+    ReachedGoalSerializer,
     StrengthGoalBestQuerySerializer,
     StrengthGoalSerializer,
     BreakLengthSerializer,
@@ -159,6 +161,13 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
+        StrengthGoalService.lock_goals(self.request.user, exercise_ids)
+        instance.delete()
+        StrengthGoalService.sync_reached(self.request.user, exercise_ids)
+
 class PerformedExerciseViewSet(viewsets.ModelViewSet):
     """
     retrieve:
@@ -186,13 +195,20 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return PerformedExerciseService.get_user_performed_exercises(self.request.user)
 
+    # total_volume (lb) is stored on the workout, and reached Strength Goals on the goal: keep both in step
+    @transaction.atomic
     def perform_create(self, serializer):
+        StrengthGoalService.lock_goals(self.request.user, {serializer.validated_data['exercise'].pk})
         serializer.instance = PerformedExerciseService.create_performed_exercise(serializer.validated_data)
+        StrengthGoalService.sync_reached(self.request.user, {serializer.instance.exercise_id})
 
-    # total_volume (lb) is stored on the workout: keep it in step with its rows
+    @transaction.atomic
     def perform_update(self, serializer):
         previous_workout = serializer.instance.workout
         previous_exercise_id = serializer.instance.exercise_id
+        exercise = serializer.validated_data.get('exercise')
+        StrengthGoalService.lock_goals(
+            self.request.user, {previous_exercise_id, exercise.pk if exercise else previous_exercise_id})
         performed = serializer.save()
         # a row moved to another exercise/workout is a new row for Body Weight Used (ADR 0003)
         if performed.exercise_id != previous_exercise_id or performed.workout_id != previous_workout.pk:
@@ -204,11 +220,15 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
         PerformedExerciseService.refresh_total_volume(performed.workout)
         if previous_workout.pk != performed.workout_id:
             PerformedExerciseService.refresh_total_volume(previous_workout)
+        StrengthGoalService.sync_reached(self.request.user, {previous_exercise_id, performed.exercise_id})
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         workout = instance.workout
+        StrengthGoalService.lock_goals(self.request.user, {instance.exercise_id})
         instance.delete()
         PerformedExerciseService.refresh_total_volume(workout)
+        StrengthGoalService.sync_reached(self.request.user, {instance.exercise_id})
 
 class WorkoutTemplateViewSet(mixins.CreateModelMixin,
                              mixins.ListModelMixin,
@@ -282,7 +302,8 @@ class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
 
 class StrengthGoalViewSet(viewsets.GenericViewSet):
     """
-    The current user's Strength Goals (private), oldest first, at most three. Each comes with `best` (as the
+    The current user's active Strength Goals (private), oldest first, at most three (more only when a reached
+    one became active again); reached ones are at `reached/` and can only be deleted. Each comes with `best` (as the
     records endpoint's `best_e1rm`, null when there is none yet), `start_e1rm` and `target_e1rm` (lb) and
     `progress` (0-100, from start to target), and the Lift Trend as of `today`, the user's local date (query on
     reads, required in the body of every write): `trend` rising | stalled | falling | unknown, `projected_month`
@@ -294,6 +315,8 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
     def get_queryset(self):
+        if self.action == 'destroy':  # a reached goal can be removed too
+            return StrengthGoal.objects.filter(user=self.request.user)
         return StrengthGoalService.get_active_goals(self.request.user)
 
     def _payload(self, goals, today):
@@ -302,6 +325,11 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
 
     def list(self, request):
         return Response(self._payload(list(self.get_queryset()), parse_today(request.query_params)))
+
+    @action(detail=False, methods=['get'])
+    def reached(self, request):
+        """Reached goals, newest first: [{ id, exercise, weight, weight_unit, reps, reached_on, workout_id }]."""
+        return Response(ReachedGoalSerializer(StrengthGoalService.get_reached_goals(request.user), many=True).data)
 
     @action(detail=False, methods=['get'])
     def best(self, request):

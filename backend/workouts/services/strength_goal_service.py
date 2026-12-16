@@ -1,4 +1,4 @@
-"""Strength Goals: the limit, the "already lifted" refusal, and progress.
+"""Strength Goals: the limit, the "already lifted" refusal, progress, and which workout reached one.
 
 Progress runs from the best Estimated 1RM when the goal was set to the target's, both in lb. A goal set with
 no best starts at the exercise's first workout instead, so its bar also begins empty.
@@ -11,6 +11,7 @@ from copy import copy
 
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.utils import timezone
 
 from ..models import PerformedExercise, StrengthGoal, to_lb
 from .body_weight_service import BodyWeightService
@@ -39,10 +40,10 @@ def meets_target(weight, unit, reps, goal):
     return reps >= goal.reps and not beats_weight(target, to_lb(weight, unit))
 
 
-def _rows_by_exercise(user, goals):
+def _rows_by_exercise(user, goals, **filters):
     rows = defaultdict(list)
     for pe in (PerformedExercise.objects
-               .filter(workout__user=user, exercise_id__in={g.exercise_id for g in goals})
+               .filter(workout__user=user, exercise_id__in={g.exercise_id for g in goals}, **filters)
                .select_related('workout', 'exercise')):
         rows[pe.exercise_id].append(pe)
     return rows
@@ -86,6 +87,14 @@ def _lifted_sets(goal, rows):
             yield weight, pe.weight_unit, reps
 
 
+def _reaches(goal, pe):
+    """Whether a row reaches the goal. Its sets count as for the goal's best: none without a Body Weight Used
+    when the goal has a body weight."""
+    if pe.workout.saved_at <= goal.counts_from or (goal.body_weight_used is not None and pe.body_weight_used is None):
+        return False
+    return any(meets_target(*lifted, goal) for lifted in _lifted_sets(goal, [pe]))
+
+
 def _refuse_if_lifted(goal, rows):
     if any(meets_target(*lifted, goal) for lifted in _lifted_sets(goal, rows)):
         raise StrengthGoalError(
@@ -101,7 +110,46 @@ def _new_goal(user, today, exercise, **fields):
 class StrengthGoalService:
     @staticmethod
     def get_active_goals(user):
-        return StrengthGoal.objects.filter(user=user).select_related('exercise')
+        return StrengthGoal.objects.filter(user=user, reached_workout=None).select_related('exercise')
+
+    @staticmethod
+    def get_reached_goals(user):
+        """Reached goals, newest first."""
+        return (StrengthGoal.objects.filter(user=user, reached_workout__isnull=False)
+                .select_related('exercise').order_by('-reached_on', '-reached_workout_id', '-id'))
+
+    @staticmethod
+    def lock_goals(user, exercise_ids):
+        """The user's goals on these exercises, locked, always in the same order. Anything that deletes or changes
+        logged sets calls this before its first write: a delete clears `reached_workout` in its own order, which
+        could deadlock with a workout being saved."""
+        return list(StrengthGoal.objects.select_for_update(of=('self',))
+                    .filter(user=user, exercise_id__in=exercise_ids).select_related('exercise'))
+
+    @staticmethod
+    @transaction.atomic
+    def sync_reached(user, exercise_ids):
+        """Bring the user's goals on these exercises in line with the logged sets; returns those now reached by
+        a workout they weren't before. Call it in the transaction of every change to performed exercises.
+
+        A goal keeps its workout while that still meets the target, else takes the first other one that does,
+        else is active again (even as a fourth)."""
+        goals = StrengthGoalService.lock_goals(user, exercise_ids)
+        if not goals:
+            return []
+        rows = _rows_by_exercise(user, goals, workout__saved_at__gt=min(g.counts_from for g in goals))
+        reached = []
+        for goal in goals:
+            workouts = {pe.workout_id: pe.workout for pe in rows[goal.exercise_id] if _reaches(goal, pe)}
+            if goal.reached_workout_id in workouts:
+                continue
+            first = min(workouts.values(), key=lambda w: (w.date, w.id), default=None)
+            goal.reached_workout = first
+            goal.reached_on = first and first.workout_day
+            goal.save(update_fields=['reached_workout', 'reached_on'])
+            if first:
+                reached.append(goal)
+        return reached
 
     @staticmethod
     def progress(user, goals, today):
@@ -164,12 +212,13 @@ class StrengthGoalService:
     @transaction.atomic
     def update_goal(goal, today, **fields):
         """Change the target or the deadline; the start stays where it was. StrengthGoal.DoesNotExist when the
-        goal was removed since it was read (saving it would bring it back)."""
-        goal = StrengthGoal.objects.select_for_update().get(pk=goal.pk)
+        goal was removed (saving it would bring it back) or reached since it was read."""
+        goal = StrengthGoal.objects.select_for_update().get(pk=goal.pk, reached_workout=None)
         target = (goal.weight, goal.weight_unit, goal.reps)
         for name, value in fields.items():
             setattr(goal, name, value)
         if (goal.weight, goal.weight_unit, goal.reps) != target:
             _refuse_if_lifted(goal, _rows_by_exercise(goal.user, [goal])[goal.exercise_id])
+            goal.counts_from = timezone.now()
         goal.save()
         return goal

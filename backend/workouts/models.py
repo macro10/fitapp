@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 from django.contrib.auth.models import User
 from django.utils import timezone
 from zoneinfo import ZoneInfo
@@ -147,6 +148,9 @@ class Workout(models.Model):
   workout_day = models.DateField()
   name = models.CharField(max_length=100, default="Untitled Workout")
   total_volume = models.PositiveIntegerField(default=0)
+  # When it was stored, whatever `date` says: a Strength Goal is reached only by a workout saved after it was set
+  # (db_default: an older release that doesn't know the column can still save)
+  saved_at = models.DateTimeField(auto_now_add=True, db_default=Now())
 
   def __str__(self):
     return f"{self.user.username}'s workout on {self.date}"
@@ -237,6 +241,11 @@ class StrengthGoal(models.Model):
   reps = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(12)])
   deadline = models.DateField(null=True, blank=True)
   created_at = models.DateTimeField(auto_now_add=True)
+  # When the target was set or last changed: only workouts saved after this can reach it
+  counts_from = models.DateTimeField(default=timezone.now, db_default=Now())
+  # The workout that reached it and its Workout Day; null = active. Kept by StrengthGoalService.sync_reached
+  reached_workout = models.ForeignKey(Workout, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+  reached_on = models.DateField(null=True, blank=True)
   # Best Estimated 1RM (lb) when the goal was set, where its bar starts; null = none yet
   start_e1rm = models.FloatField(null=True, blank=True)
   # Bodyweight Exercise: the user's body weight when the goal was set, so the target's load never moves
