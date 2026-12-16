@@ -4,10 +4,11 @@ import OverallProgressTab from '../tabs/OverallProgressTab';
 jest.mock('../cards/HabitGoalCard', () => ({ onGoal }) => <button onClick={() => onGoal(3)}>habit</button>);
 jest.mock('../cards/StrengthGoalsCard', () => () => <div>strength</div>);
 jest.mock('../cards/ConsistencyCard', () => ({ goal }) => <div>consistency {String(goal)}</div>);
+jest.mock('../cards/MuscleBalanceCard', () => () => <div>muscles</div>);
 
 test('the Habit Goal comes first, and no card can widen the page', () => {
   const { container } = render(<OverallProgressTab />);
-  expect(container).toHaveTextContent(/^habitstrengthconsistency null$/);
+  expect(container).toHaveTextContent(/^habitstrengthconsistency nullmuscles$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
 });
 

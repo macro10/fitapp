@@ -142,6 +142,14 @@ export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {
   return response.data;
 };
 
+// Weekly Sets per muscle group against the user's own usual:
+// { groups: [{ muscle_group, recent_sets, usual_sets|null, last_trained|null, days_since|null,
+//   state: 'above'|'usual'|'less'|'none'|'new' }] }
+export const getMuscleBalance = async (today) => {
+  const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/`, { params: { today } });
+  return response.data;
+};
+
 export const getTemplates = async () => {
   const response = await api.get(`${API_BASE}/api/templates/`);
   return response.data;

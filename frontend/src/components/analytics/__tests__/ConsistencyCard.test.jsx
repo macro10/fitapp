@@ -4,11 +4,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ConsistencyCard from '../cards/ConsistencyCard';
 import OverallProgressTab from '../tabs/OverallProgressTab';
 import WeeklyVolumePage from '../WeeklyVolumePage';
-import { getHabitGoal, getStrengthGoals, getWeeklyFrequencyAnalytics, getWeeklyVolumeAnalytics } from '../../../api';
+import { getHabitGoal, getMuscleBalance, getStrengthGoals, getWeeklyFrequencyAnalytics, getWeeklyVolumeAnalytics } from '../../../api';
 
 jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ username: 'noah' }) }));
 jest.mock('../../../api', () => ({
   getHabitGoal: jest.fn(),
+  getMuscleBalance: jest.fn(),
   getStrengthGoals: jest.fn(),
   getWeeklyFrequencyAnalytics: jest.fn(),
   getWeeklyVolumeAnalytics: jest.fn(),
@@ -17,6 +18,7 @@ jest.mock('../../../api', () => ({
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 16, 1)); // Wednesday of 2026-W51 (Dec 14-20)
   getStrengthGoals.mockResolvedValue([]);
+  getMuscleBalance.mockResolvedValue({ groups: [] });
   getHabitGoal.mockResolvedValue({ days_per_week: null, pending: null, week: { starts_on: '2026-12-14', workout_days: [], done: 0, status: null }, suggested_days_per_week: null });
   getWeeklyVolumeAnalytics.mockResolvedValue({ weekly_volumes: [] });
 });
