@@ -42,7 +42,7 @@ function FeedItem({ item }) {
           <UserAvatar user={item.user} className="h-9 w-9" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{item.user.username}</div>
-            <div className="text-xs text-muted-foreground" data-testid="feed-item-date">{relativeDay(item.date)}</div>
+            <div className="text-xs text-muted-foreground" data-testid="feed-item-date">{relativeDay(item.workout_day)}</div>
           </div>
         </div>
         <div className="mt-2 font-semibold">{name}</div>

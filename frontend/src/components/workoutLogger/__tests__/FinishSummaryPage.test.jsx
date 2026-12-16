@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import FinishSummaryPage from '../FinishSummaryPage';
 import { getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
@@ -22,16 +22,16 @@ const row = { id: 5, name: 'Renegade Row', muscle_group: 'back' };
 const saved = {
   id: 20,
   name: 'Chest and Back Workout',
-  date: '2026-12-05T18:00:00Z',
+  date: '2026-12-05T18:00:00Z', workout_day: '2026-12-05',
   total_volume: 5000,
   performed_exercises: [
     { id: 41, exercise: row, sets: 2, reps_per_set: [10, 10], weights_per_set: [50, 50] },
     { id: 40, exercise: bench, sets: 3, reps_per_set: [8, 8, 6], weights_per_set: [145, 155, 165] },
   ],
 };
-const earlier = { id: 12, name: 'Chest and Back Workout', date: '2026-12-01T18:00:00Z', total_volume: 4000 };
-const older = { id: 9, name: 'Chest and Back Workout', date: '2026-11-20T18:00:00Z', total_volume: 9000 };
-const other = { id: 15, name: 'Leg Workout', date: '2026-12-03T18:00:00Z', total_volume: 8000 };
+const earlier = { id: 12, name: 'Chest and Back Workout', date: '2026-12-01T18:00:00Z', workout_day: '2026-12-01', total_volume: 4000 };
+const older = { id: 9, name: 'Chest and Back Workout', date: '2026-11-20T18:00:00Z', workout_day: '2026-11-20', total_volume: 9000 };
+const other = { id: 15, name: 'Leg Workout', date: '2026-12-03T18:00:00Z', workout_day: '2026-12-03', total_volume: 8000 };
 
 let mockWorkoutCtx;
 const mockExerciseCtx = { exerciseMap: { 1: bench, 5: row } };
@@ -41,7 +41,7 @@ jest.mock('../../../contexts/ExerciseContext', () => ({ useExercises: () => mock
 const setWorkouts = (workouts) => { mockWorkoutCtx = { workouts }; };
 
 const pr = (workout_id, kind, value, previous_best, unit = 'lb') => ({
-  workout_id, date: '2026-12-05T18:00:00Z', kind, value, previous_best, unit,
+  workout_id, date: '2026-12-05T18:00:00Z', workout_day: '2026-12-05', kind, value, previous_best, unit,
 });
 const records = (prs) => ({ best_e1rm: null, prs, series: [], series_unit: 'lb' });
 // Server-computed records: PRs of other workouts (an earlier one, and a later one) are ignored here
@@ -257,11 +257,11 @@ describe('cardio', () => {
     id, exercise: running, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec, distance, distance_unit,
   });
   const cardioSaved = {
-    id: 20, name: 'Cardio Workout', date: '2026-12-05T18:00:00Z', total_volume: 0,
+    id: 20, name: 'Cardio Workout', date: '2026-12-05T18:00:00Z', workout_day: '2026-12-05', total_volume: 0,
     performed_exercises: [run(60, 1800, 5, 'km')],
   };
   const cardioEarlier = {
-    id: 12, name: 'Cardio Workout', date: '2026-12-01T18:00:00Z', total_volume: 0, cardio_duration_sec: 1500,
+    id: 12, name: 'Cardio Workout', date: '2026-12-01T18:00:00Z', workout_day: '2026-12-01', total_volume: 0, cardio_duration_sec: 1500,
   };
   const cardioEarlierDetail = { ...cardioEarlier, performed_exercises: [run(50, 1500, 3, 'mi')] };
 
@@ -320,5 +320,43 @@ describe('cardio', () => {
     expect(section).toHaveTextContent('+1.0k lb (+25%)');
     await screen.findAllByTestId('pr-row');
     expect(getWorkoutDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Strength Goal reached by this workout', () => {
+  const goal = { id: 3, exercise: { ...bench, body_weight_share: null }, weight: 225, weight_unit: 'lb', reps: 5 };
+  const GoalForm = () => {
+    const navigate = useNavigate();
+    return <button onClick={() => navigate(-1)}>form for {useLocation().state.exercise.name}</button>;
+  };
+  const renderReached = (reachedGoals) => render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state: { durationMs: 47 * 60000, reachedGoals } }]}>
+        <Routes>
+          <Route path="/goals/new" element={<GoalForm />} />
+          <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
+        </Routes>
+      </MemoryRouter>
+    </StrictMode>
+  );
+  const block = () => screen.queryByRole('region', { name: 'Strength goals reached' });
+
+  test('is celebrated once, with a link to set the next one', async () => {
+    renderReached([goal]);
+    await screen.findAllByTestId('pr-row');
+    expect(block()).toHaveTextContent('You did it: Bench Press 225 lb × 5');
+    // motion only without prefers-reduced-motion
+    expect(block().className.split(' ').filter((c) => /animate|fade|zoom/.test(c)).every((c) => c.startsWith('motion-safe:'))).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Set the next one for Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: 'form for Bench Press' }));
+    await screen.findAllByTestId('pr-row');
+    expect(block()).not.toBeInTheDocument();
+    expect(stat('Duration')).toBe('47 min'); // the rest of the state stays
+  });
+
+  test('nothing is shown without one', async () => {
+    renderReached([]);
+    await screen.findAllByTestId('pr-row');
+    expect(block()).not.toBeInTheDocument();
   });
 });

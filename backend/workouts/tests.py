@@ -1,10 +1,13 @@
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from importlib import import_module
 
 from django.apps import apps as django_apps
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
-from .models import Exercise, PerformedExercise, Workout
+from .models import Exercise, PerformedExercise, StrengthGoal, Workout
 
 
 class ExerciseModelTests(TestCase):
@@ -549,7 +552,7 @@ class CardioWorkoutAPITests(APITestCase):
         rows = self.client.get(f"{self.url}?summary=1").json()
         by_id = sorted(rows, key=lambda r: r["id"])
         self.assertEqual([r["cardio_duration_sec"] for r in by_id], [2430, 600, 0])
-        self.assertEqual(set(by_id[0]), {"id", "date", "name", "total_volume", "cardio_duration_sec"})
+        self.assertEqual(set(by_id[0]), {"id", "date", "workout_day", "name", "total_volume", "cardio_duration_sec"})
 
     def test_legacy_set_based_cardio_row_stays_patchable(self):
         workout = Workout.objects.create(user=self.user, name="Old")
@@ -846,8 +849,6 @@ class WeightUnitAPITests(APITestCase):
 
     def test_analytics_return_lb(self):
         self._post([self._pe(self.bench, "lb"), self._pe(self.row, "kg")])
-        top = self.client.get("/api/analytics/top-workouts/").json()
-        self.assertEqual(round(top["top_workouts"][0]["total_volume"]), 6409)
         weekly = self.client.get("/api/analytics/weekly-volume/").json()
         self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 6409)
 
@@ -1283,8 +1284,6 @@ class BodyweightLoadAPITests(APITestCase):
         from django.utils import timezone as tz
         self.entry(date(2000, 1, 1), 200)
         self._post([self._pe(self.pullup, weights=(0,), reps=(10,))], date=tz.now().isoformat())
-        top = self.client.get("/api/analytics/top-workouts/").json()
-        self.assertEqual(top["top_workouts"][0]["total_volume"], 2000)
         weekly = self.client.get("/api/analytics/weekly-volume/").json()
         self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 2000)
 
@@ -1892,7 +1891,7 @@ class FeedAPITests(APITestCase):
         self.assertEqual(res.status_code, 201, res.data)
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
-        self.assertEqual(set(item), {"workout_id", "user", "date", "name", "exercise_count", "total_sets",
+        self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "kudos_count", "kudoed_by_me",
                                      "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
@@ -2419,3 +2418,1825 @@ class SocialBadgeAPITests(APITestCase):
         self.assertFalse(UserProfile.objects.filter(user=self.me).exists())
         self.seen()
         self.assertIsNotNone(UserProfile.objects.get(user=self.me).social_seen_at)
+
+
+class WorkoutDayAPITests(APITestCase):
+    """The Workout Day (ADR 0005): stored on create, shown as is, and what weeks group by."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='alex', password='password123')
+        self.bench = Exercise.objects.create(name='WD Bench', muscle_group='chest')
+        self.client.force_authenticate(self.user)
+
+    def log(self, date, day=None, reps=10, weight=100, client=None, **extra):
+        payload = {
+            'date': date, 'name': 'Chest Workout',
+            'performed_exercises': [{'exercise_id': self.bench.id, 'sets': 1, 'reps_per_set': [reps],
+                                     'weights_per_set': [weight], 'weight_unit': 'lb'}],
+            **extra,
+        }
+        if day is not None:
+            payload['workout_day'] = day
+        res = (client or self.client).post('/api/workouts/', payload, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()
+
+    def volume(self, start, end):
+        res = self.client.get(f'/api/analytics/weekly-volume/?start_date={start}&end_date={end}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()['weekly_volumes']
+
+    def sessions(self, start, end):
+        res = self.client.get(f'/api/analytics/weekly-frequency/?start_date={start}&end_date={end}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return [(w['week'], w['workoutCount']) for w in res.json()['weekly_frequency']]
+
+    def test_create_keeps_the_day_the_client_sends(self):
+        # 7:00 AM Dec 9 in Makassar is still Dec 8 in UTC and New York
+        self.assertEqual(self.log('2026-12-08T23:00:00Z', '2026-12-09')['workout_day'], '2026-12-09')
+
+    def test_create_without_a_day_falls_back_to_new_york(self):
+        self.assertEqual(self.log('2026-12-09T03:00:00Z')['workout_day'], '2026-12-08')
+        self.assertEqual(self.log('2026-07-09T04:30:00Z')['workout_day'], '2026-07-09')  # daylight time
+
+    def test_create_refuses_a_day_no_time_zone_could_give(self):
+        # 11:30 PM Dec 8 in UTC: somewhere on Earth it is Dec 8 or 9, so one day either side is the most
+        for day, status in (('2026-12-07', 201), ('2026-12-08', 201), ('2026-12-09', 201),
+                            ('2026-12-06', 400), ('2026-12-10', 400), ('2062-12-08', 400)):
+            res = self.client.post('/api/workouts/', {'date': '2026-12-08T23:30:00Z', 'name': 'Push', 'workout_day': day},
+                                   format='json')
+            self.assertEqual(res.status_code, status, day)
+            if status == 400:
+                self.assertIn('workout_day', res.json()['error']['fields'])
+        # the same moment sent with an offset is still compared by its UTC date
+        res = self.client.post('/api/workouts/', {'date': '2026-12-09T07:30:00+08:00', 'workout_day': '2026-12-10'},
+                               format='json')
+        self.assertEqual(res.status_code, 400)
+        # without a timestamp the workout is dated now
+        self.assertEqual(self.client.post('/api/workouts/', {'workout_day': '2001-01-01'}, format='json').status_code, 400)
+
+    def test_the_day_is_fixed_once_saved(self):
+        url = f"/api/workouts/{self.log('2026-12-08T23:00:00Z', '2026-12-09')['id']}/"
+        self.assertEqual(self.client.patch(url, {'workout_day': '2026-12-10'}, format='json').status_code, 400)
+        res = self.client.patch(url, {'name': 'Push', 'workout_day': '2026-12-09'}, format='json')
+        self.assertEqual((res.status_code, res.json()['workout_day']), (200, '2026-12-09'))
+
+    def test_the_date_stays_within_a_day_of_the_fixed_day(self):
+        url = f"/api/workouts/{self.log('2026-12-08T23:00:00Z', '2026-12-09')['id']}/"
+        for date, status in (('2026-12-10T23:30:00Z', 200), ('2026-12-08T00:00:00Z', 200),
+                             ('2026-12-11T00:00:00Z', 400), ('2026-12-07T23:59:00Z', 400),
+                             ('2026-12-11T07:00:00+08:00', 200)):
+            res = self.client.patch(url, {'date': date}, format='json')
+            self.assertEqual(res.status_code, status, date)
+            if status == 400:
+                self.assertIn('date', res.json()['error']['fields'])
+        self.assertEqual(self.client.get(url).json()['workout_day'], '2026-12-09')
+
+    def test_every_payload_with_a_workout_date_has_its_day(self):
+        self.log('2026-12-01T23:00:00Z', '2026-12-02')
+        w = self.log('2026-12-08T23:00:00Z', '2026-12-09', weight=120)
+        day = '2026-12-09'
+        get = lambda url: self.client.get(url).json()
+        self.assertEqual({x['id']: x['workout_day'] for x in get('/api/workouts/?summary=1')}[w['id']], day)
+        self.assertEqual(get('/api/feed/')['results'][0]['workout_day'], day)
+        self.assertEqual(get(f"/api/feed/workouts/{w['id']}/")['workout_day'], day)
+        self.assertEqual(get(f'/api/exercises/{self.bench.id}/history/')[0]['workout_day'], day)
+        records = get(f'/api/exercises/{self.bench.id}/records/')
+        self.assertEqual(records['best_e1rm']['workout_day'], day)
+        self.assertEqual({pr['workout_day'] for pr in records['prs']}, {day})
+        self.assertEqual([s['workout_day'] for s in records['series']], ['2026-12-02', day])
+
+    def test_body_weight_used_is_the_entry_on_the_workout_day(self):
+        pullup = Exercise.objects.create(name='WD Pull-up', muscle_group='back', body_weight_share=100)
+        for date, weight in (('2026-12-08', 180), ('2026-12-09', 182)):
+            self.client.post('/api/body-weight/', {'date': date, 'weight': weight, 'weight_unit': 'lb'}, format='json')
+        row = {'exercise_id': pullup.id, 'sets': 1, 'reps_per_set': [5], 'weights_per_set': [0], 'weight_unit': 'lb'}
+        w = self.log('2026-12-08T23:00:00Z', '2026-12-09', performed_exercises=[row])
+        self.assertEqual(w['performed_exercises'][0]['body_weight_used'], 182)
+
+    def test_weeks_run_monday_to_sunday_by_workout_day(self):
+        # Both timestamps are Sunday Dec 6 in UTC; the second was done on Monday Dec 7 in Makassar
+        self.log('2026-12-06T12:00:00Z', '2026-12-06')
+        self.log('2026-12-06T23:00:00Z', '2026-12-07', weight=50)
+        self.assertEqual(self.sessions('2026-11-30', '2026-12-13'), [('2026-W49', 1), ('2026-W50', 1)])
+        self.assertEqual([(w['week'], w['totalVolume']) for w in self.volume('2026-11-30', '2026-12-13')],
+                         [('2026-W49', 1000), ('2026-W50', 500)])
+
+    def test_empty_weeks_are_zero_up_to_the_last_week_of_the_range(self):
+        self.log('2026-11-18T12:00:00Z', '2026-11-18')
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        # starts at the first workout ever, not at the range start; ends with the (empty) current week
+        self.assertEqual(self.sessions('2026-06-16', '2026-12-16'),
+                         [('2026-W47', 1), ('2026-W48', 0), ('2026-W49', 1), ('2026-W50', 0), ('2026-W51', 0)])
+        self.assertEqual(self.volume('2026-06-16', '2026-12-16')[1],
+                         {'week': '2026-W48', 'avgVolumePerWorkout': 0, 'totalVolume': 0, 'workoutCount': 0})
+
+    def test_empty_weeks_at_the_range_start_count_after_the_first_workout(self):
+        self.log('2026-06-01T12:00:00Z', '2026-06-01')
+        self.assertEqual(self.sessions('2026-12-01', '2026-12-16'),
+                         [('2026-W49', 0), ('2026-W50', 0), ('2026-W51', 0)])
+
+    def test_the_first_and_last_week_of_the_range_are_whole(self):
+        self.log('2026-11-30T12:00:00Z', '2026-11-30')  # Monday, range starts on the Wednesday
+        self.log('2026-12-16T23:00:00Z', '2026-12-17')  # saved further east, then flew back a day
+        self.assertEqual(self.sessions('2026-12-02', '2026-12-16'),
+                         [('2026-W49', 1), ('2026-W50', 0), ('2026-W51', 1)])
+
+    def test_weeks_across_the_year_boundary(self):
+        self.log('2026-12-21T12:00:00Z', '2026-12-21')
+        self.log('2027-01-03T12:00:00Z', '2027-01-03')  # Sunday of 2026-W53
+        self.log('2027-01-04T12:00:00Z', '2027-01-04')
+        self.assertEqual(self.sessions('2026-12-21', '2027-01-05'),
+                         [('2026-W52', 1), ('2026-W53', 1), ('2027-W01', 1)])
+
+    def test_no_workouts_means_no_weeks_and_others_workouts_never_count(self):
+        from rest_framework.test import APIClient
+        other = APIClient()
+        other.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.log('2026-12-02T12:00:00Z', '2026-12-02', client=other)
+        self.assertEqual(self.sessions('2026-11-01', '2026-12-16'), [])
+        self.assertEqual(self.volume('2026-11-01', '2026-12-16'), [])
+
+    def test_range_takes_timestamps_and_refuses_anything_else(self):
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        self.assertEqual(self.sessions('2026-11-01T10:00:00.000Z', '2026-12-04T10:00:00.000Z'), [('2026-W49', 1)])
+        for name in ('weekly-volume', 'weekly-frequency'):
+            for bad in ('soon', '2026-13-40'):
+                self.assertEqual(self.client.get(f'/api/analytics/{name}/?end_date={bad}').status_code, 400)
+
+    def test_range_refuses_absurd_dates(self):
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        absurd = ('end_date=9999-12-31', 'end_date=0001-01-02', 'end_date=0001-01-01T00:00:00Z',
+                  'start_date=0001-01-01T00:00:00Z', 'start_date=2024-01-01&end_date=9999-12-20')
+        for name in ('weekly-volume', 'weekly-frequency'):
+            for params in absurd:
+                self.assertEqual(self.client.get(f'/api/analytics/{name}/?{params}').status_code, 400, params)
+        # an early start only means "everything"
+        self.assertEqual(self.sessions('1970-01-01', '2026-12-04'), [('2026-W49', 1)])
+
+
+class ConsistencyDaysTests(APITestCase):
+    def test_two_workouts_on_one_day_are_one_day(self):
+        from datetime import date, datetime, timezone as dt_tz
+        user = User.objects.create_user(username='days', password='password123')
+        self.client.force_authenticate(user)
+        for day in (8, 8, 10):
+            Workout.objects.create(user=user, date=datetime(2026, 12, day, 17, tzinfo=dt_tz.utc), workout_day=date(2026, 12, day))
+        res = self.client.get('/api/analytics/weekly-frequency/?start_date=2026-12-07&end_date=2026-12-13')
+        self.assertEqual(res.json()['weekly_frequency'], [{'week': '2026-W50', 'workoutCount': 3, 'dayCount': 2, 'goal': None}])
+
+    def test_each_week_has_the_goal_it_had(self):
+        from datetime import date, datetime, timezone as dt_tz
+        from .models import HabitGoal
+        user = User.objects.create_user(username='goals', password='password123')
+        self.client.force_authenticate(user)
+        Workout.objects.create(user=user, date=datetime(2026, 11, 24, 17, tzinfo=dt_tz.utc), workout_day=date(2026, 11, 24))
+        for monday, days in ((date(2026, 11, 30), 2), (date(2026, 12, 14), 4)):
+            HabitGoal.objects.create(user=user, starts_on=monday, days_per_week=days)
+        other = User.objects.create_user(username='goals2', password='password123')
+        HabitGoal.objects.create(user=other, starts_on=date(2026, 11, 2), days_per_week=7)
+        res = self.client.get('/api/analytics/weekly-frequency/?start_date=2026-11-23&end_date=2026-12-16')
+        self.assertEqual([w['goal'] for w in res.json()['weekly_frequency']], [None, 2, 2, 4])
+
+
+class WorkoutDayMigrationTests(TestCase):
+    def test_backfill_uses_new_york_time(self):
+        from datetime import date, datetime, timezone as dt_tz
+        user = User.objects.create_user(username='old', password='password123')
+        cases = [
+            (datetime(2026, 12, 9, 4, 59, tzinfo=dt_tz.utc), date(2026, 12, 8)),
+            (datetime(2026, 12, 9, 5, 0, tzinfo=dt_tz.utc), date(2026, 12, 9)),
+            (datetime(2026, 7, 9, 4, 0, tzinfo=dt_tz.utc), date(2026, 7, 9)),
+        ]
+        ids = [Workout.objects.create(user=user, date=when, workout_day=date(2000, 1, 1)).id for when, _ in cases]
+        import_module('workouts.migrations.0024_workout_day').backfill(django_apps, None)
+        self.assertEqual([Workout.objects.get(id=i).workout_day for i in ids], [day for _, day in cases])
+
+
+class StrengthGoalAPITests(APITestCase):
+    """/api/strength-goals/: up to three private weight x reps goals with best set and progress."""
+    url = "/api/strength-goals/"
+    today = "2026-12-16"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.run = Exercise.objects.create(name="Running", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def log(self, day, reps, weights, unit="lb", exercise=None, user=None, body_weight=None):
+        from datetime import datetime, timezone as dt_tz
+        workout = Workout.objects.create(
+            user=user or self.user, date=datetime(2026, 12, day, 12, tzinfo=dt_tz.utc))
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise or self.bench, sets=len(reps), reps_per_set=list(reps),
+            weights_per_set=list(weights), weight_unit=unit, body_weight_used=body_weight,
+            body_weight_used_unit="lb" if body_weight else None,
+        )
+        return workout
+
+    def post(self, exercise=None, weight=225, reps=5, unit="lb", **extra):
+        return self.client.post(self.url, {
+            "exercise_id": (exercise or self.bench).id, "weight": weight, "weight_unit": unit, "reps": reps,
+            "today": self.today, **extra,
+        }, format="json")
+
+    def create(self, *args, **kwargs):
+        res = self.post(*args, **kwargs)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.json()
+
+    def goals(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        return res.json()
+
+    def assertRefused(self, res, code):
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["error"]["code"], code)
+        return res.json()["error"]["message"]
+
+    def test_unauthenticated_is_401(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.post().status_code, 401)
+
+    def test_bar_starts_empty_at_the_current_best_and_fills_with_gains(self):
+        self.log(1, [5], [180])  # est. 1RM 210
+        goal = self.create(weight=210, deadline="2027-03-01")  # est. 1RM 245
+        self.assertEqual(goal["exercise"], {
+            "id": self.bench.id, "name": "Bench Press", "muscle_group": "chest", "category": "strength",
+            "body_weight_share": None})
+        self.assertEqual((goal["weight"], goal["weight_unit"], goal["reps"], goal["deadline"]),
+                         (210.0, "lb", 5, "2027-03-01"))
+        self.assertEqual((goal["start_e1rm"], goal["target_e1rm"], goal["progress"]), (210, 245, 0))
+        self.assertEqual((goal["best"]["set"]["weight"], goal["best"]["set"]["reps"]), (180, 5))
+        self.log(2, [5], [195])  # 227.5: halfway
+        goal = self.goals()[0]
+        self.assertEqual((goal["start_e1rm"], goal["progress"]), (210, 50))
+        self.assertEqual(goal["best"]["value"], 227.5)
+
+    def test_progress_is_clamped(self):
+        best = self.log(1, [5], [180])
+        self.create(weight=210)
+        best.delete()
+        self.log(2, [5], [100])
+        self.assertEqual(self.goals()[0]["progress"], 0)
+        self.log(3, [1], [300])
+        self.assertEqual(self.goals()[0]["progress"], 100)
+
+    def test_estimate_already_above_the_target_keeps_the_bar_empty(self):
+        self.log(1, [12], [185])  # est. 1RM 259, yet 205 was never lifted
+        self.assertEqual(self.create(weight=205)["progress"], 0)
+
+    def test_never_done_exercise_has_no_best_then_starts_at_its_first_workout(self):
+        goal = self.create()
+        self.assertIsNone(goal["best"])
+        self.assertIsNone(goal["start_e1rm"])
+        self.assertEqual(goal["progress"], 0)
+        self.log(17, [5], [195])  # 227.5, target 262.5
+        self.assertEqual(self.goals()[0]["progress"], 0)
+        self.log(18, [5], [210])  # 245
+        goal = self.goals()[0]
+        self.assertEqual((goal["start_e1rm"], goal["progress"]), (227.5, 50))
+
+    def test_kg_goal_against_lb_sets(self):
+        self.log(1, [1], [220])
+        self.assertRefused(self.post(weight=99, unit="kg", reps=1), "already_lifted")  # 220 lb = 99.79 kg
+        goal = self.create(weight=100, unit="kg", reps=1)
+        self.assertEqual((goal["weight"], goal["weight_unit"], goal["target_e1rm"]), (100.0, "kg", 220.46))
+
+    def test_already_lifted_needs_both_the_weight_and_the_reps(self):
+        self.log(1, [3, 8], [225, 200])
+        message = self.assertRefused(self.post(weight=200, reps=8), "already_lifted")
+        self.assertEqual(message, "You've already lifted this. Pick a heavier weight or more reps.")
+        self.create(weight=225, reps=5)
+
+    def test_fourth_goal_is_refused(self):
+        for weight in (200, 210, 220):
+            self.create(weight=weight)
+        message = self.assertRefused(self.post(weight=230), "goal_limit")
+        self.assertEqual(message, "You can have up to three strength goals. Remove one to add another.")
+        self.assertEqual(len(self.goals()), 3)
+        self.client.force_authenticate(self.other)  # the limit is per user
+        self.create()
+
+    def test_invalid_goals(self):
+        for field, kwargs in (
+            ("reps", {"reps": 0}), ("reps", {"reps": 13}), ("weight", {"weight": 0}), ("weight", {"weight": -5}),
+            ("weight_unit", {"unit": "stone"}), ("exercise_id", {"exercise": self.run}),
+            ("deadline", {"deadline": "2026-12-15"}), ("today", {"today": None}),
+        ):
+            with self.subTest(field=field, **kwargs):
+                res = self.post(**kwargs)
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(field, res.json()["error"]["fields"])
+        self.create(deadline=self.today)
+
+    def test_bodyweight_goal_is_added_weight_on_body_weight(self):
+        from .models import BodyWeightEntry
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-01", weight=180, weight_unit="lb")
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-17", weight=300, weight_unit="lb")  # after today
+        self.log(1, [5], [0], exercise=self.pullup, body_weight=180)  # 210
+        goal = self.create(self.pullup, weight=30)  # 210 x 5 -> 245
+        self.assertEqual((goal["start_e1rm"], goal["target_e1rm"], goal["progress"]), (210, 245, 0))
+        self.assertEqual(goal["best"]["set"]["body_weight_used"], 180)
+        self.log(2, [5], [15], exercise=self.pullup, body_weight=180)
+        self.assertEqual(self.goals()[0]["progress"], 50)
+
+    def test_bodyweight_goal_at_zero_added_weight(self):
+        self.log(1, [8], [0], exercise=self.pullup)
+        self.assertRefused(self.post(self.pullup, weight=0, reps=8), "already_lifted")
+        goal = self.create(self.pullup, weight=0, reps=10)
+        self.assertEqual((goal["weight"], goal["progress"], goal["best"]), (0, 0, None))
+
+    def test_bodyweight_goal_without_body_weight_measures_added_weight_only(self):
+        self.log(1, [5], [30], exercise=self.pullup)  # 35
+        self.assertRefused(self.post(self.pullup, weight=30), "already_lifted")
+        self.assertEqual(self.create(self.pullup, weight=60)["target_e1rm"], 70)
+        self.log(2, [5], [45], exercise=self.pullup, body_weight=180)  # weighed in since: 52.5 of added weight
+        self.assertEqual(self.goals()[0]["progress"], 50)
+
+    def test_edit_keeps_the_start_and_the_exercise(self):
+        self.log(1, [5], [180])
+        goal = self.create(weight=210, deadline="2027-03-01")
+        self.log(2, [5], [195])
+        res = self.client.patch(f"{self.url}{goal['id']}/", {
+            "exercise_id": self.pullup.id, "weight": 240, "weight_unit": "lb", "reps": 5, "deadline": None,
+            "today": self.today}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        data = res.json()
+        self.assertEqual((data["weight"], data["deadline"], data["start_e1rm"], data["progress"]),
+                         (240, None, 210, 25))
+        self.assertEqual(data["exercise"]["id"], self.bench.id)
+        self.assertEqual(self.client.get(f"{self.url}{goal['id']}/").json(), data)
+
+    def test_edit_to_a_lifted_set_is_refused_but_an_unchanged_target_is_not(self):
+        goal = self.create(weight=200)
+        self.log(17, [5], [210])
+        url = f"{self.url}{goal['id']}/"
+        self.assertRefused(self.client.patch(url, {"weight": 205, "today": self.today}, format="json"),
+                           "already_lifted")
+        res = self.client.patch(url, {"weight": 200, "reps": 5, "deadline": "2027-01-01", "today": self.today},
+                                format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+
+    def test_edit_after_the_deadline_passed_keeps_it(self):
+        goal = self.create(deadline="2026-12-20")
+        res = self.client.patch(f"{self.url}{goal['id']}/",
+                                {"weight": 230, "deadline": "2026-12-20", "today": "2027-01-05"}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+
+    def test_remove(self):
+        goal = self.create()
+        self.assertEqual(self.client.delete(f"{self.url}{goal['id']}/").status_code, 204)
+        self.assertEqual(self.goals(), [])
+
+    def test_private_to_the_user(self):
+        goal = self.create()
+        custom = Exercise.objects.create(name="Mine", muscle_group="chest", owner=self.other, is_custom=True)
+        self.assertEqual(self.post(custom).status_code, 400)
+        self.log(1, [5], [500], user=self.other)
+        self.assertIsNone(self.goals()[0]["best"])
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.goals(), [])
+        url = f"{self.url}{goal['id']}/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.patch(url, {"weight": 1, "today": self.today}, format="json").status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+
+    def best(self, exercise=None, **params):
+        return self.client.get(f"{self.url}best/", {
+            "exercise_id": (exercise or self.bench).id, "today": self.today, **params})
+
+    def test_best_for_a_new_goal_is_the_one_the_goal_then_shows(self):
+        from .models import BodyWeightEntry
+        self.assertEqual(self.best().json(), {"best": None, "lifted": None})
+        self.log(1, [5], [180])
+        self.log(1, [5], [200], exercise=self.pullup)  # no Body Weight Used: 200 may be the whole load
+        self.log(2, [5], [30], exercise=self.pullup, body_weight=150)
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-10", weight=180, weight_unit="lb")
+        for exercise, weight, today in (
+            (self.bench, 180, self.today),
+            (self.pullup, 30, self.today),
+            (self.pullup, 200, "2026-12-09"),  # before the first Body Weight Entry: added weight only
+        ):
+            with self.subTest(exercise=exercise.name, today=today):
+                res = self.best(exercise, today=today)
+                self.assertEqual(res.status_code, 200, res.data)
+                best = res.json()["best"]
+                self.assertEqual(best["set"]["weight"], weight)
+                self.assertEqual(self.create(exercise, weight=300, today=today)["best"], best)
+
+    def test_best_ignores_sets_without_body_weight_once_there_is_an_entry(self):
+        from .models import BodyWeightEntry
+        self.log(1, [5], [45], exercise=self.pullup)
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-10", weight=180, weight_unit="lb")
+        self.assertIsNone(self.best(self.pullup).json()["best"])
+        self.assertIsNone(self.create(self.pullup, weight=25)["best"])
+
+    def lifted(self, exercise):
+        return self.best(exercise).json()["lifted"]
+
+    def test_lifted_lets_the_form_suggest_a_target_that_is_accepted(self):
+        self.assertIsNone(self.lifted(self.pullup))
+        self.log(1, [8], [0], exercise=self.pullup)  # no body weight and nothing added: no best
+        self.assertEqual(self.lifted(self.pullup), {"weight": 0, "weight_unit": "lb", "reps": 5})
+        self.assertRefused(self.post(self.pullup, weight=0), "already_lifted")
+        self.create(self.pullup, weight=5)
+        self.log(2, [15], [95])  # too many reps for an estimate: no best either
+        self.assertEqual(self.lifted(self.bench), {"weight": 95, "weight_unit": "lb", "reps": 5})
+
+    def test_lifted_is_the_heaviest_at_the_bests_reps(self):
+        from .models import BodyWeightEntry
+        self.log(1, [5], [30], exercise=self.pullup, body_weight=180)
+        self.log(2, [5], [20], exercise=self.pullup, body_weight=200)  # the best, with less added weight
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-03", weight=200, weight_unit="lb")
+        self.assertEqual(self.lifted(self.pullup), {"weight": 30, "weight_unit": "lb", "reps": 5})
+
+    def test_best_is_private_and_checks_its_input(self):
+        custom = Exercise.objects.create(name="Mine", muscle_group="chest", owner=self.other, is_custom=True)
+        self.log(1, [5], [500], user=self.other)
+        self.assertEqual(self.best().json(), {"best": None, "lifted": None})
+        for field, res in (
+            ("exercise_id", self.best(custom)), ("exercise_id", self.best(self.run)),
+            ("exercise_id", self.best(exercise_id="x")), ("today", self.best(today="")),
+            ("today", self.client.get(f"{self.url}best/", {"exercise_id": self.bench.id})),
+        ):
+            self.assertEqual(res.status_code, 400)
+            self.assertIn(field, res.json()["error"]["fields"])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.best().status_code, 401)
+
+    def test_target_is_compared_as_shown_in_either_weight_unit(self):
+        self.log(1, [5], [61.2], unit="kg")  # 134.92 lb; a 135 lb goal shows as 61.2 kg
+        self.assertRefused(self.post(weight=135), "already_lifted")
+        self.create(weight=135.5)  # 61.5 kg
+        self.log(2, [8], [135])
+        self.assertRefused(self.post(weight=61.2, unit="kg", reps=8), "already_lifted")
+        self.assertRefused(self.post(weight=61.25, unit="kg", reps=8), "already_lifted")  # shows as 135 lb
+        self.create(weight=61.5, unit="kg", reps=8)
+
+    def test_editing_a_goal_removed_meanwhile_does_not_bring_it_back(self):
+        from unittest.mock import patch
+        from .models import StrengthGoal
+        from .views import StrengthGoalViewSet
+        goal = self.create()
+        get_object = StrengthGoalViewSet.get_object
+
+        def removed_right_after(view):
+            found = get_object(view)
+            StrengthGoal.objects.filter(pk=found.pk).delete()
+            return found
+
+        with patch.object(StrengthGoalViewSet, "get_object", removed_right_after):
+            res = self.client.patch(f"{self.url}{goal['id']}/", {"weight": 230, "today": self.today}, format="json")
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(self.goals(), [])
+
+    def test_list_query_count_does_not_grow_with_goals(self):
+        self.log(1, [5], [180])
+        self.create()
+        with self.assertNumQueries(2):
+            self.goals()
+        self.create(weight=230)
+        self.create(self.pullup, weight=20)
+        with self.assertNumQueries(2):
+            self.goals()
+
+
+class LiftTrendAPITests(APITestCase):
+    """Lift Trend, projected month and the 12-week line on GET /api/strength-goals/."""
+    today = date(2026, 12, 16)
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.client.force_authenticate(self.user)
+
+    def log(self, *workouts, exercise=None, user=None):
+        """(days ago, single lifted in lb) per workout: a single is its own Estimated 1RM."""
+        for days_ago, weight in workouts:
+            day = self.today - timedelta(days=days_ago)
+            workout = Workout.objects.create(
+                user=user or self.user, workout_day=day,
+                date=datetime(day.year, day.month, day.day, 12, tzinfo=dt_timezone.utc))
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise or self.bench, sets=1, reps_per_set=[1],
+                weights_per_set=[weight], weight_unit="lb")
+
+    def set_goal(self, weight=300, exercise=None, **extra):
+        return StrengthGoal.objects.create(
+            user=self.user, exercise=exercise or self.bench, weight=weight, weight_unit="lb", reps=1, **extra)
+
+    def goals(self, today=None):
+        res = self.client.get("/api/strength-goals/", {"today": str(today or self.today)})
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def assertTrend(self, trend, *workouts):
+        Workout.objects.all().delete()
+        self.log(*workouts)
+        self.assertEqual(self.goals()[0]["trend"], trend, workouts)
+
+    def test_trend(self):
+        self.set_goal()
+        self.assertTrend("rising", (28, 200), (27, 201))  # one better workout is enough
+        self.assertTrend("rising", (40, 200), (20, 150), (5, 205))
+        self.assertTrend("stalled", (28, 200), (27, 200), (10, 195), (0, 191))
+        self.assertTrend("stalled", (40, 200), (20, 200.04), (10, 190), (5, 190))  # reads the same: no rise
+        self.assertTrend("falling", (40, 200), (10, 190), (5, 185))  # exactly 5% under
+        self.assertTrend("rising", (200, 250), (40, 200), (10, 205), (5, 205))  # older than 12 weeks doesn't count
+
+    def test_back_after_a_long_layoff(self):
+        """Judged by the return itself: too early to tell for four weeks, then Rising with a month."""
+        self.set_goal(260)
+        self.log((400, 300))
+        self.log(*((7 * n, 249 - 7 * n) for n in range(4)))
+        self.assertEqual(self.goals()[0]["trend"], "unknown")
+        self.log(*((7 * n, 249 - 7 * n) for n in range(4, 8)))
+        goal = self.goals()[0]
+        self.assertEqual(goal["trend"], "rising")
+        self.assertIsNotNone(goal["projected_month"])
+
+    def test_no_month_once_the_estimate_is_reached(self):
+        self.set_goal(265)
+        self.log((60, 240), (40, 250), (10, 266), (0, 230))
+        self.assertEqual(self.goals()[0]["trend"], "rising")
+        self.assertIsNone(self.goals()[0]["projected_month"])
+
+    def test_unknown_when_trained_too_little(self):
+        self.set_goal()
+        self.assertTrend("unknown")
+        self.assertTrend("unknown", (40, 200), (35, 210))  # nothing recent
+        self.assertTrend("unknown", (20, 200), (10, 210), (5, 220))  # nothing to compare with
+        self.assertTrend("unknown", (40, 200), (5, 120))  # one light day is not falling
+        self.assertTrend("unknown", (40, 200), (10, 195), (5, 195))  # two without a rise or fall
+        self.assertTrend("unknown", (40, 200), (-1, 250))  # dated after today
+
+    def test_todays_date_moves_the_windows(self):
+        self.set_goal()
+        self.log((28, 200), (27, 210))
+        self.assertEqual(self.goals()[0]["trend"], "rising")
+        self.assertEqual(self.goals(self.today + timedelta(days=1))[0]["trend"], "unknown")
+        res = self.client.get("/api/strength-goals/", {"today": "soon"})
+        self.assertEqual(res.status_code, 400)
+
+    def test_points_are_the_last_twelve_weeks(self):
+        self.set_goal()
+        self.log((84, 190), (83, 200), (0, 210))
+        self.assertEqual(self.goals()[0]["points"], [
+            {"workout_day": "2026-09-24", "value": 200.0}, {"workout_day": "2026-12-16", "value": 210.0}])
+
+    def projected(self, weight):
+        StrengthGoal.objects.all().delete()
+        self.set_goal(weight)
+        return self.goals()[0]["projected_month"]
+
+    def test_projected_month(self):
+        self.log((60, 200), (40, 210), (20, 220), (0, 230))  # half a pound a day
+        self.assertEqual(self.projected(265), "2027-02")  # 70 days: Feb 24
+        self.assertEqual(self.projected(412), "2027-12")  # 364 days
+        self.assertIsNone(self.projected(413))  # over 12 months
+        self.assertIsNone(self.projected(225))  # the fit is already past it
+
+    def test_no_projected_month_without_its_conditions(self):
+        for name, workouts in {
+            "three workouts in 12 weeks": [(84, 190), (40, 210), (20, 220), (0, 230)],
+            "not rising": [(60, 200), (40, 225), (20, 224), (10, 224)],
+            "rising, but the fit goes down": [(60, 200), (27, 230), (5, 150), (3, 150)],
+            "all on one day": [(0, 200), (0, 205), (0, 210), (0, 215)],
+        }.items():
+            with self.subTest(name):
+                Workout.objects.all().delete()
+                self.log(*workouts)
+                self.assertIsNone(self.projected(265))
+
+    def test_deadline_outlook_compares_days(self):
+        self.log((60, 200), (40, 210), (20, 220), (0, 230))  # 265 in February
+        for deadline, outlook in ((None, None), ("2027-03-01", "ahead"), ("2027-02-01", "behind"),
+                                  ("2027-01-31", "behind"), ("2026-12-15", None)):  # that date is over
+            StrengthGoal.objects.all().delete()
+            self.set_goal(265, deadline=deadline)
+            self.assertEqual(self.goals()[0]["deadline_outlook"], outlook, deadline)
+        StrengthGoal.objects.all().delete()
+        self.set_goal(500, deadline="2027-03-01")  # no projected month
+        self.assertIsNone(self.goals()[0]["deadline_outlook"])
+
+    def test_only_own_workouts_and_no_query_per_goal(self):
+        self.log((40, 200), (5, 210), user=User.objects.create_user(username="other", password="pw"))
+        self.set_goal()
+        with CaptureQueriesContext(connection) as one:
+            goal = self.goals()[0]
+        self.assertEqual((goal["trend"], goal["points"]), ("unknown", []))
+        for name in ("Squat", "Deadlift"):
+            exercise = Exercise.objects.create(name=name, muscle_group="legs")
+            self.set_goal(exercise=exercise)
+            self.log((40, 200), (5, 210), exercise=exercise)
+        with self.assertNumQueries(len(one)):
+            self.assertEqual([g["trend"] for g in self.goals()], ["unknown", "rising", "rising"])
+
+
+class HabitGoalTestCase(APITestCase):
+    """Helpers for the Habit Goal tests. "Now" is Wednesday Dec 16, 2026."""
+    url = '/api/habit-goal/'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='alex', password='password123')
+        self.client.force_authenticate(self.user)
+        self.now('2026-12-16')
+
+    def now(self, day):
+        """Move the server's clock to noon UTC of `day`, which is also the `today` sent by default."""
+        from datetime import datetime
+        from unittest import mock
+        self.today = day
+        patcher = mock.patch('django.utils.timezone.now', return_value=datetime.fromisoformat(f'{day}T12:00:00+00:00'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def train(self, *days, client=None):
+        for day in days:
+            res = (client or self.client).post(
+                '/api/workouts/', {'date': f'{day}T12:00:00Z', 'workout_day': day}, format='json')
+            self.assertEqual(res.status_code, 201, res.content)
+
+    def get(self, today=None):
+        res = self.client.get(f'{self.url}?today={today or self.today}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def set_goal(self, days):
+        res = self.client.put(f'{self.url}?today={self.today}', {'days_per_week': days}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def had_goal(self, days):
+        """A goal kept since an earlier week."""
+        from workouts.models import HabitGoal
+        HabitGoal.objects.create(user=self.user, starts_on='2026-11-30', days_per_week=days)
+
+    def remove_goal(self):
+        res = self.client.delete(f'{self.url}?today={self.today}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+
+class HabitGoalAPITests(HabitGoalTestCase):
+    """The Habit Goal and where the current week stands against it."""
+
+    def test_without_a_goal_or_workouts(self):
+        self.assertEqual(self.get(), {
+            'days_per_week': None, 'pending': None, 'suggested_days_per_week': None,
+            'streak': None, 'break': None,
+            'week': {'starts_on': '2026-12-14', 'workout_days': [], 'done': 0, 'status': None},
+        })
+
+    def test_first_goal_starts_this_week(self):
+        self.train('2026-12-14')
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        self.assertEqual(goal['week'], {'starts_on': '2026-12-14', 'workout_days': ['2026-12-14'], 'done': 1,
+                                        'status': 'on_track'})
+        self.assertEqual(self.get(), goal)
+        # weeks before it had no goal
+        self.assertIsNone(self.get('2026-12-13')['days_per_week'])
+
+    def test_a_change_starts_next_monday_and_past_weeks_keep_their_goal(self):
+        self.had_goal(3)
+        goal = self.set_goal(5)
+        self.assertEqual(goal['days_per_week'], 3)
+        self.assertEqual(goal['pending'], {'days_per_week': 5, 'starts_on': '2026-12-21'})
+        self.now('2026-12-21')
+        goal = self.get()
+        self.assertEqual((goal['days_per_week'], goal['pending']), (5, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+    def test_the_very_first_goal_is_corrected_at_once_during_its_first_week(self):
+        self.set_goal(7)
+        self.now('2026-12-20')
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        goal = self.remove_goal()
+        self.assertEqual((goal['days_per_week'], goal['pending']), (None, None))
+        self.set_goal(4)
+        self.now('2026-12-21')
+        goal = self.set_goal(5)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, {'days_per_week': 5, 'starts_on': '2026-12-28'}))
+
+    def test_a_later_first_week_is_not_corrected_at_once(self):
+        self.had_goal(3)
+        self.remove_goal()
+        self.now('2026-12-21')
+        self.set_goal(4)
+        goal = self.set_goal(2)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, {'days_per_week': 2, 'starts_on': '2026-12-28'}))
+
+    def test_changing_again_replaces_the_pending_goal(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        self.assertEqual(self.set_goal(4)['pending'], {'days_per_week': 4, 'starts_on': '2026-12-21'})
+        self.assertEqual(self.get('2026-12-28')['days_per_week'], 4)
+
+    def test_setting_the_current_goal_again_drops_the_pending_one(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        self.assertEqual(self.get('2026-12-21')['days_per_week'], 3)
+
+    def test_removing_the_goal_starts_next_monday(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        goal = self.remove_goal()
+        self.assertEqual(goal['days_per_week'], 3)
+        self.assertEqual(goal['pending'], {'days_per_week': None, 'starts_on': '2026-12-21'})
+        self.now('2026-12-22')
+        goal = self.get()
+        self.assertEqual((goal['days_per_week'], goal['pending'], goal['week']['status']), (None, None, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+        # nothing to keep for a week without a goal: a new one starts at once
+        goal = self.set_goal(2)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (2, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+    def test_removal_can_be_taken_back(self):
+        self.had_goal(3)
+        self.remove_goal()
+        self.assertIsNone(self.set_goal(3)['pending'])
+
+    def test_removing_without_a_goal_changes_nothing(self):
+        self.assertEqual(self.remove_goal(), self.get())
+        self.assertIsNone(self.get()['pending'])
+
+    def test_flying_west_over_a_monday_after_the_first_goal(self):
+        self.now('2026-12-21')
+        self.set_goal(3)
+        self.today = '2026-12-20'  # still Sunday where the user landed
+        self.assertEqual(self.get()['pending'], {'days_per_week': 3, 'starts_on': '2026-12-21'})
+        goal = self.set_goal(4)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, None))
+        self.assertEqual(self.get('2026-12-21')['days_per_week'], 4)
+
+    def test_two_workouts_on_one_day_count_once_and_weeks_end_on_sunday(self):
+        self.train('2026-12-13', '2026-12-14', '2026-12-14', '2026-12-16', '2026-12-21')
+        week = self.get()['week']
+        self.assertEqual((week['workout_days'], week['done']), (['2026-12-14', '2026-12-16'], 2))
+
+    def test_cardio_counts(self):
+        run = Exercise.objects.create(name='HG Run', muscle_group='legs', category='cardio')
+        res = self.client.post('/api/workouts/', {
+            'date': '2026-12-15T12:00:00Z', 'workout_day': '2026-12-15',
+            'performed_exercises': [{'exercise_id': run.id, 'duration_sec': 1800}],
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self.get()['week']['workout_days'], ['2026-12-15'])
+
+    def test_week_across_the_year_boundary(self):
+        self.now('2027-01-01')
+        self.train('2026-12-28', '2027-01-01')
+        self.assertEqual(self.get()['week'], {
+            'starts_on': '2026-12-28', 'workout_days': ['2026-12-28', '2027-01-01'], 'done': 2, 'status': None})
+
+    def test_week_status(self):
+        # goal 3, trained on Monday
+        self.train('2026-12-14')
+        self.set_goal(3)
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')     # needs 2 of Tue-Sun
+        self.assertEqual(self.get('2026-12-18')['week']['status'], 'on_track')     # needs 2 of Fri, Sat, Sun
+        self.assertEqual(self.get('2026-12-19')['week']['status'], 'last_chance')  # needs both Sat and Sun
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'missed')       # needs 2, only Sunday left
+        self.train('2026-12-19')
+        self.assertEqual(self.get('2026-12-19')['week']['status'], 'last_chance')  # trained today: Sunday needed
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'last_chance')
+        self.train('2026-12-20')
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'done')
+
+    def test_last_chance_needs_a_skipped_day(self):
+        self.had_goal(7)
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')
+        self.train('2026-12-14')
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')
+        self.assertEqual(self.get('2026-12-15')['week']['status'], 'on_track')
+        self.assertEqual(self.get('2026-12-16')['week']['status'], 'missed')
+        self.set_goal(6)
+        self.assertEqual(self.get('2026-12-22')['week']['status'], 'last_chance')  # Monday skipped
+
+    def test_more_days_than_the_goal_is_still_done(self):
+        self.train('2026-12-14', '2026-12-15', '2026-12-16')
+        week = self.set_goal(2)['week']
+        self.assertEqual((week['done'], week['status']), (3, 'done'))
+
+    def test_suggestion_averages_the_last_eight_weeks_with_empty_ones(self):
+        # The 8 whole weeks before this one start Oct 19.
+        self.train('2026-09-07')  # older: only shows that all 8 weeks count
+        self.train(*(f'2026-10-{d}' for d in (19, 20, 21, 22, 23, 24, 25, 26, 27, 28)))
+        self.train(*(f'2026-11-{d:02d}' for d in (2, 3, 4, 5, 6, 7, 8, 9, 10)))
+        self.assertEqual(self.get()['suggested_days_per_week'], 2)  # 19 / 8
+        self.train('2026-12-13')
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)  # 20 / 8 = 2.5
+        self.train('2026-12-14', '2026-12-15', '2026-12-16')  # the unfinished week doesn't count
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)
+
+    def test_suggestion_starts_at_the_first_workout(self):
+        self.train('2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-08', '2026-12-09')
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)  # 4 and 2
+
+    def test_suggestion_is_at_least_one_and_needs_a_whole_week(self):
+        self.train('2026-12-15')
+        self.assertIsNone(self.get()['suggested_days_per_week'])
+        self.train('2026-01-05')
+        self.assertEqual(self.get()['suggested_days_per_week'], 1)
+
+    def test_refuses_anything_but_one_to_seven_days(self):
+        for bad in (0, 8, -1, 2.5, 'many', None, True):
+            res = self.client.put(f'{self.url}?today={self.today}', {'days_per_week': bad}, format='json')
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertIn('days_per_week', res.json()['error']['fields'])
+        for body in ({}, [3]):
+            self.assertEqual(self.client.put(self.url, body, format='json').status_code, 400)
+        self.assertIsNone(self.get()['days_per_week'])
+        self.assertEqual([self.set_goal(n)['days_per_week'] for n in (7, 1)], [7, 1])
+
+    def test_refuses_an_absurd_today(self):
+        for bad in ('soon', '0001-01-01', '9999-12-31'):
+            res = self.client.get(f'{self.url}?today={bad}')
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertIn('today', res.json()['error']['fields'])
+
+    def test_a_goal_is_only_changed_as_of_now(self):
+        # otherwise a wrong `today` could rejudge past weeks; one day either side is another time zone
+        for day, status in (('2026-12-14', 400), ('2026-12-15', 200), ('2026-12-17', 200), ('2026-12-18', 400)):
+            url = f'{self.url}?today={day}'
+            self.assertEqual(self.client.put(url, {'days_per_week': 3}, format='json').status_code, status, day)
+            self.assertEqual(self.client.delete(url).status_code, status, day)
+
+    def test_private_to_the_user(self):
+        from rest_framework.test import APIClient
+        other = APIClient()
+        other.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.train('2026-12-01', '2026-12-14')
+        self.had_goal(3)
+        self.set_goal(5)
+        theirs = other.get(f'{self.url}?today={self.today}').json()
+        self.assertEqual((theirs['days_per_week'], theirs['pending'], theirs['suggested_days_per_week'],
+                          theirs['week']['done']), (None, None, None, 0))
+        other.put(f'{self.url}?today={self.today}', {'days_per_week': 1}, format='json')
+        other.delete(f'{self.url}?today={self.today}')
+        self.assertEqual((self.get()['days_per_week'], self.get()['pending']['days_per_week']), (3, 5))
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        for method in (self.client.get, self.client.put, self.client.delete):
+            self.assertEqual(method(self.url).status_code, 401)
+
+
+class StreakAPITests(HabitGoalTestCase):
+    """The Streak on the Habit Goal endpoint."""
+
+    def history(self, weeks):
+        """
+        A goal of 1 day a week and one letter per finished week, the last one being last week:
+        x = met, . = missed, B = Break.
+        """
+        from datetime import date, timedelta
+        from workouts.models import Break, HabitGoal
+        today = date.fromisoformat(self.today)
+        this_monday = today - timedelta(days=today.weekday())
+        mondays = [this_monday - timedelta(weeks=n) for n in range(len(weeks), 0, -1)]
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[0], days_per_week=1)
+        for monday, letter in zip(mondays, weeks):
+            if letter == 'x':
+                Workout.objects.create(user=self.user, workout_day=monday)
+            elif letter == 'B':
+                Break.objects.create(user=self.user, starts_on=monday, weeks=1)
+        return mondays
+
+    def test_the_week_a_goal_starts_again_is_never_a_miss(self):
+        from datetime import date, timedelta
+        from workouts.models import HabitGoal
+        mondays = self.history('xxxx....')  # then: one miss, two weeks without a goal, set again late in last week
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[5], days_per_week=None)
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[7], days_per_week=1)
+        self.assertEqual(mondays[7] + timedelta(weeks=1), date.fromisoformat(self.today) - timedelta(days=date.fromisoformat(self.today).weekday()))
+        self.assertStreak(4, 4, 1, (4, 5))
+
+    def assertStreak(self, current, longest, forgiven, recent, today=None):
+        met, of = recent
+        self.assertEqual(self.get(today)['streak'], {
+            'current': current, 'longest': longest, 'forgiven': forgiven, 'recent': {'met': met, 'of': of}})
+
+    def check(self, weeks, *expected):
+        from workouts.models import Break, HabitGoal
+        with self.subTest(weeks):
+            for model in (Break, HabitGoal, Workout):
+                model.objects.filter(user=self.user).delete()
+            self.history(weeks)
+            self.assertStreak(*expected)
+
+    def test_a_new_goal_adds_its_week_once_met(self):
+        self.set_goal(2)
+        self.assertStreak(0, 0, 0, (0, 0))
+        self.train('2026-12-14', '2026-12-16')
+        self.assertStreak(1, 1, 0, (0, 0))
+
+    def test_one_missed_week_in_four_is_forgiven(self):
+        self.check('xxx', 3, 3, 0, (3, 3))
+        self.check('xxx.', 3, 3, 1, (3, 4))
+        self.check('xxx.x', 4, 4, 1, (4, 5))
+        self.check('x.xxx.x', 5, 5, 2, (5, 7))
+
+    def test_a_second_missed_week_in_four_ends_it(self):
+        self.check('xx..', 0, 2, 0, (2, 4))
+        self.check('x.xx.', 0, 3, 0, (3, 5))
+        self.check('x.xx.x', 1, 3, 0, (4, 6))
+        self.check('xxx..xx.', 0, 3, 0, (5, 8))
+
+    def test_the_very_first_goal_week_is_never_a_miss(self):
+        self.check('.', 0, 0, 0, (0, 0))
+        self.check('.x', 1, 1, 0, (1, 1))
+        self.check('.x.x', 2, 2, 1, (2, 3))
+        # nothing to forgive before the first met week
+        self.check('..xxx', 3, 3, 0, (3, 4))
+
+    def test_break_weeks_are_skipped(self):
+        self.check('xxBx', 3, 3, 0, (3, 3))
+        self.check('x.xxBx.', 4, 4, 2, (4, 6))  # the three counted weeks before the last miss were met
+        self.check('xx.Bx.', 0, 3, 0, (3, 5))   # a Break doesn't push an earlier miss out of the four
+
+    def test_training_during_a_break_adds_nothing(self):
+        mondays = self.history('xxBx')
+        self.train(str(mondays[2]))
+        self.assertStreak(3, 3, 0, (3, 3))
+
+    def test_weeks_without_a_goal_are_skipped(self):
+        from workouts.models import HabitGoal
+        mondays = self.history('xx..x')
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[2], days_per_week=None)
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[4], days_per_week=1)
+        self.assertStreak(3, 3, 0, (3, 3))
+
+    def test_each_week_is_judged_by_the_goal_it_had(self):
+        from workouts.models import HabitGoal
+        mondays = self.history('xxxx')
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[2], days_per_week=2)
+        self.assertStreak(0, 2, 0, (2, 4))
+
+    def test_workouts_before_the_first_goal_never_count(self):
+        self.train('2026-12-01', '2026-12-08')
+        self.set_goal(1)
+        self.assertStreak(0, 0, 0, (0, 0))
+
+    def test_the_current_week_never_ends_a_streak(self):
+        self.history('xx.')
+        self.assertStreak(2, 2, 1, (2, 3), today='2026-12-20')
+        # the week is over: a second miss in four
+        self.assertStreak(0, 2, 0, (2, 4), today='2026-12-21')
+        self.train('2026-12-20')
+        self.assertStreak(3, 3, 1, (2, 3), today='2026-12-20')
+
+    def test_recent_weeks_are_the_last_twelve(self):
+        self.check('x..' + 'x' * 11, 11, 11, 0, (11, 12))
+        self.check('xBx' + 'x' * 10, 12, 12, 0, (12, 12))
+
+    def test_workouts_added_or_deleted_later_change_it(self):
+        mondays = self.history('xx..')
+        self.train(str(mondays[2]))
+        self.assertStreak(3, 3, 1, (3, 4))
+        Workout.objects.get(user=self.user, workout_day=mondays[2]).delete()
+        self.assertStreak(0, 2, 0, (2, 4))
+
+    def test_across_the_year_boundary(self):
+        self.now('2027-01-12')
+        self.history('xxxx')
+        self.assertStreak(4, 4, 0, (4, 4))
+
+    def test_queries_do_not_grow_with_the_history(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        counts = []
+        for weeks in ('x', 'x.xBxx' * 20):
+            self.user = User.objects.create_user(username=f'lifter{len(weeks)}', password='password123')
+            self.client.force_authenticate(self.user)
+            self.history(weeks)
+            with CaptureQueriesContext(connection) as queries:
+                self.get()
+            counts.append(len(queries))
+        self.assertEqual(counts[0], counts[1])
+
+
+class BreakAPITests(HabitGoalTestCase):
+    """Planning, changing and cancelling Breaks. The current week starts Monday Dec 14, 2026."""
+    break_url = '/api/habit-goal/breaks/'
+
+    def plan(self, starts_on, weeks, status=201):
+        res = self.client.post(f'{self.break_url}?today={self.today}', {'starts_on': starts_on, 'weeks': weeks},
+                               format='json')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def change(self, break_id, weeks, status=200):
+        res = self.client.patch(f'{self.break_url}{break_id}/?today={self.today}', {'weeks': weeks}, format='json')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def cancel(self, break_id, status=200):
+        res = self.client.delete(f'{self.break_url}{break_id}/?today={self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def test_plan_a_break(self):
+        self.had_goal(3)
+        body = self.plan('2026-12-21', 2)
+        planned = body['break']
+        self.assertEqual(planned, {
+            'id': planned['id'], 'starts_on': '2026-12-21', 'ends_on': '2027-01-03', 'weeks': 2})
+        self.assertEqual(body['week']['status'], 'on_track')
+        self.assertEqual(self.get(), body)
+        self.assertEqual(self.get('2026-12-21')['week']['status'], 'break')
+        self.assertEqual(self.get('2027-01-03')['week']['status'], 'break')
+        after = self.get('2027-01-04')
+        self.assertEqual((after['week']['status'], after['break']), ('on_track', None))
+
+    def test_a_break_can_start_this_week(self):
+        self.had_goal(1)
+        self.train('2026-12-14')
+        body = self.plan('2026-12-14', 1)
+        self.assertEqual((body['week']['status'], body['week']['done']), ('break', 1))
+        self.assertEqual(body['streak']['current'], 0)
+
+    def test_refuses_a_wrong_start_or_length(self):
+        for starts_on in ('2026-12-07', '2026-12-22', '2027-12-20', '9999-12-27', 'soon', None):
+            self.assertIn('starts_on', self.plan(starts_on, 1, status=400)['error']['fields'], starts_on)
+        for weeks in (0, 5, -1, 1.5, 'two', None):
+            self.assertIn('weeks', self.plan('2026-12-21', weeks, status=400)['error']['fields'], weeks)
+        self.assertEqual(self.plan('2026-12-21', 5, status=400)['error']['fields'],
+                         {'weeks': ['A Break can be 1 to 4 weeks long.']})
+        self.assertIsNone(self.get()['break'])
+
+    def test_breaks_may_not_overlap_or_touch(self):
+        self.plan('2027-01-04', 2)  # to Jan 17
+        for starts_on, weeks in (('2027-01-04', 2), ('2027-01-11', 1), ('2026-12-28', 4), ('2026-12-28', 1),
+                                 ('2027-01-18', 1)):
+            error = self.plan(starts_on, weeks, status=400)['error']
+            self.assertEqual(error['fields'], {'starts_on': [
+                'You have a Break from Jan 4 to Jan 17. Leave at least one week between Breaks.']}, starts_on)
+        self.plan('2026-12-21', 1)
+        self.plan('2027-01-25', 4)
+
+    def test_the_running_break_comes_first_then_the_next(self):
+        self.plan('2026-12-28', 1)
+        self.plan('2026-12-14', 1)
+        self.assertEqual(self.get()['break']['starts_on'], '2026-12-14')
+        self.assertEqual(self.get('2026-12-21')['break']['starts_on'], '2026-12-28')
+
+    def test_change_the_length(self):
+        planned = self.plan('2026-12-21', 3)['break']
+        self.assertEqual(self.change(planned['id'], 1)['break'], {**planned, 'weeks': 1, 'ends_on': '2026-12-27'})
+        self.plan('2027-01-11', 1)
+        self.assertEqual(self.change(planned['id'], 2)['break']['weeks'], 2)
+        self.assertIn('weeks', self.change(planned['id'], 3, status=400)['error']['fields'])  # would touch the next
+        self.assertIn('weeks', self.change(planned['id'], 5, status=400)['error']['fields'])
+        self.assertEqual(self.get()['break']['weeks'], 2)
+
+    def test_a_running_break_keeps_the_weeks_already_passed(self):
+        self.had_goal(1)
+        running = self.plan('2026-12-14', 4)['break']
+        self.now('2026-12-30')
+        self.assertEqual(self.change(running['id'], 1, status=400)['error']['fields'],
+                         {'weeks': ['2 weeks of this Break have already passed.']})
+        self.assertEqual(self.change(running['id'], 3)['break']['ends_on'], '2027-01-03')
+        body = self.cancel(running['id'])
+        self.assertEqual((body['break'], body['week']['status']), (None, 'on_track'))
+        self.assertEqual(self.get('2026-12-27')['week']['status'], 'break')
+        self.assertIn('fields', self.plan('2026-12-28', 1, status=400)['error'])  # would touch the weeks kept
+        self.plan('2027-01-04', 1)
+
+    def test_cancel_a_planned_break_or_one_in_its_first_week(self):
+        for starts_on in ('2026-12-21', '2026-12-14'):
+            planned = self.plan(starts_on, 2)['break']
+            self.assertIsNone(self.cancel(planned['id'])['break'])
+            self.assertIsNone(self.get(starts_on)['break'])
+            self.cancel(planned['id'], status=404)
+
+    def test_a_finished_break_stays(self):
+        finished = self.plan('2026-12-14', 1)['break']
+        self.now('2026-12-21')
+        self.assertEqual(self.change(finished['id'], 2, status=400)['error']['message'], 'This Break is already over.')
+        self.assertEqual(self.cancel(finished['id'], status=400)['error']['message'], 'This Break is already over.')
+        self.assertEqual(self.get('2026-12-14')['break'], finished)
+
+    def test_breaks_are_private(self):
+        planned = self.plan('2026-12-21', 1)['break']
+        self.client.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.assertIsNone(self.get()['break'])
+        self.change(planned['id'], 2, status=404)
+        self.cancel(planned['id'], status=404)
+        self.plan('2026-12-21', 1)
+        self.client.force_authenticate(None)
+        self.plan('2027-01-11', 1, status=401)
+        self.change(planned['id'], 2, status=401)
+        self.cancel(planned['id'], status=401)
+
+    def test_changes_need_the_real_date(self):
+        planned = self.plan('2026-12-21', 1)['break']
+        self.today = '2026-12-01'
+        for body in (self.plan('2026-12-07', 1, status=400), self.change(planned['id'], 2, status=400),
+                     self.cancel(planned['id'], status=400)):
+            self.assertIn('today', body['error']['fields'])
+
+
+class MuscleBalanceAPITests(APITestCase):
+    """/api/analytics/muscle-balance/: Weekly Sets of the six groups against the user's own usual."""
+    url = '/api/analytics/muscle-balance/?today=2026-12-16'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='balance', password='password123')
+        self.client.force_authenticate(self.user)
+        self.exercises = {
+            group: Exercise.objects.create(name=f'{group} only', muscle_group=group, is_custom=True, owner=self.user)
+            for group in ('chest', 'back', 'shoulders', 'arms', 'legs', 'core')
+        }
+
+    def log(self, days_ago, exercise, sets, user=None):
+        from datetime import date, timedelta
+        exercise = self.exercises.get(exercise, exercise)
+        workout = Workout.objects.create(user=user or self.user, workout_day=date(2026, 12, 16) - timedelta(days=days_ago))
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise, sets=sets, reps_per_set=[5] * sets, weights_per_set=[100] * sets, weight_unit='lb')
+
+    def log_weekly(self, exercise, sets):
+        """`sets` in each of the 8 weeks before the last 7 days, on the first day of each."""
+        for week in range(8):
+            self.log(13 + 7 * week, exercise, sets)
+
+    def groups(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        return {g['muscle_group']: g for g in res.json()['groups']}
+
+    def states(self):
+        return {name: g['state'] for name, g in self.groups().items()}
+
+    def test_main_muscle_counts_one_and_each_secondary_group_half_once(self):
+        bench = Exercise.objects.create(
+            name='Bench', muscle_group='chest', secondaryMuscles=['triceps', 'Forearms', 'shoulders', 'chest', 'unknown'])
+        self.log(0, bench, 3)
+        groups = self.groups()
+        self.assertEqual(list(groups), ['chest', 'back', 'shoulders', 'arms', 'legs', 'core'])
+        self.assertEqual({name: g['recent_sets'] for name, g in groups.items()},
+                         {'chest': 3, 'back': 0, 'shoulders': 1.5, 'arms': 1.5, 'legs': 0, 'core': 0})
+        self.assertIsNone(groups['arms']['last_trained'])  # only as a secondary muscle
+
+    def test_states_against_the_usual_week(self):
+        for group in ('chest', 'back', 'shoulders', 'legs'):
+            self.log_weekly(group, 4)
+        self.log(6, 'chest', 5)
+        self.log(0, 'back', 4)
+        self.log(0, 'shoulders', 2)
+        self.log(0, 'legs', 1)
+        groups = self.groups()
+        self.assertEqual(groups['chest'], {
+            'muscle_group': 'chest', 'recent_sets': 5, 'usual_sets': 4, 'last_trained': '2026-12-10', 'days_since': 6, 'state': 'above'})
+        self.assertEqual(self.states(), {
+            'chest': 'above', 'back': 'usual', 'shoulders': 'usual', 'legs': 'less', 'arms': 'none', 'core': 'none'})
+
+    def test_the_usual_week_covers_only_the_eight_weeks_before(self):
+        self.log(62, 'chest', 8)
+        self.log(63, 'chest', 80)
+        self.log(7, 'chest', 8)
+        self.assertEqual(self.groups()['chest']['usual_sets'], 2)
+
+    def test_untrained_for_ten_days_is_less(self):
+        self.log(400, 'core', 3)
+        self.log(62, 'legs', 1)
+        self.log(10, 'back', 1)
+        self.log(9, 'arms', 1)
+        self.log(0, 'chest', 3)
+        self.log(0, Exercise.objects.create(name='Deadlift-ish', muscle_group='legs', secondaryMuscles=['lats']), 4)
+        groups = self.groups()
+        self.assertEqual((groups['back']['state'], groups['back']['days_since']), ('above', 10))  # secondary sets count
+        self.assertEqual((groups['core']['state'], groups['core']['last_trained']), ('less', '2025-11-11'))
+        self.assertEqual(groups['arms']['state'], 'less')  # under half its usual
+
+    def test_a_week_off_is_judged_by_the_ten_days_only(self):
+        self.log_weekly('chest', 4)
+        self.log_weekly('back', 4)
+        self.log(9, 'back', 4)
+        self.assertEqual((self.states()['chest'], self.states()['back']), ('less', 'resting'))
+
+    def test_weekly_training_from_day_one_has_the_right_usual(self):
+        for sessions in (3, 4, 6, 9):
+            with self.subTest(sessions):
+                Workout.objects.filter(user=self.user).delete()
+                for week in range(sessions):
+                    self.log(7 * week, 'chest', 8)
+                self.assertEqual((self.groups()['chest']['usual_sets'], self.states()['chest']), (8, 'usual'))
+
+    def test_a_group_trained_weekly_as_secondary_is_not_neglected_for_an_old_main_day(self):
+        row = Exercise.objects.create(name='Row', muscle_group='back', secondaryMuscles=['biceps'])
+        self.log(90, 'arms', 3)
+        self.log_weekly(row, 8)
+        self.log(0, row, 8)
+        arms = self.groups()['arms']
+        self.assertEqual((arms['recent_sets'], arms['usual_sets'], arms['state']), (4, 4, 'usual'))
+
+    def test_a_group_without_a_usual_yet_is_not_above_it(self):
+        self.log(14, 'legs', 8)  # in the part week that is left out
+        self.log(7, 'chest', 8)
+        self.log(0, 'legs', 8)
+        self.assertEqual((self.groups()['legs']['usual_sets'], self.states()['legs']), (0, 'new'))
+
+    def test_cardio_history_is_not_strength_history(self):
+        run = Exercise.objects.create(name='Run', muscle_group='legs', category='cardio')
+        self.log(140, run, 0)
+        self.log(10, 'chest', 4)
+        self.log(0, 'chest', 4)
+        self.assertEqual(self.states()['chest'], 'new')
+
+    def test_odd_secondary_muscles_are_ignored(self):
+        for odd in ([None], [1], 5, [['x']], {'a': 1}):
+            self.log(0, Exercise.objects.create(name=f'Odd {odd}', muscle_group='chest', secondaryMuscles=odd), 1)
+        self.assertEqual(self.groups()['chest']['recent_sets'], 5)
+
+    def test_short_history(self):
+        self.log(12, 'chest', 4)
+        self.log(0, 'back', 2)
+        groups = self.groups()
+        self.assertEqual((groups['chest']['state'], groups['back']['state'], groups['legs']['state']), ('new', 'new', 'none'))
+        self.assertIsNone(groups['back']['usual_sets'])
+        self.log(13, 'back', 2)  # one full week before the last 7 days
+        self.assertEqual((self.groups()['back']['usual_sets'], self.groups()['back']['state']), (2, 'usual'))
+        self.log(20, 'back', 2)  # two weeks
+        self.assertEqual(self.groups()['back']['usual_sets'], 2)
+        self.assertEqual(self.groups()['chest']['usual_sets'], 2)
+
+    def test_a_group_trained_only_as_secondary_is_compared_too(self):
+        row = Exercise.objects.create(name='Row', muscle_group='back', secondaryMuscles=['biceps'])
+        self.log_weekly(row, 4)
+        self.log(0, row, 4)
+        arms = self.groups()['arms']
+        self.assertEqual((arms['recent_sets'], arms['usual_sets'], arms['state'], arms['last_trained']), (2, 2, 'usual', None))
+
+    def test_cardio_other_users_and_later_workouts_do_not_count(self):
+        run = Exercise.objects.create(name='Run', muscle_group='legs', category='cardio', secondaryMuscles=['abdominals'])
+        self.log(0, run, 0)
+        self.log(-1, 'chest', 3)
+        self.log(0, 'back', 3, user=User.objects.create_user(username='balance2', password='password123'))
+        self.assertEqual(set(self.states().values()), {'none'})
+
+    def test_queries_do_not_grow_with_history(self):
+        self.log_weekly('chest', 3)
+        with self.assertNumQueries(2):
+            self.groups()
+        for group in self.exercises:
+            self.log_weekly(group, 3)
+        with self.assertNumQueries(2):
+            self.groups()
+
+    def test_bad_date_and_signed_out(self):
+        self.assertEqual(self.client.get('/api/analytics/muscle-balance/?today=soon').status_code, 400)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+
+class StrengthGoalReachedTests(APITestCase):
+    """A Strength Goal is reached by a logged set in a workout saved after the goal was set."""
+    url = "/api/strength-goals/"
+    today = "2026-12-16"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.squat = Exercise.objects.create(name="Squat", muscle_group="legs")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.client.force_authenticate(self.user)
+
+    def call(self, method, url, status, data=None):
+        res = getattr(self.client, method)(url, data, format="json")
+        self.assertEqual(res.status_code, status, getattr(res, "data", None))
+        return res.json() if res.content else None
+
+    def set_goal(self, weight=225, reps=5, exercise=None, unit="lb"):
+        return self.call("post", self.url, 201, {
+            "exercise_id": (exercise or self.bench).id, "weight": weight, "weight_unit": unit, "reps": reps,
+            "today": self.today})
+
+    def row(self, weight, reps, exercise=None, unit="lb"):
+        return {"exercise_id": (exercise or self.bench).id, "sets": 1, "reps_per_set": [reps],
+                "weights_per_set": [weight], "weight_unit": unit}
+
+    def log(self, weight=225, reps=5, exercise=None, unit="lb", day=16, status=201):
+        return self.call("post", "/api/workouts/", status, {
+            "name": "W", "date": f"2026-12-{day:02}T12:00:00Z", "workout_day": f"2026-12-{day:02}",
+            "performed_exercises": [self.row(weight, reps, exercise, unit)]})
+
+    def active(self):
+        return [g["id"] for g in self.call("get", f"{self.url}?today={self.today}", 200)]
+
+    def reached(self):
+        return self.call("get", f"{self.url}reached/", 200)
+
+    def assertReachedBy(self, goal, workout):
+        self.assertEqual([(g["id"], g["workout_id"]) for g in self.reached()], [(goal["id"], workout["id"])])
+        self.assertEqual(self.active(), [])
+
+    def assertActive(self, goal):
+        self.assertEqual(self.active(), [goal["id"]])
+        self.assertEqual(self.reached(), [])
+
+    def test_only_a_set_at_or_above_weight_and_reps_reaches_it(self):
+        goal = self.set_goal()
+        for weight, reps in ((220, 5), (225, 4), (300, 1), (100, 12)):
+            self.assertEqual(self.log(weight, reps)["reached_goals"], [])
+        self.assertActive(goal)
+        workout = self.log(230, 6)
+        expected = {"id": goal["id"], "exercise": goal["exercise"], "weight": 225.0, "weight_unit": "lb",
+                    "reps": 5, "reached_on": "2026-12-16", "workout_id": workout["id"]}
+        self.assertEqual(workout["reached_goals"], [expected])
+        self.assertEqual(self.reached(), [expected])
+        self.assertEqual(self.active(), [])
+        # later workouts that meet it too are no second celebration
+        self.assertEqual(self.log(250, 5)["reached_goals"], [])
+        self.assertReachedBy(goal, workout)
+
+    def test_another_unit_counts_as_shown(self):
+        goal = self.set_goal(135)
+        self.assertReachedBy(goal, self.log(61.2, 5, unit="kg"))
+
+    def test_a_backdated_workout_saved_after_the_goal_counts(self):
+        goal = self.set_goal()
+        workout = self.log(day=2)
+        self.assertReachedBy(goal, workout)
+        self.assertEqual(self.reached()[0]["reached_on"], "2026-12-02")
+
+    def test_a_workout_saved_before_the_goal_or_its_last_edit_never_counts(self):
+        before = self.log(200)
+        goal = self.set_goal()
+        between = self.log(210)
+        self.call("patch", f"{self.url}{goal['id']}/", 200,
+                  {"weight": 230, "weight_unit": "lb", "reps": 5, "today": self.today})
+        for workout in (before, between):
+            row = workout["performed_exercises"][0]
+            self.call("patch", f"/api/performed-exercises/{row['id']}/", 200, {"weights_per_set": [240]})
+        self.assertActive(goal)
+        self.assertReachedBy(goal, self.log(230))
+
+    def test_deleting_the_workout_makes_the_goal_active_again(self):
+        goal = self.set_goal()
+        workout = self.log()
+        self.call("delete", f"/api/workouts/{workout['id']}/", 204)
+        self.assertActive(goal)
+        self.assertIsNone(StrengthGoal.objects.get().reached_on)
+
+    def test_another_later_workout_takes_over(self):
+        goal = self.set_goal()
+        first, second = self.log(day=15), self.log(day=16)
+        self.call("delete", f"/api/workouts/{first['id']}/", 204)
+        self.assertReachedBy(goal, second)
+        self.assertEqual(self.reached()[0]["reached_on"], "2026-12-16")
+
+    def test_changing_exercises_keeps_it_in_step(self):
+        goal = self.set_goal()
+        workout = self.log(200)
+        row = f"/api/performed-exercises/{workout['performed_exercises'][0]['id']}/"
+        self.call("patch", row, 200, {"weights_per_set": [225]})
+        self.assertReachedBy(goal, workout)
+        self.call("patch", row, 200, {"weights_per_set": [200]})
+        self.assertActive(goal)
+        added = self.call("post", "/api/performed-exercises/", 201, {"workout": workout["id"], **self.row(225, 5)})
+        self.assertReachedBy(goal, workout)
+        self.call("delete", f"/api/performed-exercises/{added['id']}/", 204)
+        self.assertActive(goal)
+
+    def test_moving_a_row_to_another_exercise_updates_both_goals(self):
+        bench, squat = self.set_goal(), self.set_goal(exercise=self.squat)
+        workout = self.log()
+        row = workout["performed_exercises"][0]
+        self.call("patch", f"/api/performed-exercises/{row['id']}/", 200, {"exercise_id": self.squat.id})
+        self.assertEqual(self.active(), [bench["id"]])
+        self.assertEqual([g["id"] for g in self.reached()], [squat["id"]])
+
+    def test_reached_goals_free_a_place_and_may_come_back_as_a_fourth(self):
+        self.set_goal()
+        self.set_goal(exercise=self.squat)
+        self.set_goal(300)
+        workout = self.log()
+        self.set_goal(310)
+        self.call("delete", f"/api/workouts/{workout['id']}/", 204)
+        self.assertEqual(len(self.active()), 4)
+        refused = {"exercise_id": self.bench.id, "weight": 400, "weight_unit": "lb", "reps": 1, "today": self.today}
+        self.assertEqual(self.call("post", self.url, 400, refused)["error"]["code"], "goal_limit")
+
+    def test_with_a_body_weight_only_sets_that_have_one_count(self):
+        from .models import BodyWeightEntry
+        entry = BodyWeightEntry.objects.create(user=self.user, date=date(2026, 12, 10), weight=180, weight_unit="lb")
+        goal = self.set_goal(25, 5, exercise=self.pullup)
+        self.log(45, 5, exercise=self.pullup, day=5)  # no body weight known that day
+        self.assertActive(goal)
+        workout = self.log(25, 5, exercise=self.pullup)
+        self.assertReachedBy(goal, workout)
+        entry.delete()
+        self.assertReachedBy(goal, workout)
+
+    def test_without_a_body_weight_every_set_counts(self):
+        goal = self.set_goal(0, 10, exercise=self.pullup)
+        self.assertReachedBy(goal, self.log(0, 10, exercise=self.pullup))
+
+    def test_an_older_release_can_still_save(self):
+        """The columns have a default in the database: during a deploy the previous release doesn't send them."""
+        from django.db import connection
+        for table, column in (('workouts_workout', 'saved_at'), ('workouts_strengthgoal', 'counts_from')):
+            with connection.cursor() as cursor:
+                info = {c.name: c for c in connection.introspection.get_table_description(cursor, table)}
+            self.assertIsNotNone(info[column].default, column)
+
+    def test_reached_newest_first_and_removable_but_not_editable(self):
+        older = self.set_goal()
+        self.log(day=14)
+        newer = self.set_goal(315, exercise=self.squat)
+        self.log(315, exercise=self.squat, day=15)
+        self.assertEqual([g["id"] for g in self.reached()], [newer["id"], older["id"]])
+        detail = f"{self.url}{older['id']}/"
+        self.call("patch", detail, 404, {"reps": 6, "today": self.today})
+        self.call("delete", detail, 204)
+        self.assertEqual([g["id"] for g in self.reached()], [newer["id"]])
+
+    def test_deleting_the_exercise_removes_its_reached_goal(self):
+        self.set_goal()
+        self.log()
+        self.bench.delete()
+        self.assertEqual(StrengthGoal.objects.count(), 0)
+
+    def test_private(self):
+        goal = self.set_goal()
+        workout = self.log()
+        for payload in (self.call("get", "/api/feed/", 200)["results"][0],
+                        self.call("get", f"/api/feed/workouts/{workout['id']}/", 200),
+                        self.call("get", f"/api/workouts/{workout['id']}/", 200)):
+            self.assertNotIn("goal", str(payload))
+            self.assertNotIn("saved_at", payload)
+        other = User.objects.create_user(username="other", password="pw")
+        self.client.force_authenticate(other)
+        self.assertEqual(self.reached(), [])
+        self.call("delete", f"{self.url}{goal['id']}/", 404)
+        self.log()  # someone else's set
+        self.client.force_authenticate(self.user)
+        self.assertReachedBy(goal, workout)
+        self.client.force_authenticate(None)
+        self.call("get", f"{self.url}reached/", 401)
+
+    def test_a_failed_save_records_nothing(self):
+        from unittest.mock import patch
+        goal = self.set_goal()
+        with patch("workouts.serializers.StrengthGoalService.sync_reached", side_effect=RuntimeError):
+            self.log(status=500)
+        self.assertFalse(Workout.objects.exists())
+        self.assertActive(goal)
+
+
+class RecentRecordsAPITests(APITestCase):
+    """/api/analytics/recent-records/: the newest PRs across exercises, one per exercise per workout."""
+    url = '/api/analytics/recent-records/'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='recent', password='password123')
+        self.client.force_authenticate(self.user)
+        self.squat = Exercise.objects.create(name='Recent squat', muscle_group='legs')
+        self.pullup = Exercise.objects.create(name='Recent pull-up', muscle_group='back', body_weight_share=100)
+        self.run = Exercise.objects.create(name='Recent run', muscle_group='legs', category='cardio')
+
+    def workout(self, day, user=None):
+        workout = Workout.objects.create(user=user or self.user, workout_day=date(2026, 1, 1) + timedelta(days=day))
+        Workout.objects.filter(pk=workout.pk).update(
+            date=datetime(2026, 1, 1, 18, tzinfo=dt_timezone.utc) + timedelta(days=day))
+        return workout
+
+    def lift(self, workout, exercise, *sets, unit='lb', body_weight=None):
+        """`sets` are (weight, reps)."""
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise, sets=len(sets), weights_per_set=[w for w, _ in sets],
+            reps_per_set=[r for _, r in sets], weight_unit=unit, body_weight_used=body_weight,
+            body_weight_used_unit='lb' if body_weight else None)
+
+    def cardio(self, workout, distance, seconds):
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+            distance=distance, distance_unit='mi', duration_sec=seconds)
+
+    def records(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()['records']
+
+    def test_signed_in_only_and_empty_for_a_new_user(self):
+        self.assertEqual(self.records(), [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+    def test_heaviest_comes_before_e1rm_with_its_set_as_entered(self):
+        self.lift(self.workout(0), self.squat, (275, 5))
+        self.assertEqual(self.records(), [])  # a first workout is never a PR
+        best = self.workout(3)
+        self.lift(best, self.squat, (130, 3), (130, 5), (100, 8), unit='kg')
+        self.assertEqual(self.records(), [{
+            'exercise_id': self.squat.id, 'exercise_name': 'Recent squat', 'kind': 'heaviest',
+            'value': 286.6, 'previous_best': 275.0, 'unit': 'lb',
+            'set': {'weight': 130.0, 'reps': 5, 'weight_unit': 'kg'},
+            'workout_id': best.id, 'workout_day': '2026-01-04',
+        }])
+
+    def test_e1rm_shows_when_the_weight_was_no_record(self):
+        self.lift(self.workout(0), self.squat, (200, 5))
+        self.lift(self.workout(1), self.squat, (200, 8))
+        [pr] = self.records()
+        self.assertEqual((pr['kind'], pr['set']['reps']), ('e1rm', 8))
+
+    def test_newest_first_then_workout_order_at_most_eight(self):
+        for day in range(6):
+            workout = self.workout(day)
+            self.lift(workout, self.squat, (200 + 10 * day, 5))
+            self.cardio(workout, 3 + day, 1800)
+        records = self.records()
+        self.assertEqual([(r['workout_day'][-2:], r['exercise_name']) for r in records], [
+            (day, name) for day in ('06', '05', '04', '03') for name in ('Recent squat', 'Recent run')])
+
+    def test_cardio_prefers_distance_over_pace(self):
+        self.cardio(self.workout(0), 3, 1800)
+        self.cardio(self.workout(1), 3.5, 1800)
+        self.cardio(self.workout(2), 2, 900)
+        pace, distance = self.records()
+        self.assertEqual((pace['kind'], pace['value'], pace['previous_best'], pace['unit'], pace['set']),
+                         ('pace', 450, 514, 'mi', None))
+        self.assertEqual((distance['kind'], distance['value'], distance['previous_best']), ('distance', 3.5, 3.0))
+
+    def test_bodyweight_prefers_added_then_reps(self):
+        self.lift(self.workout(0), self.pullup, (10, 5), body_weight=180)
+        self.lift(self.workout(1), self.pullup, (25, 6), body_weight=180)
+        self.lift(self.workout(2), self.pullup, (0, 12), body_weight=180)
+        reps, added = self.records()
+        self.assertEqual((reps['kind'], reps['value'], reps['previous_best']), ('reps', 12, 6))
+        self.assertEqual((added['kind'], added['value'], added['set']['weight']), ('added', 25.0, 25.0))
+
+    def test_a_weighed_workout_without_an_estimate_does_not_count_as_earlier(self):
+        self.lift(self.workout(0), self.pullup, (25, 5))
+        self.lift(self.workout(1), self.pullup, (0, 15), body_weight=180)  # over 12 reps: no Est. 1RM
+        self.lift(self.workout(2), self.pullup, (0, 10), body_weight=180)
+        self.assertNotIn('e1rm', [r['kind'] for r in self.records()])
+
+    def test_bodyweight_e1rm_needs_an_earlier_body_weight(self):
+        """Without one the estimate covers the added weight only, so it or its gain would make no sense."""
+        self.lift(self.workout(0), self.pullup, (10, 10))
+        self.lift(self.workout(1), self.pullup, (20, 10))
+        self.lift(self.workout(2), self.pullup, (20, 10), body_weight=180)
+        self.assertEqual(self.records(), [])
+        self.lift(self.workout(3), self.pullup, (20, 10), body_weight=185)
+        [pr] = self.records()
+        self.assertEqual((pr['kind'], pr['workout_day']), ('e1rm', '2026-01-04'))
+
+    def test_only_the_users_own_workouts(self):
+        other = User.objects.create_user(username='other-recent', password='password123')
+        self.lift(self.workout(0, other), self.squat, (100, 5))
+        self.lift(self.workout(1), self.squat, (200, 5))
+        self.lift(self.workout(2, other), self.squat, (300, 5))
+        self.assertEqual(self.records(), [])
+
+    def test_query_count_does_not_grow_with_history(self):
+        for day in range(12):
+            workout = self.workout(day)
+            self.lift(workout, self.squat, (200 + 5 * day, 5))
+            self.cardio(workout, 3 + day, 1800)
+        with CaptureQueriesContext(connection) as queries:
+            self.records()
+        self.assertEqual(len(queries), 1)
+
+
+class NextStepAPITests(HabitGoalTestCase):
+    """/api/next-step/: at most one suggestion, in a fixed order, and "Not now"."""
+    url = '/api/next-step/'
+
+    def setUp(self):
+        super().setUp()
+        self.bench = Exercise.objects.create(name='Bench', muscle_group='chest')
+        self.squat = Exercise.objects.create(name='Squat', muscle_group='legs')
+        self.row = Exercise.objects.create(name='Row', muscle_group='back')
+
+    def log(self, exercise, *days_ago, weight=200, user=None):
+        for days in days_ago:
+            workout = Workout.objects.create(
+                user=user or self.user, workout_day=date.fromisoformat(self.today) - timedelta(days=days))
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise, sets=1, reps_per_set=[1], weights_per_set=[weight], weight_unit='lb')
+
+    def aim(self, exercise, user=None):
+        return StrengthGoal.objects.create(
+            user=user or self.user, exercise=exercise, weight=400, weight_unit='lb', reps=1)
+
+    def step(self, today=None):
+        return self.get(today)['next_step']
+
+    def topic(self, today=None):
+        step = self.step(today)
+        return step and step['topic']
+
+    def dismissed(self, topic, day, count=1):
+        from workouts.models import NextStepDismissal
+        return NextStepDismissal.objects.create(user=self.user, topic=topic, last_dismissed_on=day, count=count)
+
+    def not_now(self, topic, status=204, **body):
+        res = self.client.post(f'{self.url}dismiss/', {'topic': topic, 'today': self.today, **body}, format='json')
+        self.assertEqual(res.status_code, status, res.content)
+
+    def test_nothing_to_say(self):
+        self.assertEqual(self.get(), {'next_step': None})
+        self.aim(self.bench)  # never trained
+        self.assertIsNone(self.step())
+
+    def test_habit_only_at_last_chance(self):
+        self.now('2026-12-19')  # Saturday
+        self.had_goal(3)
+        self.assertIsNone(self.step())  # missed
+        self.train('2026-12-14')
+        self.assertEqual(self.step(), {'kind': 'habit', 'topic': 'habit', 'days_left': 2})
+        self.train('2026-12-19')
+        self.assertIsNone(self.step())  # today is done; a second workout wouldn't count
+        self.now('2026-12-20')
+        self.assertEqual(self.step(), {'kind': 'habit', 'topic': 'habit', 'days_left': 1})
+        self.train('2026-12-20')
+        self.assertIsNone(self.step())  # done
+
+    def test_a_planned_rest_day_early_in_the_week_is_left_alone(self):
+        self.had_goal(6)
+        for day, expected in (('2026-12-15', None), ('2026-12-18', None)):
+            self.now(day)
+            self.assertEqual(self.topic(), expected, day)
+
+    def test_just_back_from_a_break(self):
+        from workouts.models import Break
+        self.log(self.bench, 60, 20)
+        self.aim(self.bench)
+        Break.objects.create(user=self.user, starts_on='2026-11-30', weeks=2)
+        self.assertIsNone(self.step())
+        self.now('2026-12-21')
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+
+    def test_a_muscle_given_up_long_ago_is_left_alone(self):
+        self.log(Exercise.objects.create(name='Plank', muscle_group='core'), 400)
+        self.log(self.squat, 60, 11)
+        self.assertEqual(self.topic(), 'muscle:legs')
+        self.not_now('muscle:legs')
+        self.assertIsNone(self.step('2026-12-17'))
+
+    def test_nothing_on_a_break(self):
+        from workouts.models import Break
+        self.now('2026-12-19')
+        self.had_goal(3)
+        self.train('2026-12-14')
+        self.log(self.squat, 20)
+        Break.objects.create(user=self.user, starts_on='2026-12-14', weeks=1)
+        self.assertIsNone(self.step())
+
+    def test_order_habit_lift_muscle(self):
+        self.now('2026-12-19')
+        self.had_goal(3)
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        self.log(self.squat, 20)
+        self.assertEqual(self.topic(), 'habit')
+        self.dismissed('habit', '2026-12-18')
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        self.dismissed(f'lift:{self.bench.id}', '2026-12-18')
+        self.assertEqual(self.topic(), 'muscle:legs')
+
+    def test_stalled_lift(self):
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual((step['kind'], step['reason'], step['days_since']), ('lift', 'stalled', 3))
+        self.assertEqual((step['exercise']['id'], step['exercise']['name']), (self.bench.id, 'Bench'))
+        self.assertEqual((step['best']['set']['weight'], step['best']['set']['reps']), (200, 1))
+
+    def test_a_best_from_before_the_trend_is_not_where_it_holds(self):
+        self.log(self.bench, 200, weight=300)
+        self.log(self.bench, 40, 17, 10, 3)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual(step['reason'], 'stalled')
+        self.assertIsNone(step['best'])
+
+    def test_untrained_lift_from_the_fourteenth_day(self):
+        self.log(self.bench, 14)
+        self.aim(self.bench)
+        step = self.step()
+        self.assertEqual((step['reason'], step['last_trained'], step['days_since']), ('untrained', '2026-12-02', 14))
+        self.assertNotEqual(self.step('2026-12-15')['kind'], 'lift')
+
+    def test_a_falling_lift_is_left_alone(self):
+        self.log(self.bench, 40, weight=300)
+        self.log(self.bench, 5, 3)
+        self.aim(self.bench)
+        self.assertIsNone(self.step())
+
+    def test_the_oldest_goal_comes_first(self):
+        self.log(self.bench, 15)
+        self.log(self.squat, 30)
+        self.aim(self.bench)
+        self.aim(self.squat)
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+
+    def test_the_neglected_muscle_untrained_longest(self):
+        self.log(self.bench, 60, 12)
+        self.log(self.squat, 60, 20)
+        self.log(self.row, 60, 1)
+        step = self.step()
+        self.assertEqual((step['kind'], step['muscle_group'], step['last_trained'], step['days_since']),
+                         ('muscle', 'legs', '2026-11-26', 20))
+        self.assertIn('usual_sets', step)
+
+    def test_a_resting_week_is_left_alone(self):
+        self.log(self.bench, 15, 8)
+        self.assertIsNone(self.step())
+
+    def test_not_now_silences_the_day_and_hides_the_topic_for_14_days(self):
+        self.log(self.squat, 60, 20)
+        self.log(self.bench, 60, 12)
+        self.not_now('muscle:legs')
+        self.assertIsNone(self.step())
+        self.assertEqual(self.topic('2026-12-17'), 'muscle:chest')
+        self.assertEqual(self.topic('2026-12-29'), 'muscle:chest')
+        self.assertEqual(self.topic('2026-12-30'), 'muscle:legs')
+
+    def test_a_double_tap_counts_once(self):
+        self.not_now('habit')
+        self.not_now('habit')
+        self.assertEqual([d.count for d in self.user.next_step_dismissals.all()], [1])
+
+    def test_the_third_not_now_is_for_good(self):
+        self.log(self.squat, 60, 20)
+        for day in ('2026-12-16', '2026-12-30', '2027-01-13'):
+            self.now(day)
+            self.assertEqual(self.topic(), 'muscle:legs')
+            self.not_now('muscle:legs')
+        self.assertIsNone(self.step('2027-12-01'))
+
+    def set_bench_goal(self):
+        res = self.client.post('/api/strength-goals/', {
+            'exercise_id': self.bench.id, 'weight': 300, 'weight_unit': 'lb', 'reps': 1, 'today': self.today,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+
+    def test_a_new_goal_clears_only_its_lift(self):
+        self.log(self.bench, 20)
+        self.dismissed(f'lift:{self.bench.id}', '2026-12-01', count=3)
+        other = self.dismissed(f'lift:{self.squat.id}', '2026-12-01', count=3)
+        self.set_bench_goal()
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        other.refresh_from_db()
+        self.assertEqual(other.count, 3)
+
+    def test_a_new_goal_does_not_end_the_quiet_day(self):
+        self.log(self.bench, 20)
+        self.not_now(f'lift:{self.bench.id}')
+        self.set_bench_goal()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.topic('2026-12-17'), f'lift:{self.bench.id}')
+
+    def test_refused_dismissals(self):
+        other = User.objects.create_user(username='other', password='password123')
+        hidden = Exercise.objects.create(name='Theirs', muscle_group='legs', is_custom=True, owner=other)
+        for topic in ('', 'habit:1', 'muscle:neck', 'muscle:', 'lift:', 'lift:x', 'lift:0', 'lift:99999999',
+                      f'lift:0{self.bench.id}', f'lift:{hidden.id}', 'x' * 50):
+            self.not_now(topic, status=400)
+        for today in ('2026-12-20', 'soon', None):
+            self.not_now('habit', status=400, today=today)
+        self.assertFalse(self.user.next_step_dismissals.exists())
+
+    def test_private_to_the_user(self):
+        other = User.objects.create_user(username='other', password='password123')
+        self.log(self.bench, 20, user=other)
+        self.aim(self.bench, user=other)
+        self.assertIsNone(self.step())
+        self.not_now(f'lift:{self.bench.id}')
+        self.client.force_authenticate(other)
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.not_now('habit', status=401)
+
+    def test_queries_do_not_grow_with_goals(self):
+        self.log(self.row, 20, 1)
+        self.log(self.bench, 1)
+        self.aim(self.bench)
+        with CaptureQueriesContext(connection) as one:
+            self.step()
+        self.log(self.squat, 1)
+        self.aim(self.squat)
+        self.aim(self.row)
+        with self.assertNumQueries(len(one)):
+            self.step()
+        self.not_now('habit')
+        with self.assertNumQueries(1):  # a quiet day needs nothing else
+            self.step()

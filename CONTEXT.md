@@ -10,6 +10,10 @@ _Avoid_: Session, log
 
 A workout of only cardio is still a workout.
 
+**Workout Day**:
+The calendar date, where the user was, on which a workout was done. Fixed when the workout is saved; it never shifts when the user changes time zone.
+_Avoid_: Workout date (ambiguous with the moment it was logged)
+
 **Exercise Kind**:
 Whether an exercise is Strength or Cardio; it decides what a performed exercise of it records. Fixed per exercise.
 _Avoid_: Type, mode
@@ -70,3 +74,39 @@ _Avoid_: Cycle, lap
 **Template**:
 A saved, reusable list of exercises for starting a new workout, with a target set count per strength exercise (cardio exercises carry no target) and their superset grouping.
 _Avoid_: Routine, program, plan
+
+**Habit Goal**:
+The number of Workout Days a user aims for each week, Monday to Sunday. Any workout counts, cardio included; two workouts on one day count once. At most one per user; private to them. A changed goal applies from the next Monday (at once in the week the very first goal starts); earlier weeks keep the goal they had.
+_Avoid_: Frequency goal, weekly target
+
+**Strength Goal**:
+A weight and rep count a user aims to lift on one strength exercise (e.g. 225 lb × 5; for a bodyweight exercise the weight is the added weight), at most 12 reps, with an optional deadline. Reached only by a logged set, never by an estimated 1RM. At most three active at once; private to the user.
+_Avoid_: PR goal, target max
+
+**Streak**:
+The run of weeks in which a user met their Habit Goal. One missed week in any four is forgiven: it does not end the streak, and does not add to it. Weeks before the first Habit Goal never count, and the week a goal starts after a time without one is never a miss.
+_Avoid_: Daily streak, chain
+
+**Break**:
+A stretch of up to four weeks a user marks in advance as time off. Its weeks neither add to a Streak nor end it.
+_Avoid_: Pause, freeze, rest week
+
+**Week Status**:
+Where the current week stands against the Habit Goal: Done, On Track, Last Chance (a day was skipped and every remaining one is needed) or Missed (no longer reachable). A week inside a Break shows Break instead.
+_Avoid_: Pace (that is cardio)
+
+**Lift Trend**:
+The direction of a strength exercise's best estimated 1RM, comparing the last four weeks with the eight weeks before them: Rising (the recent best visibly beats the earlier one), Stalled (no improvement in four weeks despite at least three workouts of it), Falling (recent best at least 5% under the earlier best, over at least two workouts, so one light day never counts) or Unknown (trained too little to tell).
+_Avoid_: Plateau, progress
+
+**Weekly Sets**:
+The sets a muscle group got in a week: one for each set of an exercise that mainly trains it, half for each set that trains it secondarily. Judged against the user's own last eight weeks, not a fixed guide.
+_Avoid_: Muscle volume (Volume is reps × weight)
+
+**Neglected**:
+Said of a muscle group with under half its usual Weekly Sets, or untrained for ten days.
+_Avoid_: Weak, undertrained, imbalanced
+
+**Next Step**:
+The single, dismissible suggestion shown to a user, picked by fixed rules in this order: Habit Goal at risk, a Strength Goal's exercise stalled or untrained, a Neglected muscle group.
+_Avoid_: Recommendation, tip, AI coach

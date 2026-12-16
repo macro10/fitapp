@@ -1,6 +1,6 @@
-// Home list helpers: group completed workouts by ISO week (Mon–Sun, local time) with
+// Home list helpers: group completed workouts by the ISO week (Mon–Sun) of their Workout Day with
 // header stats, short relative-day labels for rows, and draft elapsed time.
-import { formatShortDate } from './formatDate';
+import { formatShortDate, parseDay } from './formatDate';
 import { formatVolume } from './weight';
 import { workoutCardioSec } from './workoutSummary';
 
@@ -11,7 +11,7 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** Local midnight of the Monday that starts the week containing `date`. */
 export function weekStart(date) {
-  const d = startOfDay(new Date(date));
+  const d = startOfDay(parseDay(date));
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d;
 }
@@ -21,7 +21,7 @@ const ymd = (d) =>
 
 /** Calendar days from `date` to `now` (local), e.g. 0 = same day, 1 = yesterday. */
 const daysAgo = (date, now) =>
-  Math.round((startOfDay(now) - startOfDay(new Date(date))) / DAY_MS);
+  Math.round((startOfDay(now) - startOfDay(parseDay(date))) / DAY_MS);
 
 /** "This week" / "Last week" / "Week of Nov 24" (year added when not the current year). */
 export function weekLabel(start, now = new Date()) {
@@ -39,14 +39,14 @@ export function weekHeaderText(group, unit = 'lb') {
 
 /**
  * Workouts (any order) → week groups, newest week first, workouts newest first within a week:
- * [{ key, label, count, volume, workouts }]. Missing/invalid dates are skipped.
+ * [{ key, label, count, volume, workouts }]. Missing/invalid days are skipped.
  */
 export function groupWorkoutsByWeek(workouts, now = new Date()) {
   const groups = new Map();
-  const valid = (workouts || []).filter((w) => w && w.date != null && !Number.isNaN(new Date(w.date).getTime()));
+  const valid = (workouts || []).filter((w) => w && w.workout_day && !Number.isNaN(parseDay(w.workout_day).getTime()));
   const sorted = [...valid].sort((a, b) => new Date(b.date) - new Date(a.date));
   for (const w of sorted) {
-    const start = weekStart(w.date);
+    const start = weekStart(w.workout_day);
     const key = ymd(start);
     if (!groups.has(key)) {
       groups.set(key, { key, label: weekLabel(start, now), count: 0, volume: 0, workouts: [] });
@@ -56,12 +56,13 @@ export function groupWorkoutsByWeek(workouts, now = new Date()) {
     g.count += 1;
     g.volume += Number(w.total_volume) || 0;
   }
-  return [...groups.values()];
+  // after travel a later workout can have an earlier day, so order the weeks themselves
+  return [...groups.values()].sort((a, b) => (a.key < b.key ? 1 : -1));
 }
 
-/** Row label: "Today", "Yesterday", weekday within the last 6 days, else "Nov 28". */
-export function relativeDay(date, now = new Date()) {
-  const d = new Date(date);
+/** Label of a Workout Day: "Today", "Yesterday", weekday within the last 6 days, else "Nov 28". */
+export function relativeDay(day, now = new Date()) {
+  const d = parseDay(day);
   if (Number.isNaN(d.getTime())) return '';
   const n = daysAgo(d, now);
   if (n < 0) return formatShortDate(ymd(d), now);
@@ -109,8 +110,8 @@ export function weekActivity(workouts, now = new Date()) {
   let volume = 0;
   let lastCount = 0;
   for (const w of workouts || []) {
-    if (!w || w.date == null) continue;
-    const d = new Date(w.date);
+    if (!w || !w.workout_day) continue;
+    const d = parseDay(w.workout_day);
     if (Number.isNaN(d.getTime())) continue;
     const idx = -daysAgo(d, start); // days after this week's Monday
     if (idx >= 0 && idx < 7) {

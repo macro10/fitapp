@@ -9,6 +9,7 @@ import WorkoutLoggerPage from "./components/workoutLogger/WorkoutLoggerPage";
 import AuthPage from "./components/AuthPage";
 import Layout from "./components/Layout";
 import AnalyticsPage from "./components/analytics/AnalyticsPage";
+import WeeklyVolumePage from "./components/analytics/WeeklyVolumePage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
@@ -18,6 +19,8 @@ import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
+import SetGoalPage from "./components/goals/SetGoalPage";
+import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
@@ -111,6 +114,38 @@ function App() {
                 element={
                   <RequireAuth>
                     <ExerciseDetailPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/analytics/volume"
+                element={
+                  <RequireAuth>
+                    <WeeklyVolumePage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/goals/new"
+                element={
+                  <RequireAuth>
+                    <SetGoalPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/goals/reached"
+                element={
+                  <RequireAuth>
+                    <ReachedGoalsPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/goals/:id"
+                element={
+                  <RequireAuth>
+                    <SetGoalPage />
                   </RequireAuth>
                 }
               />

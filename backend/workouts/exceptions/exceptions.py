@@ -30,3 +30,8 @@ class InvalidExerciseDataError(APIException):
     status_code = status.HTTP_400_BAD_REQUEST
     default_detail = 'Invalid exercise data provided.'
     default_code = 'invalid_exercise_data'
+
+class BreakOverError(APIException):
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_detail = 'This Break is already over.'
+    default_code = 'break_over'

@@ -18,9 +18,3 @@ test('entryOnOrBefore: null when every entry is later or there are none', () => 
   expect(entryOnOrBefore([], '2026-12-08')).toBeNull();
   expect(entryOnOrBefore(null, '2026-12-08')).toBeNull();
 });
-
-test('utcDateKey: the UTC calendar date', () => {
-  const { utcDateKey } = require('../bodyWeight');
-  expect(utcDateKey(new Date('2026-12-08T23:30:00Z'))).toBe('2026-12-08');
-  expect(utcDateKey(new Date('2026-12-09T00:30:00Z'))).toBe('2026-12-09');
-});

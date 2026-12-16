@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createWorkoutWithExercises } from "../api";
+import { toDateKey } from "../utils/bodyWeight";
 import { useNavigate } from "react-router-dom";
 import { useExercises } from "../contexts/ExerciseContext";
 import { toast } from "./use-toast";
@@ -292,11 +293,13 @@ export const useWorkoutLogger = (draftId) => {
       // a superset left with one member (others removed or reopened apart) saves it as plain
       exercises = withValidSupersetGroups(exercises);
       const totalVolume = Math.round(calculateTotalVolume(exercises));
+      const savedAt = new Date();
       const created = await createWorkoutWithExercises(
-        new Date().toISOString(),
+        savedAt.toISOString(),
         exercises,
         name,
-        totalVolume
+        totalVolume,
+        toDateKey(savedAt)
       );
       // Optimistically upsert new workout into context (sorted, cached)
       upsertWorkout(created);
@@ -304,8 +307,11 @@ export const useWorkoutLogger = (draftId) => {
       const durationMs = finishedAt - new Date(draft.startedAt || draft.createdAt).getTime();
       navigate(`/workouts/${created.id}/summary`, {
         replace: true,
-        // a draft left and resumed days later has no meaningful duration
-        state: { durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null },
+        state: {
+          // a draft left and resumed days later has no meaningful duration
+          durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null,
+          reachedGoals: created.reached_goals,
+        },
       });
     } catch (err) {
       setError("Couldn’t save your workout. It’s kept as a draft — try again.");

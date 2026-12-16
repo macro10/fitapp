@@ -1,8 +1,12 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 from django.contrib.auth.models import User
 from django.utils import timezone
+from zoneinfo import ZoneInfo
 
 def validate_share_step(value):
     if value is not None and value % 10:
@@ -127,14 +131,34 @@ class UserProfile(models.Model):
     return f"{self.user.username}'s profile"
 
 
+# Zone of a Workout Day the client didn't send (ADR 0005): the one Home always showed
+FALLBACK_ZONE = ZoneInfo('America/New_York')
+
+
+def fallback_workout_day(when):
+  """The Workout Day of a (timezone-aware) timestamp whose user's own date is unknown."""
+  return timezone.localdate(when, FALLBACK_ZONE)
+
+
 class Workout(models.Model):
   user = models.ForeignKey(User, on_delete=models.CASCADE)
   date = models.DateTimeField(default=timezone.now)
+  # Workout Day (ADR 0005): the user's calendar date when it was done, fixed on create. Days and weeks
+  # read it; `date` only orders workouts
+  workout_day = models.DateField()
   name = models.CharField(max_length=100, default="Untitled Workout")
   total_volume = models.PositiveIntegerField(default=0)
+  # When it was stored, whatever `date` says: a Strength Goal is reached only by a workout saved after it was set
+  # (db_default: an older release that doesn't know the column can still save)
+  saved_at = models.DateTimeField(auto_now_add=True, db_default=Now())
 
   def __str__(self):
     return f"{self.user.username}'s workout on {self.date}"
+
+  def save(self, *args, **kwargs):
+    if self.workout_day is None:
+      self.workout_day = fallback_workout_day(self.date)
+    super().save(*args, **kwargs)
 
 class PerformedExercise(models.Model):
   workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name='performed_exercises')
@@ -205,6 +229,100 @@ class BodyWeightEntry(models.Model):
 
   def __str__(self):
     return f"{self.user.username}: {self.weight} {self.weight_unit} on {self.date}"
+
+
+class StrengthGoal(models.Model):
+  """A target set (weight x reps) on one strength exercise; for a Bodyweight Exercise `weight` is the added
+  weight (0 allowed). Kept in the unit entered (ADR 0002). Private: never on a social payload."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='strength_goals')
+  exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE, related_name='+')
+  weight = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
+  weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS)
+  reps = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(12)])
+  deadline = models.DateField(null=True, blank=True)
+  created_at = models.DateTimeField(auto_now_add=True)
+  # When the target was set or last changed: only workouts saved after this can reach it
+  counts_from = models.DateTimeField(default=timezone.now, db_default=Now())
+  # The workout that reached it and its Workout Day; null = active. Kept by StrengthGoalService.sync_reached
+  reached_workout = models.ForeignKey(Workout, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+  reached_on = models.DateField(null=True, blank=True)
+  # Best Estimated 1RM (lb) when the goal was set, where its bar starts; null = none yet
+  start_e1rm = models.FloatField(null=True, blank=True)
+  # Bodyweight Exercise: the user's body weight when the goal was set, so the target's load never moves
+  # (as on a performed exercise, ADR 0003); null = none known, progress then counts added weight only
+  body_weight_used = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+  body_weight_used_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, null=True, blank=True)
+
+  class Meta:
+    ordering = ['created_at', 'id']
+
+  def __str__(self):
+    return f"{self.user.username}: {self.exercise.name} {self.weight} {self.weight_unit} x {self.reps}"
+
+
+class HabitGoal(models.Model):
+  """
+  Workout Days per week a user aims for, from the week of `starts_on` (a Monday) until their next row.
+  Null `days_per_week` = no goal from then on. Past rows are kept: each week is judged by the goal it had.
+  """
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='habit_goals')
+  starts_on = models.DateField()
+  days_per_week = models.PositiveSmallIntegerField(
+    null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(7)],
+  )
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'starts_on'], name='unique_habit_goal_per_user_week'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username}: {self.days_per_week or 'no'} days per week from {self.starts_on}"
+
+
+class Break(models.Model):
+  """
+  1-4 whole weeks off from `starts_on` (a Monday), skipped by the Streak. A user's Breaks have at least one week
+  between them (see BreakService).
+  """
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='breaks')
+  starts_on = models.DateField()
+  weeks = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(4)])
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'starts_on'], name='unique_break_per_user_week'),
+    ]
+
+  @property
+  def ends_on(self):
+    """The Sunday it ends."""
+    return self.starts_on + timedelta(days=7 * self.weeks - 1)
+
+  def __str__(self):
+    return f"{self.user.username}: Break from {self.starts_on} to {self.ends_on}"
+
+
+class NextStepDismissal(models.Model):
+  """"Not now" on a Next Step: how often and when last, per topic (see next_step_service). Private to the user."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='next_step_dismissals')
+  topic = models.CharField(max_length=32)  # 'habit' | 'lift:<exercise id>' | 'muscle:<group>'
+  count = models.PositiveSmallIntegerField()  # 0 = cleared by a new Strength Goal on the exercise
+  last_dismissed_on = models.DateField()  # the user's local date
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'topic'], name='unique_next_step_dismissal_per_user_topic'),
+    ]
+
+  @staticmethod
+  def lift_topic(exercise_id):
+    return f'lift:{exercise_id}'
+
+  def __str__(self):
+    return f"{self.user.username}: not now x{self.count} for {self.topic}"
 
 
 class Friendship(models.Model):

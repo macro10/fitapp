@@ -19,7 +19,7 @@ const strength = (id, exercise, reps, weights, extra = {}) => ({
 });
 
 const workout = {
-  workout_id: 9, user: noah, is_own: false, date: '2026-12-04T15:00:00Z', name: 'Chest and Back Workout', total_volume: 2400,
+  workout_id: 9, user: noah, is_own: false, date: '2026-12-04T15:00:00Z', workout_day: '2026-12-04', name: 'Chest and Back Workout', total_volume: 2400,
   kudos_count: 0, kudoed_by_me: false, kudos: [],
   performed_exercises: [
     strength(10, bench, [10, 8], [60, 60], { weight_unit: 'kg', superset_group: 1 }),

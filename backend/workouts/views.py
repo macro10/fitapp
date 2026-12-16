@@ -1,8 +1,10 @@
+from django.db import transaction
 from django.db.models import Sum
+from django.http import Http404
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile
+from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
@@ -13,6 +15,13 @@ from .serializers import (
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
     BodyWeightEntrySerializer,
+    ReachedGoalSerializer,
+    StrengthGoalBestQuerySerializer,
+    StrengthGoalSerializer,
+    BreakLengthSerializer,
+    BreakSerializer,
+    HabitGoalSerializer,
+    NextStepDismissSerializer,
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
@@ -25,18 +34,20 @@ from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
+from .services.habit_goal_service import BreakService, HabitGoalService
+from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService
+from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
 from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.utils.dateparse import parse_datetime
-from .analytics import get_weekly_workout_frequency
+from .analytics import get_weekly_workout_frequency, parse_day_range, parse_today
 
 # Create your views here.
 class ExerciseViewSet(viewsets.ModelViewSet):
@@ -152,6 +163,13 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
+        StrengthGoalService.lock_goals(self.request.user, exercise_ids)
+        instance.delete()
+        StrengthGoalService.sync_reached(self.request.user, exercise_ids)
+
 class PerformedExerciseViewSet(viewsets.ModelViewSet):
     """
     retrieve:
@@ -179,29 +197,40 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return PerformedExerciseService.get_user_performed_exercises(self.request.user)
 
+    # total_volume (lb) is stored on the workout, and reached Strength Goals on the goal: keep both in step
+    @transaction.atomic
     def perform_create(self, serializer):
+        StrengthGoalService.lock_goals(self.request.user, {serializer.validated_data['exercise'].pk})
         serializer.instance = PerformedExerciseService.create_performed_exercise(serializer.validated_data)
+        StrengthGoalService.sync_reached(self.request.user, {serializer.instance.exercise_id})
 
-    # total_volume (lb) is stored on the workout: keep it in step with its rows
+    @transaction.atomic
     def perform_update(self, serializer):
         previous_workout = serializer.instance.workout
         previous_exercise_id = serializer.instance.exercise_id
+        exercise = serializer.validated_data.get('exercise')
+        StrengthGoalService.lock_goals(
+            self.request.user, {previous_exercise_id, exercise.pk if exercise else previous_exercise_id})
         performed = serializer.save()
         # a row moved to another exercise/workout is a new row for Body Weight Used (ADR 0003)
         if performed.exercise_id != previous_exercise_id or performed.workout_id != previous_workout.pk:
             fields = snapshot_fields(
-                performed.exercise, body_weight_snapshot(performed.workout.user, performed.workout.date))
+                performed.exercise, body_weight_snapshot(performed.workout.user, performed.workout.workout_day))
             for name, value in fields.items():
                 setattr(performed, name, value)
             performed.save(update_fields=list(fields))
         PerformedExerciseService.refresh_total_volume(performed.workout)
         if previous_workout.pk != performed.workout_id:
             PerformedExerciseService.refresh_total_volume(previous_workout)
+        StrengthGoalService.sync_reached(self.request.user, {previous_exercise_id, performed.exercise_id})
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         workout = instance.workout
+        StrengthGoalService.lock_goals(self.request.user, {instance.exercise_id})
         instance.delete()
         PerformedExerciseService.refresh_total_volume(workout)
+        StrengthGoalService.sync_reached(self.request.user, {instance.exercise_id})
 
 class WorkoutTemplateViewSet(mixins.CreateModelMixin,
                              mixins.ListModelMixin,
@@ -273,6 +302,77 @@ class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
         return Response(self.get_serializer(entry).data, status=201 if created else 200)
 
 
+class StrengthGoalViewSet(viewsets.GenericViewSet):
+    """
+    The current user's active Strength Goals (private), oldest first, at most three (more only when a reached
+    one became active again); reached ones are at `reached/` and can only be deleted. Each comes with `best` (as the
+    records endpoint's `best_e1rm`, null when there is none yet), `start_e1rm` and `target_e1rm` (lb) and
+    `progress` (0-100, from start to target), and the Lift Trend as of `today`, the user's local date (query on
+    reads, required in the body of every write): `trend` rising | stalled | falling | unknown, `projected_month`
+    'YYYY-MM' | null, `deadline_outlook` ahead | behind | null, `points` [{workout_day, value (lb)}] of 12 weeks.
+    400 `goal_limit` | `already_lifted` carry a message to show.
+    """
+    serializer_class = StrengthGoalSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        if self.action == 'destroy':  # a reached goal can be removed too
+            return StrengthGoal.objects.filter(user=self.request.user)
+        return StrengthGoalService.get_active_goals(self.request.user)
+
+    def _payload(self, goals, today):
+        progress = StrengthGoalService.progress(self.request.user, goals, today)
+        return [{**self.get_serializer(goal).data, **progress[goal.id]} for goal in goals]
+
+    def list(self, request):
+        return Response(self._payload(list(self.get_queryset()), parse_today(request.query_params)))
+
+    @action(detail=False, methods=['get'])
+    def reached(self, request):
+        """Reached goals, newest first: [{ id, exercise, weight, weight_unit, reps, reached_on, workout_id }]."""
+        return Response(ReachedGoalSerializer(StrengthGoalService.get_reached_goals(request.user), many=True).data)
+
+    @action(detail=False, methods=['get'])
+    def best(self, request):
+        """
+        `?exercise_id=&today=`: { best, lifted }. `lifted`: the heaviest weight already lifted for those reps.
+        `best`: what a goal set today on this exercise would start from. Can differ
+        from the records endpoint for a Bodyweight Exercise (sets logged without a body weight).
+        """
+        query = StrengthGoalBestQuerySerializer(data=request.query_params, context=self.get_serializer_context())
+        query.is_valid(raise_exception=True)
+        return Response(StrengthGoalService.best_for_new_goal(request.user, **query.validated_data))
+
+    def retrieve(self, request, pk=None):
+        return Response(self._payload([self.get_object()], parse_today(request.query_params))[0])
+
+    def create(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            goal = StrengthGoalService.create_goal(request.user, **serializer.validated_data)
+        except StrengthGoalError as e:
+            return _error(400, e.code, e.message)
+        return Response(self._payload([goal], serializer.validated_data['today'])[0], status=201)
+
+    def partial_update(self, request, pk=None):
+        goal = self.get_object()
+        serializer = self.get_serializer(goal, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            goal = StrengthGoalService.update_goal(goal, **serializer.validated_data)
+        except StrengthGoal.DoesNotExist:
+            raise Http404
+        except StrengthGoalError as e:
+            return _error(400, e.code, e.message)
+        return Response(self._payload([goal], serializer.validated_data['today'])[0])
+
+    def destroy(self, request, pk=None):
+        self.get_object().delete()
+        return Response(status=204)
+
+
 class UserRegistrationView(generics.CreateAPIView):
     """
     create:
@@ -285,12 +385,99 @@ class UserRegistrationView(generics.CreateAPIView):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def weekly_frequency(request):
-    start_raw = request.query_params.get('start_date')
-    end_raw = request.query_params.get('end_date')
-    start_date = parse_datetime(start_raw) if start_raw else None
-    end_date = parse_datetime(end_raw) if end_raw else None
-    data = get_weekly_workout_frequency(request.user, start_date, end_date)
+    data = get_weekly_workout_frequency(request.user, *parse_day_range(request.query_params))
     return Response({'weekly_frequency': data})
+
+# --- Habit Goal, Streak and Breaks (private to the user) ---
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=HabitGoalSerializer, responses=OpenApiTypes.OBJECT,
+)
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def habit_goal(request):
+    """
+    `?today=` (local date) on every method; all answer `{days_per_week | null, pending: {days_per_week | null, starts_on}
+    | null, week: {starts_on, workout_days, done, status}, suggested_days_per_week | null, streak: {current, longest,
+    forgiven, recent: {met, of}} | null, break: {id, starts_on, ends_on, weeks} | null}`. `break`: the running or next one.
+    PUT `{days_per_week: 1-7}`: from this week if it has no goal, else next Monday. DELETE: no goal from next Monday.
+    In the week the very first goal starts, both apply at once.
+    """
+    today = parse_today(request.query_params, changing=request.method != 'GET')
+    if request.method == 'PUT':
+        serializer = HabitGoalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        HabitGoalService.set_goal(request.user, serializer.validated_data['days_per_week'], today)
+    elif request.method == 'DELETE':
+        HabitGoalService.set_goal(request.user, None, today)
+    return Response(HabitGoalService.overview(request.user, today))
+
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=BreakSerializer, responses={201: OpenApiTypes.OBJECT},
+)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def plan_break(request):
+    """Plan a Break: `{starts_on: a Monday, this week's or later, weeks: 1-4}`. Answers like `habit-goal/`."""
+    today = parse_today(request.query_params, changing=True)
+    serializer = BreakSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    BreakService.plan(request.user, today=today, **serializer.validated_data)
+    return Response(HabitGoalService.overview(request.user, today), status=201)
+
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=BreakLengthSerializer, responses=OpenApiTypes.OBJECT,
+)
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def change_break(request, break_id):
+    """
+    PATCH `{weeks: 1-4}` changes the length; DELETE cancels a planned Break or ends a running one, keeping the weeks
+    already passed. Both answer like `habit-goal/`.
+    """
+    today = parse_today(request.query_params, changing=True)
+    if request.method == 'PATCH':
+        serializer = BreakLengthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        BreakService.change_length(request.user, break_id, serializer.validated_data['weeks'], today)
+    else:
+        BreakService.cancel(request.user, break_id, today)
+    return Response(HabitGoalService.overview(request.user, today))
+
+
+# --- Next Step (private to the user) ---
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    responses=OpenApiTypes.OBJECT,
+)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def next_step(request):
+    """
+    `?today=` (local date): `{next_step: null | {kind, topic, ...facts}}`, at most one.
+    habit: days_left (1-2). lift: reason untrained|stalled, exercise, best (as a goal's) | null, last_trained,
+    days_since. muscle: muscle_group, last_trained, days_since, recent_sets, usual_sets.
+    """
+    return Response({'next_step': NextStepService.get(request.user, parse_today(request.query_params))})
+
+
+@extend_schema(request=NextStepDismissSerializer, responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dismiss_next_step(request):
+    """"Not now": `{topic, today}`. Hides the topic for 14 days, the third time for good; nothing else that day. 204."""
+    serializer = NextStepDismissSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    today = parse_today({'today': str(serializer.validated_data['today'])}, changing=True)
+    NextStepService.dismiss(request.user, serializer.validated_data['topic'], today)
+    return Response(status=204)
+
 
 # --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---
 

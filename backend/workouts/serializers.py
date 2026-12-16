@@ -1,15 +1,16 @@
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, WEIGHT_UNITS
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
+from .services.strength_goal_service import StrengthGoalService
 from django.contrib.auth.models import User
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -175,13 +176,36 @@ class WorkoutSerializer(serializers.ModelSerializer):
     """
     Serializer for Workout objects, including nested performed exercises.
     On create, `performed_exercises` (optional) is saved with the workout in one transaction.
+    The create response also has `reached_goals`: the Strength Goals this workout reached.
+    `workout_day` is the user's local date (ADR 0005); without it, the timestamp's date in New York.
     """
     performed_exercises = WorkoutPerformedExerciseSerializer(many=True, required=False)
 
     class Meta:
         model = Workout
-        fields = '__all__'
+        exclude = ('saved_at',)
         read_only_fields = ('user',)
+        extra_kwargs = {'workout_day': {'required': False}}
+
+    def validate_workout_day(self, value):
+        # Fixed once saved: weeks and Streaks depend on it
+        if self.instance is not None and value != self.instance.workout_day:
+            raise serializers.ValidationError("A workout's day can't be changed.")
+        return value
+
+    def validate(self, attrs):
+        # Local dates are at most a day from the UTC one; a wrong day could never be corrected
+        if self.instance is None and 'workout_day' in attrs:
+            if not self._same_day_somewhere(attrs['workout_day'], attrs.get('date', timezone.now())):
+                raise serializers.ValidationError({'workout_day': "This day doesn't match the workout's date."})
+        if self.instance is not None and 'date' in attrs:
+            if not self._same_day_somewhere(self.instance.workout_day, attrs['date']):
+                raise serializers.ValidationError({'date': "This date doesn't match the workout's day."})
+        return attrs
+
+    @staticmethod
+    def _same_day_somewhere(day, when):
+        return abs(day - when.astimezone(dt_timezone.utc).date()) <= timedelta(days=1)
 
     def validate_performed_exercises(self, value):
         return validate_superset_groups(value)
@@ -190,8 +214,10 @@ class WorkoutSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         items = validated_data.pop('performed_exercises', None)
         validated_data['user'] = self.context['request'].user
+        validated_data.setdefault('date', timezone.now())
+        validated_data.setdefault('workout_day', fallback_workout_day(validated_data['date']))
         if items:
-            snapshot = body_weight_snapshot(validated_data['user'], validated_data.get('date'))
+            snapshot = body_weight_snapshot(validated_data['user'], validated_data['workout_day'])
             for item in items:
                 item.update(snapshot_fields(item['exercise'], snapshot))
         if items is not None:
@@ -202,7 +228,17 @@ class WorkoutSerializer(serializers.ModelSerializer):
         PerformedExercise.objects.bulk_create([
             PerformedExercise(workout=workout, **item) for item in items
         ])
+        workout.reached_goals = [
+            goal for goal in StrengthGoalService.sync_reached(workout.user, {item['exercise'].id for item in items})
+            if goal.reached_workout_id == workout.id
+        ]
         return workout
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if hasattr(instance, 'reached_goals'):  # just created
+            data['reached_goals'] = ReachedGoalSerializer(instance.reached_goals, many=True).data
+        return data
 
     def update(self, instance, validated_data):
         if 'performed_exercises' in validated_data:
@@ -221,8 +257,8 @@ class WorkoutSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ('id', 'date', 'name', 'total_volume', 'cardio_duration_sec')
-        read_only_fields = ('id', 'date', 'name', 'total_volume')
+        fields = ('id', 'date', 'workout_day', 'name', 'total_volume', 'cardio_duration_sec')
+        read_only_fields = ('id', 'date', 'workout_day', 'name', 'total_volume')
 
     def get_cardio_duration_sec(self, obj):
         total = getattr(obj, 'cardio_total_sec', None)
@@ -312,9 +348,10 @@ class WorkoutTemplateSerializer(serializers.ModelSerializer):
 
 
 class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
-    """One past session of an exercise, with its workout's date."""
+    """One past session of an exercise, with its workout's date and Workout Day."""
     workout_id = serializers.IntegerField(read_only=True)
     date = serializers.DateTimeField(source='workout.date', read_only=True)
+    workout_day = serializers.DateField(source='workout.workout_day', read_only=True)
     # a number, as on performed exercises
     distance = serializers.DecimalField(max_digits=7, decimal_places=2, read_only=True, coerce_to_string=False)
     body_weight_used = serializers.DecimalField(max_digits=5, decimal_places=1, read_only=True, coerce_to_string=False)
@@ -322,7 +359,7 @@ class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = PerformedExercise
         fields = [
-            'id', 'workout_id', 'date', 'sets', 'reps_per_set', 'weights_per_set',
+            'id', 'workout_id', 'date', 'workout_day', 'sets', 'reps_per_set', 'weights_per_set',
             'duration_sec', 'distance', 'distance_unit', 'weight_unit',
             'body_weight_used', 'body_weight_used_unit',
         ]
@@ -352,6 +389,89 @@ class BodyWeightEntrySerializer(serializers.ModelSerializer):
         if value > timezone.localdate() + timedelta(days=1):
             raise serializers.ValidationError("Date can't be in the future.")
         return value
+
+
+class GoalExerciseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Exercise
+        fields = ['id', 'name', 'muscle_group', 'category', 'body_weight_share']
+        read_only_fields = fields
+
+
+class StrengthGoalSerializer(serializers.ModelSerializer):
+    """
+    A Strength Goal as entered. `today` (the user's local date, required on every write) decides whether a
+    deadline is past and which Body Weight Entry counts. The exercise is fixed once the goal is set.
+    """
+    exercise = GoalExerciseSerializer(read_only=True)
+    exercise_id = serializers.PrimaryKeyRelatedField(
+        queryset=Exercise.objects.all(), source='exercise', write_only=True
+    )
+    weight = serializers.DecimalField(
+        max_digits=6, decimal_places=2, min_value=Decimal('0'), coerce_to_string=False)
+    today = serializers.DateField(write_only=True)
+
+    class Meta:
+        model = StrengthGoal
+        fields = ('id', 'exercise', 'exercise_id', 'weight', 'weight_unit', 'reps', 'deadline', 'created_at', 'today')
+
+    def get_fields(self):
+        return _limit_exercises_to_user(self, super().get_fields())
+
+    def validate_exercise_id(self, value):
+        if is_cardio(value):
+            raise serializers.ValidationError('Strength goals are for strength exercises.')
+        return value
+
+    def validate(self, attrs):
+        if 'today' not in attrs:
+            raise serializers.ValidationError({'today': 'This field is required.'})
+        if self.instance is not None:
+            attrs.pop('exercise', None)
+        exercise = attrs.get('exercise') or self.instance.exercise
+        if attrs.get('weight') == 0 and exercise.body_weight_share is None:
+            raise serializers.ValidationError({'weight': 'Enter a weight above 0.'})
+        deadline = attrs.get('deadline')
+        # A deadline that passed since may stay as it is
+        if deadline and deadline < attrs['today'] and deadline != getattr(self.instance, 'deadline', None):
+            raise serializers.ValidationError({'deadline': "The deadline can't be in the past."})
+        return attrs
+
+
+class ReachedGoalSerializer(serializers.ModelSerializer):
+    """A reached Strength Goal: the target as entered, the day and the workout that reached it."""
+    exercise = GoalExerciseSerializer(read_only=True)
+    weight = serializers.DecimalField(max_digits=6, decimal_places=2, coerce_to_string=False)
+    workout_id = serializers.IntegerField(source='reached_workout_id')
+
+    class Meta:
+        model = StrengthGoal
+        fields = ('id', 'exercise', 'weight', 'weight_unit', 'reps', 'reached_on', 'workout_id')
+        read_only_fields = fields
+
+
+class StrengthGoalBestQuerySerializer(StrengthGoalSerializer):
+    """The query of `strength-goals/best/`: which exercise, and the user's local date."""
+    class Meta:
+        model = StrengthGoal
+        fields = ('exercise_id', 'today')
+
+
+class HabitGoalSerializer(serializers.Serializer):
+    """Input of a Habit Goal change."""
+    days_per_week = serializers.IntegerField(min_value=1, max_value=7)
+
+
+class BreakLengthSerializer(serializers.Serializer):
+    """Input of a change to a Break."""
+    weeks = serializers.IntegerField(min_value=1, max_value=4, error_messages=dict.fromkeys(
+        ('required', 'null', 'invalid', 'min_value', 'max_value'), 'A Break can be 1 to 4 weeks long.'))
+
+
+class BreakSerializer(BreakLengthSerializer):
+    """Input of a new Break."""
+    starts_on = serializers.DateField(error_messages=dict.fromkeys(
+        ('required', 'null', 'invalid', 'datetime'), 'Choose the Monday your Break starts.'))
 
 
 class PublicUserSerializer(serializers.ModelSerializer):
@@ -404,7 +524,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
                   'cardio_duration_sec', 'prs', 'kudos_count', 'kudoed_by_me', 'is_own']
         read_only_fields = fields
 
@@ -460,7 +580,7 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
                   'kudos_count', 'kudoed_by_me', 'kudos']
         read_only_fields = fields
 
@@ -470,3 +590,9 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
 
     def get_is_own(self, obj):
         return obj.user_id == self.context['request'].user.pk
+
+
+class NextStepDismissSerializer(serializers.Serializer):
+    """Input of "Not now" on a Next Step."""
+    topic = serializers.CharField(max_length=32)
+    today = serializers.DateField()

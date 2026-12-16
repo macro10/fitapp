@@ -140,15 +140,17 @@ export default function ExerciseSelectorPage() {
   const draftId = searchParams.get("draft");
   // ?superset=1: picking a superset partner; ?exclude=<ids> hides the superset's current members
   const forSuperset = !!draftId && searchParams.get("superset") === "1";
+  // ?for=goal: picking the lift of a new Strength Goal
+  const forGoal = searchParams.get("for") === "goal";
   const excludeParam = searchParams.get("exclude") || "";
   const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
   const exercises = useMemo(() => {
-    // Superset partners are Strength only; cardio can't be supersetted
-    if (!forSuperset) return allExercises;
+    // Superset partners and Strength Goals are Strength only
+    if (!forSuperset && !forGoal) return allExercises;
     const excluded = new Set(excludeParam.split(",").filter(Boolean));
     return (allExercises || []).filter((e) => !isCardio(e) && !excluded.has(String(e.id)));
-  }, [allExercises, excludeParam, forSuperset]);
-  const { lastCompletedMap } = useExerciseRecency();
+  }, [allExercises, excludeParam, forSuperset, forGoal]);
+  const { lastCompletedMap, lastDayMap } = useExerciseRecency();
   const { toast } = useToast();
 
   const [tab, setTab] = useState("exercises");
@@ -203,6 +205,10 @@ export default function ExerciseSelectorPage() {
   }, [hasMore, tab]);
 
   const handleSelect = (exercise) => {
+    if (forGoal) {
+      navigate("/goals/new", { replace: true, state: { exercise } });
+      return;
+    }
     navigate(`/log/${encodeURIComponent(draftId || makeId())}`, {
       state: forSuperset ? { supersetPartner: exercise } : { selectedExercise: exercise },
     });
@@ -259,7 +265,7 @@ export default function ExerciseSelectorPage() {
     () => filtersActive && !!query && buildExerciseSections({ exercises, search: query }).all.length > 0,
     [filtersActive, query, exercises]
   );
-  const showTabs = !draftId; // templates start a new workout, so not offered when adding to one
+  const showTabs = !draftId && !forGoal; // templates start a new workout, so only offered then
   const onExercisesTab = tab === "exercises" || !showTabs;
 
   const tabButton = (id, text) => (
@@ -285,7 +291,7 @@ export default function ExerciseSelectorPage() {
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
         <TopBar
-          title={forSuperset ? "Add to superset" : "Add exercise"}
+          title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : "Add exercise"}
           onBack={() => navigate(-1)}
           className="static border-b-0 bg-transparent backdrop-blur-none"
         />
@@ -386,7 +392,7 @@ export default function ExerciseSelectorPage() {
                         <ExerciseRow
                           key={e.id}
                           exercise={e}
-                          subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                          subtitle={exerciseSubtitle(e, lastDayMap[e.id], now)}
                           onSelect={handleSelect}
                           onEdit={openEdit}
                         />
@@ -401,7 +407,7 @@ export default function ExerciseSelectorPage() {
                       <ExerciseRow
                         key={e.id}
                         exercise={e}
-                        subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                        subtitle={exerciseSubtitle(e, lastDayMap[e.id], now)}
                         onSelect={handleSelect}
                         onEdit={openEdit}
                       />
@@ -437,7 +443,7 @@ export default function ExerciseSelectorPage() {
       <CustomExerciseModal
         open={sheet.open}
         editing={sheet.editing}
-        strengthOnly={forSuperset}
+        strengthOnly={forSuperset || forGoal}
         initialName={sheet.initialName}
         onClose={closeSheet}
         onCreate={handleSave}

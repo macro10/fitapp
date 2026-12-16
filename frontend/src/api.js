@@ -15,7 +15,7 @@ export const getExerciseHistory = async (exerciseId, limit = 20) => {
 }
 
 // Current user's Personal Records of one exercise (computed server-side; weights in lb):
-// { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit }], series, series_unit }
+// { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit, set }], series, series_unit }
 export const getExerciseRecords = async (exerciseId) => {
   const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/records/`)
   return response.data
@@ -88,11 +88,13 @@ export const updateCustomExercise = async (exerciseId, { name, muscle_group }) =
 // Creates the workout and its performed exercises in one request (saved atomically server-side).
 // Each exercise: { exercise, sets, reps_per_set, weights_per_set, superset_group? }; entries
 // sharing a superset_group form one superset (2+ members, no repeated exercise).
-export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume) => {
+// workout_day: the user's local date ('YYYY-MM-DD'), kept as the Workout Day.
+export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume, workout_day) => {
   const response = await api.post(`${API_BASE}/api/workouts/`, {
     date,
     name,
     total_volume,
+    workout_day,
     performed_exercises: performedExercises.map((e) => (e.duration_sec != null
       ? {
           // cardio entry: no sets, never in a superset
@@ -123,6 +125,7 @@ export const updateWorkout = async (workoutId, data) => {
   return response.data;
 };
 
+// Weekly analytics take local dates ('YYYY-MM-DD'); endDate = today, so the last week is the current one.
 export const getWeeklyVolumeAnalytics = async (startDate, endDate, config = {}) => {
   const response = await api.get(
     `analytics/weekly-volume/?start_date=${startDate}&end_date=${endDate}`,
@@ -139,10 +142,21 @@ export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {
   return response.data;
 };
 
-export const getTopWorkouts = async (limit = 5, config = {}) => {
-  const response = await api.get(`analytics/top-workouts/?limit=${limit}`, config);
+// Weekly Sets per muscle group against the user's own usual:
+// { groups: [{ muscle_group, recent_sets, usual_sets|null, last_trained|null, days_since|null,
+//   state: 'above'|'usual'|'less'|'none'|'new' }] }
+export const getMuscleBalance = async (today) => {
+  const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/`, { params: { today } });
   return response.data;
 };
+
+// Newest PRs across exercises, at most 8: { records: [{ exercise_id, exercise_name, kind, value, previous_best,
+//   unit, set: { weight, reps, weight_unit }|null, workout_id, workout_day }] }
+export const getRecentRecords = async () => {
+  const response = await api.get(`${API_BASE}/api/analytics/recent-records/`);
+  return response.data;
+};
+
 export const getTemplates = async () => {
   const response = await api.get(`${API_BASE}/api/templates/`);
   return response.data;
@@ -162,6 +176,54 @@ export const createTemplate = async ({ name, exercises }) => {
 export const deleteTemplate = async (templateId) => {
   const response = await api.delete(`${API_BASE}/api/templates/${templateId}/`);
   return response.data;
+};
+
+// --- Strength Goals (private, at most three) ---
+// A goal: { id, exercise: { id, name, muscle_group, category, body_weight_share }, weight, weight_unit, reps,
+// deadline, created_at, best (as records' best_e1rm) | null, start_e1rm, target_e1rm (lb | null), progress (0-100) }
+
+// today: local 'YYYY-MM-DD'. Each goal also has its Lift Trend: trend 'rising'|'stalled'|'falling'|'unknown',
+// projected_month 'YYYY-MM' | null, deadline_outlook 'ahead'|'behind'|null, points [{ workout_day, value (lb) }]
+export const getStrengthGoals = async (today) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/`, { params: { today } });
+  return response.data;
+};
+
+// Goals reached, newest first: [{ id, exercise, weight, weight_unit, reps, reached_on 'YYYY-MM-DD', workout_id }].
+// createWorkout's response has the same as `reached_goals`: those the new workout reached
+export const getReachedStrengthGoals = async () => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/reached/`);
+  return response.data;
+};
+
+export const getStrengthGoal = async (goalId) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/${goalId}/`);
+  return response.data;
+};
+
+// For a new goal on this exercise: { best, lifted }. best: what it would start from (as a goal's `best`);
+// lifted: the heaviest weight already lifted for those reps { weight, weight_unit, reps }. Either may be null.
+// today: local 'YYYY-MM-DD'
+export const getStrengthGoalBest = async (exerciseId, today) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/best/`, { params: { exercise_id: exerciseId, today } });
+  return response.data;
+};
+
+// goal: { exercise_id, weight, weight_unit, reps, deadline | null, today (local 'YYYY-MM-DD') };
+// a refusal (400: fourth goal, already lifted) carries error.message for display
+export const createStrengthGoal = async (goal) => {
+  const response = await api.post(`${API_BASE}/api/strength-goals/`, goal);
+  return response.data;
+};
+
+// As createStrengthGoal without exercise_id (the exercise is fixed)
+export const updateStrengthGoal = async (goalId, changes) => {
+  const response = await api.patch(`${API_BASE}/api/strength-goals/${goalId}/`, changes);
+  return response.data;
+};
+
+export const deleteStrengthGoal = async (goalId) => {
+  await api.delete(`${API_BASE}/api/strength-goals/${goalId}/`);
 };
 
 // --- Social (users appear only as the public shape { id, username }) ---
@@ -250,4 +312,51 @@ export const getSocialBadge = async () => {
 // The user opened the Friends tab: clears the Kudos part of the badge (pending requests keep counting). 204.
 export const markSocialSeen = async () => {
   await api.post(`${API_BASE}/api/social/seen/`);
+};
+
+// Habit Goal and this week against it; `today` = the local date (YYYY-MM-DD). All three answer
+// { days_per_week | null, pending: { days_per_week | null (= goal ends), starts_on } | null,
+//   week: { starts_on, workout_days, done, status: 'done'|'on_track'|'last_chance'|'missed'|null },
+//   suggested_days_per_week | null }
+export const getHabitGoal = async (today) => {
+  const response = await api.get(`${API_BASE}/api/habit-goal/`, { params: { today } });
+  return response.data;
+};
+
+export const setHabitGoal = async (daysPerWeek, today) => {
+  const response = await api.put(`${API_BASE}/api/habit-goal/`, { days_per_week: daysPerWeek }, { params: { today } });
+  return response.data;
+};
+
+export const removeHabitGoal = async (today) => {
+  const response = await api.delete(`${API_BASE}/api/habit-goal/`, { params: { today } });
+  return response.data;
+};
+
+// Break: `startsOn` = a Monday (YYYY-MM-DD), 1-4 weeks. All three answer with the whole habit-goal body.
+export const planBreak = async (startsOn, weeks, today) => {
+  const response = await api.post(`${API_BASE}/api/habit-goal/breaks/`, { starts_on: startsOn, weeks }, { params: { today } });
+  return response.data;
+};
+
+export const changeBreak = async (id, weeks, today) => {
+  const response = await api.patch(`${API_BASE}/api/habit-goal/breaks/${id}/`, { weeks }, { params: { today } });
+  return response.data;
+};
+
+export const cancelBreak = async (id, today) => {
+  const response = await api.delete(`${API_BASE}/api/habit-goal/breaks/${id}/`, { params: { today } });
+  return response.data;
+};
+
+// Next Step: the one suggestion on Progress, or null. Every one has a kind and a topic (for "Not now"), plus:
+// habit { days_left } | lift { reason 'untrained'|'stalled', exercise, best | null, last_trained, days_since }
+// | muscle { muscle_group, last_trained, days_since, recent_sets, usual_sets }
+export const getNextStep = async (today) => {
+  const response = await api.get(`${API_BASE}/api/next-step/`, { params: { today } });
+  return response.data.next_step;
+};
+
+export const dismissNextStep = async (topic, today) => {
+  await api.post(`${API_BASE}/api/next-step/dismiss/`, { topic, today });
 };

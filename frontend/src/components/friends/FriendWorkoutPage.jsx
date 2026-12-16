@@ -159,7 +159,7 @@ export default function FriendWorkoutPage() {
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight">{name}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{formatWorkoutDateTime(workout.date)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">
               <Stat label="Volume" value={formatVolume(stats.volume, unit)} />

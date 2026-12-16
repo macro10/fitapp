@@ -140,8 +140,8 @@ describe('bodyweight summaries', () => {
   const { formatSetSummary, setsVolume } = require('../workoutSummary');
   const { lastSetLabel } = require('../setEntry');
   const { formatLastSession } = require('../../hooks/useExerciseSessionHistory');
-  const session = { date: '2026-12-01', sets: 2, reps_per_set: [10, 8], weights_per_set: [0, 25], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' };
-  const legacy = { date: '2026-12-01', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb' };
+  const session = { date: '2026-12-01', workout_day: '2026-12-01', sets: 2, reps_per_set: [10, 8], weights_per_set: [0, 25], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' };
+  const legacy = { date: '2026-12-01', workout_day: '2026-12-01', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb' };
   const now = new Date(2026, 11, 8);
 
   it('formatSetSummary reads BW for a bodyweight row', () => {

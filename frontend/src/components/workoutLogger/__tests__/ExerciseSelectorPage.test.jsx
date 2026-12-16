@@ -4,6 +4,7 @@ import ExerciseSelectorPage from '../ExerciseSelectorPage';
 import { Toaster } from '../../ui/toaster';
 import { createCustomExercise, updateCustomExercise, getTemplates } from '../../../api';
 import { getDraft } from '../../../utils/workoutDrafts';
+import { daysBefore, toDateKey } from '../../../utils/bodyWeight';
 
 jest.mock('../../../api', () => ({
   createCustomExercise: jest.fn(),
@@ -25,8 +26,8 @@ const mockExerciseCtx = {
 };
 const mockWorkoutCtx = {
   workouts: [
-    { id: 10, date: new Date(Date.now() - 2 * DAY).toISOString(), performed_exercises: [{ exercise: { id: 3 } }] },
-    { id: 11, date: new Date(Date.now() - 9 * DAY).toISOString(), performed_exercises: [{ exercise: 1 }] },
+    { id: 10, date: new Date(Date.now() - 2 * DAY).toISOString(), workout_day: daysBefore(toDateKey(), 2), performed_exercises: [{ exercise: { id: 3 } }] },
+    { id: 11, date: new Date(Date.now() - 9 * DAY).toISOString(), workout_day: daysBefore(toDateKey(), 9), performed_exercises: [{ exercise: 1 }] },
   ],
 };
 jest.mock('../../../contexts/ExerciseContext', () => ({ useExercises: () => mockExerciseCtx }));

@@ -1,5 +1,4 @@
-// frontend/src/components/analytics/WeeklyVolumeChart.js
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import {
   ComposedChart,
   Area,
@@ -12,9 +11,11 @@ import {
 } from 'recharts';
 import { subMonths } from 'date-fns';
 import { getWeeklyVolumeAnalytics } from '../../../api';
+import { toDateKey } from '../../../utils/bodyWeight';
 import { convertWeight, formatVolume } from '../../../utils/weight';
 import { useWeightUnit } from '../../../contexts/PreferencesContext';
-import { format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
+import { formatWeekRange, formatWeekStart } from '../../../utils/isoWeek';
+import { Button } from '../../ui/button';
 
 const getAccentColor = () => {
   if (typeof window === 'undefined') return '#22c55e'; // fallback
@@ -22,35 +23,6 @@ const getAccentColor = () => {
     .getPropertyValue('--primary')
     .trim();
   return raw ? `hsl(${raw})` : '#22c55e';
-};
-
-// Week helpers for clear labels
-const getWeekRange = (weekStr) => {
-  const [year, wk] = weekStr.split('-W');
-  const date = new Date(Number(year), 0, 1);
-  date.setDate(date.getDate() + (Number(wk) - 1) * 7);
-  const start = startOfISOWeek(date);
-  const end = endOfISOWeek(date);
-  return { start, end };
-};
-
-const formatWeekStartLabel = (weekStr) => {
-  try {
-    const { start } = getWeekRange(weekStr);
-    return format(start, 'MMM d');
-  } catch {
-    return weekStr;
-  }
-};
-
-const formatWeekRangeLabel = (weekStr) => {
-  try {
-    const { start, end } = getWeekRange(weekStr);
-    const endFmt = isSameMonth(start, end) ? 'd' : 'MMM d';
-    return `Week of ${format(start, 'MMM d')}–${format(end, endFmt)}`;
-  } catch {
-    return weekStr;
-  }
 };
 
 // API volumes are lb; plotted in `unit` so the axis ticks are round in that unit.
@@ -64,56 +36,36 @@ const inUnit = (rows, unit) =>
 const WeeklyVolumeChart = () => {
   const unit = useWeightUnit();
   const [data, setData] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [status, setStatus] = useState('loading'); // loading | ready | error
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    const fetchData = async () => {
-      try {
-        const startDate = subMonths(new Date(), 6).toISOString();
-        const endDate = new Date().toISOString();
-
-        const response = await getWeeklyVolumeAnalytics(startDate, endDate, {
-          signal: controller.signal,
-        });
-
-        const weekly = response.weekly_volumes || [];
-
-        // Exclude the current (in-progress) ISO week from the chart
-        const currentIsoWeek = format(new Date(), "RRRR-'W'II");
-        const filtered = weekly.filter((d) => d?.week !== currentIsoWeek);
-
-        setData(filtered);
-        setError(null);
-      } catch (error) {
-        if (
-          error.code !== 'ERR_CANCELED' &&
-          error.name !== 'CanceledError' &&
-          error.name !== 'AbortError'
-        ) {
-          console.error('Error fetching analytics:', error);
-          setError('Failed to load workout data');
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-    return () => controller.abort();
+  const load = useCallback(async () => {
+    setStatus('loading');
+    try {
+      const { weekly_volumes } = await getWeeklyVolumeAnalytics(toDateKey(subMonths(new Date(), 6)), toDateKey());
+      setData(weekly_volumes.slice(0, -1)); // the last week is the current one, still in progress
+      setStatus('ready');
+    } catch {
+      setStatus('error');
+    }
   }, []);
+  useEffect(() => { load(); }, [load]);
 
-  if (isLoading)
+  if (status === 'loading') {
+    return <div role="status" aria-label="Loading weekly volume" className="h-80 animate-pulse rounded-2xl bg-muted" />;
+  }
+
+  if (status === 'error') {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      <div role="alert" className="space-y-2 text-sm">
+        <p>Couldn't load your volume.</p>
+        <Button variant="outline" className="h-11" onClick={load}>Retry</Button>
       </div>
     );
+  }
 
-  if (error)
-    return <div className="text-red-500 text-center p-4">{error}</div>;
+  if (!data.length) {
+    return <p className="text-sm text-muted-foreground">Your volume shows here after your first full week.</p>;
+  }
 
   const accent = getAccentColor();
 
@@ -141,7 +93,7 @@ const WeeklyVolumeChart = () => {
             dataKey="week"
             stroke="#888888"
             tick={{ fill: '#9CA3AF', fontSize: 12 }}
-            tickFormatter={formatWeekStartLabel}
+            tickFormatter={formatWeekStart}
             interval="preserveStartEnd"
             minTickGap={28}
             height={24}
@@ -172,7 +124,7 @@ const WeeklyVolumeChart = () => {
               const color = isTotal ? accent : '#94a3b8';
               return [formatVolume(value, unit, { from: unit, style: 'k' }), name, { color }];
             }}
-            labelFormatter={(label) => formatWeekRangeLabel(label)}
+            labelFormatter={formatWeekRange}
             wrapperStyle={{ zIndex: 1000 }}
             itemSorter={(item) => (item.dataKey === 'totalVolume' ? -1 : 1)}
           />
