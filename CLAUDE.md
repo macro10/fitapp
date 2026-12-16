@@ -59,9 +59,9 @@ fitapp/
 ├── frontend/src/
 │   ├── components/
 │   │   ├── analytics/             # Analytics dashboard
-│   │   │   ├── cards/             # CurrentWeekCard, TopWorkoutsCard, etc.
-│   │   │   ├── charts/            # WeeklyVolumeChart, WeeklyFrequencyChart
-│   │   │   └── tabs/              # OverallProgressTab, MuscleGroupsTab
+│   │   │   ├── cards/             # HabitGoalCard, NextStepCard, StrengthGoalsCard, etc.
+│   │   │   ├── charts/            # ConsistencyChart, LiftTrendLine, BodyMap, WeeklyVolumeChart
+│   │   │   └── tabs/              # OverallProgressTab
 │   │   ├── workoutLogger/         # Workout creation flow
 │   │   │   ├── ExerciseSelectorPage.jsx
 │   │   │   ├── ExerciseScreen.jsx # Logged sets + reps/weight wheels + rest timer
@@ -99,6 +99,8 @@ fitapp/
 
 ### Workout
 - `user`, `date`, `name` (auto-generated from muscle groups)
+- `workout_day` (date, ADR 0005): the local date where the user was; sent by the client on create (missing → New York date of `date`), never changes. All day/week grouping and day labels use it, never `date`; `date` must stay within a day of it
+- `saved_at` (server only): when it was saved; decides whether it can reach a Strength Goal
 - `total_volume` (precomputed: Σ reps × weight, always in lb — each row converted from its `weight_unit` first)
 
 ### PerformedExercise
@@ -109,6 +111,19 @@ fitapp/
 - Cardio fields (ADR 0001): nullable `duration_sec` (>0), `distance` (2 dp, >0) + `distance_unit` (`mi`|`km`, given together with distance). A cardio row has `sets=0`, `reps_per_set=[]`, `weights_per_set=[]` (adds 0 volume); strength rows have no cardio fields
 - `body_weight_used` + `body_weight_used_unit` (read-only snapshot, ADR 0003): Bodyweight Exercise rows get the user's Body Weight Entry on/before the workout's date at save; set load = share/100 × it (in row unit) + logged (added) weight (`set_load` in `services/performed_exercise_service.py`, `utils/setLoad.js`); null (legacy/no entry) → logged weight only. Reads "10 × BW" / "10 × BW + 25 lb"
 - `superset_group` (nullable int; members of one superset share it within a workout; ≥2 members, no duplicate exercise — also on TemplateExercise)
+
+### HabitGoal / Break (private)
+- `HabitGoal`: `starts_on` (Monday), `days_per_week` (1-7, null = no goal from then); one row per change. A change applies at once in the very first goal's first week, else next Monday
+- `Break`: `starts_on` (Monday), `weeks` (1-4); at least one week between Breaks
+- Week Status and Streak are computed in `services/habit_goal_service.py`, never stored
+
+### StrengthGoal (private)
+- `exercise`, `weight` + `weight_unit` as entered (added weight for a Bodyweight Exercise), `reps` (1-12), optional `deadline`, best and body weight at creation
+- `counts_from` (moves when the target changes), `reached_workout`, `reached_on`: kept by `StrengthGoalService.sync_reached`. A new path that writes or deletes performed exercises must call it in the same transaction, and `lock_goals` before its first write if it changes or deletes logged sets
+- Lift Trend and projection: `services/lift_trend_service.py`
+
+### NextStepDismissal (private)
+- `topic` (`habit` | `lift:<exercise id>` | `muscle:<group>`), `count`, `last_dismissed_on`; a new Strength Goal on the exercise resets its count
 
 ## Key Features & UX Patterns
 
@@ -139,11 +154,14 @@ Workouts are automatically named based on muscle groups of exercises:
 - Bottom nav: Home | Progress | Friends. Friends tab badge (`hooks/useSocialBadge.js`, `9+` cap) = incoming requests + new Kudos, refreshed on route change / window focus; on `/friends` it POSTs seen first (Kudos part clears, requests count until handled). `/friends` = Feed (`components/friends/FeedPage.jsx`): own + friends' workouts newest first, Load more (20/page); Feed Item card = avatar + username, name, relative date, "N exercises · N sets · volume" (viewer's unit), "+ N min cardio" chip; PR badges (`friends/PrBadges.jsx`, first 3 then "+N more"; the workout view lists all); Kudos toggle under the card link (friends' items; own card only "N Kudos", no button; `friends/KudosButton.jsx`, optimistic, reverted on failure); no friends → "Add friends" empty state (own items still listed); Feed Item tap → `/friends/workouts/:id` (`components/friends/FriendWorkoutPage.jsx`): read-only, `PerformedExerciseList` `social` mode (no exercise links, unit-labelled sets, bodyweight rows "10 × BW + 25 lb" via `uses_body_weight` with no per-exercise volume), no actions but the Kudos toggle (own workout: `is_own` → normal mode, no toggle), Kudos section lists who gave (public user shape), 404 → "Workout not available"; header "Manage friends" → `/friends/manage` (`components/friends/FriendsPage.jsx`, TopBar back → Feed): add by exact username (inline result/error), Requests (Accept/Decline), Sent (Cancel), Friends (Unfriend with confirm). Initials avatar `ui/user-avatar.jsx` takes the public user shape
 - Invite Link card on `/friends/manage` (copy + reset with confirm). `/invite/:token` (`friends/InviteRedeemPage.jsx`, outside RequireAuth): token kept in sessionStorage (`utils/inviteLink.js`, 1h TTL, cleared on logout / give-up) until a definitive answer; logged out → `/auth` (shows an invite hint), after login/register `postAuthPath()` returns to the invite; messages for friends / already_friends / own_link / invalid, Retry on network failure
 
-### Analytics
-- **Weekly Volume**: Line chart of total volume over time
-- **Weekly Sessions**: Bar chart of workouts per week
-- **Top Workouts**: Leaderboard of highest-volume sessions
-- **Current Week**: Summary card with comparisons to last week
+### Progress (`/analytics`)
+Order in `analytics/tabs/OverallProgressTab.jsx`; everything under the first card stays hidden until the top cards have answers (max 800 ms), so the page never jumps. Tone: point things out, never annoy: no red or warning colors, badges or popups; a missed week shows only its count. Terms are defined in `CONTEXT.md`.
+- **Weekly goal** (`cards/HabitGoalCard.jsx`, words in `utils/habitGoal.js`): ring, Week Status, day dots, Streak row; goal and Breaks are edited in its dialog. Without a goal: a setup card, "Not now" remembered per user in localStorage
+- **Worth a look** (`cards/NextStepCard.jsx`, words in `utils/nextStep.js`): at most one Next Step; "Not now" hides the topic 14 days and everything else that day, three times = for good. Quiet on a Break, the week after (habit excepted) and while the setup card asks
+- **Strength goals** (`cards/StrengthGoalsCard.jsx`; `/goals/new`, `/goals/:id`, `/goals/reached`; exercise selector `?for=goal`): up to 3 active, best set, bar from the best at creation, 12-week line, Lift Trend, projected month. Reaching one shows once on the finish summary
+- **Consistency** (`cards/ConsistencyCard.jsx`): days trained per week, 3M/6M, average over full weeks incl. empty ones, each week judged by the goal it had; links to `/analytics/volume` (Weekly Volume)
+- **Muscle balance** (`cards/MuscleBalanceCard.jsx`, decorative map `charts/BodyMap.jsx`): six groups against the user's usual; the list is the text equivalent
+- **Recent records** (`cards/RecentRecordsCard.jsx`): newest PRs, one per exercise per workout
 
 ## API Endpoints
 
@@ -202,10 +220,26 @@ GET         /api/exercises/{id}/records/   # user's Personal Records, computed o
             #   Est. 1RM = Epley w×(1+reps/30), 1 rep = w, none for reps>12 or w=0
 GET/POST    /api/performed-exercises/
 
+# Goals (private; `today` = the client's local date: in the query, but in the body of strength-goal writes and dismiss)
+GET/PUT/DELETE /api/habit-goal/?today=      # PUT { days_per_week }. All answer { days_per_week, pending|null, week: { starts_on, workout_days, done,
+            #   status: done|on_track|last_chance|missed|break|null }, streak: { current, longest, forgiven, recent: { met, of } }|null,
+            #   break: { id, starts_on, ends_on, weeks }|null, suggested_days_per_week }
+POST        /api/habit-goal/breaks/         # { starts_on, weeks }; PATCH { weeks } / DELETE .../breaks/{id}/ ; same answer as above
+GET/POST    /api/strength-goals/            # ?today= ; active only; trend rising|stalled|falling|unknown, projected_month,
+            #   deadline_outlook ahead|behind|null, points (lb); 400 goal_limit | already_lifted
+GET/PATCH/DELETE /api/strength-goals/{id}/
+GET         /api/strength-goals/best/?exercise_id=&today=   # { best, lifted } for the goal form
+GET         /api/strength-goals/reached/    # newest first; POST /api/workouts/ also returns reached_goals
+GET         /api/next-step/?today=          # { next_step: null | { kind: habit|lift|muscle, topic, + that kind's facts } }
+POST        /api/next-step/dismiss/         # { topic, today } → 204
+
 # Analytics
 GET /api/analytics/weekly-volume/?start_date=&end_date=
-GET /api/analytics/weekly-frequency/?start_date=&end_date=
-GET /api/analytics/top-workouts/?limit=5
+GET /api/analytics/weekly-frequency/?start_date=&end_date=   # per week: week, workoutCount, dayCount, goal (that week's, or null)
+            # both: whole Monday-Sunday weeks, empty ones as zero, incl. the current week
+GET /api/analytics/muscle-balance/?today=   # { groups: [{ muscle_group, recent_sets, usual_sets|null, last_trained|null, days_since|null,
+            #   state: above|usual|less|resting|none|new }] }; main muscle 1 set, secondary groups 0.5; thresholds in muscle_balance_service.py
+GET /api/analytics/recent-records/          # { records: [{ exercise_id, exercise_name, kind, value, previous_best, unit, set|null, workout_id, workout_day }] }, newest 8
 # volumes from analytics and total_volume are in lb; the frontend converts to the preference
 ```
 
@@ -263,7 +297,7 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 
 ## Known Limitations / TODOs
 
-- **Muscle group analytics** (volume distribution, balance scores, recency) documented in README but not yet implemented in UI
+- **Workout details are prefetched one request per workout** (`WorkoutContext.jsx`): grows with history
 - **No edit mode**: Can't modify completed workouts or individual sets after saving
 - **Exercise details**: Exercise images/instructions exist in data model but aren't displayed in UI (not on the exercise detail page either)
 - **Cardio screen** title doesn't link to the detail page (its in-progress fields aren't in the draft)
@@ -279,6 +313,12 @@ python manage.py test
 # Frontend
 npm test
 ```
+
+Frontend tests must pass in any time zone (`TZ=Asia/Makassar npm test`).
+
+## Deployment
+
+Every push to `main` runs the tests and deploys to Fly (`.github/workflows/deploy.yml`, secret `FLY_API_TOKEN`), which also migrates the live database. During a deploy the previous release still runs on the new schema: a new NOT NULL column on an existing table needs `db_default`.
 
 ## Useful Debugging
 

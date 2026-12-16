@@ -1,11 +1,11 @@
 name: Deploy to Fly
 
-# Runs the tests, then deploys every push to the integration branch. Can also be started by hand.
+# Runs the tests, then deploys every push to main. Can also be started by hand.
 # Needs the repository secret FLY_API_TOKEN (an app-scoped Fly deploy token); without it, it only
 # runs the tests. Deploying also migrates the live database (release_command in backend/fly.toml).
 on:
   push:
-    branches: [mchaletrotter/FIT-auto]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
