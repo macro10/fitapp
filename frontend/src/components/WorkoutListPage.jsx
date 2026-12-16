@@ -10,7 +10,7 @@ import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
 import {
   Activity, AlertTriangle, Check, ChevronRight, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon, Scale,
-  MoveVertical, RotateCcw, Shield, Target, Trash2Icon, User,
+  MoveVertical, PersonStanding, RotateCcw, Shield, Target, Trash2Icon, User,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
@@ -18,6 +18,7 @@ import DraftWorkoutList from "./DraftWorkoutList";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
 import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
+import { GENDERS } from "../utils/gender";
 import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
 import {
   groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName, workoutHasCardio,
@@ -220,6 +221,7 @@ function EmptyState() {
 }
 
 function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLogout, onOpenBodyWeight }) {
+  const { weightUnit, setWeightUnit, gender, setGender } = usePreferences();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
@@ -240,7 +242,22 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           </label>
           <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
         </div>
-        <WeightUnitSetting />
+        <ChoiceSetting
+          id="weight-unit-label"
+          label="Weight unit"
+          icon={Scale}
+          options={UNIT_OPTIONS}
+          value={weightUnit}
+          onSave={setWeightUnit}
+        />
+        <ChoiceSetting
+          id="gender-label"
+          label="Gender"
+          icon={PersonStanding}
+          options={GENDERS}
+          value={gender}
+          onSave={setGender}
+        />
         <button
           type="button"
           onClick={onOpenBodyWeight}
@@ -263,36 +280,37 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
   );
 }
 
-/** "Weight unit: lb | kg": saved to the account; a failed save reverts with a toast. */
-function WeightUnitSetting() {
-  const { weightUnit, setWeightUnit } = usePreferences();
+const UNIT_OPTIONS = WEIGHT_UNITS.map((unit) => ({ value: unit, label: unit }));
+
+/** A row with a choice saved to the account, like "Weight unit: lb | kg"; a failed save reverts with a toast. */
+function ChoiceSetting({ id, label, icon: Icon, options, value, onSave }) {
   const { toast } = useToast();
-  const choose = async (unit) => {
-    if (unit === weightUnit) return;
-    const ok = await setWeightUnit(unit);
-    if (!ok) toast({ title: "Couldn't save weight unit", variant: "destructive" });
+  const choose = async (next) => {
+    if (next === value) return;
+    const ok = await onSave(next);
+    if (!ok) toast({ title: `Couldn't save ${label.toLowerCase()}`, variant: "destructive" });
   };
   return (
-    <div className="flex min-h-[3rem] items-center justify-between border-t py-2">
-      <span id="weight-unit-label" className="flex items-center gap-3 text-sm">
-        <Scale className="h-4 w-4 text-muted-foreground" />
-        Weight unit
+    <div className="flex min-h-[3rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2">
+      <span id={id} className="flex items-center gap-3 text-sm">
+        <Icon className="h-4 w-4 text-muted-foreground" />
+        {label}
       </span>
-      <div role="radiogroup" aria-labelledby="weight-unit-label" className="flex overflow-hidden rounded-md border">
-        {WEIGHT_UNITS.map((u) => (
+      <div role="radiogroup" aria-labelledby={id} className="flex overflow-hidden rounded-md border">
+        {options.map((option) => (
           <button
-            key={u}
+            key={option.value}
             type="button"
             role="radio"
-            aria-checked={weightUnit === u}
-            onClick={() => choose(u)}
+            aria-checked={value === option.value}
+            onClick={() => choose(option.value)}
             className={cn(
               "h-11 min-w-[2.75rem] px-3 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              weightUnit === u ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
+              value === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
             )}
           >
-            {u}
+            {option.label}
           </button>
         ))}
       </div>

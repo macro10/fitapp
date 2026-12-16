@@ -6,7 +6,9 @@ import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatShortDate } from "../../../utils/formatDate";
 import { Button } from "../../ui/button";
-import BodyMap from "../charts/BodyMap";
+import { usePreferences } from "../../../contexts/PreferencesContext";
+import { GENDERS } from "../../../utils/gender";
+import BodyMap, { BodyFigure } from "../charts/BodyMap";
 
 const NEUTRAL = { fill: "fill-muted-foreground/75", dot: "bg-muted-foreground/75" };
 const COLORS = {
@@ -33,37 +35,85 @@ function detail({ recent_sets, usual_sets }) {
   return usual_sets ? `${recent}, usually ${usual_sets}` : recent;
 }
 
+/** The body map; both figures to pick from until the user has chosen one. */
+function Figure({ fills }) {
+  const { gender, setGender, loadFailed, reload } = usePreferences();
+  const [saveFailed, setSaveFailed] = useState(false);
+  const area = useRef(null);
+
+  const pick = async (value) => {
+    setSaveFailed(false);
+    area.current.focus(); // the tapped button makes way for the map
+    setSaveFailed(!(await setGender(value)));
+  };
+
+  let content;
+  if (gender) {
+    content = <BodyMap gender={gender} fills={fills} />;
+  } else if (gender === null) {
+    content = (
+      <div role="group" aria-labelledby="pick-figure" className="space-y-2">
+        <p id="pick-figure" className="text-center text-sm font-medium">Pick your figure</p>
+        <div className="flex justify-center gap-2">
+          {GENDERS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => pick(value)}
+              className="flex min-w-0 max-w-[136px] flex-1 flex-col items-center gap-2 rounded-xl border p-3 text-sm font-medium hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <BodyFigure gender={value} view="front" fills={fills} className="w-full" />
+              {label}
+            </button>
+          ))}
+        </div>
+        {saveFailed && (
+          <p role="alert" className="text-center text-sm text-muted-foreground">Couldn't save your figure. Tap it to try again.</p>
+        )}
+      </div>
+    );
+  } else if (loadFailed) {
+    content = (
+      <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        <p>Couldn't load your figure.</p>
+        <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
+      </div>
+    );
+  } else {
+    content = <div className="mx-auto aspect-[280/296] max-w-[280px] animate-pulse rounded-xl bg-muted" />;
+  }
+  return <div ref={area} tabIndex={-1} role="group" aria-label="Your figure" className="focus:outline-none">{content}</div>;
+}
+
 function Balance({ groups }) {
   const [picked, setPicked] = useState(null); // a muscle group's name
   const shown = groups.find((g) => g.muscle_group === picked);
 
   return (
     <>
-      {/* The list moves under the map where both don't fit side by side */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <BodyMap fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))} />
-        <ul aria-label="Muscle groups" className="min-w-0 flex-1 basis-[164px]">
-          {groups.map((g) => (
-            <li key={g.muscle_group}>
-              <button
-                type="button"
-                aria-pressed={g.muscle_group === picked}
-                onClick={() => setPicked(g.muscle_group === picked ? null : g.muscle_group)}
-                className={cn(
-                  "-mx-2 flex min-h-[44px] w-[calc(100%+1rem)] flex-wrap items-center justify-between gap-x-2 rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  g.muscle_group === picked && "bg-muted"
-                )}
-              >
-                <span className="flex items-center gap-2">
-                  <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf(g).dot)} />
-                  {nameOf(g)}
-                </span>{" "}
-                <span className="text-[13px] text-muted-foreground num">{stateLabel(g)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Figure fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))} />
+      {/* Two columns; one where they would be too narrow for the names (large text) */}
+      <ul aria-label="Muscle groups" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(7rem,40%)),1fr))] gap-x-4">
+        {groups.map((g) => (
+          <li key={g.muscle_group}>
+            <button
+              type="button"
+              aria-pressed={g.muscle_group === picked}
+              onClick={() => setPicked(g.muscle_group === picked ? null : g.muscle_group)}
+              className={cn(
+                "-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] flex-col justify-center rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                g.muscle_group === picked && "bg-muted"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf(g).dot)} />
+                {nameOf(g)}
+              </span>{" "}
+              <span className="pl-4 text-[13px] text-muted-foreground num">{stateLabel(g)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
       <div role="status" className="text-sm leading-5 text-muted-foreground num">
         {shown && <><span className="sr-only">{nameOf(shown)}: </span><span>{detail(shown)}</span></>}
       </div>
@@ -101,7 +151,13 @@ export default function MuscleBalanceCard() {
   }, [load]);
 
   if (status === "loading") {
-    return <div role="status" aria-label="Loading muscle balance" className="h-80 animate-pulse rounded-2xl bg-muted" />;
+    // As tall as the card will be: the map scales with the width, the rest doesn't
+    return (
+      <div role="status" aria-label="Loading muscle balance" className="animate-pulse rounded-2xl bg-muted p-5">
+        <div className="mx-auto aspect-[280/296] max-w-[280px]" />
+        <div className="h-[13.5rem]" />
+      </div>
+    );
   }
 
   const trained = status === "ready" && groups.some((g) => g.state !== "none");
