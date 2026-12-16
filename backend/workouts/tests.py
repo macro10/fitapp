@@ -3896,3 +3896,119 @@ class StrengthGoalReachedTests(APITestCase):
             self.log(status=500)
         self.assertFalse(Workout.objects.exists())
         self.assertActive(goal)
+
+
+class RecentRecordsAPITests(APITestCase):
+    """/api/analytics/recent-records/: the newest PRs across exercises, one per exercise per workout."""
+    url = '/api/analytics/recent-records/'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='recent', password='password123')
+        self.client.force_authenticate(self.user)
+        self.squat = Exercise.objects.create(name='Recent squat', muscle_group='legs')
+        self.pullup = Exercise.objects.create(name='Recent pull-up', muscle_group='back', body_weight_share=100)
+        self.run = Exercise.objects.create(name='Recent run', muscle_group='legs', category='cardio')
+
+    def workout(self, day, user=None):
+        workout = Workout.objects.create(user=user or self.user, workout_day=date(2026, 1, 1) + timedelta(days=day))
+        Workout.objects.filter(pk=workout.pk).update(
+            date=datetime(2026, 1, 1, 18, tzinfo=dt_timezone.utc) + timedelta(days=day))
+        return workout
+
+    def lift(self, workout, exercise, *sets, unit='lb', body_weight=None):
+        """`sets` are (weight, reps)."""
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise, sets=len(sets), weights_per_set=[w for w, _ in sets],
+            reps_per_set=[r for _, r in sets], weight_unit=unit, body_weight_used=body_weight,
+            body_weight_used_unit='lb' if body_weight else None)
+
+    def cardio(self, workout, distance, seconds):
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+            distance=distance, distance_unit='mi', duration_sec=seconds)
+
+    def records(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()['records']
+
+    def test_signed_in_only_and_empty_for_a_new_user(self):
+        self.assertEqual(self.records(), [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+    def test_heaviest_comes_before_e1rm_with_its_set_as_entered(self):
+        self.lift(self.workout(0), self.squat, (275, 5))
+        self.assertEqual(self.records(), [])  # a first workout is never a PR
+        best = self.workout(3)
+        self.lift(best, self.squat, (130, 3), (130, 5), (100, 8), unit='kg')
+        self.assertEqual(self.records(), [{
+            'exercise_id': self.squat.id, 'exercise_name': 'Recent squat', 'kind': 'heaviest',
+            'value': 286.6, 'previous_best': 275.0, 'unit': 'lb',
+            'set': {'weight': 130.0, 'reps': 5, 'weight_unit': 'kg'},
+            'workout_id': best.id, 'workout_day': '2026-01-04',
+        }])
+
+    def test_e1rm_shows_when_the_weight_was_no_record(self):
+        self.lift(self.workout(0), self.squat, (200, 5))
+        self.lift(self.workout(1), self.squat, (200, 8))
+        [pr] = self.records()
+        self.assertEqual((pr['kind'], pr['set']['reps']), ('e1rm', 8))
+
+    def test_newest_first_then_workout_order_at_most_eight(self):
+        for day in range(6):
+            workout = self.workout(day)
+            self.lift(workout, self.squat, (200 + 10 * day, 5))
+            self.cardio(workout, 3 + day, 1800)
+        records = self.records()
+        self.assertEqual([(r['workout_day'][-2:], r['exercise_name']) for r in records], [
+            (day, name) for day in ('06', '05', '04', '03') for name in ('Recent squat', 'Recent run')])
+
+    def test_cardio_prefers_distance_over_pace(self):
+        self.cardio(self.workout(0), 3, 1800)
+        self.cardio(self.workout(1), 3.5, 1800)
+        self.cardio(self.workout(2), 2, 900)
+        pace, distance = self.records()
+        self.assertEqual((pace['kind'], pace['value'], pace['previous_best'], pace['unit'], pace['set']),
+                         ('pace', 450, 514, 'mi', None))
+        self.assertEqual((distance['kind'], distance['value'], distance['previous_best']), ('distance', 3.5, 3.0))
+
+    def test_bodyweight_prefers_added_then_reps(self):
+        self.lift(self.workout(0), self.pullup, (10, 5), body_weight=180)
+        self.lift(self.workout(1), self.pullup, (25, 6), body_weight=180)
+        self.lift(self.workout(2), self.pullup, (0, 12), body_weight=180)
+        reps, added = self.records()
+        self.assertEqual((reps['kind'], reps['value'], reps['previous_best']), ('reps', 12, 6))
+        self.assertEqual((added['kind'], added['value'], added['set']['weight']), ('added', 25.0, 25.0))
+
+    def test_a_weighed_workout_without_an_estimate_does_not_count_as_earlier(self):
+        self.lift(self.workout(0), self.pullup, (25, 5))
+        self.lift(self.workout(1), self.pullup, (0, 15), body_weight=180)  # over 12 reps: no Est. 1RM
+        self.lift(self.workout(2), self.pullup, (0, 10), body_weight=180)
+        self.assertNotIn('e1rm', [r['kind'] for r in self.records()])
+
+    def test_bodyweight_e1rm_needs_an_earlier_body_weight(self):
+        """Without one the estimate covers the added weight only, so it or its gain would make no sense."""
+        self.lift(self.workout(0), self.pullup, (10, 10))
+        self.lift(self.workout(1), self.pullup, (20, 10))
+        self.lift(self.workout(2), self.pullup, (20, 10), body_weight=180)
+        self.assertEqual(self.records(), [])
+        self.lift(self.workout(3), self.pullup, (20, 10), body_weight=185)
+        [pr] = self.records()
+        self.assertEqual((pr['kind'], pr['workout_day']), ('e1rm', '2026-01-04'))
+
+    def test_only_the_users_own_workouts(self):
+        other = User.objects.create_user(username='other-recent', password='password123')
+        self.lift(self.workout(0, other), self.squat, (100, 5))
+        self.lift(self.workout(1), self.squat, (200, 5))
+        self.lift(self.workout(2, other), self.squat, (300, 5))
+        self.assertEqual(self.records(), [])
+
+    def test_query_count_does_not_grow_with_history(self):
+        for day in range(12):
+            workout = self.workout(day)
+            self.lift(workout, self.squat, (200 + 5 * day, 5))
+            self.cardio(workout, 3 + day, 1800)
+        with CaptureQueriesContext(connection) as queries:
+            self.records()
+        self.assertEqual(len(queries), 1)

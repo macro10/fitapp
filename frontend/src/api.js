@@ -15,7 +15,7 @@ export const getExerciseHistory = async (exerciseId, limit = 20) => {
 }
 
 // Current user's Personal Records of one exercise (computed server-side; weights in lb):
-// { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit }], series, series_unit }
+// { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit, set }], series, series_unit }
 export const getExerciseRecords = async (exerciseId) => {
   const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/records/`)
   return response.data
@@ -147,6 +147,13 @@ export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {
 //   state: 'above'|'usual'|'less'|'none'|'new' }] }
 export const getMuscleBalance = async (today) => {
   const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/`, { params: { today } });
+  return response.data;
+};
+
+// Newest PRs across exercises, at most 8: { records: [{ exercise_id, exercise_name, kind, value, previous_best,
+//   unit, set: { weight, reps, weight_unit }|null, workout_id, workout_day }] }
+export const getRecentRecords = async () => {
+  const response = await api.get(`${API_BASE}/api/analytics/recent-records/`);
   return response.data;
 };
 
