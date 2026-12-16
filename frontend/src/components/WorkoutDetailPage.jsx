@@ -160,7 +160,7 @@ export default function WorkoutDetailPage() {
           <>
             <h1 className="text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {formatWorkoutDateTime(workout.date)}
+              {formatWorkoutDateTime(workout)}
             </p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">

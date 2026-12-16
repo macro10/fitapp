@@ -35,8 +35,7 @@ from .permissions.permissions import IsOwnerOfWorkout
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.utils.dateparse import parse_datetime
-from .analytics import get_weekly_workout_frequency
+from .analytics import get_weekly_workout_frequency, parse_day_range
 
 # Create your views here.
 class ExerciseViewSet(viewsets.ModelViewSet):
@@ -190,7 +189,7 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
         # a row moved to another exercise/workout is a new row for Body Weight Used (ADR 0003)
         if performed.exercise_id != previous_exercise_id or performed.workout_id != previous_workout.pk:
             fields = snapshot_fields(
-                performed.exercise, body_weight_snapshot(performed.workout.user, performed.workout.date))
+                performed.exercise, body_weight_snapshot(performed.workout.user, performed.workout.workout_day))
             for name, value in fields.items():
                 setattr(performed, name, value)
             performed.save(update_fields=list(fields))
@@ -285,11 +284,7 @@ class UserRegistrationView(generics.CreateAPIView):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def weekly_frequency(request):
-    start_raw = request.query_params.get('start_date')
-    end_raw = request.query_params.get('end_date')
-    start_date = parse_datetime(start_raw) if start_raw else None
-    end_date = parse_datetime(end_raw) if end_raw else None
-    data = get_weekly_workout_frequency(request.user, start_date, end_date)
+    data = get_weekly_workout_frequency(request.user, *parse_day_range(request.query_params))
     return Response({'weekly_frequency': data})
 
 # --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---

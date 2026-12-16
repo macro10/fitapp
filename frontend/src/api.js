@@ -88,11 +88,13 @@ export const updateCustomExercise = async (exerciseId, { name, muscle_group }) =
 // Creates the workout and its performed exercises in one request (saved atomically server-side).
 // Each exercise: { exercise, sets, reps_per_set, weights_per_set, superset_group? }; entries
 // sharing a superset_group form one superset (2+ members, no repeated exercise).
-export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume) => {
+// workout_day: the user's local date ('YYYY-MM-DD'), kept as the Workout Day.
+export const createWorkoutWithExercises = async (date, performedExercises, name, total_volume, workout_day) => {
   const response = await api.post(`${API_BASE}/api/workouts/`, {
     date,
     name,
     total_volume,
+    workout_day,
     performed_exercises: performedExercises.map((e) => (e.duration_sec != null
       ? {
           // cardio entry: no sets, never in a superset
@@ -123,6 +125,7 @@ export const updateWorkout = async (workoutId, data) => {
   return response.data;
 };
 
+// Weekly analytics take local dates ('YYYY-MM-DD'); endDate = today, so the last week is the current one.
 export const getWeeklyVolumeAnalytics = async (startDate, endDate, config = {}) => {
   const response = await api.get(
     `analytics/weekly-volume/?start_date=${startDate}&end_date=${endDate}`,

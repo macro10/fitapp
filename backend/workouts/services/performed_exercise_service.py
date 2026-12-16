@@ -1,6 +1,5 @@
 from ..models import BodyWeightEntry, PerformedExercise, Workout, convert_weight, to_lb
 from django.contrib.auth.models import User
-from django.utils import timezone
 from typing import List
 from ..exceptions.exceptions import WorkoutPermissionError
 
@@ -35,12 +34,9 @@ def set_load(pe, index):
     return share / 100 * body + logged_weight(pe, index)
 
 
-def body_weight_snapshot(user, workout_date):
-    """The user's Body Weight Entry with the latest date on or before `workout_date` (a datetime,
-    default now), or None (ADR 0003)."""
-    when = workout_date or timezone.now()
-    day = timezone.localdate(when) if timezone.is_aware(when) else when.date()
-    return (BodyWeightEntry.objects.filter(user=user, date__lte=day).order_by('-date').first())
+def body_weight_snapshot(user, workout_day):
+    """The user's latest Body Weight Entry on or before `workout_day`, or None (ADR 0003)."""
+    return BodyWeightEntry.objects.filter(user=user, date__lte=workout_day).order_by('-date').first()
 
 
 def snapshot_fields(exercise, entry):
@@ -86,7 +82,7 @@ class PerformedExerciseService:
         Create a new performed exercise for a workout
         """
         data = {**data, **snapshot_fields(
-            data.get('exercise'), body_weight_snapshot(data['workout'].user, data['workout'].date))}
+            data.get('exercise'), body_weight_snapshot(data['workout'].user, data['workout'].workout_day))}
         performed = PerformedExercise.objects.create(**data)
         PerformedExerciseService.refresh_total_volume(performed.workout)
         return performed

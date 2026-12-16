@@ -23,7 +23,7 @@ function userCacheSuffix(token) {
 
 function makeCacheKey(userToken) {
   const suffix = userToken ? userCacheSuffix(userToken) : "anon";
-  return `WORKOUTS_CACHE_v2_${suffix}`; // bump to v2 to avoid stale collisions
+  return `WORKOUTS_CACHE_v3_${suffix}`; // v3: workouts carry workout_day
 }
 
 const sortByDateDesc = (arr) => {
@@ -237,13 +237,13 @@ export function WorkoutProvider({ children }) {
     return () => { cancelled = true; };
   }, [workouts, loadWorkoutDetail]);
 
-  // Add a one-time cleanup effect (remove any old v1 keys):
+  // Add a one-time cleanup effect (remove any old v1/v2 keys):
   useEffect(() => {
     try {
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith("WORKOUTS_CACHE_v1_")) keysToRemove.push(k);
+        if (k && /^WORKOUTS_CACHE_v[12]_/.test(k)) keysToRemove.push(k);
       }
       keysToRemove.forEach(k => localStorage.removeItem(k));
     } catch {}

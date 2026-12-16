@@ -6,7 +6,7 @@ import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft } from '../../../utils/workoutDrafts';
 import { getBodyWeightEntries, getExerciseHistory, saveBodyWeightEntry } from '../../../api';
-import { daysBefore, toDateKey, utcDateKey } from '../../../utils/bodyWeight';
+import { daysBefore, toDateKey } from '../../../utils/bodyWeight';
 import { formatShortDate } from '../../../utils/formatDate';
 
 jest.mock('../../../api', () => ({
@@ -48,7 +48,7 @@ const renderAt = (path) =>
     </MemoryRouter>
   );
 
-const today = utcDateKey(); // entries match the server's (UTC) workout date
+const today = toDateKey(); // entries match the Workout Day (local date)
 const yesterday = daysBefore(today, 2); // never the local "Today" (local and UTC dates differ by ≤ 1)
 const tomorrow = daysBefore(today, -1);
 const seedCurrent = (exercise, sets = [], weightUnit = mockUnit) =>
@@ -121,7 +121,7 @@ test('no entry on/before today: no line', async () => {
 
 test('a legacy last session (no Body Weight Used) does not prefill the added weight', async () => {
   getExerciseHistory.mockResolvedValue([
-    { id: 9, date: yesterday, sets: 1, reps_per_set: [8], weights_per_set: [195], weight_unit: 'lb', body_weight_used: null },
+    { id: 9, date: yesterday, workout_day: yesterday, sets: 1, reps_per_set: [8], weights_per_set: [195], weight_unit: 'lb', body_weight_used: null },
   ]);
   seedCurrent(pullups);
   renderAt('/log/bw');
@@ -131,7 +131,7 @@ test('a legacy last session (no Body Weight Used) does not prefill the added wei
 
 test('a last session with a Body Weight Used prefills its added weight', async () => {
   getExerciseHistory.mockResolvedValue([
-    { id: 9, date: yesterday, sets: 1, reps_per_set: [8], weights_per_set: [20], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' },
+    { id: 9, date: yesterday, workout_day: yesterday, sets: 1, reps_per_set: [8], weights_per_set: [20], weight_unit: 'lb', body_weight_used: 195, body_weight_used_unit: 'lb' },
   ]);
   seedCurrent(pullups);
   renderAt('/log/bw');
@@ -257,7 +257,7 @@ describe('weigh-in prompt', () => {
   });
 
   test('an entry dated the local today never re-prompts', async () => {
-    getBodyWeightEntries.mockResolvedValue([{ id: 3, date: [toDateKey(), utcDateKey()].sort()[1], weight: 180, weight_unit: 'lb' }]);
+    getBodyWeightEntries.mockResolvedValue([{ id: 3, date: today, weight: 180, weight_unit: 'lb' }]);
     seedCurrent(pullups);
     renderAt('/log/bw');
     await act(async () => {});

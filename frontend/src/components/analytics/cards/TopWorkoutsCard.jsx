@@ -5,11 +5,9 @@ import { Separator } from "../../ui/separator";
 import { getTopWorkouts } from "../../../api";
 import { formatVolume } from "../../../utils/weight";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { formatWorkoutTime, parseDay } from "../../../utils/formatDate";
 import { format } from "date-fns";
 import { TrophyIcon } from "lucide-react";
-
-const formatTimeOfDay = (dateStr) =>
-  new Date(dateStr).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function AnalyticsItemSkeleton() {
   return (
@@ -153,15 +151,17 @@ export default function TopWorkoutsCard() {
                             {workout.name || "Untitled Workout"}
                           </h4>
                           <p className="text-sm text-foreground/70 truncate">
-                            {format(new Date(workout.date), "MMM d, yyyy")}
+                            {format(parseDay(workout.workout_day), "MMM d, yyyy")}
                           </p>
                         </div>
                       </div>
 
                       {/* time pill (matches WorkoutItem) */}
-                      <span className="shrink-0 rounded-full bg-muted/20 backdrop-blur px-2.5 py-1 text-xs text-foreground/80 border border-border/50">
-                        {formatTimeOfDay(workout.date)}
-                      </span>
+                      {formatWorkoutTime(workout) && (
+                        <span className="shrink-0 rounded-full bg-muted/20 backdrop-blur px-2.5 py-1 text-xs text-foreground/80 border border-border/50">
+                          {formatWorkoutTime(workout)}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-3 flex items-center gap-2 pl-[3.75rem]">
                       <StatPill value={formatVolume(workout.total_volume, unit)} label="vol" />

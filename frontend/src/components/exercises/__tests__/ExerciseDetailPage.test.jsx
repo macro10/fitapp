@@ -26,21 +26,21 @@ jest.mock('../../../contexts/ExerciseContext', () => ({
 
 const benchRecords = {
   exercise_id: 1,
-  best_e1rm: { value: 247, unit: 'lb', set: { weight: 190, reps: 9, weight_unit: 'lb' }, workout_id: 30, date: '2026-11-28T18:00:00Z' },
+  best_e1rm: { value: 247, unit: 'lb', set: { weight: 190, reps: 9, weight_unit: 'lb' }, workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28' },
   prs: [
-    { workout_id: 20, date: '2026-11-20T18:00:00Z', kind: 'heaviest', value: 185, previous_best: 175, unit: 'lb' },
-    { workout_id: 30, date: '2026-11-28T18:00:00Z', kind: 'e1rm', value: 247, previous_best: 240, unit: 'lb' },
+    { workout_id: 20, date: '2026-11-20T18:00:00Z', workout_day: '2026-11-20', kind: 'heaviest', value: 185, previous_best: 175, unit: 'lb' },
+    { workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', kind: 'e1rm', value: 247, previous_best: 240, unit: 'lb' },
   ],
   series: [
-    { workout_id: 10, date: '2026-11-10T18:00:00Z', value: 230 },
-    { workout_id: 20, date: '2026-11-20T18:00:00Z', value: 240 },
-    { workout_id: 30, date: '2026-11-28T18:00:00Z', value: 247 },
+    { workout_id: 10, date: '2026-11-10T18:00:00Z', workout_day: '2026-11-10', value: 230 },
+    { workout_id: 20, date: '2026-11-20T18:00:00Z', workout_day: '2026-11-20', value: 240 },
+    { workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', value: 247 },
   ],
   series_unit: 'lb',
 };
 const benchSessions = [
-  { id: 300, workout_id: 30, date: '2026-11-28T18:00:00Z', sets: 3, reps_per_set: [9, 8, 8], weights_per_set: [190, 185, 185], weight_unit: 'lb' },
-  { id: 200, workout_id: 20, date: '2026-11-20T18:00:00Z', sets: 2, reps_per_set: [5, 5], weights_per_set: [80, 80], weight_unit: 'kg' },
+  { id: 300, workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', sets: 3, reps_per_set: [9, 8, 8], weights_per_set: [190, 185, 185], weight_unit: 'lb' },
+  { id: 200, workout_id: 20, date: '2026-11-20T18:00:00Z', workout_day: '2026-11-20', sets: 2, reps_per_set: [5, 5], weights_per_set: [80, 80], weight_unit: 'kg' },
 ];
 
 const renderAt = (path) =>
@@ -96,19 +96,19 @@ describe('bodyweight exercise', () => {
   const dipRecords = {
     exercise_id: 4,
     best_e1rm: {
-      value: 248, unit: 'lb', workout_id: 30, date: '2026-11-28T18:00:00Z',
+      value: 248, unit: 'lb', workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28',
       set: { weight: 25, reps: 10, weight_unit: 'lb', body_weight_share: 100, body_weight_used: 161, body_weight_used_unit: 'lb' },
     },
     prs: [
-      { workout_id: 30, date: '2026-11-28T18:00:00Z', kind: 'reps', value: 12, previous_best: 10, unit: 'reps' },
-      { workout_id: 30, date: '2026-11-28T18:00:00Z', kind: 'added', value: 25, previous_best: 10, unit: 'lb' },
+      { workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', kind: 'reps', value: 12, previous_best: 10, unit: 'reps' },
+      { workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', kind: 'added', value: 25, previous_best: 10, unit: 'lb' },
     ],
-    series: [{ workout_id: 20, date: '2026-11-20T18:00:00Z', value: 230 }, { workout_id: 30, date: '2026-11-28T18:00:00Z', value: 248 }],
+    series: [{ workout_id: 20, date: '2026-11-20T18:00:00Z', workout_day: '2026-11-20', value: 230 }, { workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', value: 248 }],
     series_unit: 'lb',
   };
   const dipSessions = [
-    { id: 300, workout_id: 30, date: '2026-11-28T18:00:00Z', sets: 2, reps_per_set: [10, 12], weights_per_set: [25, 0], weight_unit: 'lb', body_weight_used: 161, body_weight_used_unit: 'lb' },
-    { id: 100, workout_id: 10, date: '2026-11-01T18:00:00Z', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb', body_weight_used: null, body_weight_used_unit: null },
+    { id: 300, workout_id: 30, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', sets: 2, reps_per_set: [10, 12], weights_per_set: [25, 0], weight_unit: 'lb', body_weight_used: 161, body_weight_used_unit: 'lb' },
+    { id: 100, workout_id: 10, date: '2026-11-01T18:00:00Z', workout_day: '2026-11-01', sets: 1, reps_per_set: [10], weights_per_set: [195], weight_unit: 'lb', body_weight_used: null, body_weight_used_unit: null },
   ];
 
   test('best set in BW format with its load, % table on load, BW sessions, bodyweight PR labels', async () => {
@@ -164,16 +164,16 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
       exercise_id: 7,
       best_e1rm: null,
       prs: [
-        { workout_id: 40, date: '2026-11-15T18:00:00Z', kind: 'distance', value: 3.5, previous_best: 3.1, unit: 'mi' },
-        { workout_id: 41, date: '2026-11-22T18:00:00Z', kind: 'pace', value: 560, previous_best: 580, unit: 'mi' },
+        { workout_id: 40, date: '2026-11-15T18:00:00Z', workout_day: '2026-11-15', kind: 'distance', value: 3.5, previous_best: 3.1, unit: 'mi' },
+        { workout_id: 41, date: '2026-11-22T18:00:00Z', workout_day: '2026-11-22', kind: 'pace', value: 560, previous_best: 580, unit: 'mi' },
       ],
       series: [
-        { workout_id: 39, date: '2026-11-08T18:00:00Z', value: 5 },
-        { workout_id: 40, date: '2026-11-15T18:00:00Z', value: 5.63 },
+        { workout_id: 39, date: '2026-11-08T18:00:00Z', workout_day: '2026-11-08', value: 5 },
+        { workout_id: 40, date: '2026-11-15T18:00:00Z', workout_day: '2026-11-15', value: 5.63 },
       ],
       series_unit: 'km',
     },
-    [{ id: 410, workout_id: 41, date: '2026-11-22T18:00:00Z', sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1680, distance: 3, distance_unit: 'mi', weight_unit: null }]
+    [{ id: 410, workout_id: 41, date: '2026-11-22T18:00:00Z', workout_day: '2026-11-22', sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1680, distance: 3, distance_unit: 'mi', weight_unit: null }]
   );
   renderAt('/exercises/7');
   const prs = await screen.findAllByTestId('pr-row');
@@ -198,7 +198,7 @@ test('never done: empty state', async () => {
 test('done but no eligible set: sessions only, no headline, % table or chart', async () => {
   mockApi(
     { exercise_id: 3, best_e1rm: null, prs: [], series: [], series_unit: 'lb' },
-    [{ id: 1, workout_id: 5, date: '2026-11-28T18:00:00Z', sets: 2, reps_per_set: [20, 15], weights_per_set: [0, 0], weight_unit: 'lb' }]
+    [{ id: 1, workout_id: 5, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', sets: 2, reps_per_set: [20, 15], weights_per_set: [0, 0], weight_unit: 'lb' }]
   );
   renderAt('/exercises/3');
   expect(await screen.findByTestId('session-row')).toHaveTextContent('1 × 20, 1 × 15');

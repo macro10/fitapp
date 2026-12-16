@@ -1,11 +1,11 @@
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, WEIGHT_UNITS
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
@@ -175,6 +175,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
     """
     Serializer for Workout objects, including nested performed exercises.
     On create, `performed_exercises` (optional) is saved with the workout in one transaction.
+    `workout_day` is the user's local date (ADR 0005); without it, the timestamp's date in New York.
     """
     performed_exercises = WorkoutPerformedExerciseSerializer(many=True, required=False)
 
@@ -182,6 +183,21 @@ class WorkoutSerializer(serializers.ModelSerializer):
         model = Workout
         fields = '__all__'
         read_only_fields = ('user',)
+        extra_kwargs = {'workout_day': {'required': False}}
+
+    def validate_workout_day(self, value):
+        # Fixed once saved: weeks and Streaks depend on it
+        if self.instance is not None and value != self.instance.workout_day:
+            raise serializers.ValidationError("A workout's day can't be changed.")
+        return value
+
+    def validate(self, attrs):
+        # Local dates are at most a day from the UTC one; a wrong day could never be corrected
+        if self.instance is None and 'workout_day' in attrs:
+            utc_day = attrs.get('date', timezone.now()).astimezone(dt_timezone.utc).date()
+            if abs(attrs['workout_day'] - utc_day) > timedelta(days=1):
+                raise serializers.ValidationError({'workout_day': "This day doesn't match the workout's date."})
+        return attrs
 
     def validate_performed_exercises(self, value):
         return validate_superset_groups(value)
@@ -190,8 +206,10 @@ class WorkoutSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         items = validated_data.pop('performed_exercises', None)
         validated_data['user'] = self.context['request'].user
+        validated_data.setdefault('date', timezone.now())
+        validated_data.setdefault('workout_day', fallback_workout_day(validated_data['date']))
         if items:
-            snapshot = body_weight_snapshot(validated_data['user'], validated_data.get('date'))
+            snapshot = body_weight_snapshot(validated_data['user'], validated_data['workout_day'])
             for item in items:
                 item.update(snapshot_fields(item['exercise'], snapshot))
         if items is not None:
@@ -221,8 +239,8 @@ class WorkoutSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ('id', 'date', 'name', 'total_volume', 'cardio_duration_sec')
-        read_only_fields = ('id', 'date', 'name', 'total_volume')
+        fields = ('id', 'date', 'workout_day', 'name', 'total_volume', 'cardio_duration_sec')
+        read_only_fields = ('id', 'date', 'workout_day', 'name', 'total_volume')
 
     def get_cardio_duration_sec(self, obj):
         total = getattr(obj, 'cardio_total_sec', None)
@@ -312,9 +330,10 @@ class WorkoutTemplateSerializer(serializers.ModelSerializer):
 
 
 class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
-    """One past session of an exercise, with its workout's date."""
+    """One past session of an exercise, with its workout's date and Workout Day."""
     workout_id = serializers.IntegerField(read_only=True)
     date = serializers.DateTimeField(source='workout.date', read_only=True)
+    workout_day = serializers.DateField(source='workout.workout_day', read_only=True)
     # a number, as on performed exercises
     distance = serializers.DecimalField(max_digits=7, decimal_places=2, read_only=True, coerce_to_string=False)
     body_weight_used = serializers.DecimalField(max_digits=5, decimal_places=1, read_only=True, coerce_to_string=False)
@@ -322,7 +341,7 @@ class ExerciseHistorySessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = PerformedExercise
         fields = [
-            'id', 'workout_id', 'date', 'sets', 'reps_per_set', 'weights_per_set',
+            'id', 'workout_id', 'date', 'workout_day', 'sets', 'reps_per_set', 'weights_per_set',
             'duration_sec', 'distance', 'distance_unit', 'weight_unit',
             'body_weight_used', 'body_weight_used_unit',
         ]
@@ -404,7 +423,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'exercise_count', 'total_sets', 'total_volume',
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
                   'cardio_duration_sec', 'prs', 'kudos_count', 'kudoed_by_me', 'is_own']
         read_only_fields = fields
 
@@ -460,7 +479,7 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
                   'kudos_count', 'kudoed_by_me', 'kudos']
         read_only_fields = fields
 

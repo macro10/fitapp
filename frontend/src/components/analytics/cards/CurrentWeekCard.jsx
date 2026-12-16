@@ -4,6 +4,7 @@ import { Card, CardHeader, CardTitle } from "../../ui/card";
 import { Dumbbell, TrendingUp, TrendingDown, CalendarDays } from "lucide-react";
 import { subMonths, startOfISOWeek, endOfISOWeek } from "date-fns";
 import { getWeeklyVolumeAnalytics } from "../../../api";
+import { toDateKey } from "../../../utils/bodyWeight";
 import { formatVolume } from "../../../utils/weight";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 
@@ -23,8 +24,8 @@ export default function CurrentWeekCard() {
 
     (async () => {
       try {
-        const startDate = subMonths(new Date(), 6).toISOString();
-        const endDate = new Date().toISOString();
+        const startDate = toDateKey(subMonths(new Date(), 6));
+        const endDate = toDateKey();
         const resp = await getWeeklyVolumeAnalytics(startDate, endDate);
         const arr = resp?.weekly_volumes || [];
 
@@ -61,26 +62,25 @@ export default function CurrentWeekCard() {
   const chipBase =
     "flex items-center justify-between gap-2 h-8 px-3 rounded-full text-xs font-medium ring-1 tabular-nums";
 
-  // Average vs last week
-  const avgDeltaPct = stats.prevAvg
+  const neutralChip = "bg-muted/20 text-foreground/70 ring-border/60";
+
+  // Average vs last week. No workouts (or only cardio) yet: there is no average to show or compare
+  const hasAvg = stats.avg > 0;
+  const hasAvgDelta = hasAvg && stats.prevAvg > 0;
+  const avgDeltaPct = hasAvgDelta
     ? Math.round(((stats.avg - stats.prevAvg) / stats.prevAvg) * 100)
     : 0;
 
   const avgPillClass = (() => {
     const prev = stats.prevAvg;
-    if (!prev) return "bg-muted/20 text-foreground/70 ring-border/60";
+    if (!hasAvgDelta) return neutralChip;
     const pct = ((stats.avg - prev) / prev) * 100;
     if (pct > 0) return "bg-primary/15 text-primary ring-1 ring-primary/25";
     if (pct <= -20) return "bg-red-500/15 text-red-700 dark:text-red-300 ring-1 ring-red-400/25"; // worse by 20%+
     return "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 ring-yellow-400/20"; // within 0–20% lower (neutral)
   })();
 
-  const AvgIcon = (() => {
-    const prev = stats.prevAvg;
-    if (!prev) return TrendingUp;
-    const pct = ((stats.avg - prev) / prev) * 100;
-    return pct > 0 ? TrendingUp : TrendingDown;
-  })();
+  const AvgIcon = stats.avg > stats.prevAvg ? TrendingUp : TrendingDown;
 
   // Progress vs last completed week
   const progressPct = stats.prevTotal ? Math.min(999, Math.round((stats.latest / stats.prevTotal) * 100)) : 0;
@@ -99,14 +99,18 @@ export default function CurrentWeekCard() {
   const paceDelta = progressPct - weekPct;
   const paceLabel = paceDelta >= 5 ? "ahead" : paceDelta <= -5 ? "behind" : "on track";
   const paceClass =
-    paceDelta >= 5
+    !stats.latest
+      ? "text-muted-foreground"
+      : paceDelta >= 5
       ? "text-primary"
       : paceDelta <= -5
       ? "text-red-700 dark:text-red-300"
       : "text-yellow-800 dark:text-yellow-300";
 
   const deltaChipClass =
-  avgDeltaPct > 0
+  !hasAvgDelta
+    ? neutralChip
+    : avgDeltaPct > 0
     ? "bg-primary/15 text-primary ring-primary/25"
     : avgDeltaPct <= -20
     ? "bg-red-500/15 text-red-700 dark:text-red-300 ring-red-400/25"
@@ -200,10 +204,10 @@ export default function CurrentWeekCard() {
           {/* Avg per workout */}
           <div className={`${chipBase} ${avgPillClass} transition-colors`}>
             <div className="flex items-center gap-1.5">
-              <AvgIcon className="h-3.5 w-3.5 opacity-80" />
+              {hasAvgDelta && <AvgIcon className="h-3.5 w-3.5 opacity-80" aria-hidden />}
               <span>Average Workout</span>
             </div>
-            {loading ? <div className="h-4 w-10 rounded bg-muted/20 animate-pulse" /> : <span>{formatNum(Math.round(stats.avg))}</span>}
+            {loading ? <div className="h-4 w-10 rounded bg-muted/20 animate-pulse" /> : <span>{hasAvg ? formatNum(Math.round(stats.avg)) : "—"}</span>}
           </div>
 
           {/* Average delta */}
@@ -212,7 +216,7 @@ export default function CurrentWeekCard() {
               <span>Average Workout Δ</span>
             </div>
             <span>
-              {loading ? "—" : `${avgDeltaPct > 0 ? "+" : avgDeltaPct < 0 ? "−" : ""}${Math.abs(avgDeltaPct)}%`}
+              {loading || !hasAvgDelta ? "—" : `${avgDeltaPct > 0 ? "+" : avgDeltaPct < 0 ? "−" : ""}${Math.abs(avgDeltaPct)}%`}
             </span>
           </div>
         </div>

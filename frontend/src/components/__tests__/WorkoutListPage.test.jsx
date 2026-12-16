@@ -18,11 +18,12 @@ jest.mock('../../contexts/AuthContext', () => ({
 
 // Local-time dates; "now" is Saturday Dec 5 2026, noon.
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).toISOString();
+const day = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const workouts = [
-  { id: 2, name: 'Arm Workout', date: at(2026, 12, 5, 8), total_volume: 1900 },
-  { id: 1, name: 'Chest and Arms with a really long name that should truncate', date: at(2026, 12, 3), total_volume: 14000 },
-  { id: 3, name: 'Leg Workout', date: at(2026, 11, 30, 7), total_volume: 6200 },
-  { id: 4, name: 'Back Workout', date: at(2026, 11, 26), total_volume: 5000 },
+  { id: 2, name: 'Arm Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 1900 },
+  { id: 1, name: 'Chest and Arms with a really long name that should truncate', date: at(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 14000 },
+  { id: 3, name: 'Leg Workout', date: at(2026, 11, 30, 7), workout_day: day(2026, 11, 30), total_volume: 6200 },
+  { id: 4, name: 'Back Workout', date: at(2026, 11, 26), workout_day: day(2026, 11, 26), total_volume: 5000 },
 ];
 
 const setCtx = (over = {}) => {
@@ -197,7 +198,7 @@ test('a failed background refresh keeps the list and offers Retry', () => {
 });
 
 test('end-of-list count matches the rows shown (invalid dates skipped)', () => {
-  setCtx({ workouts: [...workouts, { id: 9, name: 'Broken', date: null, total_volume: 1 }] });
+  setCtx({ workouts: [...workouts, { id: 9, name: 'Broken', date: null, workout_day: null, total_volume: 1 }] });
   renderAt();
   expect(screen.getAllByTestId('workout-row')).toHaveLength(4);
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
@@ -207,9 +208,9 @@ test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () =>
   setCtx({
     workouts: [
       // summary list shape (GET /api/workouts/?summary=1)
-      { id: 10, name: 'Cardio Workout', date: at(2026, 12, 5, 8), total_volume: 0, cardio_duration_sec: 1830 },
-      { id: 11, name: 'Chest Workout', date: at(2026, 12, 4), total_volume: 1900, cardio_duration_sec: 600 },
-      { id: 12, name: 'Leg Workout', date: at(2026, 12, 3), total_volume: 6200, cardio_duration_sec: 0 },
+      { id: 10, name: 'Cardio Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 0, cardio_duration_sec: 1830 },
+      { id: 11, name: 'Chest Workout', date: at(2026, 12, 4), workout_day: day(2026, 12, 4), total_volume: 1900, cardio_duration_sec: 600 },
+      { id: 12, name: 'Leg Workout', date: at(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 6200, cardio_duration_sec: 0 },
     ],
   });
   renderAt();

@@ -239,7 +239,7 @@ export default function FinishSummaryPage() {
                     )}
                     <p className="truncate text-sm text-muted-foreground">
                       vs last {previous.name?.trim() || "workout"}
-                      {formatShortDate(previous.date) ? ` · ${formatShortDate(previous.date)}` : ""}
+                      {formatShortDate(previous.workout_day) ? ` · ${formatShortDate(previous.workout_day)}` : ""}
                     </p>
                   </div>
                 </div>
