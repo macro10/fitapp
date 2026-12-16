@@ -7,7 +7,7 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from .models import Exercise, PerformedExercise, StrengthGoal, Workout
+from .models import BodyWeightEntry, Exercise, PerformedExercise, StrengthGoal, Workout
 
 
 class ExerciseModelTests(TestCase):
@@ -317,6 +317,17 @@ class ExerciseWriteApiTests(APITestCase):
         self.assertEqual(self.client.patch(url, {"category": "strength"}, format="json").status_code, 400)
         self.assertEqual(self.client.patch(url, {"name": "Assault Bike 2", "category": "cardio"}, format="json").status_code, 200)
         self.assertEqual(Exercise.objects.get(id=res.json()["id"]).category, "cardio")
+
+    def test_uses_a_barbell_is_set_and_cleared_on_own_custom_exercises_only(self):
+        res = self.client.post("/api/exercises/", {"name": "Zercher", "muscle_group": "legs", "equipment": "barbell"}, format="json")
+        self.assertEqual((res.status_code, res.json()["equipment"]), (201, "barbell"))
+        url = f"/api/exercises/{res.json()['id']}/"
+        self.assertEqual(self.client.patch(url, {"name": "Zercher 2"}, format="json").json()["equipment"], "barbell")
+        res = self.client.patch(url, {"equipment": None}, format="json")
+        self.assertEqual((res.status_code, res.json()["equipment"]), (200, None))
+        for ex in (self.global_ex, self.theirs):
+            res = self.client.patch(f"/api/exercises/{ex.id}/", {"equipment": "barbell"}, format="json")
+            self.assertEqual(res.status_code, 404)
 
     def test_global_exercise_still_readable(self):
         self.assertEqual(self.client.get(f"/api/exercises/{self.global_ex.id}/").status_code, 200)
@@ -4021,7 +4032,7 @@ class BestLiftsAPITests(APITestCase):
         self.assertEqual(self.best('lifts'), [{
             'exercise_id': self.squat.id, 'exercise_name': 'Best squat',
             'set': {'weight': 130.0, 'reps': 5, 'weight_unit': 'kg'},
-            'workout_day': '2025-01-01', 'is_new': False,
+            'workout_day': '2025-01-01', 'is_new': False, 'milestone': None,
         }])
 
     def test_heaviest_first_across_units_then_reps_then_name(self):
@@ -4115,6 +4126,64 @@ class BestLiftsAPITests(APITestCase):
         self.assertEqual([r['exercise_name'][-1] for r in best['cardio']], ['3', '2', '1'])
         self.assertEqual([r['exercise_name'][-1] for r in best['bodyweight']], ['3', '2', '1'])
 
+    def milestone_of(self, weight, unit='lb', entry=None, equipment='barbell', **fields):
+        """The milestone of one lift on 2025-06-10; `entry` is (weight, unit) weighed that day."""
+        Workout.objects.filter(user=self.user).delete()
+        BodyWeightEntry.objects.filter(user=self.user).delete()
+        if entry:
+            BodyWeightEntry.objects.create(user=self.user, date='2025-06-10', weight=entry[0], weight_unit=entry[1])
+        exercise = Exercise.objects.create(name='Bar lift', muscle_group='legs', equipment=equipment, **fields)
+        self.lift('2025-06-10', exercise, (weight, 3), unit=unit)
+        milestone = self.best('lifts')[0]['milestone']
+        return milestone and (milestone['kind'], milestone['value'])
+
+    def test_plate_milestones_in_the_unit_of_the_set(self):
+        for weight, unit, plates in [
+            (134.9, 'lb', None), (135, 'lb', 1), (224.9, 'lb', 1), (225, 'lb', 2), (315, 'lb', 3), (405, 'lb', 4),
+            (495, 'lb', 5), (59.9, 'kg', None), (60, 'kg', 1), (99.9, 'kg', 1), (100, 'kg', 2), (140, 'kg', 3),
+            (180, 'kg', 4), (220, 'kg', 5), (102.5, 'lb', None),
+        ]:
+            with self.subTest(weight=weight, unit=unit):
+                self.assertEqual(self.milestone_of(weight, unit), plates and ('plates', plates))
+
+    def test_body_weight_milestones_win_over_plates(self):
+        for weight, unit, entry, expected in [
+            (225, 'lb', ('150.0', 'lb'), ('body_weight', 1.5)),
+            (224.9, 'lb', ('150.0', 'lb'), ('body_weight', 1)),
+            (149.9, 'lb', ('150.0', 'lb'), ('plates', 1)),  # under 1x: the plates still count
+            (130, 'lb', ('150.0', 'lb'), None),
+            (375, 'lb', ('150.0', 'lb'), ('body_weight', 2.5)),
+            (105.3, 'kg', ('70.2', 'kg'), ('body_weight', 1.5)),
+            (100, 'kg', ('220.4', 'lb'), ('body_weight', 1)),  # 220.46 lb
+            (100, 'kg', ('220.5', 'lb'), ('plates', 2)),  # a hair under, though it reads 220.5 lb
+            (220.5, 'lb', ('100.0', 'kg'), ('body_weight', 1)),
+        ]:
+            with self.subTest(weight=weight, unit=unit, entry=entry):
+                self.assertEqual(self.milestone_of(weight, unit, entry), expected)
+
+    def test_body_weight_comes_from_the_entry_on_or_before_that_day(self):
+        self.squat.equipment = 'barbell'
+        self.squat.save()
+        self.lift('2025-06-10', self.squat, (300, 3))
+        other = User.objects.create_user(username='other-best', password='password123')
+        BodyWeightEntry.objects.create(user=other, date='2025-06-10', weight='100.0', weight_unit='lb')
+        BodyWeightEntry.objects.create(user=self.user, date='2025-06-11', weight='100.0', weight_unit='lb')
+        self.assertEqual(self.best('lifts')[0]['milestone'], {'kind': 'plates', 'value': 2})
+        BodyWeightEntry.objects.create(user=self.user, date='2025-01-01', weight='120.0', weight_unit='lb')
+        self.assertEqual(self.best('lifts')[0]['milestone'], {'kind': 'body_weight', 'value': 2.5})
+        BodyWeightEntry.objects.create(user=self.user, date='2025-06-09', weight='150.0', weight_unit='lb')
+        self.assertEqual(self.best('lifts')[0]['milestone'], {'kind': 'body_weight', 'value': 2})
+
+    def test_only_barbell_strength_exercises_have_milestones(self):
+        for equipment in (None, 'dumbbell', 'e-z curl bar', 'machine'):
+            with self.subTest(equipment=equipment):
+                self.assertIsNone(self.milestone_of(405, entry=('150.0', 'lb'), equipment=equipment))
+        Exercise.objects.filter(id__in=[self.pullup.id, self.run.id]).update(equipment='barbell')
+        self.lift('2025-06-10', self.pullup, (225, 3), body_weight='150.0')
+        self.cardio('2025-06-11', 3, 1500)
+        self.assertNotIn('milestone', self.best('bodyweight')[0])
+        self.assertNotIn('milestone', self.best('cardio')[0])
+
     def test_only_the_users_own_workouts(self):
         other = User.objects.create_user(username='other-best', password='password123')
         self.lift('2026-02-01', self.squat, (100, 5), user=other)
@@ -4122,14 +4191,17 @@ class BestLiftsAPITests(APITestCase):
         self.lift('2026-02-03', self.squat, (300, 5), user=other)
         self.assertEqual(self.shown(), [('Best squat', 200.0, 5, '2026-02-02', False)])
 
-    def test_one_query_however_long_the_history(self):
+    def test_two_queries_however_long_the_history(self):
+        Exercise.objects.filter(id__in=[self.squat.id, self.bench.id]).update(equipment='barbell')
         for n in range(12):
+            BodyWeightEntry.objects.create(
+                user=self.user, date=date(2024, 12, 1 + n), weight='150.0', weight_unit='lb')
             self.lift('2025-01-01', self.squat, (200 + n, 5))
             self.lift('2025-01-01', self.bench, (100 + n, 5))
             self.cardio('2025-01-01', 3 + n, 1800)
         with CaptureQueriesContext(connection) as queries:
             self.best()
-        self.assertEqual(len(queries), 1)
+        self.assertEqual(len(queries), 2)
 
 
 class NextStepAPITests(HabitGoalTestCase):

@@ -70,18 +70,20 @@ export const createWorkout = async (date, name, total_volume) => {
 
 // category: "cardio" makes a Cardio exercise; anything else (default) is Strength.
 // body_weight_share (10..100 step 10, strength only) makes a Bodyweight Exercise; fixed once created.
-export const createCustomExercise = async ({ name, muscle_group, category = "strength", body_weight_share = null }) => {
+// equipment: "barbell" lets it earn Milestones; left out (undefined) = none on create, unchanged on update.
+export const createCustomExercise = async ({ name, muscle_group, category = "strength", body_weight_share = null, equipment }) => {
   const response = await api.post(`${API_BASE}/api/exercises/`, {
     name,
     muscle_group,
     category,
+    equipment,
     ...(body_weight_share != null ? { body_weight_share } : {}),
   });
   return response.data;
 };
 
-export const updateCustomExercise = async (exerciseId, { name, muscle_group }) => {
-  const response = await api.patch(`${API_BASE}/api/exercises/${exerciseId}/`, { name, muscle_group });
+export const updateCustomExercise = async (exerciseId, { name, muscle_group, equipment }) => {
+  const response = await api.patch(`${API_BASE}/api/exercises/${exerciseId}/`, { name, muscle_group, equipment });
   return response.data;
 };
 
@@ -152,7 +154,7 @@ export const getMuscleBalance = async (today) => {
 
 // The best real set of each exercise, best first; today: local 'YYYY-MM-DD'. { lifts, bodyweight, cardio }, each
 // [{ exercise_id, exercise_name, set: { weight, reps, weight_unit }, workout_day, is_new }]; bodyweight rows also
-// have kind 'added'|'reps', cardio rows entry: { distance, distance_unit, duration_sec } instead of set
+// have kind 'added'|'reps', lifts milestone: { kind: 'body_weight'|'plates' (a side), value } | null, cardio rows entry: { distance, distance_unit, duration_sec } instead of set
 export const getBestLifts = async (today) => {
   const response = await api.get(`${API_BASE}/api/analytics/best-lifts/`, { params: { today } });
   return response.data;
