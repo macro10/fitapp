@@ -47,24 +47,34 @@ class _WorkoutBests:
 
     def __init__(self, workout):
         self.workout = workout
-        self.heaviest = None  # lb
-        self.reps = None  # most reps in one set
-        self.added = None  # heaviest added weight (lb), bodyweight rows with a Body Weight Used only
+        # kind -> (value, tie break, set as entered): `heaviest` (lb), `reps` (most in one set), `added`
+        # (heaviest added weight in lb, bodyweight rows with a Body Weight Used only)
+        self.tops = {}
         self.e1rm = None  # {'value' (lb), 'weight', 'reps', 'weight_unit'}
         self.dist = None  # {'km', 'unit', 'distance'}
         self.pace = None  # {'spk' (sec per km), 'unit'}
+
+    def _offer(self, kind, value, tie_break, logged):
+        if kind not in self.tops or (value, tie_break) > self.tops[kind][:2]:
+            self.tops[kind] = (value, tie_break, logged)
+
+    def top(self, kind):
+        """(value, set as entered) of `kind`; (None, None) without one."""
+        value, _, logged = self.tops.get(kind, (None, None, None))
+        return value, logged
 
     def add(self, pe):
         unit = pe.weight_unit or 'lb'
         share = body_weight_share(pe)
         for reps, weight, lb in logged_sets(pe):
-            if lb > 0 and reps >= 1 and (self.heaviest is None or lb > self.heaviest):
-                self.heaviest = lb
-            if reps >= 1 and (self.reps is None or reps > self.reps):
-                self.reps = reps
+            logged = {'weight': weight, 'reps': reps, 'weight_unit': unit}
+            if lb > 0 and reps >= 1:
+                self._offer('heaviest', lb, reps, logged)
+            if reps >= 1:
+                self._offer('reps', reps, lb, logged)
             added = to_lb(weight, unit)
-            if share is not None and added > 0 and reps >= 1 and (self.added is None or added > self.added):
-                self.added = added
+            if share is not None and added > 0 and reps >= 1:
+                self._offer('added', added, reps, logged)
             e = estimated_1rm(lb, reps)
             if e is not None and (self.e1rm is None or e > self.e1rm['value']):
                 bw = pe.body_weight_used if share is not None else None
@@ -82,7 +92,8 @@ class _WorkoutBests:
                 self.pace = {'spk': spk, 'unit': pe.distance_unit}
 
 
-def _event(workout, kind, value, previous_best, unit):
+def _event(workout, kind, value, previous_best, unit, logged=None):
+    """`logged`: the set that made the PR, as entered (None for cardio)."""
     return {
         'workout_id': workout.id,
         'date': workout.date,
@@ -91,6 +102,7 @@ def _event(workout, kind, value, previous_best, unit):
         'value': value,
         'previous_best': previous_best,
         'unit': unit,
+        'set': logged,
     }
 
 
@@ -110,25 +122,29 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
     for b in ordered:
         w = b.workout
         # Bodyweight: most reps, heaviest added weight (lb at 2 dp)
-        if is_bodyweight and b.reps is not None:
-            if prev_reps is not None and b.reps > prev_reps:
-                prs.append(_event(w, 'reps', b.reps, prev_reps, 'reps'))
-            prev_reps = b.reps if prev_reps is None else max(prev_reps, b.reps)
-        if is_bodyweight and b.added is not None:
-            cur = _round2(b.added)
+        reps, logged = b.top('reps')
+        if is_bodyweight and reps is not None:
+            if prev_reps is not None and reps > prev_reps:
+                prs.append(_event(w, 'reps', reps, prev_reps, 'reps', logged))
+            prev_reps = reps if prev_reps is None else max(prev_reps, reps)
+        added, logged = b.top('added')
+        if is_bodyweight and added is not None:
+            cur = _round2(added)
             if prev_added is not None and beats_weight(cur, prev_added):
-                prs.append(_event(w, 'added', cur, prev_added, 'lb'))
+                prs.append(_event(w, 'added', cur, prev_added, 'lb', logged))
             prev_added = cur if prev_added is None else max(prev_added, cur)
         # Strength (lb at 2 dp)
-        if not is_bodyweight and b.heaviest is not None:
-            cur = _round2(b.heaviest)
+        heaviest, logged = b.top('heaviest')
+        if not is_bodyweight and heaviest is not None:
+            cur = _round2(heaviest)
             if prev_heaviest is not None and beats_weight(cur, prev_heaviest):
-                prs.append(_event(w, 'heaviest', cur, prev_heaviest, 'lb'))
+                prs.append(_event(w, 'heaviest', cur, prev_heaviest, 'lb', logged))
             prev_heaviest = cur if prev_heaviest is None else max(prev_heaviest, cur)
         if b.e1rm is not None:
             cur = _round2(b.e1rm['value'])
             if prev_e1rm is not None and beats_weight(cur, prev_e1rm):
-                prs.append(_event(w, 'e1rm', cur, prev_e1rm, 'lb'))
+                logged = {key: b.e1rm[key] for key in ('weight', 'reps', 'weight_unit')}
+                prs.append(_event(w, 'e1rm', cur, prev_e1rm, 'lb', logged))
             prev_e1rm = cur if prev_e1rm is None else max(prev_e1rm, cur)
             if best_e1rm is None or cur > best_e1rm['value']:
                 best_e1rm = {
@@ -178,6 +194,13 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
     }
 
 
+def exercise_records(exercise, rows):
+    """`compute_records` with the kinds that fit `exercise`."""
+    is_cardio = exercise.category == 'cardio'
+    return compute_records(rows, is_cardio=is_cardio,
+                           is_bodyweight=not is_cardio and exercise.body_weight_share is not None)
+
+
 class RecordsService:
     @staticmethod
     def get_exercise_records(user, exercise):
@@ -185,7 +208,4 @@ class RecordsService:
             PerformedExercise.objects.filter(workout__user=user, exercise_id=exercise.id)
             .select_related('workout', 'exercise')
         )
-        is_cardio = exercise.category == 'cardio'
-        result = compute_records(rows, is_cardio=is_cardio,
-                                 is_bodyweight=not is_cardio and exercise.body_weight_share is not None)
-        return {'exercise_id': exercise.id, **result}
+        return {'exercise_id': exercise.id, **exercise_records(exercise, rows)}

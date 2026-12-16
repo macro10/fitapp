@@ -3,6 +3,7 @@ import HabitGoalCard from "../cards/HabitGoalCard";
 import StrengthGoalsCard from "../cards/StrengthGoalsCard";
 import ConsistencyCard from "../cards/ConsistencyCard";
 import MuscleBalanceCard from "../cards/MuscleBalanceCard";
+import RecentRecordsCard from "../cards/RecentRecordsCard";
 
 export default function OverallProgressTab() {
   const [daysPerWeek, setDaysPerWeek] = useState(null); // the Habit Goal, for the line in Consistency
@@ -13,6 +14,7 @@ export default function OverallProgressTab() {
       <StrengthGoalsCard />
       <ConsistencyCard goal={daysPerWeek} />
       <MuscleBalanceCard />
+      <RecentRecordsCard />
     </div>
   );
 }
