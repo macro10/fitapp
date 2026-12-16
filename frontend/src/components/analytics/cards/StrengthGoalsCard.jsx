@@ -1,8 +1,9 @@
 // "Strength goals" on Progress: up to three goals, each with its best set and a bar from the best
-// when the goal was set to the target, its Lift Trend and when the target may be reached. A goal opens its form; without goals, a short invitation.
+// when the goal was set to the target, its Lift Trend and when the target may be reached. A goal opens its form;
+// without goals, a short invitation. "Reached" opens the goals already reached, when there are any.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getStrengthGoals } from "../../../api";
+import { getReachedStrengthGoals, getStrengthGoals } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
@@ -61,11 +62,34 @@ function GoalRow({ goal, unit, today }) {
   );
 }
 
+// Whether any goal was reached; a failed load just leaves the link out.
+function useHasReached() {
+  const [hasReached, setHasReached] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const reached = await getReachedStrengthGoals();
+        if (alive) setHasReached(reached.length > 0);
+      } catch { /* no link */ }
+    })();
+    return () => { alive = false; };
+  }, []);
+  return hasReached;
+}
+
+const ReachedLink = () => (
+  <Link to="/goals/reached" aria-label="Reached strength goals" className={cn(LINK, "font-medium text-muted-foreground")}>
+    Reached
+  </Link>
+);
+
 export default function StrengthGoalsCard() {
   const unit = useWeightUnit();
   const today = toDateKey();
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [goals, setGoals] = useState([]);
+  const hasReached = useHasReached();
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -88,6 +112,7 @@ export default function StrengthGoalsCard() {
         <div>
           <h2 id="strength-goals-title" className={TITLE}>Add a strength goal</h2>
           <p className="mt-0.5 text-sm leading-5 text-muted-foreground">Pick a lift and the set you want to hit.</p>
+          {hasReached && <ReachedLink />}
         </div>
         <Link to="/goals/new" className={LINK}>Pick a lift</Link>
       </section>
@@ -100,7 +125,7 @@ export default function StrengthGoalsCard() {
         <h2 id="strength-goals-title" className={TITLE}>Strength goals</h2>
         {status === "ready" && (goals.length < MAX_GOALS
           ? <Link to="/goals/new" className={LINK}>Add goal</Link>
-          : <span className="text-sm text-muted-foreground num">{goals.length} of {MAX_GOALS}</span>)}
+          : <span className="text-sm text-muted-foreground num">{goals.length > MAX_GOALS ? `${goals.length} goals` : `${goals.length} of ${MAX_GOALS}`}</span>)}
       </div>
       {status === "error" ? (
         <div role="alert" className="space-y-2 pb-4 text-sm">
@@ -112,6 +137,7 @@ export default function StrengthGoalsCard() {
           {goals.map((goal) => <GoalRow key={goal.id} goal={goal} unit={unit} today={today} />)}
         </ul>
       )}
+      {hasReached && <div className="border-t"><ReachedLink /></div>}
     </section>
   );
 }

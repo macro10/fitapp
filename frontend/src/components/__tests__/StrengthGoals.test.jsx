@@ -1,15 +1,17 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import StrengthGoalsCard from '../analytics/cards/StrengthGoalsCard';
+import ReachedGoalsPage from '../goals/ReachedGoalsPage';
 import SetGoalPage from '../goals/SetGoalPage';
 import ExerciseSelectorPage from '../workoutLogger/ExerciseSelectorPage';
 import {
-  createStrengthGoal, deleteStrengthGoal, getStrengthGoalBest, getStrengthGoal, getStrengthGoals, updateStrengthGoal,
+  createStrengthGoal, deleteStrengthGoal, getStrengthGoalBest, getStrengthGoal, getStrengthGoals, updateStrengthGoal, getReachedStrengthGoals,
 } from '../../api';
 
 jest.mock('../../api', () => ({
   createStrengthGoal: jest.fn(), deleteStrengthGoal: jest.fn(), getStrengthGoalBest: jest.fn(),
   getStrengthGoal: jest.fn(), getStrengthGoals: jest.fn(), updateStrengthGoal: jest.fn(),
+  getReachedStrengthGoals: jest.fn(),
 }));
 
 let mockUnit = 'lb';
@@ -49,6 +51,8 @@ const renderAt = (entry, history = ['/analytics']) =>
       <Routes>
         <Route path="/analytics" element={<StrengthGoalsCard />} />
         <Route path="/goals/new" element={<SetGoalPage />} />
+        <Route path="/goals/reached" element={<ReachedGoalsPage />} />
+        <Route path="/workouts/:id" element={<div>workout view</div>} />
         <Route path="/goals/:id" element={<SetGoalPage />} />
         <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
       </Routes>
@@ -62,6 +66,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockUnit = 'lb';
   getStrengthGoals.mockResolvedValue([]);
+  getReachedStrengthGoals.mockResolvedValue([]);
   getStrengthGoalBest.mockResolvedValue(startOf(benchBest));
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
   jest.setSystemTime(new Date(2026, 11, 16, 23, 30)); // local late evening: already the 17th in UTC from New York
@@ -295,5 +300,78 @@ describe('Editing a goal', () => {
     getStrengthGoal.mockRejectedValue({ response: { status: 404 } });
     renderAt('/goals/7');
     expect(await screen.findByText("This goal isn't here anymore.")).toBeInTheDocument();
+  });
+});
+
+describe('reached goals', () => {
+  const reached = (extra = {}) => ({
+    id: 3, exercise: bench, weight: 225, weight_unit: 'lb', reps: 5, reached_on: '2026-12-10', workout_id: 41, ...extra,
+  });
+  const renderReached = () => renderAt('/goals/reached');
+
+  test('the card links to them only when there are any', async () => {
+    getStrengthGoals.mockResolvedValue([goal()]);
+    const { unmount } = renderCard();
+    await screen.findByText('Strength goals');
+    expect(screen.queryByRole('link', { name: 'Reached strength goals' })).not.toBeInTheDocument();
+    unmount();
+    getReachedStrengthGoals.mockResolvedValue([reached()]);
+    renderCard();
+    fireEvent.click(await screen.findByRole('link', { name: 'Reached strength goals' }));
+    expect(await screen.findByText('Reached Dec 10')).toBeInTheDocument();
+  });
+
+  test('the link also shows without active goals; a failed load only leaves it out', async () => {
+    getReachedStrengthGoals.mockResolvedValueOnce([reached()]).mockRejectedValueOnce(new Error('x'));
+    const { unmount } = renderCard();
+    expect(await screen.findByRole('link', { name: 'Reached strength goals' })).toBeInTheDocument();
+    expect(screen.getByText('Add a strength goal')).toBeInTheDocument();
+    unmount();
+    renderCard();
+    expect(await screen.findByText('Add a strength goal')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reached strength goals' })).not.toBeInTheDocument();
+  });
+
+  test('more than three active goals: a count, no way to add', async () => {
+    getStrengthGoals.mockResolvedValue([7, 8, 9, 10].map((id) => goal({ id })));
+    renderCard();
+    expect(await screen.findByText('4 goals')).toBeInTheDocument();
+    expect(screen.queryByText('Add goal')).not.toBeInTheDocument();
+  });
+
+  test('each shows its target and day and opens its workout', async () => {
+    getReachedStrengthGoals.mockResolvedValue([reached(), reached({ id: 4, exercise: pullup, weight: 0, reps: 10 })]);
+    renderReached();
+    expect(await screen.findByText('225 lb × 5')).toBeInTheDocument();
+    expect(screen.getByText('BW × 10')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Bench Press/ });
+    expect(link).toHaveAttribute('href', '/workouts/41');
+    fireEvent.click(link);
+    expect(screen.getByText('workout view')).toBeInTheDocument();
+  });
+
+  test('removes one after confirming; a failure keeps it and says so', async () => {
+    getReachedStrengthGoals.mockResolvedValue([reached()]);
+    deleteStrengthGoal.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce();
+    renderReached();
+    await screen.findByText('Bench Press');
+    click('Remove Bench Press 225 lb × 5');
+    expect(deleteStrengthGoal).not.toHaveBeenCalled();
+    click('Remove');
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the goal. Try again.");
+    expect(screen.getByText('Bench Press')).toBeInTheDocument();
+    click('Remove Bench Press 225 lb × 5');
+    click('Remove');
+    expect(await screen.findByText('Goals you reach are kept here.')).toBeInTheDocument();
+    expect(deleteStrengthGoal).toHaveBeenCalledWith(3);
+  });
+
+  test('loading, then error with Retry', async () => {
+    getReachedStrengthGoals.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce([reached()]);
+    renderReached();
+    expect(screen.getByRole('status', { name: 'Loading reached goals' })).toBeInTheDocument();
+    await screen.findByText("Couldn't load your reached goals.");
+    click('Retry');
+    expect(await screen.findByText('Bench Press')).toBeInTheDocument();
   });
 });

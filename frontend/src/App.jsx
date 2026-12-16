@@ -20,6 +20,7 @@ import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import SetGoalPage from "./components/goals/SetGoalPage";
+import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
@@ -129,6 +130,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <SetGoalPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/goals/reached"
+                element={
+                  <RequireAuth>
+                    <ReachedGoalsPage />
                   </RequireAuth>
                 }
               />

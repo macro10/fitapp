@@ -3701,3 +3701,198 @@ class MuscleBalanceAPITests(APITestCase):
         self.assertEqual(self.client.get('/api/analytics/muscle-balance/?today=soon').status_code, 400)
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(self.url).status_code, 401)
+
+
+class StrengthGoalReachedTests(APITestCase):
+    """A Strength Goal is reached by a logged set in a workout saved after the goal was set."""
+    url = "/api/strength-goals/"
+    today = "2026-12-16"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.squat = Exercise.objects.create(name="Squat", muscle_group="legs")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.client.force_authenticate(self.user)
+
+    def call(self, method, url, status, data=None):
+        res = getattr(self.client, method)(url, data, format="json")
+        self.assertEqual(res.status_code, status, getattr(res, "data", None))
+        return res.json() if res.content else None
+
+    def set_goal(self, weight=225, reps=5, exercise=None, unit="lb"):
+        return self.call("post", self.url, 201, {
+            "exercise_id": (exercise or self.bench).id, "weight": weight, "weight_unit": unit, "reps": reps,
+            "today": self.today})
+
+    def row(self, weight, reps, exercise=None, unit="lb"):
+        return {"exercise_id": (exercise or self.bench).id, "sets": 1, "reps_per_set": [reps],
+                "weights_per_set": [weight], "weight_unit": unit}
+
+    def log(self, weight=225, reps=5, exercise=None, unit="lb", day=16, status=201):
+        return self.call("post", "/api/workouts/", status, {
+            "name": "W", "date": f"2026-12-{day:02}T12:00:00Z", "workout_day": f"2026-12-{day:02}",
+            "performed_exercises": [self.row(weight, reps, exercise, unit)]})
+
+    def active(self):
+        return [g["id"] for g in self.call("get", f"{self.url}?today={self.today}", 200)]
+
+    def reached(self):
+        return self.call("get", f"{self.url}reached/", 200)
+
+    def assertReachedBy(self, goal, workout):
+        self.assertEqual([(g["id"], g["workout_id"]) for g in self.reached()], [(goal["id"], workout["id"])])
+        self.assertEqual(self.active(), [])
+
+    def assertActive(self, goal):
+        self.assertEqual(self.active(), [goal["id"]])
+        self.assertEqual(self.reached(), [])
+
+    def test_only_a_set_at_or_above_weight_and_reps_reaches_it(self):
+        goal = self.set_goal()
+        for weight, reps in ((220, 5), (225, 4), (300, 1), (100, 12)):
+            self.assertEqual(self.log(weight, reps)["reached_goals"], [])
+        self.assertActive(goal)
+        workout = self.log(230, 6)
+        expected = {"id": goal["id"], "exercise": goal["exercise"], "weight": 225.0, "weight_unit": "lb",
+                    "reps": 5, "reached_on": "2026-12-16", "workout_id": workout["id"]}
+        self.assertEqual(workout["reached_goals"], [expected])
+        self.assertEqual(self.reached(), [expected])
+        self.assertEqual(self.active(), [])
+        # later workouts that meet it too are no second celebration
+        self.assertEqual(self.log(250, 5)["reached_goals"], [])
+        self.assertReachedBy(goal, workout)
+
+    def test_another_unit_counts_as_shown(self):
+        goal = self.set_goal(135)
+        self.assertReachedBy(goal, self.log(61.2, 5, unit="kg"))
+
+    def test_a_backdated_workout_saved_after_the_goal_counts(self):
+        goal = self.set_goal()
+        workout = self.log(day=2)
+        self.assertReachedBy(goal, workout)
+        self.assertEqual(self.reached()[0]["reached_on"], "2026-12-02")
+
+    def test_a_workout_saved_before_the_goal_or_its_last_edit_never_counts(self):
+        before = self.log(200)
+        goal = self.set_goal()
+        between = self.log(210)
+        self.call("patch", f"{self.url}{goal['id']}/", 200,
+                  {"weight": 230, "weight_unit": "lb", "reps": 5, "today": self.today})
+        for workout in (before, between):
+            row = workout["performed_exercises"][0]
+            self.call("patch", f"/api/performed-exercises/{row['id']}/", 200, {"weights_per_set": [240]})
+        self.assertActive(goal)
+        self.assertReachedBy(goal, self.log(230))
+
+    def test_deleting_the_workout_makes_the_goal_active_again(self):
+        goal = self.set_goal()
+        workout = self.log()
+        self.call("delete", f"/api/workouts/{workout['id']}/", 204)
+        self.assertActive(goal)
+        self.assertIsNone(StrengthGoal.objects.get().reached_on)
+
+    def test_another_later_workout_takes_over(self):
+        goal = self.set_goal()
+        first, second = self.log(day=15), self.log(day=16)
+        self.call("delete", f"/api/workouts/{first['id']}/", 204)
+        self.assertReachedBy(goal, second)
+        self.assertEqual(self.reached()[0]["reached_on"], "2026-12-16")
+
+    def test_changing_exercises_keeps_it_in_step(self):
+        goal = self.set_goal()
+        workout = self.log(200)
+        row = f"/api/performed-exercises/{workout['performed_exercises'][0]['id']}/"
+        self.call("patch", row, 200, {"weights_per_set": [225]})
+        self.assertReachedBy(goal, workout)
+        self.call("patch", row, 200, {"weights_per_set": [200]})
+        self.assertActive(goal)
+        added = self.call("post", "/api/performed-exercises/", 201, {"workout": workout["id"], **self.row(225, 5)})
+        self.assertReachedBy(goal, workout)
+        self.call("delete", f"/api/performed-exercises/{added['id']}/", 204)
+        self.assertActive(goal)
+
+    def test_moving_a_row_to_another_exercise_updates_both_goals(self):
+        bench, squat = self.set_goal(), self.set_goal(exercise=self.squat)
+        workout = self.log()
+        row = workout["performed_exercises"][0]
+        self.call("patch", f"/api/performed-exercises/{row['id']}/", 200, {"exercise_id": self.squat.id})
+        self.assertEqual(self.active(), [bench["id"]])
+        self.assertEqual([g["id"] for g in self.reached()], [squat["id"]])
+
+    def test_reached_goals_free_a_place_and_may_come_back_as_a_fourth(self):
+        self.set_goal()
+        self.set_goal(exercise=self.squat)
+        self.set_goal(300)
+        workout = self.log()
+        self.set_goal(310)
+        self.call("delete", f"/api/workouts/{workout['id']}/", 204)
+        self.assertEqual(len(self.active()), 4)
+        refused = {"exercise_id": self.bench.id, "weight": 400, "weight_unit": "lb", "reps": 1, "today": self.today}
+        self.assertEqual(self.call("post", self.url, 400, refused)["error"]["code"], "goal_limit")
+
+    def test_with_a_body_weight_only_sets_that_have_one_count(self):
+        from .models import BodyWeightEntry
+        entry = BodyWeightEntry.objects.create(user=self.user, date=date(2026, 12, 10), weight=180, weight_unit="lb")
+        goal = self.set_goal(25, 5, exercise=self.pullup)
+        self.log(45, 5, exercise=self.pullup, day=5)  # no body weight known that day
+        self.assertActive(goal)
+        workout = self.log(25, 5, exercise=self.pullup)
+        self.assertReachedBy(goal, workout)
+        entry.delete()
+        self.assertReachedBy(goal, workout)
+
+    def test_without_a_body_weight_every_set_counts(self):
+        goal = self.set_goal(0, 10, exercise=self.pullup)
+        self.assertReachedBy(goal, self.log(0, 10, exercise=self.pullup))
+
+    def test_an_older_release_can_still_save(self):
+        """The columns have a default in the database: during a deploy the previous release doesn't send them."""
+        from django.db import connection
+        for table, column in (('workouts_workout', 'saved_at'), ('workouts_strengthgoal', 'counts_from')):
+            with connection.cursor() as cursor:
+                info = {c.name: c for c in connection.introspection.get_table_description(cursor, table)}
+            self.assertIsNotNone(info[column].default, column)
+
+    def test_reached_newest_first_and_removable_but_not_editable(self):
+        older = self.set_goal()
+        self.log(day=14)
+        newer = self.set_goal(315, exercise=self.squat)
+        self.log(315, exercise=self.squat, day=15)
+        self.assertEqual([g["id"] for g in self.reached()], [newer["id"], older["id"]])
+        detail = f"{self.url}{older['id']}/"
+        self.call("patch", detail, 404, {"reps": 6, "today": self.today})
+        self.call("delete", detail, 204)
+        self.assertEqual([g["id"] for g in self.reached()], [newer["id"]])
+
+    def test_deleting_the_exercise_removes_its_reached_goal(self):
+        self.set_goal()
+        self.log()
+        self.bench.delete()
+        self.assertEqual(StrengthGoal.objects.count(), 0)
+
+    def test_private(self):
+        goal = self.set_goal()
+        workout = self.log()
+        for payload in (self.call("get", "/api/feed/", 200)["results"][0],
+                        self.call("get", f"/api/feed/workouts/{workout['id']}/", 200),
+                        self.call("get", f"/api/workouts/{workout['id']}/", 200)):
+            self.assertNotIn("goal", str(payload))
+            self.assertNotIn("saved_at", payload)
+        other = User.objects.create_user(username="other", password="pw")
+        self.client.force_authenticate(other)
+        self.assertEqual(self.reached(), [])
+        self.call("delete", f"{self.url}{goal['id']}/", 404)
+        self.log()  # someone else's set
+        self.client.force_authenticate(self.user)
+        self.assertReachedBy(goal, workout)
+        self.client.force_authenticate(None)
+        self.call("get", f"{self.url}reached/", 401)
+
+    def test_a_failed_save_records_nothing(self):
+        from unittest.mock import patch
+        goal = self.set_goal()
+        with patch("workouts.serializers.StrengthGoalService.sync_reached", side_effect=RuntimeError):
+            self.log(status=500)
+        self.assertFalse(Workout.objects.exists())
+        self.assertActive(goal)

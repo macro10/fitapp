@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import FinishSummaryPage from '../FinishSummaryPage';
 import { getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
@@ -320,5 +320,43 @@ describe('cardio', () => {
     expect(section).toHaveTextContent('+1.0k lb (+25%)');
     await screen.findAllByTestId('pr-row');
     expect(getWorkoutDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Strength Goal reached by this workout', () => {
+  const goal = { id: 3, exercise: { ...bench, body_weight_share: null }, weight: 225, weight_unit: 'lb', reps: 5 };
+  const GoalForm = () => {
+    const navigate = useNavigate();
+    return <button onClick={() => navigate(-1)}>form for {useLocation().state.exercise.name}</button>;
+  };
+  const renderReached = (reachedGoals) => render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state: { durationMs: 47 * 60000, reachedGoals } }]}>
+        <Routes>
+          <Route path="/goals/new" element={<GoalForm />} />
+          <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
+        </Routes>
+      </MemoryRouter>
+    </StrictMode>
+  );
+  const block = () => screen.queryByRole('region', { name: 'Strength goals reached' });
+
+  test('is celebrated once, with a link to set the next one', async () => {
+    renderReached([goal]);
+    await screen.findAllByTestId('pr-row');
+    expect(block()).toHaveTextContent('You did it: Bench Press 225 lb × 5');
+    // motion only without prefers-reduced-motion
+    expect(block().className.split(' ').filter((c) => /animate|fade|zoom/.test(c)).every((c) => c.startsWith('motion-safe:'))).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Set the next one for Bench Press' }));
+    fireEvent.click(screen.getByRole('button', { name: 'form for Bench Press' }));
+    await screen.findAllByTestId('pr-row');
+    expect(block()).not.toBeInTheDocument();
+    expect(stat('Duration')).toBe('47 min'); // the rest of the state stays
+  });
+
+  test('nothing is shown without one', async () => {
+    renderReached([]);
+    await screen.findAllByTestId('pr-row');
+    expect(block()).not.toBeInTheDocument();
   });
 });

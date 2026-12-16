@@ -307,8 +307,11 @@ export const useWorkoutLogger = (draftId) => {
       const durationMs = finishedAt - new Date(draft.startedAt || draft.createdAt).getTime();
       navigate(`/workouts/${created.id}/summary`, {
         replace: true,
-        // a draft left and resumed days later has no meaningful duration
-        state: { durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null },
+        state: {
+          // a draft left and resumed days later has no meaningful duration
+          durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null,
+          reachedGoals: created.reached_goals,
+        },
       });
     } catch (err) {
       setError("Couldn’t save your workout. It’s kept as a draft — try again.");

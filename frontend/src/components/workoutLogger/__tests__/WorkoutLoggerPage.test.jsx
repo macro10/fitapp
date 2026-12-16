@@ -38,7 +38,7 @@ function Probe({ label }) {
   const id = params.draftId ?? params.id;
   if (label === 'selector') return <div><div>selector</div><div>{location.search}</div></div>;
   const duration = location.state?.durationMs;
-  return <div>{label}{id ? `:${id}` : ''}{duration != null ? ` (${duration >= 0 ? 'timed' : 'bad'})` : ''}</div>;
+  return <div>{label}{id ? `:${id}` : ''}{duration != null ? ` (${duration >= 0 ? 'timed' : 'bad'})` : ''}{location.state?.reachedGoals?.length ? ' reached' : ''}</div>;
 }
 
 const renderAt = (path) =>
@@ -162,6 +162,16 @@ test('Finish saves the workout and removes only its draft', async () => {
   expect(mockUpsertWorkout).toHaveBeenCalledWith({ id: 99 });
   expect(getDraft('a')).toBeNull();
   expect(getDraft('b')).not.toBeNull();
+});
+
+test('finishing passes the Strength Goals it reached to the summary', async () => {
+  seed();
+  createWorkoutWithExercises.mockResolvedValue({ id: 99, reached_goals: [{ id: 3 }] });
+  renderAt('/log/a');
+  const finish = screen.getByRole('button', { name: /finish workout/i });
+  await waitFor(() => expect(finish).toBeEnabled()); // brief mount spinner
+  fireEvent.click(finish);
+  await screen.findByText('summary:99 (timed) reached');
 });
 
 test('Finish shows a saving state; a failed save keeps the draft and Retry saves it', async () => {

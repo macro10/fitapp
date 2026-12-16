@@ -10,6 +10,7 @@ from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
+from .services.strength_goal_service import StrengthGoalService
 from django.contrib.auth.models import User
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -175,13 +176,14 @@ class WorkoutSerializer(serializers.ModelSerializer):
     """
     Serializer for Workout objects, including nested performed exercises.
     On create, `performed_exercises` (optional) is saved with the workout in one transaction.
+    The create response also has `reached_goals`: the Strength Goals this workout reached.
     `workout_day` is the user's local date (ADR 0005); without it, the timestamp's date in New York.
     """
     performed_exercises = WorkoutPerformedExerciseSerializer(many=True, required=False)
 
     class Meta:
         model = Workout
-        fields = '__all__'
+        exclude = ('saved_at',)
         read_only_fields = ('user',)
         extra_kwargs = {'workout_day': {'required': False}}
 
@@ -226,7 +228,17 @@ class WorkoutSerializer(serializers.ModelSerializer):
         PerformedExercise.objects.bulk_create([
             PerformedExercise(workout=workout, **item) for item in items
         ])
+        workout.reached_goals = [
+            goal for goal in StrengthGoalService.sync_reached(workout.user, {item['exercise'].id for item in items})
+            if goal.reached_workout_id == workout.id
+        ]
         return workout
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if hasattr(instance, 'reached_goals'):  # just created
+            data['reached_goals'] = ReachedGoalSerializer(instance.reached_goals, many=True).data
+        return data
 
     def update(self, instance, validated_data):
         if 'performed_exercises' in validated_data:
@@ -424,6 +436,18 @@ class StrengthGoalSerializer(serializers.ModelSerializer):
         if deadline and deadline < attrs['today'] and deadline != getattr(self.instance, 'deadline', None):
             raise serializers.ValidationError({'deadline': "The deadline can't be in the past."})
         return attrs
+
+
+class ReachedGoalSerializer(serializers.ModelSerializer):
+    """A reached Strength Goal: the target as entered, the day and the workout that reached it."""
+    exercise = GoalExerciseSerializer(read_only=True)
+    weight = serializers.DecimalField(max_digits=6, decimal_places=2, coerce_to_string=False)
+    workout_id = serializers.IntegerField(source='reached_workout_id')
+
+    class Meta:
+        model = StrengthGoal
+        fields = ('id', 'exercise', 'weight', 'weight_unit', 'reps', 'reached_on', 'workout_id')
+        read_only_fields = fields
 
 
 class StrengthGoalBestQuerySerializer(StrengthGoalSerializer):

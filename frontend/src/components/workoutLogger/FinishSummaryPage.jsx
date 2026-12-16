@@ -4,8 +4,9 @@
 // is judged only against earlier workouts); the comparison uses the most recent
 // earlier workout with the same name from WorkoutContext. Two cardio-only workouts compare
 // total duration (+ distance) instead of volume; that needs the previous workout's details.
+// Strength Goals reached by this workout also come in the navigation state and are shown once.
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lucide-react";
 import { getExerciseRecords, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
@@ -25,6 +26,7 @@ import {
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatPrValue, PR_LABEL } from "../../utils/exerciseDetail";
+import { formatGoalTarget } from "../../utils/strengthGoal";
 
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 
@@ -95,6 +97,47 @@ function Stat({ label, value }) {
   );
 }
 
+// Goals reached by this workout, shown once: they leave the history entry, so coming back or reloading
+// doesn't celebrate again.
+function useReachedGoals() {
+  const navigate = useNavigate();
+  const { pathname, state } = useLocation();
+  const [goals] = useState(() => state?.reachedGoals || []);
+  useEffect(() => {
+    if (!state?.reachedGoals) return;
+    const { reachedGoals, ...rest } = state;
+    navigate(pathname, { replace: true, state: rest });
+  }, [navigate, pathname, state]);
+  return goals;
+}
+
+function ReachedGoals({ goals, unit }) {
+  return (
+    <section
+      aria-label="Strength goals reached"
+      className="mt-6 rounded-2xl border border-primary/40 bg-primary/10 px-5 pb-1 pt-4 text-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-500"
+    >
+      <ul>
+        {goals.map((goal) => (
+          <li key={goal.id}>
+            <p className="break-words text-lg font-semibold leading-6">
+              You did it: {goal.exercise.name} <span className="whitespace-nowrap num">{formatGoalTarget(goal, unit)}</span>
+            </p>
+            <Link
+              to="/goals/new"
+              state={{ exercise: goal.exercise }}
+              aria-label={`Set the next one for ${goal.exercise.name}`}
+              className="inline-flex min-h-[44px] items-center rounded-md px-2 text-[15px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Set the next one
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt(0));
 
 // PR value and previous best as display text, by kind. Weight PRs come in lb; shown in `unit`.
@@ -112,6 +155,7 @@ export default function FinishSummaryPage() {
   const { exerciseMap } = useExercises();
   const { workout, status, retry } = useWorkoutDetail(id, false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const reachedGoals = useReachedGoals();
 
   const performed = useMemo(
     () => (Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : []),
@@ -179,6 +223,8 @@ export default function FinishSummaryPage() {
               <p className="mt-2 text-sm font-medium text-primary">Workout saved</p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
             </div>
+
+            {reachedGoals.length > 0 && <ReachedGoals goals={reachedGoals} unit={unit} />}
 
             <dl className={`mt-6 grid gap-2 ${duration ? "grid-cols-2" : "grid-cols-3"}`}>
               {duration && <Stat label="Duration" value={duration} />}
