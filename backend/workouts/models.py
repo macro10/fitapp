@@ -225,6 +225,30 @@ class BodyWeightEntry(models.Model):
     return f"{self.user.username}: {self.weight} {self.weight_unit} on {self.date}"
 
 
+class StrengthGoal(models.Model):
+  """A target set (weight x reps) on one strength exercise; for a Bodyweight Exercise `weight` is the added
+  weight (0 allowed). Kept in the unit entered (ADR 0002). Private: never on a social payload."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='strength_goals')
+  exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE, related_name='+')
+  weight = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
+  weight_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS)
+  reps = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(12)])
+  deadline = models.DateField(null=True, blank=True)
+  created_at = models.DateTimeField(auto_now_add=True)
+  # Best Estimated 1RM (lb) when the goal was set, where its bar starts; null = none yet
+  start_e1rm = models.FloatField(null=True, blank=True)
+  # Bodyweight Exercise: the user's body weight when the goal was set, so the target's load never moves
+  # (as on a performed exercise, ADR 0003); null = none known, progress then counts added weight only
+  body_weight_used = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+  body_weight_used_unit = models.CharField(max_length=2, choices=WEIGHT_UNITS, null=True, blank=True)
+
+  class Meta:
+    ordering = ['created_at', 'id']
+
+  def __str__(self):
+    return f"{self.user.username}: {self.exercise.name} {self.weight} {self.weight_unit} x {self.reps}"
+
+
 class Friendship(models.Model):
   """A mutual Friendship: one row per pair, lower user id first (see FriendshipService)."""
   user_low = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')

@@ -26,7 +26,7 @@ def estimated_1rm(weight, reps):
     return weight if reps == 1 else weight * (1 + reps / 30)
 
 
-def _logged_sets(pe):
+def logged_sets(pe):
     """(reps, logged weight as entered, load in lb) of the logged sets (first `sets` entries)."""
     reps = list(pe.reps_per_set or [])
     n = pe.sets if pe.sets is not None else len(pe.weights_per_set or [])
@@ -37,7 +37,7 @@ def _round2(x):
     return round(x + 0.0, 2)
 
 
-def _beats_weight(cur_lb, prev_lb):
+def beats_weight(cur_lb, prev_lb):
     """`cur_lb` > `prev_lb` as shown (0.1) in either Weight Unit, so a PR never reads '100 kg · prev 100 kg'."""
     return all(round(cur_lb * f, 1) > round(prev_lb * f, 1) for f in (1.0, KG_PER_LB))
 
@@ -57,7 +57,7 @@ class _WorkoutBests:
     def add(self, pe):
         unit = pe.weight_unit or 'lb'
         share = body_weight_share(pe)
-        for reps, weight, lb in _logged_sets(pe):
+        for reps, weight, lb in logged_sets(pe):
             if lb > 0 and reps >= 1 and (self.heaviest is None or lb > self.heaviest):
                 self.heaviest = lb
             if reps >= 1 and (self.reps is None or reps > self.reps):
@@ -116,18 +116,18 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
             prev_reps = b.reps if prev_reps is None else max(prev_reps, b.reps)
         if is_bodyweight and b.added is not None:
             cur = _round2(b.added)
-            if prev_added is not None and _beats_weight(cur, prev_added):
+            if prev_added is not None and beats_weight(cur, prev_added):
                 prs.append(_event(w, 'added', cur, prev_added, 'lb'))
             prev_added = cur if prev_added is None else max(prev_added, cur)
         # Strength (lb at 2 dp)
         if not is_bodyweight and b.heaviest is not None:
             cur = _round2(b.heaviest)
-            if prev_heaviest is not None and _beats_weight(cur, prev_heaviest):
+            if prev_heaviest is not None and beats_weight(cur, prev_heaviest):
                 prs.append(_event(w, 'heaviest', cur, prev_heaviest, 'lb'))
             prev_heaviest = cur if prev_heaviest is None else max(prev_heaviest, cur)
         if b.e1rm is not None:
             cur = _round2(b.e1rm['value'])
-            if prev_e1rm is not None and _beats_weight(cur, prev_e1rm):
+            if prev_e1rm is not None and beats_weight(cur, prev_e1rm):
                 prs.append(_event(w, 'e1rm', cur, prev_e1rm, 'lb'))
             prev_e1rm = cur if prev_e1rm is None else max(prev_e1rm, cur)
             if best_e1rm is None or cur > best_e1rm['value']:

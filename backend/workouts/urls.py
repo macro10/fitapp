@@ -1,6 +1,6 @@
 from rest_framework.routers import DefaultRouter
 from .views import (
-    ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, weekly_frequency,
+    ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, StrengthGoalViewSet, weekly_frequency,
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
     invite_link, reset_invite_link, redeem_invite_link,
     feed, feed_workout, feed_workout_kudos, social_badge, social_seen,
@@ -27,6 +27,7 @@ router.register(r'performed-exercises', PerformedExerciseViewSet)
 router.register(r'templates', WorkoutTemplateViewSet, basename='template')
 router.register(r'users', UserViewSet)
 router.register(r'body-weight', BodyWeightEntryViewSet, basename='body-weight')
+router.register(r'strength-goals', StrengthGoalViewSet, basename='strength-goal')
 
 urlpatterns = router.urls + [
     path('profile/', UserProfileView.as_view(), name='user-profile'),
