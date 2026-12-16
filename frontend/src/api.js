@@ -150,10 +150,11 @@ export const getMuscleBalance = async (today) => {
   return response.data;
 };
 
-// Newest PRs across exercises, at most 8: { records: [{ exercise_id, exercise_name, kind, value, previous_best,
-//   unit, set: { weight, reps, weight_unit }|null, workout_id, workout_day }] }
-export const getRecentRecords = async () => {
-  const response = await api.get(`${API_BASE}/api/analytics/recent-records/`);
+// The best real set of each exercise, best first; today: local 'YYYY-MM-DD'. { lifts, bodyweight, cardio }, each
+// [{ exercise_id, exercise_name, set: { weight, reps, weight_unit }, workout_day, is_new }]; bodyweight rows also
+// have kind 'added'|'reps', cardio rows entry: { distance, distance_unit, duration_sec } instead of set
+export const getBestLifts = async (today) => {
+  const response = await api.get(`${API_BASE}/api/analytics/best-lifts/`, { params: { today } });
   return response.data;
 };
 

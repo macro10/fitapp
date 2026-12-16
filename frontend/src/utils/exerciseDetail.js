@@ -2,7 +2,7 @@
 import { groupSets } from './workoutDetail';
 import { defaultStep } from './setEntry';
 import { formatDistance, formatDuration } from './cardio';
-import { convertWeight, formatWeight, normalizeUnit, roundWeight, snapToStep } from './weight';
+import { convertWeight, formatWeight, normalizeUnit, snapToStep } from './weight';
 import { formatSet, formatSetWeight, isBodyweight, loggedWeight, setLoad } from './setLoad';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
@@ -75,21 +75,4 @@ export function formatPrValue(pr, v, unit = 'lb') {
   if (pr?.kind === 'distance') return `${formatDistance(v)} ${pr.unit}`;
   if (pr?.kind === 'pace') return `${formatDuration(v)}/${pr.unit}`;
   return formatWeight(v, unit, pr?.unit || 'lb');
-}
-
-/** A PR with its set where the weight is the record: "285 lb × 5", added weight "+35 lb × 5"; else its value. */
-export function formatPrSet(pr, unit = 'lb') {
-  if (!pr.set || !['heaviest', 'added'].includes(pr.kind)) return formatPrValue(pr, pr.value, unit);
-  const weight = formatWeight(pr.set.weight, unit, pr.set.weight_unit);
-  return `${pr.kind === 'added' ? '+' : ''}${weight} × ${pr.set.reps}`;
-}
-
-/** How much a PR beat the previous best by: "+10 lb", "+2 reps", "+0.5 mi", "0:12 faster". */
-export function formatPrGain(pr, unit = 'lb') {
-  const { kind, value, previous_best: previous } = pr;
-  if (kind === 'pace') return `${formatDuration(previous - value)} faster`;
-  if (kind === 'reps' || kind === 'distance') return `+${formatPrValue(pr, value - previous, unit)}`;
-  // Between the weights as shown. At least 0.1: the server rounds halves differently, and a PR never reads "+0 lb"
-  const shown = (v) => roundWeight(convertWeight(v, pr.unit, unit));
-  return `+${formatWeight(Math.max(0.1, shown(value) - shown(previous)), unit)}`;
 }

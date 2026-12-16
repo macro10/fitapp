@@ -4,7 +4,7 @@ import NextStepCard from "../cards/NextStepCard";
 import StrengthGoalsCard from "../cards/StrengthGoalsCard";
 import ConsistencyCard from "../cards/ConsistencyCard";
 import MuscleBalanceCard from "../cards/MuscleBalanceCard";
-import RecentRecordsCard from "../cards/RecentRecordsCard";
+import BestLiftsCard from "../cards/BestLiftsCard";
 
 const MAX_WAIT = 800; // ms
 
@@ -42,7 +42,7 @@ export default function OverallProgressTab() {
         <StrengthGoalsCard onReady={useCallback(() => settle("goals"), [settle])} />
         <ConsistencyCard goal={daysPerWeek} />
         <MuscleBalanceCard />
-        <RecentRecordsCard />
+        <BestLiftsCard />
       </div>
     </div>
   );
