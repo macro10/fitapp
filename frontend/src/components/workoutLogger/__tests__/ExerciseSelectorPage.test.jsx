@@ -212,8 +212,10 @@ test('editing a custom exercise prefills the sheet and saves via update', async 
   expect(nameInput).toHaveValue('My Cable Fly');
   expect(within(sheet).getByRole('radio', { name: 'Chest' })).toHaveAttribute('aria-checked', 'true');
   fireEvent.change(nameInput, { target: { value: 'Cable Fly' } });
+  fireEvent.click(within(sheet).getByRole('switch', { name: 'Uses a barbell' }));
   fireEvent.click(within(sheet).getByRole('button', { name: /^save$/i }));
-  await waitFor(() => expect(updateCustomExercise).toHaveBeenCalledWith(4, { name: 'Cable Fly', muscle_group: 'chest' }));
+  await waitFor(() => expect(updateCustomExercise).toHaveBeenCalledWith(
+    4, { name: 'Cable Fly', muscle_group: 'chest', equipment: 'barbell' }));
   expect(await screen.findByText('Exercise updated')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Add exercise' })).toBeInTheDocument();
 });

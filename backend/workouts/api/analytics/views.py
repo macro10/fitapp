@@ -42,6 +42,7 @@ def best_lifts(request):
     `?today=` (local date): the user's best real sets, one row per exercise, best first. `lifts`: every Heaviest
     Lift. `bodyweight` (kind added|reps) and `cardio`: at most 3 each. Rows: `{exercise_id, exercise_name,
     set: {weight, reps, weight_unit} as entered, workout_day, is_new}`; cardio rows have `entry: {distance,
-    distance_unit, duration_sec}` instead of a set.
+    distance_unit, duration_sec}` instead of a set. `lifts` rows also have `milestone: {kind: body_weight|plates
+    (on each side), value}`, or null. It tells the user's body weight ratio: private, never on a social payload.
     """
     return Response(BestLiftsService.overview(request.user, parse_today(request.query_params)))
