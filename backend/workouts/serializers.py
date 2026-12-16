@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, WEIGHT_UNITS, fallback_workout_day
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
@@ -371,6 +371,60 @@ class BodyWeightEntrySerializer(serializers.ModelSerializer):
         if value > timezone.localdate() + timedelta(days=1):
             raise serializers.ValidationError("Date can't be in the future.")
         return value
+
+
+class GoalExerciseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Exercise
+        fields = ['id', 'name', 'muscle_group', 'category', 'body_weight_share']
+        read_only_fields = fields
+
+
+class StrengthGoalSerializer(serializers.ModelSerializer):
+    """
+    A Strength Goal as entered. `today` (the user's local date, required on every write) decides whether a
+    deadline is past and which Body Weight Entry counts. The exercise is fixed once the goal is set.
+    """
+    exercise = GoalExerciseSerializer(read_only=True)
+    exercise_id = serializers.PrimaryKeyRelatedField(
+        queryset=Exercise.objects.all(), source='exercise', write_only=True
+    )
+    weight = serializers.DecimalField(
+        max_digits=6, decimal_places=2, min_value=Decimal('0'), coerce_to_string=False)
+    today = serializers.DateField(write_only=True)
+
+    class Meta:
+        model = StrengthGoal
+        fields = ('id', 'exercise', 'exercise_id', 'weight', 'weight_unit', 'reps', 'deadline', 'created_at', 'today')
+
+    def get_fields(self):
+        return _limit_exercises_to_user(self, super().get_fields())
+
+    def validate_exercise_id(self, value):
+        if is_cardio(value):
+            raise serializers.ValidationError('Strength goals are for strength exercises.')
+        return value
+
+    def validate(self, attrs):
+        if 'today' not in attrs:
+            raise serializers.ValidationError({'today': 'This field is required.'})
+        if self.instance is not None:
+            attrs.pop('exercise', None)
+        exercise = attrs.get('exercise') or self.instance.exercise
+        if attrs.get('weight') == 0 and exercise.body_weight_share is None:
+            raise serializers.ValidationError({'weight': 'Enter a weight above 0.'})
+        deadline = attrs.get('deadline')
+        # A deadline that passed since may stay as it is
+        if deadline and deadline < attrs['today'] and deadline != getattr(self.instance, 'deadline', None):
+            raise serializers.ValidationError({'deadline': "The deadline can't be in the past."})
+        return attrs
+
+
+class StrengthGoalBestQuerySerializer(StrengthGoalSerializer):
+    """The query of `strength-goals/best/`: which exercise, and the user's local date."""
+    class Meta:
+        model = StrengthGoal
+        fields = ('exercise_id', 'today')
 
 
 class PublicUserSerializer(serializers.ModelSerializer):

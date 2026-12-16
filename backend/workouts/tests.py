@@ -2578,3 +2578,297 @@ class WorkoutDayMigrationTests(TestCase):
         ids = [Workout.objects.create(user=user, date=when, workout_day=date(2000, 1, 1)).id for when, _ in cases]
         import_module('workouts.migrations.0024_workout_day').backfill(django_apps, None)
         self.assertEqual([Workout.objects.get(id=i).workout_day for i in ids], [day for _, day in cases])
+
+
+class StrengthGoalAPITests(APITestCase):
+    """/api/strength-goals/: up to three private weight x reps goals with best set and progress."""
+    url = "/api/strength-goals/"
+    today = "2026-12-16"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up X", muscle_group="back", body_weight_share=100)
+        self.run = Exercise.objects.create(name="Running", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def log(self, day, reps, weights, unit="lb", exercise=None, user=None, body_weight=None):
+        from datetime import datetime, timezone as dt_tz
+        workout = Workout.objects.create(
+            user=user or self.user, date=datetime(2026, 12, day, 12, tzinfo=dt_tz.utc))
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise or self.bench, sets=len(reps), reps_per_set=list(reps),
+            weights_per_set=list(weights), weight_unit=unit, body_weight_used=body_weight,
+            body_weight_used_unit="lb" if body_weight else None,
+        )
+        return workout
+
+    def post(self, exercise=None, weight=225, reps=5, unit="lb", **extra):
+        return self.client.post(self.url, {
+            "exercise_id": (exercise or self.bench).id, "weight": weight, "weight_unit": unit, "reps": reps,
+            "today": self.today, **extra,
+        }, format="json")
+
+    def create(self, *args, **kwargs):
+        res = self.post(*args, **kwargs)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.json()
+
+    def goals(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        return res.json()
+
+    def assertRefused(self, res, code):
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["error"]["code"], code)
+        return res.json()["error"]["message"]
+
+    def test_unauthenticated_is_401(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.post().status_code, 401)
+
+    def test_bar_starts_empty_at_the_current_best_and_fills_with_gains(self):
+        self.log(1, [5], [180])  # est. 1RM 210
+        goal = self.create(weight=210, deadline="2027-03-01")  # est. 1RM 245
+        self.assertEqual(goal["exercise"], {
+            "id": self.bench.id, "name": "Bench Press", "muscle_group": "chest", "category": "strength",
+            "body_weight_share": None})
+        self.assertEqual((goal["weight"], goal["weight_unit"], goal["reps"], goal["deadline"]),
+                         (210.0, "lb", 5, "2027-03-01"))
+        self.assertEqual((goal["start_e1rm"], goal["target_e1rm"], goal["progress"]), (210, 245, 0))
+        self.assertEqual((goal["best"]["set"]["weight"], goal["best"]["set"]["reps"]), (180, 5))
+        self.log(2, [5], [195])  # 227.5: halfway
+        goal = self.goals()[0]
+        self.assertEqual((goal["start_e1rm"], goal["progress"]), (210, 50))
+        self.assertEqual(goal["best"]["value"], 227.5)
+
+    def test_progress_is_clamped(self):
+        best = self.log(1, [5], [180])
+        self.create(weight=210)
+        best.delete()
+        self.log(2, [5], [100])
+        self.assertEqual(self.goals()[0]["progress"], 0)
+        self.log(3, [1], [300])
+        self.assertEqual(self.goals()[0]["progress"], 100)
+
+    def test_estimate_already_above_the_target_keeps_the_bar_empty(self):
+        self.log(1, [12], [185])  # est. 1RM 259, yet 205 was never lifted
+        self.assertEqual(self.create(weight=205)["progress"], 0)
+
+    def test_never_done_exercise_has_no_best_then_starts_at_its_first_workout(self):
+        goal = self.create()
+        self.assertIsNone(goal["best"])
+        self.assertIsNone(goal["start_e1rm"])
+        self.assertEqual(goal["progress"], 0)
+        self.log(17, [5], [195])  # 227.5, target 262.5
+        self.assertEqual(self.goals()[0]["progress"], 0)
+        self.log(18, [5], [210])  # 245
+        goal = self.goals()[0]
+        self.assertEqual((goal["start_e1rm"], goal["progress"]), (227.5, 50))
+
+    def test_kg_goal_against_lb_sets(self):
+        self.log(1, [1], [220])
+        self.assertRefused(self.post(weight=99, unit="kg", reps=1), "already_lifted")  # 220 lb = 99.79 kg
+        goal = self.create(weight=100, unit="kg", reps=1)
+        self.assertEqual((goal["weight"], goal["weight_unit"], goal["target_e1rm"]), (100.0, "kg", 220.46))
+
+    def test_already_lifted_needs_both_the_weight_and_the_reps(self):
+        self.log(1, [3, 8], [225, 200])
+        message = self.assertRefused(self.post(weight=200, reps=8), "already_lifted")
+        self.assertEqual(message, "You've already lifted this. Pick a heavier weight or more reps.")
+        self.create(weight=225, reps=5)
+
+    def test_fourth_goal_is_refused(self):
+        for weight in (200, 210, 220):
+            self.create(weight=weight)
+        message = self.assertRefused(self.post(weight=230), "goal_limit")
+        self.assertEqual(message, "You can have up to three strength goals. Remove one to add another.")
+        self.assertEqual(len(self.goals()), 3)
+        self.client.force_authenticate(self.other)  # the limit is per user
+        self.create()
+
+    def test_invalid_goals(self):
+        for field, kwargs in (
+            ("reps", {"reps": 0}), ("reps", {"reps": 13}), ("weight", {"weight": 0}), ("weight", {"weight": -5}),
+            ("weight_unit", {"unit": "stone"}), ("exercise_id", {"exercise": self.run}),
+            ("deadline", {"deadline": "2026-12-15"}), ("today", {"today": None}),
+        ):
+            with self.subTest(field=field, **kwargs):
+                res = self.post(**kwargs)
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(field, res.json()["error"]["fields"])
+        self.create(deadline=self.today)
+
+    def test_bodyweight_goal_is_added_weight_on_body_weight(self):
+        from .models import BodyWeightEntry
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-01", weight=180, weight_unit="lb")
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-17", weight=300, weight_unit="lb")  # after today
+        self.log(1, [5], [0], exercise=self.pullup, body_weight=180)  # 210
+        goal = self.create(self.pullup, weight=30)  # 210 x 5 -> 245
+        self.assertEqual((goal["start_e1rm"], goal["target_e1rm"], goal["progress"]), (210, 245, 0))
+        self.assertEqual(goal["best"]["set"]["body_weight_used"], 180)
+        self.log(2, [5], [15], exercise=self.pullup, body_weight=180)
+        self.assertEqual(self.goals()[0]["progress"], 50)
+
+    def test_bodyweight_goal_at_zero_added_weight(self):
+        self.log(1, [8], [0], exercise=self.pullup)
+        self.assertRefused(self.post(self.pullup, weight=0, reps=8), "already_lifted")
+        goal = self.create(self.pullup, weight=0, reps=10)
+        self.assertEqual((goal["weight"], goal["progress"], goal["best"]), (0, 0, None))
+
+    def test_bodyweight_goal_without_body_weight_measures_added_weight_only(self):
+        self.log(1, [5], [30], exercise=self.pullup)  # 35
+        self.assertRefused(self.post(self.pullup, weight=30), "already_lifted")
+        self.assertEqual(self.create(self.pullup, weight=60)["target_e1rm"], 70)
+        self.log(2, [5], [45], exercise=self.pullup, body_weight=180)  # weighed in since: 52.5 of added weight
+        self.assertEqual(self.goals()[0]["progress"], 50)
+
+    def test_edit_keeps_the_start_and_the_exercise(self):
+        self.log(1, [5], [180])
+        goal = self.create(weight=210, deadline="2027-03-01")
+        self.log(2, [5], [195])
+        res = self.client.patch(f"{self.url}{goal['id']}/", {
+            "exercise_id": self.pullup.id, "weight": 240, "weight_unit": "lb", "reps": 5, "deadline": None,
+            "today": self.today}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        data = res.json()
+        self.assertEqual((data["weight"], data["deadline"], data["start_e1rm"], data["progress"]),
+                         (240, None, 210, 25))
+        self.assertEqual(data["exercise"]["id"], self.bench.id)
+        self.assertEqual(self.client.get(f"{self.url}{goal['id']}/").json(), data)
+
+    def test_edit_to_a_lifted_set_is_refused_but_an_unchanged_target_is_not(self):
+        goal = self.create(weight=200)
+        self.log(17, [5], [210])
+        url = f"{self.url}{goal['id']}/"
+        self.assertRefused(self.client.patch(url, {"weight": 205, "today": self.today}, format="json"),
+                           "already_lifted")
+        res = self.client.patch(url, {"weight": 200, "reps": 5, "deadline": "2027-01-01", "today": self.today},
+                                format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+
+    def test_edit_after_the_deadline_passed_keeps_it(self):
+        goal = self.create(deadline="2026-12-20")
+        res = self.client.patch(f"{self.url}{goal['id']}/",
+                                {"weight": 230, "deadline": "2026-12-20", "today": "2027-01-05"}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+
+    def test_remove(self):
+        goal = self.create()
+        self.assertEqual(self.client.delete(f"{self.url}{goal['id']}/").status_code, 204)
+        self.assertEqual(self.goals(), [])
+
+    def test_private_to_the_user(self):
+        goal = self.create()
+        custom = Exercise.objects.create(name="Mine", muscle_group="chest", owner=self.other, is_custom=True)
+        self.assertEqual(self.post(custom).status_code, 400)
+        self.log(1, [5], [500], user=self.other)
+        self.assertIsNone(self.goals()[0]["best"])
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.goals(), [])
+        url = f"{self.url}{goal['id']}/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.patch(url, {"weight": 1, "today": self.today}, format="json").status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+
+    def best(self, exercise=None, **params):
+        return self.client.get(f"{self.url}best/", {
+            "exercise_id": (exercise or self.bench).id, "today": self.today, **params})
+
+    def test_best_for_a_new_goal_is_the_one_the_goal_then_shows(self):
+        from .models import BodyWeightEntry
+        self.assertEqual(self.best().json(), {"best": None, "lifted": None})
+        self.log(1, [5], [180])
+        self.log(1, [5], [200], exercise=self.pullup)  # no Body Weight Used: 200 may be the whole load
+        self.log(2, [5], [30], exercise=self.pullup, body_weight=150)
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-10", weight=180, weight_unit="lb")
+        for exercise, weight, today in (
+            (self.bench, 180, self.today),
+            (self.pullup, 30, self.today),
+            (self.pullup, 200, "2026-12-09"),  # before the first Body Weight Entry: added weight only
+        ):
+            with self.subTest(exercise=exercise.name, today=today):
+                res = self.best(exercise, today=today)
+                self.assertEqual(res.status_code, 200, res.data)
+                best = res.json()["best"]
+                self.assertEqual(best["set"]["weight"], weight)
+                self.assertEqual(self.create(exercise, weight=300, today=today)["best"], best)
+
+    def test_best_ignores_sets_without_body_weight_once_there_is_an_entry(self):
+        from .models import BodyWeightEntry
+        self.log(1, [5], [45], exercise=self.pullup)
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-10", weight=180, weight_unit="lb")
+        self.assertIsNone(self.best(self.pullup).json()["best"])
+        self.assertIsNone(self.create(self.pullup, weight=25)["best"])
+
+    def lifted(self, exercise):
+        return self.best(exercise).json()["lifted"]
+
+    def test_lifted_lets_the_form_suggest_a_target_that_is_accepted(self):
+        self.assertIsNone(self.lifted(self.pullup))
+        self.log(1, [8], [0], exercise=self.pullup)  # no body weight and nothing added: no best
+        self.assertEqual(self.lifted(self.pullup), {"weight": 0, "weight_unit": "lb", "reps": 5})
+        self.assertRefused(self.post(self.pullup, weight=0), "already_lifted")
+        self.create(self.pullup, weight=5)
+        self.log(2, [15], [95])  # too many reps for an estimate: no best either
+        self.assertEqual(self.lifted(self.bench), {"weight": 95, "weight_unit": "lb", "reps": 5})
+
+    def test_lifted_is_the_heaviest_at_the_bests_reps(self):
+        from .models import BodyWeightEntry
+        self.log(1, [5], [30], exercise=self.pullup, body_weight=180)
+        self.log(2, [5], [20], exercise=self.pullup, body_weight=200)  # the best, with less added weight
+        BodyWeightEntry.objects.create(user=self.user, date="2026-12-03", weight=200, weight_unit="lb")
+        self.assertEqual(self.lifted(self.pullup), {"weight": 30, "weight_unit": "lb", "reps": 5})
+
+    def test_best_is_private_and_checks_its_input(self):
+        custom = Exercise.objects.create(name="Mine", muscle_group="chest", owner=self.other, is_custom=True)
+        self.log(1, [5], [500], user=self.other)
+        self.assertEqual(self.best().json(), {"best": None, "lifted": None})
+        for field, res in (
+            ("exercise_id", self.best(custom)), ("exercise_id", self.best(self.run)),
+            ("exercise_id", self.best(exercise_id="x")), ("today", self.best(today="")),
+            ("today", self.client.get(f"{self.url}best/", {"exercise_id": self.bench.id})),
+        ):
+            self.assertEqual(res.status_code, 400)
+            self.assertIn(field, res.json()["error"]["fields"])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.best().status_code, 401)
+
+    def test_target_is_compared_as_shown_in_either_weight_unit(self):
+        self.log(1, [5], [61.2], unit="kg")  # 134.92 lb; a 135 lb goal shows as 61.2 kg
+        self.assertRefused(self.post(weight=135), "already_lifted")
+        self.create(weight=135.5)  # 61.5 kg
+        self.log(2, [8], [135])
+        self.assertRefused(self.post(weight=61.2, unit="kg", reps=8), "already_lifted")
+        self.assertRefused(self.post(weight=61.25, unit="kg", reps=8), "already_lifted")  # shows as 135 lb
+        self.create(weight=61.5, unit="kg", reps=8)
+
+    def test_editing_a_goal_removed_meanwhile_does_not_bring_it_back(self):
+        from unittest.mock import patch
+        from .models import StrengthGoal
+        from .views import StrengthGoalViewSet
+        goal = self.create()
+        get_object = StrengthGoalViewSet.get_object
+
+        def removed_right_after(view):
+            found = get_object(view)
+            StrengthGoal.objects.filter(pk=found.pk).delete()
+            return found
+
+        with patch.object(StrengthGoalViewSet, "get_object", removed_right_after):
+            res = self.client.patch(f"{self.url}{goal['id']}/", {"weight": 230, "today": self.today}, format="json")
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(self.goals(), [])
+
+    def test_list_query_count_does_not_grow_with_goals(self):
+        self.log(1, [5], [180])
+        self.create()
+        with self.assertNumQueries(2):
+            self.goals()
+        self.create(weight=230)
+        self.create(self.pullup, weight=20)
+        with self.assertNumQueries(2):
+            self.goals()

@@ -1,8 +1,9 @@
 from django.db.models import Sum
+from django.http import Http404
 from django.shortcuts import render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, UserProfile
+from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
@@ -13,6 +14,8 @@ from .serializers import (
     ExerciseHistorySessionSerializer,
     UserProfileSerializer,
     BodyWeightEntrySerializer,
+    StrengthGoalBestQuerySerializer,
+    StrengthGoalSerializer,
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
@@ -26,6 +29,7 @@ from .services.performed_exercise_service import PerformedExerciseService, body_
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.records_service import RecordsService
+from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
 from .services.social_badge_service import SocialBadgeService
@@ -270,6 +274,67 @@ class BodyWeightEntryViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
         serializer.is_valid(raise_exception=True)
         entry, created = BodyWeightService.save_entry(request.user, **serializer.validated_data)
         return Response(self.get_serializer(entry).data, status=201 if created else 200)
+
+
+class StrengthGoalViewSet(viewsets.GenericViewSet):
+    """
+    The current user's Strength Goals (private), oldest first, at most three. Each comes with `best` (as the
+    records endpoint's `best_e1rm`, null when there is none yet), `start_e1rm` and `target_e1rm` (lb) and
+    `progress` (0-100, from start to target). Every write needs `today`, the user's local date.
+    400 `goal_limit` | `already_lifted` carry a message to show.
+    """
+    serializer_class = StrengthGoalSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        return StrengthGoalService.get_active_goals(self.request.user)
+
+    def _payload(self, goals):
+        progress = StrengthGoalService.progress(self.request.user, goals)
+        return [{**self.get_serializer(goal).data, **progress[goal.id]} for goal in goals]
+
+    def list(self, request):
+        return Response(self._payload(list(self.get_queryset())))
+
+    @action(detail=False, methods=['get'])
+    def best(self, request):
+        """
+        `?exercise_id=&today=`: { best, lifted }. `lifted`: the heaviest weight already lifted for those reps.
+        `best`: what a goal set today on this exercise would start from. Can differ
+        from the records endpoint for a Bodyweight Exercise (sets logged without a body weight).
+        """
+        query = StrengthGoalBestQuerySerializer(data=request.query_params, context=self.get_serializer_context())
+        query.is_valid(raise_exception=True)
+        return Response(StrengthGoalService.best_for_new_goal(request.user, **query.validated_data))
+
+    def retrieve(self, request, pk=None):
+        return Response(self._payload([self.get_object()])[0])
+
+    def create(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            goal = StrengthGoalService.create_goal(request.user, **serializer.validated_data)
+        except StrengthGoalError as e:
+            return _error(400, e.code, e.message)
+        return Response(self._payload([goal])[0], status=201)
+
+    def partial_update(self, request, pk=None):
+        goal = self.get_object()
+        serializer = self.get_serializer(goal, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            goal = StrengthGoalService.update_goal(goal, **serializer.validated_data)
+        except StrengthGoal.DoesNotExist:
+            raise Http404
+        except StrengthGoalError as e:
+            return _error(400, e.code, e.message)
+        return Response(self._payload([goal])[0])
+
+    def destroy(self, request, pk=None):
+        self.get_object().delete()
+        return Response(status=204)
 
 
 class UserRegistrationView(generics.CreateAPIView):

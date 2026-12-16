@@ -167,6 +167,45 @@ export const deleteTemplate = async (templateId) => {
   return response.data;
 };
 
+// --- Strength Goals (private, at most three) ---
+// A goal: { id, exercise: { id, name, muscle_group, category, body_weight_share }, weight, weight_unit, reps,
+// deadline, created_at, best (as records' best_e1rm) | null, start_e1rm, target_e1rm (lb | null), progress (0-100) }
+
+export const getStrengthGoals = async () => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/`);
+  return response.data;
+};
+
+export const getStrengthGoal = async (goalId) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/${goalId}/`);
+  return response.data;
+};
+
+// For a new goal on this exercise: { best, lifted }. best: what it would start from (as a goal's `best`);
+// lifted: the heaviest weight already lifted for those reps { weight, weight_unit, reps }. Either may be null.
+// today: local 'YYYY-MM-DD'
+export const getStrengthGoalBest = async (exerciseId, today) => {
+  const response = await api.get(`${API_BASE}/api/strength-goals/best/`, { params: { exercise_id: exerciseId, today } });
+  return response.data;
+};
+
+// goal: { exercise_id, weight, weight_unit, reps, deadline | null, today (local 'YYYY-MM-DD') };
+// a refusal (400: fourth goal, already lifted) carries error.message for display
+export const createStrengthGoal = async (goal) => {
+  const response = await api.post(`${API_BASE}/api/strength-goals/`, goal);
+  return response.data;
+};
+
+// As createStrengthGoal without exercise_id (the exercise is fixed)
+export const updateStrengthGoal = async (goalId, changes) => {
+  const response = await api.patch(`${API_BASE}/api/strength-goals/${goalId}/`, changes);
+  return response.data;
+};
+
+export const deleteStrengthGoal = async (goalId) => {
+  await api.delete(`${API_BASE}/api/strength-goals/${goalId}/`);
+};
+
 // --- Social (users appear only as the public shape { id, username }) ---
 
 // { friends: [user], incoming: [{ id, from: user, created_at }], outgoing: [{ id, to: user, created_at }] }
