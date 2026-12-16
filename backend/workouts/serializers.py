@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, WEIGHT_UNITS, fallback_workout_day
+from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
@@ -271,15 +271,28 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     Serializer for registering a new user.
     """
     password = serializers.CharField(write_only=True, min_length=8)
+    # Required, but checked in validate(): only a page from before it was asked leaves it out
+    gender = serializers.ChoiceField(choices=GENDERS, write_only=True, required=False)
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'password']
-      
+        fields = ['id', 'username', 'password', 'gender']
+
+    def validate(self, attrs):
+        if 'gender' not in attrs:
+            raise serializers.ValidationError({
+                'gender': ['Choose female or male.'],
+                # That older page shows only username and password messages
+                'username': ['Sign-up has changed. Reload the page and try again.'],
+            })
+        return attrs
+
+    @transaction.atomic
     def create(self, validated_data):
         user = User(username=validated_data['username'])
         user.set_password(validated_data['password'])
         user.save()
+        UserProfile.objects.create(user=user, gender=validated_data['gender'])
         return user
 
 
@@ -369,7 +382,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
     """The current user's preferences."""
     class Meta:
         model = UserProfile
-        fields = ('weight_unit',)
+        fields = ('weight_unit', 'gender')
+        extra_kwargs = {'gender': {'allow_null': False, 'allow_blank': False}}  # can be changed, not cleared
 
 
 class BodyWeightEntrySerializer(serializers.ModelSerializer):

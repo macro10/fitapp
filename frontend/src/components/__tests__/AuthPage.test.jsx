@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import AuthPage from '../AuthPage';
+import AuthPage, { registerErrors } from '../AuthPage';
 import { useAuth } from '../../contexts/AuthContext';
 
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
@@ -20,6 +20,7 @@ const renderPage = () =>
 
 const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = (name) => fireEvent.click(screen.getByRole('button', { name }));
+const choose = (gender) => fireEvent.click(screen.getByRole('radio', { name: gender }));
 const toRegister = () => fireEvent.click(screen.getByRole('tab', { name: 'Register' }));
 const apiError = (status, data) => Object.assign(new Error('fail'), { response: { status, data } });
 
@@ -136,10 +137,11 @@ test('username taken shows a distinct message under the username field', async (
   type('Username', 'sam');
   type('Password', 'longenough');
   type('Confirm password', 'longenough');
+  choose('Female');
   submit('Create account');
   expect(await screen.findByText('That username is taken. Try another.')).toBeInTheDocument();
   expect(screen.queryByText('Incorrect username or password.')).not.toBeInTheDocument();
-  expect(register).toHaveBeenCalledWith('sam', 'longenough');
+  expect(register).toHaveBeenCalledWith('sam', 'longenough', 'female');
 });
 
 test('loading state disables submit and prevents double submit', async () => {
@@ -192,9 +194,41 @@ test('account created but auto-login failed sends the user to Login, not a regis
   type('Username', 'sam');
   type('Password', 'longenough');
   type('Confirm password', 'longenough');
+  choose('Female');
   submit('Create account');
   expect(await screen.findByText('Account created. Please sign in.')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Login' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByLabelText('Username')).toHaveValue('sam');
   expect(screen.queryByText(/Couldn't create/)).not.toBeInTheDocument();
+});
+
+test('Register asks for a gender with nothing preselected; Login does not', () => {
+  renderPage();
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  toRegister();
+  expect(screen.getByRole('radiogroup', { name: 'Gender' })).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: 'Female' })).not.toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Male' })).not.toBeChecked();
+});
+
+test('a missing gender blocks sign-up with an inline error that choosing clears', async () => {
+  renderPage();
+  toRegister();
+  type('Username', 'sam');
+  type('Password', 'longenough');
+  type('Confirm password', 'longenough');
+  submit('Create account');
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose female or male.');
+  expect(screen.getByRole('radiogroup', { name: 'Gender' })).toHaveAccessibleDescription('Choose female or male.');
+  expect(register).not.toHaveBeenCalled();
+  choose('Male');
+  expect(screen.queryByText('Choose female or male.')).not.toBeInTheDocument();
+  submit('Create account');
+  expect(await screen.findByText('home page')).toBeInTheDocument();
+  expect(register).toHaveBeenCalledWith('sam', 'longenough', 'male');
+});
+
+test("the server's gender error shows on the gender, without the reload message meant for older pages", () => {
+  const fields = { gender: ['Choose female or male.'], username: ['Sign-up has changed. Reload the page and try again.'] };
+  expect(registerErrors(apiError(400, { error: { fields } }))).toEqual({ gender: 'Choose female or male.' });
 });

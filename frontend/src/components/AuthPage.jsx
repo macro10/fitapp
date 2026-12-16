@@ -6,6 +6,7 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { cn } from "../lib/utils";
+import { GENDERS } from "../utils/gender";
 import { pendingInvite, postAuthPath } from "../utils/inviteLink";
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -22,12 +23,15 @@ export function loginErrorMessage(err) {
   return GENERIC_ERROR;
 }
 
-// Register failures: 400 with {error: {fields: {username: [...], password: [...]}}}
+// Register failures: 400 with {error: {fields: {username: [...], password: [...], gender: [...]}}}
 // (see backend custom_exception_handler).
 export function registerErrors(err) {
   if (!err?.response) return { form: NETWORK_ERROR };
   const data = err.response.data?.error?.fields;
   if (err.response.status === 400 && data && typeof data === "object") {
+    const genderMsg = firstMessage(data.gender);
+    // Its username message only tells pages from before gender was asked to reload.
+    if (genderMsg) return { gender: genderMsg };
     const out = {};
     const usernameMsg = firstMessage(data.username);
     if (usernameMsg) {
@@ -42,7 +46,7 @@ export function registerErrors(err) {
   return { form: "Couldn't create your account. Please try again." };
 }
 
-function validate(mode, { username, password, confirm }) {
+function validate(mode, { username, password, confirm, gender }) {
   const errors = {};
   if (!username.trim()) errors.username = "Enter a username.";
   if (!password) {
@@ -53,6 +57,7 @@ function validate(mode, { username, password, confirm }) {
   if (mode === "register") {
     if (!confirm) errors.confirm = "Confirm your password.";
     else if (password && confirm !== password) errors.confirm = "Passwords don't match.";
+    if (!gender) errors.gender = "Choose female or male.";
   }
   return errors;
 }
@@ -108,11 +113,52 @@ function PasswordInput({ id, value, onChange, show, onToggle, error, autoComplet
   );
 }
 
+function GenderChoice({ value, onChange, error }) {
+  return (
+    <div className="grid gap-1.5">
+      <span id="auth-gender-label" className="text-sm font-medium leading-none">Gender</span>
+      <div
+        role="radiogroup"
+        aria-labelledby="auth-gender-label"
+        aria-describedby="auth-gender-msg"
+        aria-required="true"
+        aria-invalid={error ? true : undefined}
+        className="grid grid-cols-2 gap-2"
+      >
+        {GENDERS.map((option) => (
+          <label key={option.value} className="relative cursor-pointer">
+            <input
+              type="radio"
+              name="gender"
+              value={option.value}
+              checked={value === option.value}
+              onChange={onChange}
+              className="peer sr-only"
+            />
+            <span
+              className={cn(
+                "flex h-12 items-center justify-center rounded-md border border-input text-base transition-colors",
+                "peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground",
+                "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
+                error && "border-destructive"
+              )}
+            >
+              {option.label}
+            </span>
+          </label>
+        ))}
+      </div>
+      <FieldMessage id="auth-gender-msg" error={error} hint="Picks your body figure. Only you see it." />
+    </div>
+  );
+}
+
 export default function AuthPage() {
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [gender, setGender] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -149,7 +195,7 @@ export default function AuthPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submittingRef.current) return;
-    const found = validate(mode, { username, password, confirm });
+    const found = validate(mode, { username, password, confirm, gender });
     if (Object.keys(found).length) {
       setErrors(found);
       return;
@@ -159,7 +205,7 @@ export default function AuthPage() {
     setSubmitting(true);
     try {
       if (isLogin) await login(username.trim(), password);
-      else await register(username.trim(), password);
+      else await register(username.trim(), password, gender);
       navigate(postAuthPath(), { replace: true });
     } catch (err) {
       if (err?.accountCreated) {
@@ -262,6 +308,8 @@ export default function AuthPage() {
               />
             </Field>
           )}
+
+          {!isLogin && <GenderChoice value={gender} onChange={edit(setGender, "gender")} error={errors.gender} />}
 
           <p role={errors.form ? "alert" : undefined} className="min-h-[1.25rem] text-center text-sm leading-5 text-destructive">
             {errors.form || ""}
