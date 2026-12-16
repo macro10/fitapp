@@ -15,7 +15,7 @@ const FIRST_ROWS = 5;
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** "285 lb × 5", added weight "+35 lb × 5", most reps "22 reps". */
-function setText({ kind, set }, unit) {
+export function setText({ kind, set }, unit) {
   if (kind === "reps") return `${set.reps} ${set.reps === 1 ? "rep" : "reps"}`;
   return `${kind === "added" ? "+" : ""}${formatWeight(set.weight, unit, set.weight_unit)} × ${set.reps}`;
 }
