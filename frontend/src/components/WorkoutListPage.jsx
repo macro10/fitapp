@@ -156,7 +156,7 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
                 )}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground num" data-testid="workout-row-stats">
-                {relativeDay(workout.date, now)} · {rowStatsText(workout, unit)}
+                {relativeDay(workout.workout_day, now)} · {rowStatsText(workout, unit)}
               </span>
             </span>
           </button>

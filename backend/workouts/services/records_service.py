@@ -86,6 +86,7 @@ def _event(workout, kind, value, previous_best, unit):
     return {
         'workout_id': workout.id,
         'date': workout.date,
+        'workout_day': workout.workout_day,
         'kind': kind,
         'value': value,
         'previous_best': previous_best,
@@ -140,6 +141,7 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
                             'body_weight_used_unit': b.e1rm['body_weight_used_unit']},
                     'workout_id': w.id,
                     'date': w.date,
+                    'workout_day': w.workout_day,
                 }
         # Cardio: compared at display precision in the unit of this workout's best entry
         # (distance 2 dp, pace whole seconds per unit)
@@ -162,9 +164,11 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
         # Chart series: best est. 1RM (lb) for strength, longest distance (km) for cardio
         if is_cardio:
             if b.dist is not None:
-                series.append({'workout_id': w.id, 'date': w.date, 'value': _round2(b.dist['km'])})
+                series.append({'workout_id': w.id, 'date': w.date, 'workout_day': w.workout_day,
+                               'value': _round2(b.dist['km'])})
         elif b.e1rm is not None:
-            series.append({'workout_id': w.id, 'date': w.date, 'value': _round2(b.e1rm['value'])})
+            series.append({'workout_id': w.id, 'date': w.date, 'workout_day': w.workout_day,
+                           'value': _round2(b.e1rm['value'])})
 
     return {
         'best_e1rm': best_e1rm,

@@ -15,7 +15,7 @@ export function formatLastSession(session, now = new Date(), unit = 'lb', exerci
   if (isCardioEntry(session)) {
     const line = formatCardioLine(session);
     if (!line) return null;
-    const date = formatShortDate(session.date, now);
+    const date = formatShortDate(session.workout_day, now);
     return `Last: ${line}${date ? ` · ${date}` : ''}`;
   }
   const reps = (session?.reps_per_set || []).filter((r) => Number.isFinite(Number(r)) && r !== null);
@@ -30,7 +30,7 @@ export function formatLastSession(session, now = new Date(), unit = 'lb', exerci
   // a Bodyweight Exercise session with a Body Weight Used: "@ BW" / "@ BW + 25"
   if (isBodyweight(exercise) && session.body_weight_used != null) weightPart = hi ? ` @ BW + ${range}` : ' @ BW';
   else if (weights.length) weightPart = ` @ ${range}`;
-  const date = formatShortDate(session.date, now);
+  const date = formatShortDate(session.workout_day, now);
   const datePart = date ? ` · ${date}` : '';
   return `Last: ${reps.join('/')}${weightPart}${datePart}`;
 }

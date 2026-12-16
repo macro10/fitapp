@@ -12,8 +12,9 @@ jest.mock('../../contexts/AuthContext', () => ({
 }));
 
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).toISOString();
+const day = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const mockWorkoutCtx = {
-  workouts: [{ id: 1, name: 'Chest Workout', date: at(2026, 12, 5, 8), total_volume: 10000 }],
+  workouts: [{ id: 1, name: 'Chest Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 10000 }],
   loading: false,
   error: null,
   loadWorkouts: jest.fn(),

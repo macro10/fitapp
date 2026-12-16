@@ -148,7 +148,7 @@ export default function ExerciseSelectorPage() {
     const excluded = new Set(excludeParam.split(",").filter(Boolean));
     return (allExercises || []).filter((e) => !isCardio(e) && !excluded.has(String(e.id)));
   }, [allExercises, excludeParam, forSuperset]);
-  const { lastCompletedMap } = useExerciseRecency();
+  const { lastCompletedMap, lastDayMap } = useExerciseRecency();
   const { toast } = useToast();
 
   const [tab, setTab] = useState("exercises");
@@ -386,7 +386,7 @@ export default function ExerciseSelectorPage() {
                         <ExerciseRow
                           key={e.id}
                           exercise={e}
-                          subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                          subtitle={exerciseSubtitle(e, lastDayMap[e.id], now)}
                           onSelect={handleSelect}
                           onEdit={openEdit}
                         />
@@ -401,7 +401,7 @@ export default function ExerciseSelectorPage() {
                       <ExerciseRow
                         key={e.id}
                         exercise={e}
-                        subtitle={exerciseSubtitle(e, lastCompletedMap[e.id], now)}
+                        subtitle={exerciseSubtitle(e, lastDayMap[e.id], now)}
                         onSelect={handleSelect}
                         onEdit={openEdit}
                       />

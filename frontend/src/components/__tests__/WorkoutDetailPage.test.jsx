@@ -20,7 +20,7 @@ const row = { id: 5, name: 'Renegade Row', muscle_group: 'back' };
 const workout = {
   id: 7,
   name: 'Chest and Back Workout',
-  date: '2026-12-03T23:30:00Z',
+  date: '2026-12-03T23:30:00Z', workout_day: '2026-12-03',
   total_volume: 4980,
   performed_exercises: [
     // logged second (higher id), exercise given by id only
@@ -104,7 +104,7 @@ test('direct load falls back to fetching the workout', async () => {
 });
 
 test('fetches details when the context only has the summary', async () => {
-  setWorkouts([{ id: 7, name: 'Chest and Back Workout', date: workout.date, total_volume: 4980 }]);
+  setWorkouts([{ id: 7, name: 'Chest and Back Workout', date: workout.date, workout_day: workout.workout_day, total_volume: 4980 }]);
   getWorkoutDetail.mockResolvedValue(workout);
   renderAt(['/workouts/7']);
   expect(await screen.findByRole('list', { name: 'Bench Press sets' })).toBeInTheDocument();

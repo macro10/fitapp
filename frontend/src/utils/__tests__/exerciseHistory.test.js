@@ -40,14 +40,14 @@ describe('sessionVolume', () => {
 describe('formatHistoryRow', () => {
   it('formats date, per-set reps@weight, top set and volume', () => {
     const row = formatHistoryRow(
-      { id: 3, date: '2026-11-28T10:00:00Z', reps_per_set: [10, 8, 8], weights_per_set: [135, 145, 145] },
+      { id: 3, date: '2026-11-28T10:00:00Z', workout_day: '2026-11-28', reps_per_set: [10, 8, 8], weights_per_set: [135, 145, 145] },
       NOW
     );
     expect(row).toEqual({ id: 3, date: 'Nov 28', sets: '10@135, 8@145, 8@145', topSet: '145', volume: '3,670' });
   });
 
   it('adds the year for older sessions and shows bare reps without weight', () => {
-    const row = formatHistoryRow({ id: 1, date: '2025-01-02', reps_per_set: [12, 12], weights_per_set: [] }, NOW);
+    const row = formatHistoryRow({ id: 1, date: '2025-01-02', workout_day: '2025-01-02', reps_per_set: [12, 12], weights_per_set: [] }, NOW);
     expect(row.date).toBe('Jan 2, 2025');
     expect(row.sets).toBe('12, 12');
     expect(row.topSet).toBe('—');
@@ -59,7 +59,7 @@ describe('formatHistoryRows', () => {
   it('keeps order (newest first) and caps at 20', () => {
     const sessions = Array.from({ length: 25 }, (_, i) => ({
       id: i,
-      date: '2026-11-01',
+      date: '2026-11-01', workout_day: '2026-11-01',
       reps_per_set: [1],
       weights_per_set: [i],
     }));
@@ -80,13 +80,13 @@ describe('cardio sessions', () => {
   const NOW_C = new Date(2026, 11, 5);
   test('row shows duration, distance and pace instead of sets/volume', () => {
     const row = formatHistoryRow(
-      { id: 3, date: '2026-11-28T15:00:00Z', duration_sec: 1800, distance: '3.10', distance_unit: 'mi', sets: 0, reps_per_set: [], weights_per_set: [] },
+      { id: 3, date: '2026-11-28T15:00:00Z', workout_day: '2026-11-28', duration_sec: 1800, distance: '3.10', distance_unit: 'mi', sets: 0, reps_per_set: [], weights_per_set: [] },
       NOW_C
     );
     expect(row).toMatchObject({ id: 3, date: 'Nov 28', cardio: true, duration: '30:00', distance: '3.1 mi', pace: '9:41/mi', topSet: '—', volume: '—' });
   });
   test('without a distance: duration only, distance/pace "—"', () => {
-    const row = formatHistoryRow({ id: 4, date: '2026-11-28T15:00:00Z', duration_sec: 3900, distance: null, distance_unit: null }, NOW_C);
+    const row = formatHistoryRow({ id: 4, date: '2026-11-28T15:00:00Z', workout_day: '2026-11-28', duration_sec: 3900, distance: null, distance_unit: null }, NOW_C);
     expect(row).toMatchObject({ cardio: true, duration: '1:05:00', distance: '—', pace: '—', sets: '1:05:00' });
   });
   test('a strength session is not cardio', () => {
@@ -95,7 +95,7 @@ describe('cardio sessions', () => {
 });
 
 describe('kg sessions', () => {
-  const kg = { id: 9, date: '2026-01-02', reps_per_set: [10], weights_per_set: [100], weight_unit: 'kg' };
+  const kg = { id: 9, date: '2026-01-02', workout_day: '2026-01-02', reps_per_set: [10], weights_per_set: [100], weight_unit: 'kg' };
 
   it('sessionVolume is in lb', () => {
     expect(sessionVolume(kg)).toBeCloseTo(2204.62, 2);

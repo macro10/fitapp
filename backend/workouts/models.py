@@ -3,6 +3,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
+from zoneinfo import ZoneInfo
 
 def validate_share_step(value):
     if value is not None and value % 10:
@@ -127,14 +128,31 @@ class UserProfile(models.Model):
     return f"{self.user.username}'s profile"
 
 
+# Zone of a Workout Day the client didn't send (ADR 0005): the one Home always showed
+FALLBACK_ZONE = ZoneInfo('America/New_York')
+
+
+def fallback_workout_day(when):
+  """The Workout Day of a (timezone-aware) timestamp whose user's own date is unknown."""
+  return timezone.localdate(when, FALLBACK_ZONE)
+
+
 class Workout(models.Model):
   user = models.ForeignKey(User, on_delete=models.CASCADE)
   date = models.DateTimeField(default=timezone.now)
+  # Workout Day (ADR 0005): the user's calendar date when it was done, fixed on create. Days and weeks
+  # read it; `date` only orders workouts
+  workout_day = models.DateField()
   name = models.CharField(max_length=100, default="Untitled Workout")
   total_volume = models.PositiveIntegerField(default=0)
 
   def __str__(self):
     return f"{self.user.username}'s workout on {self.date}"
+
+  def save(self, *args, **kwargs):
+    if self.workout_day is None:
+      self.workout_day = fallback_workout_day(self.date)
+    super().save(*args, **kwargs)
 
 class PerformedExercise(models.Model):
   workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name='performed_exercises')

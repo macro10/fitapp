@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { subMonths } from 'date-fns';
 import { getWeeklyVolumeAnalytics } from '../../../api';
+import { toDateKey } from '../../../utils/bodyWeight';
 import { convertWeight, formatVolume } from '../../../utils/weight';
 import { useWeightUnit } from '../../../contexts/PreferencesContext';
 import { format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
@@ -27,7 +28,7 @@ const getAccentColor = () => {
 // Week helpers for clear labels
 const getWeekRange = (weekStr) => {
   const [year, wk] = weekStr.split('-W');
-  const date = new Date(Number(year), 0, 1);
+  const date = new Date(Number(year), 0, 4); // Jan 4 is always in ISO week 1
   date.setDate(date.getDate() + (Number(wk) - 1) * 7);
   const start = startOfISOWeek(date);
   const end = endOfISOWeek(date);
@@ -72,8 +73,8 @@ const WeeklyVolumeChart = () => {
 
     const fetchData = async () => {
       try {
-        const startDate = subMonths(new Date(), 6).toISOString();
-        const endDate = new Date().toISOString();
+        const startDate = toDateKey(subMonths(new Date(), 6));
+        const endDate = toDateKey();
 
         const response = await getWeeklyVolumeAnalytics(startDate, endDate, {
           signal: controller.signal,

@@ -10,11 +10,6 @@ export function toDateKey(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** UTC calendar date as 'YYYY-MM-DD' (the day the server files a workout saved now under). */
-export function utcDateKey(d = new Date()) {
-  return d.toISOString().slice(0, 10);
-}
-
 /** 'YYYY-MM-DD' `days` before `dateKey` (calendar days, DST-safe). */
 export function daysBefore(dateKey, days) {
   const [y, m, d] = dateKey.split('-').map(Number);

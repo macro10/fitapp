@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { subMonths, format, startOfISOWeek, endOfISOWeek, isSameMonth } from 'date-fns';
 import { getWeeklyFrequencyAnalytics } from '../../../api';
+import { toDateKey } from '../../../utils/bodyWeight';
 
 const getAccentColor = () => {
   if (typeof window === 'undefined') return '#22c55e';
@@ -26,7 +27,7 @@ const getAccentColor = () => {
 // Derive ISO week start/end from "YYYY-Www"
 const getWeekRange = (weekStr) => {
   const [year, wk] = weekStr.split('-W');
-  const date = new Date(Number(year), 0, 1);
+  const date = new Date(Number(year), 0, 4); // Jan 4 is always in ISO week 1
   date.setDate(date.getDate() + (Number(wk) - 1) * 7);
   const start = startOfISOWeek(date);
   const end = endOfISOWeek(date);
@@ -66,8 +67,8 @@ const WeeklyFrequencyChart = ({ onHover, onStats }) => {
 
     const fetchData = async () => {
       try {
-        const startDate = subMonths(new Date(), 6).toISOString();
-        const endDate = new Date().toISOString();
+        const startDate = toDateKey(subMonths(new Date(), 6));
+        const endDate = toDateKey();
 
         const response = await getWeeklyFrequencyAnalytics(startDate, endDate, {
           signal: controller.signal,

@@ -155,7 +155,8 @@ test('Finish saves the workout and removes only its draft', async () => {
   fireEvent.click(finish);
   await screen.findByText(/^summary:/);
   expect(createWorkoutWithExercises).toHaveBeenCalledWith(
-    expect.any(String), [pe('x', 1)], 'Chest Workout', 1000
+    expect.any(String), [pe('x', 1)], 'Chest Workout', 1000,
+    new Date().toLocaleDateString('en-CA') // the user's local date, as the Workout Day
   );
   expect(screen.getByText('summary:99 (timed)')).toBeInTheDocument();
   expect(mockUpsertWorkout).toHaveBeenCalledWith({ id: 99 });
@@ -607,7 +608,7 @@ describe('exercise screen', () => {
   });
 
   describe('prefill and last-session values', () => {
-    const lastSession = { id: 9, date: '2026-12-01', reps_per_set: [10, 8], weights_per_set: [145, 150] };
+    const lastSession = { id: 9, date: '2026-12-01', workout_day: '2026-12-01', reps_per_set: [10, 8], weights_per_set: [145, 150] };
 
     test("wheels prefill from last session's same set, then its last set", async () => {
       getExerciseHistory.mockResolvedValue([lastSession]);
@@ -1024,8 +1025,8 @@ describe('supersets', () => {
   test("each member seeds wheels and shows its own sets and last-session values", async () => {
     getExerciseHistory.mockImplementation((id) =>
       Promise.resolve(id === 1
-        ? [{ id: 8, date: '2026-12-01', reps_per_set: [5], weights_per_set: [200] }]
-        : [{ id: 9, date: '2026-12-01', reps_per_set: [12], weights_per_set: [90] }]));
+        ? [{ id: 8, date: '2026-12-01', workout_day: '2026-12-01', reps_per_set: [5], weights_per_set: [200] }]
+        : [{ id: 9, date: '2026-12-01', workout_day: '2026-12-01', reps_per_set: [12], weights_per_set: [90] }]));
     seedSuperset([
       { exercise: bench, sets: [{ id: 'b1', reps: 5, weight: 200 }] },
       { exercise: row, sets: [] },
@@ -1526,7 +1527,7 @@ describe('cardio exercise', () => {
 
   test('a new entry is prefilled from the last session of the exercise', async () => {
     getExerciseHistory.mockResolvedValue([
-      { id: 9, date: '2026-11-28T12:00:00Z', sets: 0, reps_per_set: [], weights_per_set: [],
+      { id: 9, date: '2026-11-28T12:00:00Z', workout_day: '2026-11-28', sets: 0, reps_per_set: [], weights_per_set: [],
         duration_sec: 1500, distance: '5.00', distance_unit: 'km' },
     ]);
     openCardio();
@@ -1620,8 +1621,8 @@ describe('cardio exercise', () => {
   test('shows the last cardio session and a History sheet of cardio sessions', async () => {
     const year = new Date().getFullYear();
     getExerciseHistory.mockResolvedValue([
-      { id: 10, date: `${year}-11-30T15:00:00Z`, duration_sec: null, sets: 1, reps_per_set: [10], weights_per_set: [0] },
-      { id: 9, date: `${year}-11-28T15:00:00Z`, duration_sec: 1800, distance: '5.00', distance_unit: 'km', sets: 0, reps_per_set: [], weights_per_set: [] },
+      { id: 10, date: `${year}-11-30T15:00:00Z`, workout_day: `${year}-11-30`, duration_sec: null, sets: 1, reps_per_set: [10], weights_per_set: [0] },
+      { id: 9, date: `${year}-11-28T15:00:00Z`, workout_day: `${year}-11-28`, duration_sec: 1800, distance: '5.00', distance_unit: 'km', sets: 0, reps_per_set: [], weights_per_set: [] },
     ]);
     openCardio();
     expect(await screen.findByTestId('last-session-line')).toHaveTextContent('Last: 30:00 · 5 km · 6:00/km · Nov 28');
@@ -1682,7 +1683,7 @@ describe('cardio exercise', () => {
 
   test('a queued template cardio exercise opens prefilled from its last session', async () => {
     getExerciseHistory.mockResolvedValue([
-      { id: 9, date: '2026-11-28T12:00:00Z', sets: 0, reps_per_set: [], weights_per_set: [],
+      { id: 9, date: '2026-11-28T12:00:00Z', workout_day: '2026-11-28', sets: 0, reps_per_set: [], weights_per_set: [],
         duration_sec: 1500, distance: '5.00', distance_unit: 'km' },
     ]);
     saveDraft(draftFromTemplate({ name: 'Run', exercises: [

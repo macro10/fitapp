@@ -4,8 +4,10 @@ import { useWorkouts } from '../contexts/WorkoutContext';
 const useExerciseRecency = () => {
   const { workouts } = useWorkouts();
 
-  const lastCompletedMap = useMemo(() => {
+  // exercise id → timestamp (orders the Recent section) and → Workout Day (its "2d" label)
+  const { lastCompletedMap, lastDayMap } = useMemo(() => {
     const map = {};
+    const days = {};
     (workouts || []).forEach(w => {
       const ts = new Date(w.date).getTime() || 0;
       const items = w?.performed_exercises || [];
@@ -16,10 +18,13 @@ const useExerciseRecency = () => {
           pe?.exercise_id ??
           pe?.exercise;
         if (id == null) return;
-        if (map[id] == null || ts > map[id]) map[id] = ts;
+        if (map[id] == null || ts > map[id]) {
+          map[id] = ts;
+          days[id] = w.workout_day;
+        }
       });
     });
-    return map;
+    return { lastCompletedMap: map, lastDayMap: days };
   }, [workouts]);
 
   const getLastCompletedTs = (exerciseId) => {
@@ -27,7 +32,7 @@ const useExerciseRecency = () => {
     return lastCompletedMap[id] || 0;
   };
 
-  return { lastCompletedMap, getLastCompletedTs };
+  return { lastCompletedMap, lastDayMap, getLastCompletedTs };
 };
 
 export default useExerciseRecency;

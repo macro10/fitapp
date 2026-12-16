@@ -1,10 +1,11 @@
 # backend/workouts/analytics.py
 
-from datetime import datetime, timedelta
-from django.db.models import F, Sum
-from django.db.models.functions import ExtractWeek, ExtractYear
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from django.db.models import Min
 from django.utils import timezone
-from .models import Workout, PerformedExercise
+from rest_framework.exceptions import ValidationError
+from .models import Workout, fallback_workout_day
 from .services.performed_exercise_service import volume_lb
 
 def calculate_volume_per_set(performed_exercise):
@@ -16,55 +17,69 @@ def workout_volume_lb(performed_exercises):
     """A workout's total volume in lb, rounded to a whole number (as stored in `total_volume`)."""
     return round(sum(calculate_volume_per_set(pe) for pe in performed_exercises))
 
-def get_weekly_volume_data(user, start_date=None, end_date=None):
-    """Get weekly workout volume data for a user"""
-    # Default to last 6 months if no dates provided
-    if not end_date:
-        end_date = timezone.now()
-    if not start_date:
-        start_date = end_date - timedelta(days=180)
+EARLIEST_END = date(2000, 1, 1)
+MAX_DAYS_AHEAD = 366  # roomy, so a device with a wrong clock still gets its chart
 
-    # Get all workouts in date range
-    workouts = Workout.objects.filter(
-        user=user,
-        date__range=(start_date, end_date)
-    ).prefetch_related('performed_exercises__exercise')
 
-    # Initialize weekly volume dictionary
-    weekly_volumes = {}
+def _parse_day(raw, name):
+    """A calendar date from a query param: a date ("2026-12-16") or, from older clients, a timestamp."""
+    try:
+        when = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+        return when.date() if timezone.is_naive(when) else fallback_workout_day(when)
+    except (ValueError, OverflowError):
+        raise ValidationError({name: 'Use a date like 2026-12-16.'})
 
-    for workout in workouts:
-        # Get the ISO week number and year
-        year = workout.date.isocalendar()[0]
-        week = workout.date.isocalendar()[1]
-        week_key = f"{year}-W{week:02d}"
 
-        # Calculate total volume for this workout
-        workout_volume = 0
-        for performed_exercise in workout.performed_exercises.all():
-            workout_volume += calculate_volume_per_set(performed_exercise)
+def parse_day_range(params):
+    """(start, end) dates from `start_date` / `end_date`. `end_date` should be the user's local today;
+    default: the last 180 days up to today in New York."""
+    today = fallback_workout_day(timezone.now())
+    end = params.get('end_date')
+    end = _parse_day(end, 'end_date') if end else today
+    if not EARLIEST_END <= end <= today + timedelta(days=MAX_DAYS_AHEAD):
+        raise ValidationError({'end_date': 'Use a date between 2000 and a year from now.'})
+    start = params.get('start_date')
+    return (_parse_day(start, 'start_date') if start else end - timedelta(days=180)), end
 
-        # Add to weekly totals and count
-        if week_key not in weekly_volumes:
-            weekly_volumes[week_key] = {
-                'total_volume': 0,
-                'workout_count': 0
-            }
-        weekly_volumes[week_key]['total_volume'] += workout_volume
-        weekly_volumes[week_key]['workout_count'] += 1
 
-    # Calculate averages and format response
-    formatted_data = []
-    for week_key, data in sorted(weekly_volumes.items()):
-        avg_volume = data['total_volume'] / data['workout_count']
-        formatted_data.append({
-            'week': week_key,
-            'avgVolumePerWorkout': round(avg_volume, 2),
-            'totalVolume': round(data['total_volume'], 2),
-            'workoutCount': data['workout_count']
+def _monday(day):
+    return day - timedelta(days=day.weekday())
+
+
+def _workouts_by_week(user, start_day, end_day, workouts):
+    """
+    [(week key "2026-W51", [workout])] oldest first: every Monday-to-Sunday week the range touches, whole,
+    by Workout Day (ADR 0005). Weeks without workouts are kept, except those before the user's first one.
+    """
+    first_day = Workout.objects.filter(user=user).aggregate(first=Min('workout_day'))['first']
+    if first_day is None:
+        return []
+    monday = _monday(max(start_day, first_day))
+    end = _monday(end_day) + timedelta(days=6)
+    by_monday = defaultdict(list)
+    for workout in workouts.filter(user=user, workout_day__range=(monday, end)):
+        by_monday[_monday(workout.workout_day)].append(workout)
+    weeks = []
+    while monday <= end:
+        year, week, _ = monday.isocalendar()
+        weeks.append((f"{year}-W{week:02d}", by_monday[monday]))
+        monday += timedelta(days=7)
+    return weeks
+
+
+def get_weekly_volume_data(user, start_day, end_day):
+    """Volume (lb) per week, empty weeks as zero (see _workouts_by_week)."""
+    workouts = Workout.objects.prefetch_related('performed_exercises__exercise')
+    data = []
+    for week, in_week in _workouts_by_week(user, start_day, end_day, workouts):
+        total = sum(calculate_volume_per_set(pe) for w in in_week for pe in w.performed_exercises.all())
+        data.append({
+            'week': week,
+            'avgVolumePerWorkout': round(total / len(in_week), 2) if in_week else 0,
+            'totalVolume': round(total, 2),
+            'workoutCount': len(in_week),
         })
-
-    return formatted_data
+    return data
 
 def get_top_workouts_by_volume(user, limit=5):
     """Get the top workouts by total volume for a user"""
@@ -80,6 +95,7 @@ def get_top_workouts_by_volume(user, limit=5):
         workout_volumes.append({
             'id': workout.id,
             'date': workout.date,
+            'workout_day': workout.workout_day,
             'name': workout.name,
             'total_volume': round(total_volume),
             'exercise_count': workout.performed_exercises.count()
@@ -90,29 +106,7 @@ def get_top_workouts_by_volume(user, limit=5):
     
     return sorted_workouts
 
-def get_weekly_workout_frequency(user, start_date=None, end_date=None):
-    """Get weekly workout frequency (count of workouts) for a user"""
-    if not end_date:
-        end_date = timezone.now()
-    if not start_date:
-        start_date = end_date - timedelta(days=180)
-
-    workouts = Workout.objects.filter(
-        user=user,
-        date__range=(start_date, end_date)
-    ).only('date')
-
-    weekly_counts = {}
-    for workout in workouts:
-        year, week, _ = workout.date.isocalendar()
-        week_key = f"{year}-W{week:02d}"
-        weekly_counts[week_key] = weekly_counts.get(week_key, 0) + 1
-
-    # Format and sort by week key ascending
-    formatted = []
-    for week_key, count in sorted(weekly_counts.items()):
-        formatted.append({
-            'week': week_key,
-            'workoutCount': count,
-        })
-    return formatted
+def get_weekly_workout_frequency(user, start_day, end_day):
+    """Workouts per week, empty weeks as zero (see _workouts_by_week)."""
+    weeks = _workouts_by_week(user, start_day, end_day, Workout.objects.only('workout_day'))
+    return [{'week': week, 'workoutCount': len(in_week)} for week, in_week in weeks]

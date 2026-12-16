@@ -1,10 +1,11 @@
 import {
-  groupWorkoutsByWeek, weekHeaderText, relativeDay, formatElapsed, weekStart,
+  groupWorkoutsByWeek, weekHeaderText, relativeDay, formatElapsed, weekStart, weekActivity,
 } from '../workoutWeeks';
 
 // Local-time dates so tests don't depend on the machine's timezone.
 const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min);
 const iso = (...args) => at(...args).toISOString();
+const day = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 // Saturday Dec 5 2026, noon
 const NOW = at(2026, 12, 5);
 
@@ -18,13 +19,13 @@ describe('weekStart', () => {
 
 describe('groupWorkoutsByWeek', () => {
   const workouts = [
-    { id: 1, date: iso(2026, 12, 3), total_volume: 14000 },
-    { id: 2, date: iso(2026, 12, 5, 8), total_volume: 1900 },
-    { id: 3, date: iso(2026, 11, 30, 7), total_volume: 6200 },
-    { id: 4, date: iso(2026, 11, 29), total_volume: 5000 }, // Sunday → last week
-    { id: 5, date: iso(2026, 11, 18), total_volume: '800.5' },
-    { id: 6, date: iso(2025, 12, 30), total_volume: null },
-    { id: 7, date: 'garbage', total_volume: 99 },
+    { id: 1, date: iso(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 14000 },
+    { id: 2, date: iso(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 1900 },
+    { id: 3, date: iso(2026, 11, 30, 7), workout_day: day(2026, 11, 30), total_volume: 6200 },
+    { id: 4, date: iso(2026, 11, 29), workout_day: day(2026, 11, 29), total_volume: 5000 }, // Sunday → last week
+    { id: 5, date: iso(2026, 11, 18), workout_day: day(2026, 11, 18), total_volume: '800.5' },
+    { id: 6, date: iso(2025, 12, 30), workout_day: day(2025, 12, 30), total_volume: null },
+    { id: 7, date: 'garbage', workout_day: 'garbage', total_volume: 99 },
   ];
 
   test('groups by Mon–Sun week, newest first, with count and volume', () => {
@@ -53,15 +54,15 @@ describe('groupWorkoutsByWeek', () => {
 
 describe('relativeDay', () => {
   test.each([
-    [at(2026, 12, 5, 1), 'Today'],
-    [at(2026, 12, 4, 23), 'Yesterday'],
-    [at(2026, 12, 3), 'Thu'],
-    [at(2026, 11, 29), 'Sun'],
-    [at(2026, 11, 28), 'Nov 28'],
-    [at(2025, 11, 28), 'Nov 28, 2025'],
-    [at(2026, 12, 6), 'Dec 6'], // future: a date, not 'Today'
+    [day(2026, 12, 5), 'Today'],
+    [day(2026, 12, 4), 'Yesterday'],
+    [day(2026, 12, 3), 'Thu'],
+    [day(2026, 11, 29), 'Sun'],
+    [day(2026, 11, 28), 'Nov 28'],
+    [day(2025, 11, 28), 'Nov 28, 2025'],
+    [day(2026, 12, 6), 'Dec 6'], // future: a date, not 'Today'
   ])('%s → %s', (d, expected) => {
-    expect(relativeDay(d.toISOString(), NOW)).toBe(expected);
+    expect(relativeDay(d, NOW)).toBe(expected);
   });
   test('invalid → empty', () => expect(relativeDay('nope', NOW)).toBe(''));
 });
@@ -78,7 +79,7 @@ describe('formatElapsed', () => {
 });
 
 describe('home hero helpers', () => {
-  const { greeting, weekActivity, muscleGroupsFromName } = require('../workoutWeeks');
+  const { greeting, muscleGroupsFromName } = require('../workoutWeeks');
 
   test('greeting follows the time of day', () => {
     expect(greeting(at(2026, 12, 5, 7))).toBe('Good morning');
@@ -88,13 +89,13 @@ describe('home hero helpers', () => {
 
   test('weekActivity marks active days Mon–Sun and totals this/last week', () => {
     const a = weekActivity([
-      { date: iso(2026, 12, 5, 8), total_volume: 1900 },   // Sat (today)
-      { date: iso(2026, 12, 3), total_volume: 14000 },     // Thu
-      { date: iso(2026, 12, 3, 18), total_volume: 100 },   // Thu again
-      { date: iso(2026, 11, 30, 7), total_volume: 6200 },  // Mon
-      { date: iso(2026, 11, 29), total_volume: 5000 },     // last week
-      { date: iso(2026, 11, 18), total_volume: 800 },      // older
-      { date: 'garbage', total_volume: 99 },
+      { date: iso(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 1900 },   // Sat (today)
+      { date: iso(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 14000 },     // Thu
+      { date: iso(2026, 12, 3, 18), workout_day: day(2026, 12, 3), total_volume: 100 },   // Thu again
+      { date: iso(2026, 11, 30, 7), workout_day: day(2026, 11, 30), total_volume: 6200 },  // Mon
+      { date: iso(2026, 11, 29), workout_day: day(2026, 11, 29), total_volume: 5000 },     // last week
+      { date: iso(2026, 11, 18), workout_day: day(2026, 11, 18), total_volume: 800 },      // older
+      { date: 'garbage', workout_day: 'garbage', total_volume: 99 },
     ], NOW);
     expect(a.count).toBe(4);
     expect(a.volume).toBe(22200);
@@ -120,5 +121,22 @@ describe('home hero helpers', () => {
     expect(workoutHasCardio({ name: 'Chest Workout', cardio_duration_sec: 600 })).toBe(true);
     expect(workoutHasCardio({ name: 'Chest Workout', cardio_duration_sec: 0 })).toBe(false);
     expect(workoutHasCardio(null)).toBe(false);
+  });
+});
+
+describe('a workout done in another time zone', () => {
+  // Saved Monday 7 AM in Makassar: still Sunday in UTC and New York
+  const monday = { id: 1, date: '2026-11-29T23:00:00Z', workout_day: '2026-11-30', total_volume: 500 };
+  // Saved later, but on the Sunday, after flying to New York
+  const sunday = { id: 2, date: '2026-11-30T02:00:00Z', workout_day: '2026-11-29', total_volume: 100 };
+
+  test('is grouped by its Workout Day, weeks newest first', () => {
+    expect(groupWorkoutsByWeek([monday, sunday], NOW).map((g) => [g.key, g.workouts.map((w) => w.id)]))
+      .toEqual([['2026-11-30', [1]], ['2026-11-23', [2]]]);
+  });
+
+  test('marks its Workout Day in the Home hero', () => {
+    const { count, lastCount, days } = weekActivity([monday, sunday], NOW);
+    expect([count, lastCount, days[0].active, days[6].active]).toEqual([1, 1, true, false]);
   });
 });

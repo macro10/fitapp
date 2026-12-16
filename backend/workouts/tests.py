@@ -549,7 +549,7 @@ class CardioWorkoutAPITests(APITestCase):
         rows = self.client.get(f"{self.url}?summary=1").json()
         by_id = sorted(rows, key=lambda r: r["id"])
         self.assertEqual([r["cardio_duration_sec"] for r in by_id], [2430, 600, 0])
-        self.assertEqual(set(by_id[0]), {"id", "date", "name", "total_volume", "cardio_duration_sec"})
+        self.assertEqual(set(by_id[0]), {"id", "date", "workout_day", "name", "total_volume", "cardio_duration_sec"})
 
     def test_legacy_set_based_cardio_row_stays_patchable(self):
         workout = Workout.objects.create(user=self.user, name="Old")
@@ -1892,7 +1892,7 @@ class FeedAPITests(APITestCase):
         self.assertEqual(res.status_code, 201, res.data)
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
-        self.assertEqual(set(item), {"workout_id", "user", "date", "name", "exercise_count", "total_sets",
+        self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "kudos_count", "kudoed_by_me",
                                      "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
@@ -2419,3 +2419,162 @@ class SocialBadgeAPITests(APITestCase):
         self.assertFalse(UserProfile.objects.filter(user=self.me).exists())
         self.seen()
         self.assertIsNotNone(UserProfile.objects.get(user=self.me).social_seen_at)
+
+
+class WorkoutDayAPITests(APITestCase):
+    """The Workout Day (ADR 0005): stored on create, shown as is, and what weeks group by."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='alex', password='password123')
+        self.bench = Exercise.objects.create(name='WD Bench', muscle_group='chest')
+        self.client.force_authenticate(self.user)
+
+    def log(self, date, day=None, reps=10, weight=100, client=None, **extra):
+        payload = {
+            'date': date, 'name': 'Chest Workout',
+            'performed_exercises': [{'exercise_id': self.bench.id, 'sets': 1, 'reps_per_set': [reps],
+                                     'weights_per_set': [weight], 'weight_unit': 'lb'}],
+            **extra,
+        }
+        if day is not None:
+            payload['workout_day'] = day
+        res = (client or self.client).post('/api/workouts/', payload, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()
+
+    def volume(self, start, end):
+        res = self.client.get(f'/api/analytics/weekly-volume/?start_date={start}&end_date={end}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()['weekly_volumes']
+
+    def sessions(self, start, end):
+        res = self.client.get(f'/api/analytics/weekly-frequency/?start_date={start}&end_date={end}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return [(w['week'], w['workoutCount']) for w in res.json()['weekly_frequency']]
+
+    def test_create_keeps_the_day_the_client_sends(self):
+        # 7:00 AM Dec 9 in Makassar is still Dec 8 in UTC and New York
+        self.assertEqual(self.log('2026-12-08T23:00:00Z', '2026-12-09')['workout_day'], '2026-12-09')
+
+    def test_create_without_a_day_falls_back_to_new_york(self):
+        self.assertEqual(self.log('2026-12-09T03:00:00Z')['workout_day'], '2026-12-08')
+        self.assertEqual(self.log('2026-07-09T04:30:00Z')['workout_day'], '2026-07-09')  # daylight time
+
+    def test_create_refuses_a_day_no_time_zone_could_give(self):
+        # 11:30 PM Dec 8 in UTC: somewhere on Earth it is Dec 8 or 9, so one day either side is the most
+        for day, status in (('2026-12-07', 201), ('2026-12-08', 201), ('2026-12-09', 201),
+                            ('2026-12-06', 400), ('2026-12-10', 400), ('2062-12-08', 400)):
+            res = self.client.post('/api/workouts/', {'date': '2026-12-08T23:30:00Z', 'name': 'Push', 'workout_day': day},
+                                   format='json')
+            self.assertEqual(res.status_code, status, day)
+            if status == 400:
+                self.assertIn('workout_day', res.json()['error']['fields'])
+        # the same moment sent with an offset is still compared by its UTC date
+        res = self.client.post('/api/workouts/', {'date': '2026-12-09T07:30:00+08:00', 'workout_day': '2026-12-10'},
+                               format='json')
+        self.assertEqual(res.status_code, 400)
+        # without a timestamp the workout is dated now
+        self.assertEqual(self.client.post('/api/workouts/', {'workout_day': '2001-01-01'}, format='json').status_code, 400)
+
+    def test_the_day_is_fixed_once_saved(self):
+        url = f"/api/workouts/{self.log('2026-12-08T23:00:00Z', '2026-12-09')['id']}/"
+        self.assertEqual(self.client.patch(url, {'workout_day': '2026-12-10'}, format='json').status_code, 400)
+        res = self.client.patch(url, {'name': 'Push', 'workout_day': '2026-12-09'}, format='json')
+        self.assertEqual((res.status_code, res.json()['workout_day']), (200, '2026-12-09'))
+
+    def test_every_payload_with_a_workout_date_has_its_day(self):
+        self.log('2026-12-01T23:00:00Z', '2026-12-02')
+        w = self.log('2026-12-08T23:00:00Z', '2026-12-09', weight=120)
+        day = '2026-12-09'
+        get = lambda url: self.client.get(url).json()
+        self.assertEqual({x['id']: x['workout_day'] for x in get('/api/workouts/?summary=1')}[w['id']], day)
+        self.assertEqual(get('/api/feed/')['results'][0]['workout_day'], day)
+        self.assertEqual(get(f"/api/feed/workouts/{w['id']}/")['workout_day'], day)
+        self.assertEqual(get('/api/analytics/top-workouts/')['top_workouts'][0]['workout_day'], day)
+        self.assertEqual(get(f'/api/exercises/{self.bench.id}/history/')[0]['workout_day'], day)
+        records = get(f'/api/exercises/{self.bench.id}/records/')
+        self.assertEqual(records['best_e1rm']['workout_day'], day)
+        self.assertEqual({pr['workout_day'] for pr in records['prs']}, {day})
+        self.assertEqual([s['workout_day'] for s in records['series']], ['2026-12-02', day])
+
+    def test_body_weight_used_is_the_entry_on_the_workout_day(self):
+        pullup = Exercise.objects.create(name='WD Pull-up', muscle_group='back', body_weight_share=100)
+        for date, weight in (('2026-12-08', 180), ('2026-12-09', 182)):
+            self.client.post('/api/body-weight/', {'date': date, 'weight': weight, 'weight_unit': 'lb'}, format='json')
+        row = {'exercise_id': pullup.id, 'sets': 1, 'reps_per_set': [5], 'weights_per_set': [0], 'weight_unit': 'lb'}
+        w = self.log('2026-12-08T23:00:00Z', '2026-12-09', performed_exercises=[row])
+        self.assertEqual(w['performed_exercises'][0]['body_weight_used'], 182)
+
+    def test_weeks_run_monday_to_sunday_by_workout_day(self):
+        # Both timestamps are Sunday Dec 6 in UTC; the second was done on Monday Dec 7 in Makassar
+        self.log('2026-12-06T12:00:00Z', '2026-12-06')
+        self.log('2026-12-06T23:00:00Z', '2026-12-07', weight=50)
+        self.assertEqual(self.sessions('2026-11-30', '2026-12-13'), [('2026-W49', 1), ('2026-W50', 1)])
+        self.assertEqual([(w['week'], w['totalVolume']) for w in self.volume('2026-11-30', '2026-12-13')],
+                         [('2026-W49', 1000), ('2026-W50', 500)])
+
+    def test_empty_weeks_are_zero_up_to_the_last_week_of_the_range(self):
+        self.log('2026-11-18T12:00:00Z', '2026-11-18')
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        # starts at the first workout ever, not at the range start; ends with the (empty) current week
+        self.assertEqual(self.sessions('2026-06-16', '2026-12-16'),
+                         [('2026-W47', 1), ('2026-W48', 0), ('2026-W49', 1), ('2026-W50', 0), ('2026-W51', 0)])
+        self.assertEqual(self.volume('2026-06-16', '2026-12-16')[1],
+                         {'week': '2026-W48', 'avgVolumePerWorkout': 0, 'totalVolume': 0, 'workoutCount': 0})
+
+    def test_empty_weeks_at_the_range_start_count_after_the_first_workout(self):
+        self.log('2026-06-01T12:00:00Z', '2026-06-01')
+        self.assertEqual(self.sessions('2026-12-01', '2026-12-16'),
+                         [('2026-W49', 0), ('2026-W50', 0), ('2026-W51', 0)])
+
+    def test_the_first_and_last_week_of_the_range_are_whole(self):
+        self.log('2026-11-30T12:00:00Z', '2026-11-30')  # Monday, range starts on the Wednesday
+        self.log('2026-12-16T23:00:00Z', '2026-12-17')  # saved further east, then flew back a day
+        self.assertEqual(self.sessions('2026-12-02', '2026-12-16'),
+                         [('2026-W49', 1), ('2026-W50', 0), ('2026-W51', 1)])
+
+    def test_weeks_across_the_year_boundary(self):
+        self.log('2026-12-21T12:00:00Z', '2026-12-21')
+        self.log('2027-01-03T12:00:00Z', '2027-01-03')  # Sunday of 2026-W53
+        self.log('2027-01-04T12:00:00Z', '2027-01-04')
+        self.assertEqual(self.sessions('2026-12-21', '2027-01-05'),
+                         [('2026-W52', 1), ('2026-W53', 1), ('2027-W01', 1)])
+
+    def test_no_workouts_means_no_weeks_and_others_workouts_never_count(self):
+        from rest_framework.test import APIClient
+        other = APIClient()
+        other.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.log('2026-12-02T12:00:00Z', '2026-12-02', client=other)
+        self.assertEqual(self.sessions('2026-11-01', '2026-12-16'), [])
+        self.assertEqual(self.volume('2026-11-01', '2026-12-16'), [])
+
+    def test_range_takes_timestamps_and_refuses_anything_else(self):
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        self.assertEqual(self.sessions('2026-11-01T10:00:00.000Z', '2026-12-04T10:00:00.000Z'), [('2026-W49', 1)])
+        for name in ('weekly-volume', 'weekly-frequency'):
+            for bad in ('soon', '2026-13-40'):
+                self.assertEqual(self.client.get(f'/api/analytics/{name}/?end_date={bad}').status_code, 400)
+
+    def test_range_refuses_absurd_dates(self):
+        self.log('2026-12-02T12:00:00Z', '2026-12-02')
+        absurd = ('end_date=9999-12-31', 'end_date=0001-01-02', 'end_date=0001-01-01T00:00:00Z',
+                  'start_date=0001-01-01T00:00:00Z', 'start_date=2024-01-01&end_date=9999-12-20')
+        for name in ('weekly-volume', 'weekly-frequency'):
+            for params in absurd:
+                self.assertEqual(self.client.get(f'/api/analytics/{name}/?{params}').status_code, 400, params)
+        # an early start only means "everything"
+        self.assertEqual(self.sessions('1970-01-01', '2026-12-04'), [('2026-W49', 1)])
+
+
+class WorkoutDayMigrationTests(TestCase):
+    def test_backfill_uses_new_york_time(self):
+        from datetime import date, datetime, timezone as dt_tz
+        user = User.objects.create_user(username='old', password='password123')
+        cases = [
+            (datetime(2026, 12, 9, 4, 59, tzinfo=dt_tz.utc), date(2026, 12, 8)),
+            (datetime(2026, 12, 9, 5, 0, tzinfo=dt_tz.utc), date(2026, 12, 9)),
+            (datetime(2026, 7, 9, 4, 0, tzinfo=dt_tz.utc), date(2026, 7, 9)),
+        ]
+        ids = [Workout.objects.create(user=user, date=when, workout_day=date(2000, 1, 1)).id for when, _ in cases]
+        import_module('workouts.migrations.0024_workout_day').backfill(django_apps, None)
+        self.assertEqual([Workout.objects.get(id=i).workout_day for i in ids], [day for _, day in cases])

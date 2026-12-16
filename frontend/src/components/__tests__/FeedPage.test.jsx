@@ -11,7 +11,7 @@ jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => moc
 const noah = { id: 2, username: 'noah_b' };
 const me = { id: 1, username: 'lifter' };
 const item = (id, extra = {}) => ({
-  workout_id: id, user: noah, date: '2026-12-08T15:00:00Z', name: 'Chest Workout',
+  workout_id: id, user: noah, date: '2026-12-08T15:00:00Z', workout_day: '2026-12-08', name: 'Chest Workout',
   exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0,
   kudos_count: 0, kudoed_by_me: false, is_own: false, ...extra,
 });
@@ -32,14 +32,14 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockUnit = 'lb';
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
-  jest.setSystemTime(new Date('2026-12-08T20:00:00Z'));
+  jest.setSystemTime(new Date(2026, 11, 8, 20));
 });
 afterEach(() => jest.useRealTimers());
 
 test('card shows avatar, username, name, relative date, counts, volume and cardio chip', async () => {
   getFeed.mockResolvedValue(page([
     item(1),
-    item(2, { user: me, name: 'Leg Workout', date: '2026-12-07T15:00:00Z', exercise_count: 1, total_sets: 1,
+    item(2, { user: me, name: 'Leg Workout', date: '2026-12-07T23:30:00Z', workout_day: '2026-12-07', exercise_count: 1, total_sets: 1,
       cardio_duration_sec: 1800 }),
   ]));
   renderPage();

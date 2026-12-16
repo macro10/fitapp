@@ -62,7 +62,7 @@ function ProgressChart({ data, label, format }) {
         <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} strokeDasharray="10 10" stroke="rgba(148, 163, 184, 0.25)" />
           <XAxis
-            dataKey="date"
+            dataKey="workout_day"
             tickFormatter={(d) => formatShortDate(d)}
             tick={{ fill: "#9CA3AF", fontSize: 12 }}
             interval="preserveStartEnd"
@@ -181,7 +181,7 @@ export default function ExerciseDetailPage() {
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   {formatBestSet(best.set, exercise, unit)}
-                  {formatShortDate(best.date) ? ` · ${formatShortDate(best.date)}` : ""}
+                  {formatShortDate(best.workout_day) ? ` · ${formatShortDate(best.workout_day)}` : ""}
                 </p>
               </section>
             )}
@@ -230,7 +230,7 @@ export default function ExerciseDetailPage() {
                           <Trophy className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                           {PR_LABEL[pr.kind] || pr.kind}
                         </span>
-                        <span className="block text-xs text-muted-foreground">{formatShortDate(pr.date)}</span>
+                        <span className="block text-xs text-muted-foreground">{formatShortDate(pr.workout_day)}</span>
                       </span>
                       <span className="shrink-0 text-sm tabular-nums">
                         <span className="font-semibold">{prValue(pr, pr.value)}</span>
@@ -247,7 +247,7 @@ export default function ExerciseDetailPage() {
               <ul className="space-y-2">
                 {sessions.map((s) => (
                   <li key={s.id} data-testid="session-row" className="rounded-xl border bg-card px-4 py-3">
-                    <span className="block text-xs text-muted-foreground">{formatShortDate(s.date)}</span>
+                    <span className="block text-xs text-muted-foreground">{formatShortDate(s.workout_day)}</span>
                     <span className="block text-sm tabular-nums">
                       {isCardioEntry(s) ? formatCardioLine(s) : formatSessionSets(s, unit, exercise)}
                     </span>

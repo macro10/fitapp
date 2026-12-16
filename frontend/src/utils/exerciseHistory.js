@@ -39,7 +39,7 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb', exercis
     const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
     return {
       id: session?.id,
-      date: formatShortDate(session?.date, now),
+      date: formatShortDate(session?.workout_day, now),
       cardio: true,
       duration: formatDuration(session.duration_sec) || '—',
       distance: pace ? `${formatDistance(session.distance)} ${session.distance_unit}` : '—',
@@ -56,7 +56,7 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb', exercis
   const topIndex = bw ? sets.reduce((best, s) => ((s.weight ?? 0) > (sets[best]?.weight ?? 0) ? sets.indexOf(s) : best), 0) : -1;
   return {
     id: session?.id,
-    date: formatShortDate(session?.date, now),
+    date: formatShortDate(session?.workout_day, now),
     sets: sessionSets(session)
       .map((s) => (s.weight === null && !bw ? String(s.reps) : `${s.reps}@${formatSetWeight(exercise, session, s.index, unit, { label: false })}`))
       .join(', '),
