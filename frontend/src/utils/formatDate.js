@@ -23,6 +23,13 @@ export function formatShortDate(isoDateString, now = new Date()) {
   return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`;
 }
 
+/** A month "2027-03" as "March", with the year when it isn't this one: "March 2027". */
+export function formatMonth(yearMonth, now = new Date()) {
+  const d = parseDay(`${yearMonth}-01`);
+  const month = d.toLocaleDateString('en-US', { month: 'long' });
+  return d.getFullYear() === now.getFullYear() ? month : `${month} ${d.getFullYear()}`;
+}
+
 /**
  * Time a workout was saved, in the viewer's zone: "6:30 PM". '' when that moment falls on another
  * date here than its Workout Day (done in another zone): the time would contradict the day.

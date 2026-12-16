@@ -1,10 +1,13 @@
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from importlib import import_module
 
 from django.apps import apps as django_apps
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
-from .models import Exercise, PerformedExercise, Workout
+from .models import Exercise, PerformedExercise, StrengthGoal, Workout
 
 
 class ExerciseModelTests(TestCase):
@@ -2902,6 +2905,138 @@ class StrengthGoalAPITests(APITestCase):
         self.create(self.pullup, weight=20)
         with self.assertNumQueries(2):
             self.goals()
+
+
+class LiftTrendAPITests(APITestCase):
+    """Lift Trend, projected month and the 12-week line on GET /api/strength-goals/."""
+    today = date(2026, 12, 16)
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.client.force_authenticate(self.user)
+
+    def log(self, *workouts, exercise=None, user=None):
+        """(days ago, single lifted in lb) per workout: a single is its own Estimated 1RM."""
+        for days_ago, weight in workouts:
+            day = self.today - timedelta(days=days_ago)
+            workout = Workout.objects.create(
+                user=user or self.user, workout_day=day,
+                date=datetime(day.year, day.month, day.day, 12, tzinfo=dt_timezone.utc))
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise or self.bench, sets=1, reps_per_set=[1],
+                weights_per_set=[weight], weight_unit="lb")
+
+    def set_goal(self, weight=300, exercise=None, **extra):
+        return StrengthGoal.objects.create(
+            user=self.user, exercise=exercise or self.bench, weight=weight, weight_unit="lb", reps=1, **extra)
+
+    def goals(self, today=None):
+        res = self.client.get("/api/strength-goals/", {"today": str(today or self.today)})
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def assertTrend(self, trend, *workouts):
+        Workout.objects.all().delete()
+        self.log(*workouts)
+        self.assertEqual(self.goals()[0]["trend"], trend, workouts)
+
+    def test_trend(self):
+        self.set_goal()
+        self.assertTrend("rising", (28, 200), (27, 201))  # one better workout is enough
+        self.assertTrend("rising", (40, 200), (20, 150), (5, 205))
+        self.assertTrend("stalled", (28, 200), (27, 200), (10, 195), (0, 191))
+        self.assertTrend("stalled", (40, 200), (20, 200.04), (10, 190), (5, 190))  # reads the same: no rise
+        self.assertTrend("falling", (40, 200), (10, 190), (5, 185))  # exactly 5% under
+        self.assertTrend("rising", (200, 250), (40, 200), (10, 205), (5, 205))  # older than 12 weeks doesn't count
+
+    def test_back_after_a_long_layoff(self):
+        """Judged by the return itself: too early to tell for four weeks, then Rising with a month."""
+        self.set_goal(260)
+        self.log((400, 300))
+        self.log(*((7 * n, 249 - 7 * n) for n in range(4)))
+        self.assertEqual(self.goals()[0]["trend"], "unknown")
+        self.log(*((7 * n, 249 - 7 * n) for n in range(4, 8)))
+        goal = self.goals()[0]
+        self.assertEqual(goal["trend"], "rising")
+        self.assertIsNotNone(goal["projected_month"])
+
+    def test_no_month_once_the_estimate_is_reached(self):
+        self.set_goal(265)
+        self.log((60, 240), (40, 250), (10, 266), (0, 230))
+        self.assertEqual(self.goals()[0]["trend"], "rising")
+        self.assertIsNone(self.goals()[0]["projected_month"])
+
+    def test_unknown_when_trained_too_little(self):
+        self.set_goal()
+        self.assertTrend("unknown")
+        self.assertTrend("unknown", (40, 200), (35, 210))  # nothing recent
+        self.assertTrend("unknown", (20, 200), (10, 210), (5, 220))  # nothing to compare with
+        self.assertTrend("unknown", (40, 200), (5, 120))  # one light day is not falling
+        self.assertTrend("unknown", (40, 200), (10, 195), (5, 195))  # two without a rise or fall
+        self.assertTrend("unknown", (40, 200), (-1, 250))  # dated after today
+
+    def test_todays_date_moves_the_windows(self):
+        self.set_goal()
+        self.log((28, 200), (27, 210))
+        self.assertEqual(self.goals()[0]["trend"], "rising")
+        self.assertEqual(self.goals(self.today + timedelta(days=1))[0]["trend"], "unknown")
+        res = self.client.get("/api/strength-goals/", {"today": "soon"})
+        self.assertEqual(res.status_code, 400)
+
+    def test_points_are_the_last_twelve_weeks(self):
+        self.set_goal()
+        self.log((84, 190), (83, 200), (0, 210))
+        self.assertEqual(self.goals()[0]["points"], [
+            {"workout_day": "2026-09-24", "value": 200.0}, {"workout_day": "2026-12-16", "value": 210.0}])
+
+    def projected(self, weight):
+        StrengthGoal.objects.all().delete()
+        self.set_goal(weight)
+        return self.goals()[0]["projected_month"]
+
+    def test_projected_month(self):
+        self.log((60, 200), (40, 210), (20, 220), (0, 230))  # half a pound a day
+        self.assertEqual(self.projected(265), "2027-02")  # 70 days: Feb 24
+        self.assertEqual(self.projected(412), "2027-12")  # 364 days
+        self.assertIsNone(self.projected(413))  # over 12 months
+        self.assertIsNone(self.projected(225))  # the fit is already past it
+
+    def test_no_projected_month_without_its_conditions(self):
+        for name, workouts in {
+            "three workouts in 12 weeks": [(84, 190), (40, 210), (20, 220), (0, 230)],
+            "not rising": [(60, 200), (40, 225), (20, 224), (10, 224)],
+            "rising, but the fit goes down": [(60, 200), (27, 230), (5, 150), (3, 150)],
+            "all on one day": [(0, 200), (0, 205), (0, 210), (0, 215)],
+        }.items():
+            with self.subTest(name):
+                Workout.objects.all().delete()
+                self.log(*workouts)
+                self.assertIsNone(self.projected(265))
+
+    def test_deadline_outlook_compares_days(self):
+        self.log((60, 200), (40, 210), (20, 220), (0, 230))  # 265 in February
+        for deadline, outlook in ((None, None), ("2027-03-01", "ahead"), ("2027-02-01", "behind"),
+                                  ("2027-01-31", "behind"), ("2026-12-15", None)):  # that date is over
+            StrengthGoal.objects.all().delete()
+            self.set_goal(265, deadline=deadline)
+            self.assertEqual(self.goals()[0]["deadline_outlook"], outlook, deadline)
+        StrengthGoal.objects.all().delete()
+        self.set_goal(500, deadline="2027-03-01")  # no projected month
+        self.assertIsNone(self.goals()[0]["deadline_outlook"])
+
+    def test_only_own_workouts_and_no_query_per_goal(self):
+        self.log((40, 200), (5, 210), user=User.objects.create_user(username="other", password="pw"))
+        self.set_goal()
+        with CaptureQueriesContext(connection) as one:
+            goal = self.goals()[0]
+        self.assertEqual((goal["trend"], goal["points"]), ("unknown", []))
+        for name in ("Squat", "Deadlift"):
+            exercise = Exercise.objects.create(name=name, muscle_group="legs")
+            self.set_goal(exercise=exercise)
+            self.log((40, 200), (5, 210), exercise=exercise)
+        with self.assertNumQueries(len(one)):
+            self.assertEqual([g["trend"] for g in self.goals()], ["unknown", "rising", "rising"])
 
 
 class HabitGoalTestCase(APITestCase):

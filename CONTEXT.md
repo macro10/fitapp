@@ -96,7 +96,7 @@ Where the current week stands against the Habit Goal: Done, On Track, Last Chanc
 _Avoid_: Pace (that is cardio)
 
 **Lift Trend**:
-The direction of a strength exercise's best estimated 1RM: Rising, Stalled (no improvement in four weeks despite at least three workouts of it), Falling (recent best at least 5% under the earlier best) or Unknown (trained too little to tell).
+The direction of a strength exercise's best estimated 1RM, comparing the last four weeks with the eight weeks before them: Rising (the recent best visibly beats the earlier one), Stalled (no improvement in four weeks despite at least three workouts of it), Falling (recent best at least 5% under the earlier best, over at least two workouts, so one light day never counts) or Unknown (trained too little to tell).
 _Avoid_: Plateau, progress
 
 **Weekly Sets**:

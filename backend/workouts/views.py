@@ -284,7 +284,9 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
     """
     The current user's Strength Goals (private), oldest first, at most three. Each comes with `best` (as the
     records endpoint's `best_e1rm`, null when there is none yet), `start_e1rm` and `target_e1rm` (lb) and
-    `progress` (0-100, from start to target). Every write needs `today`, the user's local date.
+    `progress` (0-100, from start to target), and the Lift Trend as of `today`, the user's local date (query on
+    reads, required in the body of every write): `trend` rising | stalled | falling | unknown, `projected_month`
+    'YYYY-MM' | null, `deadline_outlook` ahead | behind | null, `points` [{workout_day, value (lb)}] of 12 weeks.
     400 `goal_limit` | `already_lifted` carry a message to show.
     """
     serializer_class = StrengthGoalSerializer
@@ -294,12 +296,12 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
     def get_queryset(self):
         return StrengthGoalService.get_active_goals(self.request.user)
 
-    def _payload(self, goals):
-        progress = StrengthGoalService.progress(self.request.user, goals)
+    def _payload(self, goals, today):
+        progress = StrengthGoalService.progress(self.request.user, goals, today)
         return [{**self.get_serializer(goal).data, **progress[goal.id]} for goal in goals]
 
     def list(self, request):
-        return Response(self._payload(list(self.get_queryset())))
+        return Response(self._payload(list(self.get_queryset()), parse_today(request.query_params)))
 
     @action(detail=False, methods=['get'])
     def best(self, request):
@@ -313,7 +315,7 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
         return Response(StrengthGoalService.best_for_new_goal(request.user, **query.validated_data))
 
     def retrieve(self, request, pk=None):
-        return Response(self._payload([self.get_object()])[0])
+        return Response(self._payload([self.get_object()], parse_today(request.query_params))[0])
 
     def create(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -322,7 +324,7 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
             goal = StrengthGoalService.create_goal(request.user, **serializer.validated_data)
         except StrengthGoalError as e:
             return _error(400, e.code, e.message)
-        return Response(self._payload([goal])[0], status=201)
+        return Response(self._payload([goal], serializer.validated_data['today'])[0], status=201)
 
     def partial_update(self, request, pk=None):
         goal = self.get_object()
@@ -334,7 +336,7 @@ class StrengthGoalViewSet(viewsets.GenericViewSet):
             raise Http404
         except StrengthGoalError as e:
             return _error(400, e.code, e.message)
-        return Response(self._payload([goal])[0])
+        return Response(self._payload([goal], serializer.validated_data['today'])[0])
 
     def destroy(self, request, pk=None):
         self.get_object().delete()

@@ -38,7 +38,8 @@ const benchBest = best(205, 5, 239.17);
 const startOf = (b, lifted = b && { weight: b.set.weight, weight_unit: b.set.weight_unit, reps: b.set.reps }) => ({ best: b, lifted });
 const goal = (extra = {}) => ({
   id: 7, exercise: bench, weight: 225, weight_unit: 'lb', reps: 5, deadline: null, best: benchBest,
-  start_e1rm: 239.17, target_e1rm: 262.5, progress: 46, ...extra,
+  start_e1rm: 239.17, target_e1rm: 262.5, progress: 46,
+  trend: 'unknown', projected_month: null, deadline_outlook: null, points: [], ...extra,
 });
 const refused = (message) => ({ response: { status: 400, data: { error: { code: 'x', message } } } });
 
@@ -90,6 +91,55 @@ describe('Strength goals on Progress', () => {
     renderCard();
     expect(await screen.findByText('No best yet')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+  });
+
+  test('each Lift Trend in neutral words; only Rising in the primary color', async () => {
+    const points = [{ workout_day: '2026-09-24', value: 200 }, { workout_day: '2026-12-16', value: 220 }];
+    getStrengthGoals.mockResolvedValue([
+      goal({ trend: 'rising', projected_month: '2027-03', points }),
+      goal({ id: 8, trend: 'stalled', points }),
+      goal({ id: 9, trend: 'falling', points: points.slice(1) }),
+    ]);
+    renderCard();
+    const rows = await screen.findAllByRole('listitem');
+    expect(getStrengthGoals).toHaveBeenCalledWith('2026-12-16');
+    expect(within(rows[0]).getByText('Rising')).toHaveClass('text-primary');
+    expect(within(rows[0]).getByText('Around March 2027')).toBeInTheDocument();
+    const line = within(rows[0]).getByRole('img', { name: 'Bench Press strength over 12 weeks: Rising' });
+    // eslint-disable-next-line testing-library/no-node-access
+    expect(line.querySelector('polyline')).toHaveAttribute('points', '4,28 80,4'); // the whole 12 weeks
+    expect(within(rows[1]).getByText('Steady')).toHaveClass('text-muted-foreground');
+    expect(within(rows[1]).queryByText(/Around|your date/)).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText('Below your best')).toHaveClass('text-muted-foreground');
+    expect(within(rows[2]).queryByRole('img')).not.toBeInTheDocument(); // one point is no line
+  });
+
+  test('a month this year has no year; with a deadline the date is what counts', async () => {
+    getStrengthGoals.mockResolvedValue([
+      goal({ trend: 'rising', projected_month: '2026-12' }),
+      goal({ id: 8, deadline: '2027-03-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'ahead' }),
+      goal({ id: 9, deadline: '2027-01-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'behind' }),
+    ]);
+    renderCard();
+    expect(await screen.findByText('Around December')).toBeInTheDocument();
+    expect(screen.getByText('On pace for your date')).toBeInTheDocument();
+    expect(screen.getByText('Likely after your date')).toBeInTheDocument();
+    expect(screen.queryByText(/February/)).not.toBeInTheDocument();
+  });
+
+  test('too few workouts: says so quietly, without a line or a date', async () => {
+    getStrengthGoals.mockResolvedValue([goal()]);
+    renderCard();
+    expect(await screen.findByText('Not enough yet to tell')).toHaveClass('text-muted-foreground');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  test('several workouts on one day draw no line', async () => {
+    const points = [200, 210, 205].map((value) => ({ workout_day: '2026-12-16', value }));
+    getStrengthGoals.mockResolvedValue([goal({ points })]);
+    renderCard();
+    await screen.findByRole('listitem');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
   test('weights follow the Weight Unit', async () => {
