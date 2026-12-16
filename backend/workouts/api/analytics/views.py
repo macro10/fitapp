@@ -4,8 +4,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from ...analytics import get_weekly_volume_data, parse_day_range, parse_today
+from ...services.best_lifts_service import BestLiftsService
 from ...services.muscle_balance_service import MuscleBalanceService
-from ...services.recent_records_service import RecentRecordsService
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -31,13 +31,17 @@ def muscle_balance(request):
     return Response({'groups': MuscleBalanceService.overview(request.user, parse_today(request.query_params))})
 
 
-@extend_schema(responses=OpenApiTypes.OBJECT)
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    responses=OpenApiTypes.OBJECT,
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-def recent_records(request):
+def best_lifts(request):
     """
-    The newest PRs across exercises, at most 8, one per exercise per workout: `{records: [{exercise_id,
-    exercise_name, kind, value, previous_best, unit, set: {weight, reps, weight_unit} as entered | null for
-    cardio, workout_id, workout_day}]}`. Kinds, values and units as in an exercise's records.
+    `?today=` (local date): the user's best real sets, one row per exercise, best first. `lifts`: every Heaviest
+    Lift. `bodyweight` (kind added|reps) and `cardio`: at most 3 each. Rows: `{exercise_id, exercise_name,
+    set: {weight, reps, weight_unit} as entered, workout_day, is_new}`; cardio rows have `entry: {distance,
+    distance_unit, duration_sec}` instead of a set.
     """
-    return Response({'records': RecentRecordsService.newest(request.user)})
+    return Response(BestLiftsService.overview(request.user, parse_today(request.query_params)))
