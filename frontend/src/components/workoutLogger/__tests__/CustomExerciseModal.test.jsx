@@ -176,3 +176,61 @@ describe('Uses body weight', () => {
     expect(toggle()).toHaveAttribute('aria-checked', 'false');
   });
 });
+
+describe('Uses a barbell', () => {
+  const barbell = () => screen.getByRole('switch', { name: 'Uses a barbell' });
+  const bodyWeight = () => screen.getByRole('switch', { name: 'Uses body weight' });
+  const custom = (more) => ({ id: 4, name: 'Zercher Squat', muscle_group: 'legs', category: 'strength', ...more });
+  // The equipment sent when saving after `act`
+  const savedEquipment = (props, act = () => {}) => {
+    const onCreate = jest.fn();
+    const { unmount } = renderSheet({ initialName: 'Zercher Squat', onCreate, ...props });
+    if (!props.editing) fireEvent.click(screen.getByRole('radio', { name: 'Legs' }));
+    act();
+    fireEvent.click(screen.getByRole('button', { name: /^(create|save)$/i }));
+    unmount();
+    return onCreate.mock.calls[0][0].equipment;
+  };
+  const tap = () => fireEvent.click(barbell());
+
+  test('off by default; on creates a barbell exercise', () => {
+    expect(savedEquipment({}, () => expect(barbell()).not.toBeChecked())).toBeUndefined();
+    expect(savedEquipment({}, tap)).toBe('barbell');
+  });
+
+  test('editing shows what is stored and sends equipment only when the switch changed', () => {
+    expect(savedEquipment({ editing: custom({ equipment: 'barbell' }) }, () => expect(barbell()).toBeChecked())).toBeUndefined();
+    expect(savedEquipment({ editing: custom({ equipment: 'barbell' }) }, tap)).toBeNull();
+    expect(savedEquipment({ editing: custom({ equipment: null }) }, tap)).toBe('barbell');
+  });
+
+  test('other equipment survives an edit', () => {
+    const editing = custom({ equipment: 'dumbbell' });
+    expect(savedEquipment({ editing }, () => expect(barbell()).not.toBeChecked())).toBeUndefined();
+    expect(savedEquipment({ editing }, () => { tap(); tap(); })).toBeUndefined();
+  });
+
+  test('turning on one of barbell and body weight turns the other off', () => {
+    renderSheet();
+    tap();
+    fireEvent.click(bodyWeight());
+    expect(bodyWeight()).toBeChecked();
+    expect(barbell()).not.toBeChecked();
+    tap();
+    expect(barbell()).toBeChecked();
+    expect(bodyWeight()).not.toBeChecked();
+  });
+
+  test('not offered for cardio or a bodyweight exercise', () => {
+    expect(savedEquipment({}, () => {
+      tap();
+      fireEvent.click(screen.getByRole('radio', { name: 'Cardio' }));
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    })).toBeUndefined();
+    const { unmount } = renderSheet({ editing: custom({ body_weight_share: 60 }) });
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    unmount();
+    renderSheet({ editing: custom({ category: 'cardio' }) });
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+});

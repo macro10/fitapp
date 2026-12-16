@@ -122,3 +122,22 @@ test('an older answer never replaces a newer one', async () => {
   await act(async () => answerFirst(answer({ lifts: LIFTS.slice(0, 1) })));
   expect(await rows()).toHaveLength(2);
 });
+
+test('a milestone is one label in plain words, read out without symbols', async () => {
+  mockBest({
+    lifts: [
+      lift(1, 'Deadlift', 315, 5, '2026-12-15', { is_new: true, milestone: { kind: 'body_weight', value: 1.5 } }),
+      lift(2, 'Squat', 230, 3, '2026-12-04', { milestone: { kind: 'plates', value: 2 } }),
+      lift(3, 'Bench', 135, 3, '2026-12-03', { milestone: { kind: 'plates', value: 1 } }),
+      lift(4, 'Curl', 60, 3, '2026-12-02', { milestone: null }),
+    ],
+  });
+  show();
+  expect(await screen.findByText('1.5× body weight')).toBeInTheDocument();
+  [
+    'Deadlift Yesterday New 1.5 times body weight 315 lb × 5',
+    'Squat Dec 4 2 plates a side 230 lb × 3',
+    'Bench Dec 3 1 plate a side 135 lb × 3',
+    'Curl Dec 2 60 lb × 3',
+  ].forEach((name) => expect(screen.getByRole('link', { name })).toBeInTheDocument());
+});

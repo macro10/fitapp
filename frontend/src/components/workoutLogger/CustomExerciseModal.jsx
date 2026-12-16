@@ -4,6 +4,8 @@
 // Kind is fixed once created, so editing shows no toggle; `strengthOnly` (superset partner) hides it too.
 // "Uses body weight" (strength, create only: the share is fixed afterwards) makes a Bodyweight
 // Exercise: its card (figure + % + caption + slider, default 100%) opens with a height animation.
+// "Uses a barbell" (strength, create and edit) sets equipment, so the exercise can earn Milestones; a
+// Bodyweight Exercise never does, so turning on one switch turns the other off.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -43,6 +45,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
   const [kind, setKind] = useState("strength");
   const [usesBodyWeight, setUsesBodyWeight] = useState(false);
   const [share, setShare] = useState(SHARE_DEFAULT);
+  const [usesBarbell, setUsesBarbell] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false); // sync guard: two taps in one tick both see saving=false
   const shareCardRef = useRef(null);
@@ -55,6 +58,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
       setKind(isCardio(editing) ? "cardio" : "strength");
       setUsesBodyWeight(false);
       setShare(SHARE_DEFAULT);
+      setUsesBarbell(editing?.equipment === "barbell");
       setSaving(false);
       savingRef.current = false;
     }
@@ -70,6 +74,9 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
   }, [usesBodyWeight]);
   const showBodyWeight = !editing && !cardio;
   const bodyweight = showBodyWeight && usesBodyWeight;
+  const showBarbell = !cardio && editing?.body_weight_share == null;
+  // Sent only when the switch changed it, so an edit never clears other equipment
+  const barbellChanged = showBarbell && usesBarbell !== (editing?.equipment === "barbell");
   const canSave = useMemo(() => name.trim().length >= 2 && (cardio || !!group), [name, group, cardio]);
 
   // Fields reset on open (above), not here, so the form doesn't blank during the slide-out.
@@ -94,6 +101,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
       category: kind,
       images: [],
       body_weight_share: bodyweight ? share : null,
+      ...(barbellChanged ? { equipment: usesBarbell ? "barbell" : null } : {}),
     });
     savingRef.current = false;
     setSaving(false);
@@ -179,6 +187,28 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
               </div>
             )}
 
+            {showBarbell && (
+              <div className="flex min-h-[44px] items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <Label htmlFor="custom-exercise-barbell" className="text-sm font-medium">
+                    Uses a barbell
+                  </Label>
+                  <p id="custom-exercise-barbell-help" className="mt-1 text-xs text-muted-foreground">
+                    Best lifts shows the plate and body weight marks you reach.
+                  </p>
+                </div>
+                <Switch
+                  id="custom-exercise-barbell"
+                  checked={usesBarbell}
+                  onCheckedChange={(on) => {
+                    setUsesBarbell(on);
+                    if (on) setUsesBodyWeight(false);
+                  }}
+                  aria-describedby="custom-exercise-barbell-help"
+                />
+              </div>
+            )}
+
             {showBodyWeight && (
               <div>
                 <div className="flex min-h-[44px] items-center justify-between gap-4">
@@ -193,7 +223,10 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                   <Switch
                     id="custom-exercise-bodyweight"
                     checked={usesBodyWeight}
-                    onCheckedChange={setUsesBodyWeight}
+                    onCheckedChange={(on) => {
+                      setUsesBodyWeight(on);
+                      if (on) setUsesBarbell(false);
+                    }}
                     aria-describedby="custom-exercise-bodyweight-help"
                   />
                 </div>

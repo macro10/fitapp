@@ -20,6 +20,24 @@ function setText({ kind, set }, unit) {
   return `${kind === "added" ? "+" : ""}${formatWeight(set.weight, unit, set.weight_unit)} × ${set.reps}`;
 }
 
+const pill = "whitespace-nowrap rounded-full px-2 text-[0.6875rem] font-medium";
+
+/** "1.5× body weight" (read out as "1.5 times body weight") or "2 plates a side". */
+function Milestone({ kind, value }) {
+  return (
+    <span className={cn(pill, "bg-muted text-foreground")}>
+      {kind === "body_weight" ? (
+        <>
+          <span aria-hidden="true">{value}× body weight</span>
+          <span className="sr-only">{value} times body weight</span>
+        </>
+      ) : (
+        `${value} ${value === 1 ? "plate" : "plates"} a side`
+      )}
+    </span>
+  );
+}
+
 function BestRow({ best }) {
   const unit = useWeightUnit();
   const { entry } = best; // cardio only
@@ -30,14 +48,14 @@ function BestRow({ best }) {
     >
       <span className="min-w-0">
         <span className="block break-words text-[15px] font-medium leading-5">{best.exercise_name}</span>{" "}
-        <span className="flex items-center gap-2 text-[13px] leading-[18px] text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">
           {relativeDay(best.workout_day)}{" "}
-          {best.is_new && (
-            <span className="rounded-full bg-primary/10 px-2 text-[0.6875rem] font-medium text-primary">New</span>
-          )}
+          {best.is_new && <span className={cn(pill, "bg-primary/10 text-primary")}>New</span>}
+          {best.is_new && best.milestone && " "}
+          {best.milestone && <Milestone {...best.milestone} />}
         </span>
       </span>
-      {best.is_new && " "}
+      {(best.is_new || best.milestone) && " "}
       <span className="shrink-0 whitespace-nowrap text-right num">
         <span className="block text-[15px] font-semibold leading-5">
           {entry ? `${formatDistance(entry.distance)} ${entry.distance_unit}` : setText(best, unit)}
