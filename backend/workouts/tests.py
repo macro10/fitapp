@@ -329,7 +329,7 @@ class AuthErrorPayloadApiTests(APITestCase):
         User.objects.create_user(username='taken', password='longenough')
 
     def test_register_username_taken_is_a_username_field_error(self):
-        res = self.client.post('/api/register/', {'username': 'taken', 'password': 'longenough'}, format='json')
+        res = self.client.post('/api/register/', {'username': 'taken', 'password': 'longenough', 'gender': 'female'}, format='json')
         self.assertEqual(res.status_code, 400)
         self.assertIn('already exists', res.data['error']['fields']['username'][0])
 
@@ -339,13 +339,13 @@ class AuthErrorPayloadApiTests(APITestCase):
         self.assertEqual(set(res.data['error']['fields']), {'username', 'password'})
 
     def test_register_short_password_is_a_password_field_error(self):
-        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'short'}, format='json')
+        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'short', 'gender': 'female'}, format='json')
         self.assertEqual(res.status_code, 400)
         self.assertIn('password', res.data['error']['fields'])
         self.assertFalse(User.objects.filter(username='fresh').exists())
 
     def test_register_success(self):
-        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'longenough'}, format='json')
+        res = self.client.post('/api/register/', {'username': 'fresh', 'password': 'longenough', 'gender': 'female'}, format='json')
         self.assertEqual(res.status_code, 201)
         self.assertTrue(User.objects.filter(username='fresh').exists())
 
@@ -736,7 +736,7 @@ class UserProfileAPITests(APITestCase):
     def test_defaults_to_lb(self):
         res = self.client.get(self.url)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data, {"weight_unit": "lb"})
+        self.assertEqual(res.data, {"weight_unit": "lb", "gender": None})
 
     def test_patch_to_kg_and_read_back(self):
         res = self.client.patch(self.url, {"weight_unit": "kg"}, format="json")
@@ -756,6 +756,75 @@ class UserProfileAPITests(APITestCase):
     def test_requires_auth(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(self.url).status_code, 401)
+
+
+class GenderAPITests(APITestCase):
+    """Gender picks the user's body figure: required at sign-up, changeable, and private to the user."""
+    profile = "/api/profile/"
+
+    def register(self, **fields):
+        body = {"username": "fresh", "password": "longenough", **fields}
+        return self.client.post("/api/register/", body, format="json")
+
+    def sign_in(self, username, gender):
+        user = User.objects.create_user(username=username, password="pw")
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.patch(self.profile, {"gender": gender}, format="json").status_code, 200)
+        return user
+
+    def test_sign_up_saves_the_gender(self):
+        res = self.register(gender="female")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(set(res.data), {"id", "username"})
+        self.client.force_authenticate(User.objects.get(username="fresh"))
+        self.assertEqual(self.client.get(self.profile).data["gender"], "female")
+
+    def test_sign_up_without_gender_tells_an_older_page_to_reload(self):
+        res = self.register()
+        self.assertEqual(res.status_code, 400)
+        fields = res.data["error"]["fields"]
+        self.assertEqual(fields["gender"], ["Choose female or male."])
+        # A page from before the choice existed only shows username and password messages
+        self.assertEqual(fields["username"], ["Sign-up has changed. Reload the page and try again."])
+        self.assertFalse(User.objects.filter(username="fresh").exists())
+
+    def test_sign_up_rejects_any_other_value(self):
+        for value in ("other", "", None):
+            res = self.register(gender=value)
+            self.assertEqual(res.status_code, 400, value)
+            self.assertEqual(set(res.data["error"]["fields"]), {"gender"})
+        self.assertFalse(User.objects.filter(username="fresh").exists())
+
+    def test_change_it_but_never_clear_it(self):
+        self.sign_in("lifter", "female")
+        self.client.patch(self.profile, {"gender": "male"}, format="json")
+        for value in (None, "", "other"):
+            self.assertEqual(self.client.patch(self.profile, {"gender": value}, format="json").status_code, 400, value)
+        self.assertEqual(self.client.get(self.profile).data, {"weight_unit": "lb", "gender": "male"})
+
+    def test_other_users_never_see_it(self):
+        noah = self.sign_in("noah", "male")
+        bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        workout_id = self.client.post("/api/workouts/", {"name": "W", "total_volume": 0, "performed_exercises": [
+            {"exercise_id": bench.id, "sets": 1, "reps_per_set": [5], "weights_per_set": [100], "weight_unit": "lb"},
+        ]}, format="json").data["id"]
+        token = self.client.get("/api/invite-link/").data["token"]
+        self.client.post("/api/friend-requests/", {"username": "ana"}, format="json")
+
+        self.sign_in("ana", "female")
+        request = self.client.post("/api/friend-requests/", {"username": "noah"}, format="json")
+        pending = self.client.get("/api/friends/")
+        redeemed = self.client.post(f"/api/invite-link/{token}/redeem/")
+        kudos = self.client.put(f"/api/feed/workouts/{workout_id}/kudos/")
+        friends = self.client.get("/api/friends/")
+        self.assertEqual([f["id"] for f in friends.data["friends"]], [noah.id])
+        feed = self.client.get("/api/feed/")
+        workout = self.client.get(f"/api/feed/workouts/{workout_id}/")
+        self.assertEqual(kudos.status_code, 200)
+        for res in (request, pending, redeemed, friends, feed, workout):
+            self.assertContains(res, "noah", status_code=res.status_code)
+            self.assertNotContains(res, "gender", status_code=res.status_code)
+            self.assertNotContains(res, "male", status_code=res.status_code)
 
 
 class WeightUnitAPITests(APITestCase):

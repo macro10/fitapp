@@ -263,7 +263,8 @@ class WorkoutTemplateViewSet(mixins.CreateModelMixin,
 class UserProfileView(generics.RetrieveUpdateAPIView):
     """
     retrieve:
-    The current user's preferences (`weight_unit`: lb | kg, default lb).
+    The current user's preferences (`weight_unit`: lb | kg, default lb; `gender`: female | male,
+    null until chosen).
 
     partial_update:
     Change the current user's preferences.

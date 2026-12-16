@@ -73,7 +73,10 @@ test.each([
   switchTab();
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'sam' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password1' } });
-  if (kind === 'register') fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'password1' } });
+  if (kind === 'register') {
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'password1' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }));
+  }
   fireEvent.click(screen.getByRole('button', { name: button }));
 
   expect(await screen.findByText('You and noah are now friends')).toBeInTheDocument();

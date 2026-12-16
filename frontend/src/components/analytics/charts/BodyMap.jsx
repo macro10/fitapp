@@ -1,44 +1,42 @@
-// Front and back of a body with each muscle group in its own color. Decorative: the list beside it says the same in words.
+// The user's body figure, front and back, with each muscle group in its own color.
+// Decorative: the list under it says the same in words.
+import { BODY_FIGURES } from "./bodyFigures";
 
-// [x, y, width, height, rx], on a 100 x 210 body
-const SHOULDERS = [[13, 32, 18, 16, 8], [69, 32, 18, 16, 8]];
-const ARMS = [[9, 50, 13, 34, 6.5], [78, 50, 13, 34, 6.5], [6, 87, 11, 32, 5.5], [83, 87, 11, 32, 5.5]];
-const LEGS = [[29, 116, 19, 46, 9], [52, 116, 19, 46, 9], [31, 166, 14, 38, 7], [55, 166, 14, 38, 7]];
-const CHEST = [[33, 33, 16, 23, 6], [51, 33, 16, 23, 6]];
-const CORE = [60, 77, 94].flatMap((y) => [[36, y, 13, 14, 4], [51, y, 13, 14, 4]]);
-const LOWER_BACK = [[35, 85, 30, 26, 8]];
-const UPPER_BACK = "M34 33h32l2 14-4 35H36l-4-35z"; // clear of the shoulders: see-through fills would show an overlap
-
-function Muscles({ group, shapes, fills }) {
-  return shapes.map(([x, y, width, height, rx]) => (
-    <rect key={`${x} ${y}`} data-group={group} x={x} y={y} width={width} height={height} rx={rx} className={fills[group]} />
-  ));
+// The drawing is the left half; the right half is the same one mirrored. (No <use>: its ids would repeat on the page.)
+function Mirrored({ children }) {
+  return (
+    <>
+      {children}
+      <g transform="translate(100 0) scale(-1 1)">{children}</g>
+    </>
+  );
 }
 
-function Body({ fills, children }) {
+const HEAD_WIDTH = { female: 7.9, male: 8.6 }; // radius
+
+/** One side of a figure. `view`: front | back; `fills`: { [muscle group]: fill class } */
+export function BodyFigure({ gender, view, fills, className }) {
+  const figure = BODY_FIGURES[gender];
   return (
-    <svg viewBox="0 0 100 210" className="w-[68px]">
-      <circle cx="50" cy="15" r="12" className="fill-muted" />
-      <Muscles group="shoulders" shapes={SHOULDERS} fills={fills} />
-      <Muscles group="arms" shapes={ARMS} fills={fills} />
-      <Muscles group="legs" shapes={LEGS} fills={fills} />
-      {children}
+    <svg viewBox="0 0 100 218" aria-hidden="true" className={className}>
+      <ellipse cx="50" cy="15" rx={HEAD_WIDTH[gender]} ry={figure.headRy} className="fill-muted" />
+      <Mirrored>
+        <path d={figure.silhouette} className="fill-muted" />
+      </Mirrored>
+      <Mirrored>
+        {Object.entries(figure[view]).flatMap(([group, paths]) =>
+          paths.map((d) => <path key={d} data-group={group} d={d} className={fills[group]} />)
+        )}
+      </Mirrored>
     </svg>
   );
 }
 
-/** `fills`: { [muscle group]: fill class } */
-export default function BodyMap({ fills }) {
+export default function BodyMap({ gender, fills }) {
   return (
-    <div aria-hidden="true" className="flex shrink-0 gap-0.5">
-      <Body fills={fills}>
-        <Muscles group="chest" shapes={CHEST} fills={fills} />
-        <Muscles group="core" shapes={CORE} fills={fills} />
-      </Body>
-      <Body fills={fills}>
-        <path data-group="back" d={UPPER_BACK} className={fills.back} />
-        <Muscles group="back" shapes={LOWER_BACK} fills={fills} />
-      </Body>
+    <div className="flex justify-center gap-2">
+      <BodyFigure gender={gender} view="front" fills={fills} className="min-w-0 max-w-[136px] flex-1" />
+      <BodyFigure gender={gender} view="back" fills={fills} className="min-w-0 max-w-[136px] flex-1" />
     </div>
   );
 }

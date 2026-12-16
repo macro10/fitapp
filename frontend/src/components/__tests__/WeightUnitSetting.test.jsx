@@ -108,3 +108,36 @@ test('only the latest PATCH reply applies', async () => {
   expect(within(group).getByRole('radio', { name: 'lb' })).toHaveAttribute('aria-checked', 'true');
   expect(localStorage.getItem('weightUnit')).toBe('lb');
 });
+
+describe('Gender, under Weight unit', () => {
+  const openGenderControl = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+    return within(screen.getByRole('dialog')).getByRole('radiogroup', { name: 'Gender' });
+  };
+  const radio = (group, name) => within(group).getByRole('radio', { name });
+
+  test('shows the saved one; tapping the other saves it', async () => {
+    getProfile.mockResolvedValue({ weight_unit: 'lb', gender: 'female' });
+    updateProfile.mockResolvedValue({ weight_unit: 'lb', gender: 'male' });
+    renderHome();
+    const group = openGenderControl();
+    await waitFor(() => expect(radio(group, 'Female')).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(radio(group, 'Male'));
+    expect(updateProfile).toHaveBeenCalledWith({ gender: 'male' });
+    await waitFor(() => expect(radio(group, 'Male')).toHaveAttribute('aria-checked', 'true'));
+    expect(radio(group, 'Female')).toHaveAttribute('aria-checked', 'false');
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  test('nothing is checked for a user who has not chosen; a failed save goes back to that', async () => {
+    getProfile.mockResolvedValue({ weight_unit: 'lb', gender: null });
+    updateProfile.mockRejectedValue(new Error('500'));
+    renderHome();
+    await act(async () => {});
+    const group = openGenderControl();
+    expect(within(group).queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+    fireEvent.click(radio(group, 'Female'));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't save gender" })));
+    expect(within(group).queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+  });
+});
