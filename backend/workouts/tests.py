@@ -2904,8 +2904,8 @@ class StrengthGoalAPITests(APITestCase):
             self.goals()
 
 
-class HabitGoalAPITests(APITestCase):
-    """The Habit Goal and where the current week stands against it. "Now" is Wednesday Dec 16, 2026."""
+class HabitGoalTestCase(APITestCase):
+    """Helpers for the Habit Goal tests. "Now" is Wednesday Dec 16, 2026."""
     url = '/api/habit-goal/'
 
     def setUp(self):
@@ -2948,9 +2948,14 @@ class HabitGoalAPITests(APITestCase):
         self.assertEqual(res.status_code, 200, res.content)
         return res.json()
 
+
+class HabitGoalAPITests(HabitGoalTestCase):
+    """The Habit Goal and where the current week stands against it."""
+
     def test_without_a_goal_or_workouts(self):
         self.assertEqual(self.get(), {
             'days_per_week': None, 'pending': None, 'suggested_days_per_week': None,
+            'streak': None, 'break': None,
             'week': {'starts_on': '2026-12-14', 'workout_days': [], 'done': 0, 'status': None},
         })
 
@@ -3152,3 +3157,258 @@ class HabitGoalAPITests(APITestCase):
         self.client.force_authenticate(None)
         for method in (self.client.get, self.client.put, self.client.delete):
             self.assertEqual(method(self.url).status_code, 401)
+
+
+class StreakAPITests(HabitGoalTestCase):
+    """The Streak on the Habit Goal endpoint."""
+
+    def history(self, weeks):
+        """
+        A goal of 1 day a week and one letter per finished week, the last one being last week:
+        x = met, . = missed, B = Break.
+        """
+        from datetime import date, timedelta
+        from workouts.models import Break, HabitGoal
+        today = date.fromisoformat(self.today)
+        this_monday = today - timedelta(days=today.weekday())
+        mondays = [this_monday - timedelta(weeks=n) for n in range(len(weeks), 0, -1)]
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[0], days_per_week=1)
+        for monday, letter in zip(mondays, weeks):
+            if letter == 'x':
+                Workout.objects.create(user=self.user, workout_day=monday)
+            elif letter == 'B':
+                Break.objects.create(user=self.user, starts_on=monday, weeks=1)
+        return mondays
+
+    def test_the_week_a_goal_starts_again_is_never_a_miss(self):
+        from datetime import date, timedelta
+        from workouts.models import HabitGoal
+        mondays = self.history('xxxx....')  # then: one miss, two weeks without a goal, set again late in last week
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[5], days_per_week=None)
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[7], days_per_week=1)
+        self.assertEqual(mondays[7] + timedelta(weeks=1), date.fromisoformat(self.today) - timedelta(days=date.fromisoformat(self.today).weekday()))
+        self.assertStreak(4, 4, 1, (4, 5))
+
+    def assertStreak(self, current, longest, forgiven, recent, today=None):
+        met, of = recent
+        self.assertEqual(self.get(today)['streak'], {
+            'current': current, 'longest': longest, 'forgiven': forgiven, 'recent': {'met': met, 'of': of}})
+
+    def check(self, weeks, *expected):
+        from workouts.models import Break, HabitGoal
+        with self.subTest(weeks):
+            for model in (Break, HabitGoal, Workout):
+                model.objects.filter(user=self.user).delete()
+            self.history(weeks)
+            self.assertStreak(*expected)
+
+    def test_a_new_goal_adds_its_week_once_met(self):
+        self.set_goal(2)
+        self.assertStreak(0, 0, 0, (0, 0))
+        self.train('2026-12-14', '2026-12-16')
+        self.assertStreak(1, 1, 0, (0, 0))
+
+    def test_one_missed_week_in_four_is_forgiven(self):
+        self.check('xxx', 3, 3, 0, (3, 3))
+        self.check('xxx.', 3, 3, 1, (3, 4))
+        self.check('xxx.x', 4, 4, 1, (4, 5))
+        self.check('x.xxx.x', 5, 5, 2, (5, 7))
+
+    def test_a_second_missed_week_in_four_ends_it(self):
+        self.check('xx..', 0, 2, 0, (2, 4))
+        self.check('x.xx.', 0, 3, 0, (3, 5))
+        self.check('x.xx.x', 1, 3, 0, (4, 6))
+        self.check('xxx..xx.', 0, 3, 0, (5, 8))
+
+    def test_the_very_first_goal_week_is_never_a_miss(self):
+        self.check('.', 0, 0, 0, (0, 0))
+        self.check('.x', 1, 1, 0, (1, 1))
+        self.check('.x.x', 2, 2, 1, (2, 3))
+        # nothing to forgive before the first met week
+        self.check('..xxx', 3, 3, 0, (3, 4))
+
+    def test_break_weeks_are_skipped(self):
+        self.check('xxBx', 3, 3, 0, (3, 3))
+        self.check('x.xxBx.', 4, 4, 2, (4, 6))  # the three counted weeks before the last miss were met
+        self.check('xx.Bx.', 0, 3, 0, (3, 5))   # a Break doesn't push an earlier miss out of the four
+
+    def test_training_during_a_break_adds_nothing(self):
+        mondays = self.history('xxBx')
+        self.train(str(mondays[2]))
+        self.assertStreak(3, 3, 0, (3, 3))
+
+    def test_weeks_without_a_goal_are_skipped(self):
+        from workouts.models import HabitGoal
+        mondays = self.history('xx..x')
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[2], days_per_week=None)
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[4], days_per_week=1)
+        self.assertStreak(3, 3, 0, (3, 3))
+
+    def test_each_week_is_judged_by_the_goal_it_had(self):
+        from workouts.models import HabitGoal
+        mondays = self.history('xxxx')
+        HabitGoal.objects.create(user=self.user, starts_on=mondays[2], days_per_week=2)
+        self.assertStreak(0, 2, 0, (2, 4))
+
+    def test_workouts_before_the_first_goal_never_count(self):
+        self.train('2026-12-01', '2026-12-08')
+        self.set_goal(1)
+        self.assertStreak(0, 0, 0, (0, 0))
+
+    def test_the_current_week_never_ends_a_streak(self):
+        self.history('xx.')
+        self.assertStreak(2, 2, 1, (2, 3), today='2026-12-20')
+        # the week is over: a second miss in four
+        self.assertStreak(0, 2, 0, (2, 4), today='2026-12-21')
+        self.train('2026-12-20')
+        self.assertStreak(3, 3, 1, (2, 3), today='2026-12-20')
+
+    def test_recent_weeks_are_the_last_twelve(self):
+        self.check('x..' + 'x' * 11, 11, 11, 0, (11, 12))
+        self.check('xBx' + 'x' * 10, 12, 12, 0, (12, 12))
+
+    def test_workouts_added_or_deleted_later_change_it(self):
+        mondays = self.history('xx..')
+        self.train(str(mondays[2]))
+        self.assertStreak(3, 3, 1, (3, 4))
+        Workout.objects.get(user=self.user, workout_day=mondays[2]).delete()
+        self.assertStreak(0, 2, 0, (2, 4))
+
+    def test_across_the_year_boundary(self):
+        self.now('2027-01-12')
+        self.history('xxxx')
+        self.assertStreak(4, 4, 0, (4, 4))
+
+    def test_queries_do_not_grow_with_the_history(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        counts = []
+        for weeks in ('x', 'x.xBxx' * 20):
+            self.user = User.objects.create_user(username=f'lifter{len(weeks)}', password='password123')
+            self.client.force_authenticate(self.user)
+            self.history(weeks)
+            with CaptureQueriesContext(connection) as queries:
+                self.get()
+            counts.append(len(queries))
+        self.assertEqual(counts[0], counts[1])
+
+
+class BreakAPITests(HabitGoalTestCase):
+    """Planning, changing and cancelling Breaks. The current week starts Monday Dec 14, 2026."""
+    break_url = '/api/habit-goal/breaks/'
+
+    def plan(self, starts_on, weeks, status=201):
+        res = self.client.post(f'{self.break_url}?today={self.today}', {'starts_on': starts_on, 'weeks': weeks},
+                               format='json')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def change(self, break_id, weeks, status=200):
+        res = self.client.patch(f'{self.break_url}{break_id}/?today={self.today}', {'weeks': weeks}, format='json')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def cancel(self, break_id, status=200):
+        res = self.client.delete(f'{self.break_url}{break_id}/?today={self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def test_plan_a_break(self):
+        self.had_goal(3)
+        body = self.plan('2026-12-21', 2)
+        planned = body['break']
+        self.assertEqual(planned, {
+            'id': planned['id'], 'starts_on': '2026-12-21', 'ends_on': '2027-01-03', 'weeks': 2})
+        self.assertEqual(body['week']['status'], 'on_track')
+        self.assertEqual(self.get(), body)
+        self.assertEqual(self.get('2026-12-21')['week']['status'], 'break')
+        self.assertEqual(self.get('2027-01-03')['week']['status'], 'break')
+        after = self.get('2027-01-04')
+        self.assertEqual((after['week']['status'], after['break']), ('on_track', None))
+
+    def test_a_break_can_start_this_week(self):
+        self.had_goal(1)
+        self.train('2026-12-14')
+        body = self.plan('2026-12-14', 1)
+        self.assertEqual((body['week']['status'], body['week']['done']), ('break', 1))
+        self.assertEqual(body['streak']['current'], 0)
+
+    def test_refuses_a_wrong_start_or_length(self):
+        for starts_on in ('2026-12-07', '2026-12-22', '2027-12-20', '9999-12-27', 'soon', None):
+            self.assertIn('starts_on', self.plan(starts_on, 1, status=400)['error']['fields'], starts_on)
+        for weeks in (0, 5, -1, 1.5, 'two', None):
+            self.assertIn('weeks', self.plan('2026-12-21', weeks, status=400)['error']['fields'], weeks)
+        self.assertEqual(self.plan('2026-12-21', 5, status=400)['error']['fields'],
+                         {'weeks': ['A Break can be 1 to 4 weeks long.']})
+        self.assertIsNone(self.get()['break'])
+
+    def test_breaks_may_not_overlap_or_touch(self):
+        self.plan('2027-01-04', 2)  # to Jan 17
+        for starts_on, weeks in (('2027-01-04', 2), ('2027-01-11', 1), ('2026-12-28', 4), ('2026-12-28', 1),
+                                 ('2027-01-18', 1)):
+            error = self.plan(starts_on, weeks, status=400)['error']
+            self.assertEqual(error['fields'], {'starts_on': [
+                'You have a Break from Jan 4 to Jan 17. Leave at least one week between Breaks.']}, starts_on)
+        self.plan('2026-12-21', 1)
+        self.plan('2027-01-25', 4)
+
+    def test_the_running_break_comes_first_then_the_next(self):
+        self.plan('2026-12-28', 1)
+        self.plan('2026-12-14', 1)
+        self.assertEqual(self.get()['break']['starts_on'], '2026-12-14')
+        self.assertEqual(self.get('2026-12-21')['break']['starts_on'], '2026-12-28')
+
+    def test_change_the_length(self):
+        planned = self.plan('2026-12-21', 3)['break']
+        self.assertEqual(self.change(planned['id'], 1)['break'], {**planned, 'weeks': 1, 'ends_on': '2026-12-27'})
+        self.plan('2027-01-11', 1)
+        self.assertEqual(self.change(planned['id'], 2)['break']['weeks'], 2)
+        self.assertIn('weeks', self.change(planned['id'], 3, status=400)['error']['fields'])  # would touch the next
+        self.assertIn('weeks', self.change(planned['id'], 5, status=400)['error']['fields'])
+        self.assertEqual(self.get()['break']['weeks'], 2)
+
+    def test_a_running_break_keeps_the_weeks_already_passed(self):
+        self.had_goal(1)
+        running = self.plan('2026-12-14', 4)['break']
+        self.now('2026-12-30')
+        self.assertEqual(self.change(running['id'], 1, status=400)['error']['fields'],
+                         {'weeks': ['2 weeks of this Break have already passed.']})
+        self.assertEqual(self.change(running['id'], 3)['break']['ends_on'], '2027-01-03')
+        body = self.cancel(running['id'])
+        self.assertEqual((body['break'], body['week']['status']), (None, 'on_track'))
+        self.assertEqual(self.get('2026-12-27')['week']['status'], 'break')
+        self.assertIn('fields', self.plan('2026-12-28', 1, status=400)['error'])  # would touch the weeks kept
+        self.plan('2027-01-04', 1)
+
+    def test_cancel_a_planned_break_or_one_in_its_first_week(self):
+        for starts_on in ('2026-12-21', '2026-12-14'):
+            planned = self.plan(starts_on, 2)['break']
+            self.assertIsNone(self.cancel(planned['id'])['break'])
+            self.assertIsNone(self.get(starts_on)['break'])
+            self.cancel(planned['id'], status=404)
+
+    def test_a_finished_break_stays(self):
+        finished = self.plan('2026-12-14', 1)['break']
+        self.now('2026-12-21')
+        self.assertEqual(self.change(finished['id'], 2, status=400)['error']['message'], 'This Break is already over.')
+        self.assertEqual(self.cancel(finished['id'], status=400)['error']['message'], 'This Break is already over.')
+        self.assertEqual(self.get('2026-12-14')['break'], finished)
+
+    def test_breaks_are_private(self):
+        planned = self.plan('2026-12-21', 1)['break']
+        self.client.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.assertIsNone(self.get()['break'])
+        self.change(planned['id'], 2, status=404)
+        self.cancel(planned['id'], status=404)
+        self.plan('2026-12-21', 1)
+        self.client.force_authenticate(None)
+        self.plan('2027-01-11', 1, status=401)
+        self.change(planned['id'], 2, status=401)
+        self.cancel(planned['id'], status=401)
+
+    def test_changes_need_the_real_date(self):
+        planned = self.plan('2026-12-21', 1)['break']
+        self.today = '2026-12-01'
+        for body in (self.plan('2026-12-07', 1, status=400), self.change(planned['id'], 2, status=400),
+                     self.cancel(planned['id'], status=400)):
+            self.assertIn('today', body['error']['fields'])

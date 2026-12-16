@@ -438,6 +438,18 @@ class HabitGoalSerializer(serializers.Serializer):
     days_per_week = serializers.IntegerField(min_value=1, max_value=7)
 
 
+class BreakLengthSerializer(serializers.Serializer):
+    """Input of a change to a Break."""
+    weeks = serializers.IntegerField(min_value=1, max_value=4, error_messages=dict.fromkeys(
+        ('required', 'null', 'invalid', 'min_value', 'max_value'), 'A Break can be 1 to 4 weeks long.'))
+
+
+class BreakSerializer(BreakLengthSerializer):
+    """Input of a new Break."""
+    starts_on = serializers.DateField(error_messages=dict.fromkeys(
+        ('required', 'null', 'invalid', 'datetime'), 'Choose the Monday your Break starts.'))
+
+
 class PublicUserSerializer(serializers.ModelSerializer):
     """
     The only shape another user appears in on social payloads (ADR 0004): `{id, username}`.
