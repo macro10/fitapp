@@ -1,11 +1,12 @@
 # backend/workouts/analytics.py
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from django.db.models import Min
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from .models import Workout, fallback_workout_day
+from .services.habit_goal_service import monday_of
 from .services.performed_exercise_service import volume_lb
 
 def calculate_volume_per_set(performed_exercise):
@@ -30,20 +31,30 @@ def _parse_day(raw, name):
         raise ValidationError({name: 'Use a date like 2026-12-16.'})
 
 
+def _parse_today(params, name):
+    """The user's local today from a query param; default: today in New York."""
+    today = fallback_workout_day(timezone.now())
+    day = params.get(name)
+    day = _parse_day(day, name) if day else today
+    if not EARLIEST_END <= day <= today + timedelta(days=MAX_DAYS_AHEAD):
+        raise ValidationError({name: 'Use a date between 2000 and a year from now.'})
+    return day
+
+
+def parse_today(params, changing=False):
+    """The user's local date from `today`. `changing` data takes only a date that is today somewhere on Earth."""
+    today = _parse_today(params, 'today')
+    if changing and abs(today - timezone.now().astimezone(dt_timezone.utc).date()) > timedelta(days=1):
+        raise ValidationError({'today': "This doesn't match the current date."})
+    return today
+
+
 def parse_day_range(params):
     """(start, end) dates from `start_date` / `end_date`. `end_date` should be the user's local today;
     default: the last 180 days up to today in New York."""
-    today = fallback_workout_day(timezone.now())
-    end = params.get('end_date')
-    end = _parse_day(end, 'end_date') if end else today
-    if not EARLIEST_END <= end <= today + timedelta(days=MAX_DAYS_AHEAD):
-        raise ValidationError({'end_date': 'Use a date between 2000 and a year from now.'})
+    end = _parse_today(params, 'end_date')
     start = params.get('start_date')
     return (_parse_day(start, 'start_date') if start else end - timedelta(days=180)), end
-
-
-def _monday(day):
-    return day - timedelta(days=day.weekday())
 
 
 def _workouts_by_week(user, start_day, end_day, workouts):
@@ -54,11 +65,11 @@ def _workouts_by_week(user, start_day, end_day, workouts):
     first_day = Workout.objects.filter(user=user).aggregate(first=Min('workout_day'))['first']
     if first_day is None:
         return []
-    monday = _monday(max(start_day, first_day))
-    end = _monday(end_day) + timedelta(days=6)
+    monday = monday_of(max(start_day, first_day))
+    end = monday_of(end_day) + timedelta(days=6)
     by_monday = defaultdict(list)
     for workout in workouts.filter(user=user, workout_day__range=(monday, end)):
-        by_monday[_monday(workout.workout_day)].append(workout)
+        by_monday[monday_of(workout.workout_day)].append(workout)
     weeks = []
     while monday <= end:
         year, week, _ = monday.isocalendar()

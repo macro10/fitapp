@@ -2482,6 +2482,17 @@ class WorkoutDayAPITests(APITestCase):
         res = self.client.patch(url, {'name': 'Push', 'workout_day': '2026-12-09'}, format='json')
         self.assertEqual((res.status_code, res.json()['workout_day']), (200, '2026-12-09'))
 
+    def test_the_date_stays_within_a_day_of_the_fixed_day(self):
+        url = f"/api/workouts/{self.log('2026-12-08T23:00:00Z', '2026-12-09')['id']}/"
+        for date, status in (('2026-12-10T23:30:00Z', 200), ('2026-12-08T00:00:00Z', 200),
+                             ('2026-12-11T00:00:00Z', 400), ('2026-12-07T23:59:00Z', 400),
+                             ('2026-12-11T07:00:00+08:00', 200)):
+            res = self.client.patch(url, {'date': date}, format='json')
+            self.assertEqual(res.status_code, status, date)
+            if status == 400:
+                self.assertIn('date', res.json()['error']['fields'])
+        self.assertEqual(self.client.get(url).json()['workout_day'], '2026-12-09')
+
     def test_every_payload_with_a_workout_date_has_its_day(self):
         self.log('2026-12-01T23:00:00Z', '2026-12-02')
         w = self.log('2026-12-08T23:00:00Z', '2026-12-09', weight=120)
@@ -2872,3 +2883,253 @@ class StrengthGoalAPITests(APITestCase):
         self.create(self.pullup, weight=20)
         with self.assertNumQueries(2):
             self.goals()
+
+
+class HabitGoalAPITests(APITestCase):
+    """The Habit Goal and where the current week stands against it. "Now" is Wednesday Dec 16, 2026."""
+    url = '/api/habit-goal/'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='alex', password='password123')
+        self.client.force_authenticate(self.user)
+        self.now('2026-12-16')
+
+    def now(self, day):
+        """Move the server's clock to noon UTC of `day`, which is also the `today` sent by default."""
+        from datetime import datetime
+        from unittest import mock
+        self.today = day
+        patcher = mock.patch('django.utils.timezone.now', return_value=datetime.fromisoformat(f'{day}T12:00:00+00:00'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def train(self, *days, client=None):
+        for day in days:
+            res = (client or self.client).post(
+                '/api/workouts/', {'date': f'{day}T12:00:00Z', 'workout_day': day}, format='json')
+            self.assertEqual(res.status_code, 201, res.content)
+
+    def get(self, today=None):
+        res = self.client.get(f'{self.url}?today={today or self.today}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def set_goal(self, days):
+        res = self.client.put(f'{self.url}?today={self.today}', {'days_per_week': days}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def had_goal(self, days):
+        """A goal kept since an earlier week."""
+        from workouts.models import HabitGoal
+        HabitGoal.objects.create(user=self.user, starts_on='2026-11-30', days_per_week=days)
+
+    def remove_goal(self):
+        res = self.client.delete(f'{self.url}?today={self.today}')
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def test_without_a_goal_or_workouts(self):
+        self.assertEqual(self.get(), {
+            'days_per_week': None, 'pending': None, 'suggested_days_per_week': None,
+            'week': {'starts_on': '2026-12-14', 'workout_days': [], 'done': 0, 'status': None},
+        })
+
+    def test_first_goal_starts_this_week(self):
+        self.train('2026-12-14')
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        self.assertEqual(goal['week'], {'starts_on': '2026-12-14', 'workout_days': ['2026-12-14'], 'done': 1,
+                                        'status': 'on_track'})
+        self.assertEqual(self.get(), goal)
+        # weeks before it had no goal
+        self.assertIsNone(self.get('2026-12-13')['days_per_week'])
+
+    def test_a_change_starts_next_monday_and_past_weeks_keep_their_goal(self):
+        self.had_goal(3)
+        goal = self.set_goal(5)
+        self.assertEqual(goal['days_per_week'], 3)
+        self.assertEqual(goal['pending'], {'days_per_week': 5, 'starts_on': '2026-12-21'})
+        self.now('2026-12-21')
+        goal = self.get()
+        self.assertEqual((goal['days_per_week'], goal['pending']), (5, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+    def test_the_very_first_goal_is_corrected_at_once_during_its_first_week(self):
+        self.set_goal(7)
+        self.now('2026-12-20')
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        goal = self.remove_goal()
+        self.assertEqual((goal['days_per_week'], goal['pending']), (None, None))
+        self.set_goal(4)
+        self.now('2026-12-21')
+        goal = self.set_goal(5)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, {'days_per_week': 5, 'starts_on': '2026-12-28'}))
+
+    def test_a_later_first_week_is_not_corrected_at_once(self):
+        self.had_goal(3)
+        self.remove_goal()
+        self.now('2026-12-21')
+        self.set_goal(4)
+        goal = self.set_goal(2)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, {'days_per_week': 2, 'starts_on': '2026-12-28'}))
+
+    def test_changing_again_replaces_the_pending_goal(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        self.assertEqual(self.set_goal(4)['pending'], {'days_per_week': 4, 'starts_on': '2026-12-21'})
+        self.assertEqual(self.get('2026-12-28')['days_per_week'], 4)
+
+    def test_setting_the_current_goal_again_drops_the_pending_one(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        goal = self.set_goal(3)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (3, None))
+        self.assertEqual(self.get('2026-12-21')['days_per_week'], 3)
+
+    def test_removing_the_goal_starts_next_monday(self):
+        self.had_goal(3)
+        self.set_goal(5)
+        goal = self.remove_goal()
+        self.assertEqual(goal['days_per_week'], 3)
+        self.assertEqual(goal['pending'], {'days_per_week': None, 'starts_on': '2026-12-21'})
+        self.now('2026-12-22')
+        goal = self.get()
+        self.assertEqual((goal['days_per_week'], goal['pending'], goal['week']['status']), (None, None, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+        # nothing to keep for a week without a goal: a new one starts at once
+        goal = self.set_goal(2)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (2, None))
+        self.assertEqual(self.get('2026-12-20')['days_per_week'], 3)
+
+    def test_removal_can_be_taken_back(self):
+        self.had_goal(3)
+        self.remove_goal()
+        self.assertIsNone(self.set_goal(3)['pending'])
+
+    def test_removing_without_a_goal_changes_nothing(self):
+        self.assertEqual(self.remove_goal(), self.get())
+        self.assertIsNone(self.get()['pending'])
+
+    def test_flying_west_over_a_monday_after_the_first_goal(self):
+        self.now('2026-12-21')
+        self.set_goal(3)
+        self.today = '2026-12-20'  # still Sunday where the user landed
+        self.assertEqual(self.get()['pending'], {'days_per_week': 3, 'starts_on': '2026-12-21'})
+        goal = self.set_goal(4)
+        self.assertEqual((goal['days_per_week'], goal['pending']), (4, None))
+        self.assertEqual(self.get('2026-12-21')['days_per_week'], 4)
+
+    def test_two_workouts_on_one_day_count_once_and_weeks_end_on_sunday(self):
+        self.train('2026-12-13', '2026-12-14', '2026-12-14', '2026-12-16', '2026-12-21')
+        week = self.get()['week']
+        self.assertEqual((week['workout_days'], week['done']), (['2026-12-14', '2026-12-16'], 2))
+
+    def test_cardio_counts(self):
+        run = Exercise.objects.create(name='HG Run', muscle_group='legs', category='cardio')
+        res = self.client.post('/api/workouts/', {
+            'date': '2026-12-15T12:00:00Z', 'workout_day': '2026-12-15',
+            'performed_exercises': [{'exercise_id': run.id, 'duration_sec': 1800}],
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self.get()['week']['workout_days'], ['2026-12-15'])
+
+    def test_week_across_the_year_boundary(self):
+        self.now('2027-01-01')
+        self.train('2026-12-28', '2027-01-01')
+        self.assertEqual(self.get()['week'], {
+            'starts_on': '2026-12-28', 'workout_days': ['2026-12-28', '2027-01-01'], 'done': 2, 'status': None})
+
+    def test_week_status(self):
+        # goal 3, trained on Monday
+        self.train('2026-12-14')
+        self.set_goal(3)
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')     # needs 2 of Tue-Sun
+        self.assertEqual(self.get('2026-12-18')['week']['status'], 'on_track')     # needs 2 of Fri, Sat, Sun
+        self.assertEqual(self.get('2026-12-19')['week']['status'], 'last_chance')  # needs both Sat and Sun
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'missed')       # needs 2, only Sunday left
+        self.train('2026-12-19')
+        self.assertEqual(self.get('2026-12-19')['week']['status'], 'last_chance')  # trained today: Sunday needed
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'last_chance')
+        self.train('2026-12-20')
+        self.assertEqual(self.get('2026-12-20')['week']['status'], 'done')
+
+    def test_last_chance_needs_a_skipped_day(self):
+        self.had_goal(7)
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')
+        self.train('2026-12-14')
+        self.assertEqual(self.get('2026-12-14')['week']['status'], 'on_track')
+        self.assertEqual(self.get('2026-12-15')['week']['status'], 'on_track')
+        self.assertEqual(self.get('2026-12-16')['week']['status'], 'missed')
+        self.set_goal(6)
+        self.assertEqual(self.get('2026-12-22')['week']['status'], 'last_chance')  # Monday skipped
+
+    def test_more_days_than_the_goal_is_still_done(self):
+        self.train('2026-12-14', '2026-12-15', '2026-12-16')
+        week = self.set_goal(2)['week']
+        self.assertEqual((week['done'], week['status']), (3, 'done'))
+
+    def test_suggestion_averages_the_last_eight_weeks_with_empty_ones(self):
+        # The 8 whole weeks before this one start Oct 19.
+        self.train('2026-09-07')  # older: only shows that all 8 weeks count
+        self.train(*(f'2026-10-{d}' for d in (19, 20, 21, 22, 23, 24, 25, 26, 27, 28)))
+        self.train(*(f'2026-11-{d:02d}' for d in (2, 3, 4, 5, 6, 7, 8, 9, 10)))
+        self.assertEqual(self.get()['suggested_days_per_week'], 2)  # 19 / 8
+        self.train('2026-12-13')
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)  # 20 / 8 = 2.5
+        self.train('2026-12-14', '2026-12-15', '2026-12-16')  # the unfinished week doesn't count
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)
+
+    def test_suggestion_starts_at_the_first_workout(self):
+        self.train('2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-08', '2026-12-09')
+        self.assertEqual(self.get()['suggested_days_per_week'], 3)  # 4 and 2
+
+    def test_suggestion_is_at_least_one_and_needs_a_whole_week(self):
+        self.train('2026-12-15')
+        self.assertIsNone(self.get()['suggested_days_per_week'])
+        self.train('2026-01-05')
+        self.assertEqual(self.get()['suggested_days_per_week'], 1)
+
+    def test_refuses_anything_but_one_to_seven_days(self):
+        for bad in (0, 8, -1, 2.5, 'many', None, True):
+            res = self.client.put(f'{self.url}?today={self.today}', {'days_per_week': bad}, format='json')
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertIn('days_per_week', res.json()['error']['fields'])
+        for body in ({}, [3]):
+            self.assertEqual(self.client.put(self.url, body, format='json').status_code, 400)
+        self.assertIsNone(self.get()['days_per_week'])
+        self.assertEqual([self.set_goal(n)['days_per_week'] for n in (7, 1)], [7, 1])
+
+    def test_refuses_an_absurd_today(self):
+        for bad in ('soon', '0001-01-01', '9999-12-31'):
+            res = self.client.get(f'{self.url}?today={bad}')
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertIn('today', res.json()['error']['fields'])
+
+    def test_a_goal_is_only_changed_as_of_now(self):
+        # otherwise a wrong `today` could rejudge past weeks; one day either side is another time zone
+        for day, status in (('2026-12-14', 400), ('2026-12-15', 200), ('2026-12-17', 200), ('2026-12-18', 400)):
+            url = f'{self.url}?today={day}'
+            self.assertEqual(self.client.put(url, {'days_per_week': 3}, format='json').status_code, status, day)
+            self.assertEqual(self.client.delete(url).status_code, status, day)
+
+    def test_private_to_the_user(self):
+        from rest_framework.test import APIClient
+        other = APIClient()
+        other.force_authenticate(User.objects.create_user(username='sam', password='password123'))
+        self.train('2026-12-01', '2026-12-14')
+        self.had_goal(3)
+        self.set_goal(5)
+        theirs = other.get(f'{self.url}?today={self.today}').json()
+        self.assertEqual((theirs['days_per_week'], theirs['pending'], theirs['suggested_days_per_week'],
+                          theirs['week']['done']), (None, None, None, 0))
+        other.put(f'{self.url}?today={self.today}', {'days_per_week': 1}, format='json')
+        other.delete(f'{self.url}?today={self.today}')
+        self.assertEqual((self.get()['days_per_week'], self.get()['pending']['days_per_week']), (3, 5))
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        for method in (self.client.get, self.client.put, self.client.delete):
+            self.assertEqual(method(self.url).status_code, 401)

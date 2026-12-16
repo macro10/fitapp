@@ -293,3 +293,22 @@ export const getSocialBadge = async () => {
 export const markSocialSeen = async () => {
   await api.post(`${API_BASE}/api/social/seen/`);
 };
+
+// Habit Goal and this week against it; `today` = the local date (YYYY-MM-DD). All three answer
+// { days_per_week | null, pending: { days_per_week | null (= goal ends), starts_on } | null,
+//   week: { starts_on, workout_days, done, status: 'done'|'on_track'|'last_chance'|'missed'|null },
+//   suggested_days_per_week | null }
+export const getHabitGoal = async (today) => {
+  const response = await api.get(`${API_BASE}/api/habit-goal/`, { params: { today } });
+  return response.data;
+};
+
+export const setHabitGoal = async (daysPerWeek, today) => {
+  const response = await api.put(`${API_BASE}/api/habit-goal/`, { days_per_week: daysPerWeek }, { params: { today } });
+  return response.data;
+};
+
+export const removeHabitGoal = async (today) => {
+  const response = await api.delete(`${API_BASE}/api/habit-goal/`, { params: { today } });
+  return response.data;
+};

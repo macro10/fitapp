@@ -194,10 +194,16 @@ class WorkoutSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         # Local dates are at most a day from the UTC one; a wrong day could never be corrected
         if self.instance is None and 'workout_day' in attrs:
-            utc_day = attrs.get('date', timezone.now()).astimezone(dt_timezone.utc).date()
-            if abs(attrs['workout_day'] - utc_day) > timedelta(days=1):
+            if not self._same_day_somewhere(attrs['workout_day'], attrs.get('date', timezone.now())):
                 raise serializers.ValidationError({'workout_day': "This day doesn't match the workout's date."})
+        if self.instance is not None and 'date' in attrs:
+            if not self._same_day_somewhere(self.instance.workout_day, attrs['date']):
+                raise serializers.ValidationError({'date': "This date doesn't match the workout's day."})
         return attrs
+
+    @staticmethod
+    def _same_day_somewhere(day, when):
+        return abs(day - when.astimezone(dt_timezone.utc).date()) <= timedelta(days=1)
 
     def validate_performed_exercises(self, value):
         return validate_superset_groups(value)
@@ -425,6 +431,11 @@ class StrengthGoalBestQuerySerializer(StrengthGoalSerializer):
     class Meta:
         model = StrengthGoal
         fields = ('exercise_id', 'today')
+
+
+class HabitGoalSerializer(serializers.Serializer):
+    """Input of a Habit Goal change."""
+    days_per_week = serializers.IntegerField(min_value=1, max_value=7)
 
 
 class PublicUserSerializer(serializers.ModelSerializer):

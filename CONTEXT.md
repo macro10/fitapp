@@ -76,7 +76,7 @@ A saved, reusable list of exercises for starting a new workout, with a target se
 _Avoid_: Routine, program, plan
 
 **Habit Goal**:
-The number of Workout Days a user aims for each week, Monday to Sunday. Any workout counts, cardio included; two workouts on one day count once. At most one per user; private to them. A changed goal applies from the next Monday; earlier weeks keep the goal they had.
+The number of Workout Days a user aims for each week, Monday to Sunday. Any workout counts, cardio included; two workouts on one day count once. At most one per user; private to them. A changed goal applies from the next Monday (at once in the week the very first goal starts); earlier weeks keep the goal they had.
 _Avoid_: Frequency goal, weekly target
 
 **Strength Goal**:
@@ -92,7 +92,7 @@ A stretch of up to four weeks a user marks in advance as time off. Its weeks nei
 _Avoid_: Pause, freeze, rest week
 
 **Week Status**:
-Where the current week stands against the Habit Goal: Done, On Track, Last Chance (every remaining day is needed) or Missed (no longer reachable).
+Where the current week stands against the Habit Goal: Done, On Track, Last Chance (a day was skipped and every remaining one is needed) or Missed (no longer reachable).
 _Avoid_: Pace (that is cardio)
 
 **Lift Trend**:
