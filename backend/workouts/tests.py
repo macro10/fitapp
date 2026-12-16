@@ -3547,3 +3547,157 @@ class BreakAPITests(HabitGoalTestCase):
         for body in (self.plan('2026-12-07', 1, status=400), self.change(planned['id'], 2, status=400),
                      self.cancel(planned['id'], status=400)):
             self.assertIn('today', body['error']['fields'])
+
+
+class MuscleBalanceAPITests(APITestCase):
+    """/api/analytics/muscle-balance/: Weekly Sets of the six groups against the user's own usual."""
+    url = '/api/analytics/muscle-balance/?today=2026-12-16'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='balance', password='password123')
+        self.client.force_authenticate(self.user)
+        self.exercises = {
+            group: Exercise.objects.create(name=f'{group} only', muscle_group=group, is_custom=True, owner=self.user)
+            for group in ('chest', 'back', 'shoulders', 'arms', 'legs', 'core')
+        }
+
+    def log(self, days_ago, exercise, sets, user=None):
+        from datetime import date, timedelta
+        exercise = self.exercises.get(exercise, exercise)
+        workout = Workout.objects.create(user=user or self.user, workout_day=date(2026, 12, 16) - timedelta(days=days_ago))
+        PerformedExercise.objects.create(
+            workout=workout, exercise=exercise, sets=sets, reps_per_set=[5] * sets, weights_per_set=[100] * sets, weight_unit='lb')
+
+    def log_weekly(self, exercise, sets):
+        """`sets` in each of the 8 weeks before the last 7 days, on the first day of each."""
+        for week in range(8):
+            self.log(13 + 7 * week, exercise, sets)
+
+    def groups(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        return {g['muscle_group']: g for g in res.json()['groups']}
+
+    def states(self):
+        return {name: g['state'] for name, g in self.groups().items()}
+
+    def test_main_muscle_counts_one_and_each_secondary_group_half_once(self):
+        bench = Exercise.objects.create(
+            name='Bench', muscle_group='chest', secondaryMuscles=['triceps', 'Forearms', 'shoulders', 'chest', 'unknown'])
+        self.log(0, bench, 3)
+        groups = self.groups()
+        self.assertEqual(list(groups), ['chest', 'back', 'shoulders', 'arms', 'legs', 'core'])
+        self.assertEqual({name: g['recent_sets'] for name, g in groups.items()},
+                         {'chest': 3, 'back': 0, 'shoulders': 1.5, 'arms': 1.5, 'legs': 0, 'core': 0})
+        self.assertIsNone(groups['arms']['last_trained'])  # only as a secondary muscle
+
+    def test_states_against_the_usual_week(self):
+        for group in ('chest', 'back', 'shoulders', 'legs'):
+            self.log_weekly(group, 4)
+        self.log(6, 'chest', 5)
+        self.log(0, 'back', 4)
+        self.log(0, 'shoulders', 2)
+        self.log(0, 'legs', 1)
+        groups = self.groups()
+        self.assertEqual(groups['chest'], {
+            'muscle_group': 'chest', 'recent_sets': 5, 'usual_sets': 4, 'last_trained': '2026-12-10', 'days_since': 6, 'state': 'above'})
+        self.assertEqual(self.states(), {
+            'chest': 'above', 'back': 'usual', 'shoulders': 'usual', 'legs': 'less', 'arms': 'none', 'core': 'none'})
+
+    def test_the_usual_week_covers_only_the_eight_weeks_before(self):
+        self.log(62, 'chest', 8)
+        self.log(63, 'chest', 80)
+        self.log(7, 'chest', 8)
+        self.assertEqual(self.groups()['chest']['usual_sets'], 2)
+
+    def test_untrained_for_ten_days_is_less(self):
+        self.log(400, 'core', 3)
+        self.log(62, 'legs', 1)
+        self.log(10, 'back', 1)
+        self.log(9, 'arms', 1)
+        self.log(0, 'chest', 3)
+        self.log(0, Exercise.objects.create(name='Deadlift-ish', muscle_group='legs', secondaryMuscles=['lats']), 4)
+        groups = self.groups()
+        self.assertEqual((groups['back']['state'], groups['back']['days_since']), ('above', 10))  # secondary sets count
+        self.assertEqual((groups['core']['state'], groups['core']['last_trained']), ('less', '2025-11-11'))
+        self.assertEqual(groups['arms']['state'], 'less')  # under half its usual
+
+    def test_a_week_off_is_judged_by_the_ten_days_only(self):
+        self.log_weekly('chest', 4)
+        self.log_weekly('back', 4)
+        self.log(9, 'back', 4)
+        self.assertEqual((self.states()['chest'], self.states()['back']), ('less', 'resting'))
+
+    def test_weekly_training_from_day_one_has_the_right_usual(self):
+        for sessions in (3, 4, 6, 9):
+            with self.subTest(sessions):
+                Workout.objects.filter(user=self.user).delete()
+                for week in range(sessions):
+                    self.log(7 * week, 'chest', 8)
+                self.assertEqual((self.groups()['chest']['usual_sets'], self.states()['chest']), (8, 'usual'))
+
+    def test_a_group_trained_weekly_as_secondary_is_not_neglected_for_an_old_main_day(self):
+        row = Exercise.objects.create(name='Row', muscle_group='back', secondaryMuscles=['biceps'])
+        self.log(90, 'arms', 3)
+        self.log_weekly(row, 8)
+        self.log(0, row, 8)
+        arms = self.groups()['arms']
+        self.assertEqual((arms['recent_sets'], arms['usual_sets'], arms['state']), (4, 4, 'usual'))
+
+    def test_a_group_without_a_usual_yet_is_not_above_it(self):
+        self.log(14, 'legs', 8)  # in the part week that is left out
+        self.log(7, 'chest', 8)
+        self.log(0, 'legs', 8)
+        self.assertEqual((self.groups()['legs']['usual_sets'], self.states()['legs']), (0, 'new'))
+
+    def test_cardio_history_is_not_strength_history(self):
+        run = Exercise.objects.create(name='Run', muscle_group='legs', category='cardio')
+        self.log(140, run, 0)
+        self.log(10, 'chest', 4)
+        self.log(0, 'chest', 4)
+        self.assertEqual(self.states()['chest'], 'new')
+
+    def test_odd_secondary_muscles_are_ignored(self):
+        for odd in ([None], [1], 5, [['x']], {'a': 1}):
+            self.log(0, Exercise.objects.create(name=f'Odd {odd}', muscle_group='chest', secondaryMuscles=odd), 1)
+        self.assertEqual(self.groups()['chest']['recent_sets'], 5)
+
+    def test_short_history(self):
+        self.log(12, 'chest', 4)
+        self.log(0, 'back', 2)
+        groups = self.groups()
+        self.assertEqual((groups['chest']['state'], groups['back']['state'], groups['legs']['state']), ('new', 'new', 'none'))
+        self.assertIsNone(groups['back']['usual_sets'])
+        self.log(13, 'back', 2)  # one full week before the last 7 days
+        self.assertEqual((self.groups()['back']['usual_sets'], self.groups()['back']['state']), (2, 'usual'))
+        self.log(20, 'back', 2)  # two weeks
+        self.assertEqual(self.groups()['back']['usual_sets'], 2)
+        self.assertEqual(self.groups()['chest']['usual_sets'], 2)
+
+    def test_a_group_trained_only_as_secondary_is_compared_too(self):
+        row = Exercise.objects.create(name='Row', muscle_group='back', secondaryMuscles=['biceps'])
+        self.log_weekly(row, 4)
+        self.log(0, row, 4)
+        arms = self.groups()['arms']
+        self.assertEqual((arms['recent_sets'], arms['usual_sets'], arms['state'], arms['last_trained']), (2, 2, 'usual', None))
+
+    def test_cardio_other_users_and_later_workouts_do_not_count(self):
+        run = Exercise.objects.create(name='Run', muscle_group='legs', category='cardio', secondaryMuscles=['abdominals'])
+        self.log(0, run, 0)
+        self.log(-1, 'chest', 3)
+        self.log(0, 'back', 3, user=User.objects.create_user(username='balance2', password='password123'))
+        self.assertEqual(set(self.states().values()), {'none'})
+
+    def test_queries_do_not_grow_with_history(self):
+        self.log_weekly('chest', 3)
+        with self.assertNumQueries(2):
+            self.groups()
+        for group in self.exercises:
+            self.log_weekly(group, 3)
+        with self.assertNumQueries(2):
+            self.groups()
+
+    def test_bad_date_and_signed_out(self):
+        self.assertEqual(self.client.get('/api/analytics/muscle-balance/?today=soon').status_code, 400)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
