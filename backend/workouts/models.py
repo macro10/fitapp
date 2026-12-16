@@ -249,6 +249,27 @@ class StrengthGoal(models.Model):
     return f"{self.user.username}: {self.exercise.name} {self.weight} {self.weight_unit} x {self.reps}"
 
 
+class HabitGoal(models.Model):
+  """
+  Workout Days per week a user aims for, from the week of `starts_on` (a Monday) until their next row.
+  Null `days_per_week` = no goal from then on. Past rows are kept: each week is judged by the goal it had.
+  """
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='habit_goals')
+  starts_on = models.DateField()
+  days_per_week = models.PositiveSmallIntegerField(
+    null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(7)],
+  )
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'starts_on'], name='unique_habit_goal_per_user_week'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username}: {self.days_per_week or 'no'} days per week from {self.starts_on}"
+
+
 class Friendship(models.Model):
   """A mutual Friendship: one row per pair, lower user id first (see FriendshipService)."""
   user_low = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')

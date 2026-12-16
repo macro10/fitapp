@@ -16,6 +16,7 @@ from .serializers import (
     BodyWeightEntrySerializer,
     StrengthGoalBestQuerySerializer,
     StrengthGoalSerializer,
+    HabitGoalSerializer,
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
@@ -28,18 +29,19 @@ from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
+from .services.habit_goal_service import HabitGoalService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
 from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from .analytics import get_weekly_workout_frequency, parse_day_range
+from .analytics import get_weekly_workout_frequency, parse_day_range, parse_today
 
 # Create your views here.
 class ExerciseViewSet(viewsets.ModelViewSet):
@@ -351,6 +353,31 @@ class UserRegistrationView(generics.CreateAPIView):
 def weekly_frequency(request):
     data = get_weekly_workout_frequency(request.user, *parse_day_range(request.query_params))
     return Response({'weekly_frequency': data})
+
+# --- Habit Goal (private to the user) ---
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    request=HabitGoalSerializer, responses=OpenApiTypes.OBJECT,
+)
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def habit_goal(request):
+    """
+    `?today=` (local date) on every method; all answer `{days_per_week | null, pending: {days_per_week | null, starts_on}
+    | null, week: {starts_on, workout_days, done, status}, suggested_days_per_week | null}`.
+    PUT `{days_per_week: 1-7}`: from this week if it has no goal, else next Monday. DELETE: no goal from next Monday.
+    In the week the very first goal starts, both apply at once.
+    """
+    today = parse_today(request.query_params, changing=request.method != 'GET')
+    if request.method == 'PUT':
+        serializer = HabitGoalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        HabitGoalService.set_goal(request.user, serializer.validated_data['days_per_week'], today)
+    elif request.method == 'DELETE':
+        HabitGoalService.set_goal(request.user, None, today)
+    return Response(HabitGoalService.overview(request.user, today))
+
 
 # --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---
 
