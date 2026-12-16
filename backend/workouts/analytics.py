@@ -5,8 +5,8 @@ from datetime import date, datetime, timedelta, timezone as dt_timezone
 from django.db.models import Min
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
-from .models import Workout, fallback_workout_day
-from .services.habit_goal_service import monday_of
+from .models import HabitGoal, Workout, fallback_workout_day
+from .services.habit_goal_service import monday_of, target_for_week
 from .services.performed_exercise_service import volume_lb
 
 def calculate_volume_per_set(performed_exercise):
@@ -92,32 +92,19 @@ def get_weekly_volume_data(user, start_day, end_day):
         })
     return data
 
-def get_top_workouts_by_volume(user, limit=5):
-    """Get the top workouts by total volume for a user"""
-    workouts = Workout.objects.filter(user=user).prefetch_related('performed_exercises__exercise')
-    
-    # Calculate volume for each workout
-    workout_volumes = []
-    for workout in workouts:
-        total_volume = 0
-        for performed_exercise in workout.performed_exercises.all():
-            total_volume += calculate_volume_per_set(performed_exercise)
-            
-        workout_volumes.append({
-            'id': workout.id,
-            'date': workout.date,
-            'workout_day': workout.workout_day,
-            'name': workout.name,
-            'total_volume': round(total_volume),
-            'exercise_count': workout.performed_exercises.count()
-        })
-    
-    # Sort by volume and get top N
-    sorted_workouts = sorted(workout_volumes, key=lambda x: x['total_volume'], reverse=True)[:limit]
-    
-    return sorted_workouts
-
 def get_weekly_workout_frequency(user, start_day, end_day):
-    """Workouts per week, empty weeks as zero (see _workouts_by_week)."""
+    """
+    Workouts and distinct Workout Days per week, empty weeks as zero (see _workouts_by_week), and the
+    Habit Goal that week had (None: none yet, or removed).
+    """
     weeks = _workouts_by_week(user, start_day, end_day, Workout.objects.only('workout_day'))
-    return [{'week': week, 'workoutCount': len(in_week)} for week, in_week in weeks]
+    goals = list(HabitGoal.objects.filter(user=user))
+    return [
+        {
+            'week': week,
+            'workoutCount': len(in_week),
+            'dayCount': len({w.workout_day for w in in_week}),
+            'goal': target_for_week(goals, datetime.strptime(f'{week}-1', '%G-W%V-%u').date()),
+        }
+        for week, in_week in weeks
+    ]

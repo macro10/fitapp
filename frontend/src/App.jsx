@@ -9,6 +9,7 @@ import WorkoutLoggerPage from "./components/workoutLogger/WorkoutLoggerPage";
 import AuthPage from "./components/AuthPage";
 import Layout from "./components/Layout";
 import AnalyticsPage from "./components/analytics/AnalyticsPage";
+import WeeklyVolumePage from "./components/analytics/WeeklyVolumePage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
@@ -112,6 +113,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <ExerciseDetailPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/analytics/volume"
+                element={
+                  <RequireAuth>
+                    <WeeklyVolumePage />
                   </RequireAuth>
                 }
               />

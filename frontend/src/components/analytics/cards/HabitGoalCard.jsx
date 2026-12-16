@@ -87,8 +87,8 @@ function GoalWeek({ goal, today, onEdit }) {
   );
 }
 
-/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. */
-export default function HabitGoalCard() {
+/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onGoal(days | null)` tells the page. */
+export default function HabitGoalCard({ onGoal }) {
   const { username } = useAuth();
   const [loaded, setLoaded] = useState(null); // { goal, today }: the answer and the local date it is for
   const [failed, setFailed] = useState(false);
@@ -124,6 +124,11 @@ export default function HabitGoalCard() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
+
+  const target = loaded ? loaded.goal.days_per_week : undefined;
+  useEffect(() => {
+    if (target !== undefined) onGoal?.(target);
+  }, [target, onGoal]);
 
   // The button that was pressed is gone once a goal appears or goes away
   useEffect(() => {

@@ -1,21 +1,16 @@
-import VolumeProgressCard from "../cards/VolumeProgressCard";
-import TopWorkoutsCard from "../cards/TopWorkoutsCard";
-import WorkoutFrequencyCard from "../cards/WorkoutFrequencyCard";
+import { useState } from "react";
 import HabitGoalCard from "../cards/HabitGoalCard";
 import StrengthGoalsCard from "../cards/StrengthGoalsCard";
+import ConsistencyCard from "../cards/ConsistencyCard";
 
 export default function OverallProgressTab() {
+  const [daysPerWeek, setDaysPerWeek] = useState(null); // the Habit Goal, for the line in Consistency
+
   return (
     <div className="grid grid-cols-1 gap-4">
-      <HabitGoalCard />
+      <HabitGoalCard onGoal={setDaysPerWeek} />
       <StrengthGoalsCard />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <VolumeProgressCard />
-        <WorkoutFrequencyCard /> 
-        <div>
-          <TopWorkoutsCard />
-        </div>
-      </div>
+      <ConsistencyCard goal={daysPerWeek} />
     </div>
   );
 }

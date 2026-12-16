@@ -1,14 +1,18 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import OverallProgressTab from '../tabs/OverallProgressTab';
 
-jest.mock('../cards/HabitGoalCard', () => () => <div>habit</div>);
+jest.mock('../cards/HabitGoalCard', () => ({ onGoal }) => <button onClick={() => onGoal(3)}>habit</button>);
 jest.mock('../cards/StrengthGoalsCard', () => () => <div>strength</div>);
-jest.mock('../cards/VolumeProgressCard', () => () => <div>volume</div>);
-jest.mock('../cards/WorkoutFrequencyCard', () => () => <div>sessions</div>);
-jest.mock('../cards/TopWorkoutsCard', () => () => <div>top</div>);
+jest.mock('../cards/ConsistencyCard', () => ({ goal }) => <div>consistency {String(goal)}</div>);
 
-test('the Habit Goal comes first, the other cards stay, and no card can widen the page', () => {
+test('the Habit Goal comes first, and no card can widen the page', () => {
   const { container } = render(<OverallProgressTab />);
-  expect(container).toHaveTextContent(/^habitstrengthvolumesessionstop$/);
+  expect(container).toHaveTextContent(/^habitstrengthconsistency null$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
+});
+
+test('Consistency gets the Habit Goal for its line', () => {
+  render(<OverallProgressTab />);
+  fireEvent.click(screen.getByText('habit'));
+  expect(screen.getByText('consistency 3')).toBeInTheDocument();
 });
