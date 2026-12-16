@@ -51,6 +51,18 @@ _Avoid_: e1RM, max, calculated max
 A best for one exercise that beats every earlier workout's best. Strength kinds: heaviest weight (top set) and best estimated 1RM. Bodyweight exercises: most reps in one set, heaviest added weight (only when some was added, and only on performed exercises with a Body Weight Used), and best estimated 1RM. Cardio kinds: longest distance and fastest pace. Always derived from logged workouts, so deleting a workout changes PR history.
 _Avoid_: Record, best (alone), achievement
 
+**Heaviest Lift**:
+The set with the most weight a user has ever logged on a strength exercise, shown with its reps (more reps win at equal weight). Always a real set, never an Estimated 1RM; an exercise's first workout already has one, unlike a Personal Record.
+_Avoid_: Best lift, max, 1RM
+
+**Milestone**:
+A round mark a user's Heaviest Lift on a barbell exercise has reached: a plate weight (135, 225, 315 lb...; 60, 100, 140 kg...) or a multiple of their body weight (1x, 1.5x, 2x...). Always derived; only the highest is shown, body weight before plates.
+_Avoid_: Badge, achievement, level
+
+**Gender**:
+Optional: female, male or prefer not to say. It only picks which body figure the user sees; private to the user.
+_Avoid_: Sex, body type
+
 **Body Weight Entry**:
 The user's body weight on a date; at most one per day (a later entry that day replaces it). It is load only for bodyweight exercises (as Body Weight Used); it never changes any other exercise's weight, volume, or estimated 1RM.
 _Avoid_: Weigh-in, bodyweight log
