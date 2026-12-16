@@ -590,3 +590,9 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
 
     def get_is_own(self, obj):
         return obj.user_id == self.context['request'].user.pk
+
+
+class NextStepDismissSerializer(serializers.Serializer):
+    """Input of "Not now" on a Next Step."""
+    topic = serializers.CharField(max_length=32)
+    today = serializers.DateField()

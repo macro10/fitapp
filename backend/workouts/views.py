@@ -21,6 +21,7 @@ from .serializers import (
     BreakLengthSerializer,
     BreakSerializer,
     HabitGoalSerializer,
+    NextStepDismissSerializer,
     PublicUserSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
@@ -34,6 +35,7 @@ from .services.performed_exercise_service import PerformedExerciseService, body_
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.habit_goal_service import BreakService, HabitGoalService
+from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
@@ -446,6 +448,35 @@ def change_break(request, break_id):
     else:
         BreakService.cancel(request.user, break_id, today)
     return Response(HabitGoalService.overview(request.user, today))
+
+
+# --- Next Step (private to the user) ---
+
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    responses=OpenApiTypes.OBJECT,
+)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def next_step(request):
+    """
+    `?today=` (local date): `{next_step: null | {kind, topic, ...facts}}`, at most one.
+    habit: days_left (1-2). lift: reason untrained|stalled, exercise, best (as a goal's) | null, last_trained,
+    days_since. muscle: muscle_group, last_trained, days_since, recent_sets, usual_sets.
+    """
+    return Response({'next_step': NextStepService.get(request.user, parse_today(request.query_params))})
+
+
+@extend_schema(request=NextStepDismissSerializer, responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dismiss_next_step(request):
+    """"Not now": `{topic, today}`. Hides the topic for 14 days, the third time for good; nothing else that day. 204."""
+    serializer = NextStepDismissSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    today = parse_today({'today': str(serializer.validated_data['today'])}, changing=True)
+    NextStepService.dismiss(request.user, serializer.validated_data['topic'], today)
+    return Response(status=204)
 
 
 # --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---

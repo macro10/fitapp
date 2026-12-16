@@ -13,7 +13,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
-from ..models import PerformedExercise, StrengthGoal, to_lb
+from ..models import NextStepDismissal, PerformedExercise, StrengthGoal, to_lb
 from .body_weight_service import BodyWeightService
 from .lift_trend_service import trend_fields
 from .performed_exercise_service import snapshot_fields
@@ -206,6 +206,9 @@ class StrengthGoalService:
         best = _records(goal, rows)['best_e1rm']
         goal.start_e1rm = best and best['value']
         goal.save()
+        # A new goal on the exercise: its Next Step may come up again (the day stays, so nothing more shows today)
+        NextStepDismissal.objects.filter(
+            user=user, topic=NextStepDismissal.lift_topic(exercise.id)).update(count=0)
         return goal
 
     @staticmethod

@@ -305,6 +305,26 @@ class Break(models.Model):
     return f"{self.user.username}: Break from {self.starts_on} to {self.ends_on}"
 
 
+class NextStepDismissal(models.Model):
+  """"Not now" on a Next Step: how often and when last, per topic (see next_step_service). Private to the user."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='next_step_dismissals')
+  topic = models.CharField(max_length=32)  # 'habit' | 'lift:<exercise id>' | 'muscle:<group>'
+  count = models.PositiveSmallIntegerField()  # 0 = cleared by a new Strength Goal on the exercise
+  last_dismissed_on = models.DateField()  # the user's local date
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'topic'], name='unique_next_step_dismissal_per_user_topic'),
+    ]
+
+  @staticmethod
+  def lift_topic(exercise_id):
+    return f'lift:{exercise_id}'
+
+  def __str__(self):
+    return f"{self.user.username}: not now x{self.count} for {self.topic}"
+
+
 class Friendship(models.Model):
   """A mutual Friendship: one row per pair, lower user id first (see FriendshipService)."""
   user_low = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
