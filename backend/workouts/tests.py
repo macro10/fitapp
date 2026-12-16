@@ -846,8 +846,6 @@ class WeightUnitAPITests(APITestCase):
 
     def test_analytics_return_lb(self):
         self._post([self._pe(self.bench, "lb"), self._pe(self.row, "kg")])
-        top = self.client.get("/api/analytics/top-workouts/").json()
-        self.assertEqual(round(top["top_workouts"][0]["total_volume"]), 6409)
         weekly = self.client.get("/api/analytics/weekly-volume/").json()
         self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 6409)
 
@@ -1283,8 +1281,6 @@ class BodyweightLoadAPITests(APITestCase):
         from django.utils import timezone as tz
         self.entry(date(2000, 1, 1), 200)
         self._post([self._pe(self.pullup, weights=(0,), reps=(10,))], date=tz.now().isoformat())
-        top = self.client.get("/api/analytics/top-workouts/").json()
-        self.assertEqual(top["top_workouts"][0]["total_volume"], 2000)
         weekly = self.client.get("/api/analytics/weekly-volume/").json()
         self.assertEqual(round(weekly["weekly_volumes"][0]["totalVolume"]), 2000)
 
@@ -2501,7 +2497,6 @@ class WorkoutDayAPITests(APITestCase):
         self.assertEqual({x['id']: x['workout_day'] for x in get('/api/workouts/?summary=1')}[w['id']], day)
         self.assertEqual(get('/api/feed/')['results'][0]['workout_day'], day)
         self.assertEqual(get(f"/api/feed/workouts/{w['id']}/")['workout_day'], day)
-        self.assertEqual(get('/api/analytics/top-workouts/')['top_workouts'][0]['workout_day'], day)
         self.assertEqual(get(f'/api/exercises/{self.bench.id}/history/')[0]['workout_day'], day)
         records = get(f'/api/exercises/{self.bench.id}/records/')
         self.assertEqual(records['best_e1rm']['workout_day'], day)
@@ -2575,6 +2570,30 @@ class WorkoutDayAPITests(APITestCase):
                 self.assertEqual(self.client.get(f'/api/analytics/{name}/?{params}').status_code, 400, params)
         # an early start only means "everything"
         self.assertEqual(self.sessions('1970-01-01', '2026-12-04'), [('2026-W49', 1)])
+
+
+class ConsistencyDaysTests(APITestCase):
+    def test_two_workouts_on_one_day_are_one_day(self):
+        from datetime import date, datetime, timezone as dt_tz
+        user = User.objects.create_user(username='days', password='password123')
+        self.client.force_authenticate(user)
+        for day in (8, 8, 10):
+            Workout.objects.create(user=user, date=datetime(2026, 12, day, 17, tzinfo=dt_tz.utc), workout_day=date(2026, 12, day))
+        res = self.client.get('/api/analytics/weekly-frequency/?start_date=2026-12-07&end_date=2026-12-13')
+        self.assertEqual(res.json()['weekly_frequency'], [{'week': '2026-W50', 'workoutCount': 3, 'dayCount': 2, 'goal': None}])
+
+    def test_each_week_has_the_goal_it_had(self):
+        from datetime import date, datetime, timezone as dt_tz
+        from .models import HabitGoal
+        user = User.objects.create_user(username='goals', password='password123')
+        self.client.force_authenticate(user)
+        Workout.objects.create(user=user, date=datetime(2026, 11, 24, 17, tzinfo=dt_tz.utc), workout_day=date(2026, 11, 24))
+        for monday, days in ((date(2026, 11, 30), 2), (date(2026, 12, 14), 4)):
+            HabitGoal.objects.create(user=user, starts_on=monday, days_per_week=days)
+        other = User.objects.create_user(username='goals2', password='password123')
+        HabitGoal.objects.create(user=other, starts_on=date(2026, 11, 2), days_per_week=7)
+        res = self.client.get('/api/analytics/weekly-frequency/?start_date=2026-11-23&end_date=2026-12-16')
+        self.assertEqual([w['goal'] for w in res.json()['weekly_frequency']], [None, 2, 2, 4])
 
 
 class WorkoutDayMigrationTests(TestCase):

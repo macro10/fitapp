@@ -19,13 +19,12 @@ A comprehensive full-stack fitness tracking application that allows users to log
 
 ### Analytics Dashboard
 - **Weekly Volume Tracking** - Visualize your total training volume over time
-- **Weekly Frequency** - Track how many workouts you complete each week
+- **Consistency** - See the days you trained per week over 3 or 6 months, empty weeks included
 - **Muscle Group Analysis**:
   - Volume distribution by muscle group (chest, back, shoulders, arms, legs, core)
   - Current week vs. last week comparisons
   - Balance scores to identify undertrained or overemphasized muscle groups
   - Recency indicators showing days since each muscle group was last trained
-- **Top Workouts** - See your highest volume training sessions
 - **Interactive charts** powered by Recharts with week-by-week breakdowns
 
 ### User Management
@@ -269,7 +268,6 @@ fitapp/
 ### Analytics
 - `GET /api/analytics/weekly-volume/` - Weekly volume data
 - `GET /api/analytics/weekly-frequency/` - Weekly workout frequency
-- `GET /api/analytics/top-workouts/` - Top workouts by volume
 - `GET /api/analytics/muscle-groups/summary/` - Comprehensive muscle group analysis
 
 ## Key Features Explained
