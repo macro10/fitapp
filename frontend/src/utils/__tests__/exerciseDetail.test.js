@@ -1,4 +1,4 @@
-import { formatSessionSets, percentTable, plateStep, formatPrGain } from '../exerciseDetail';
+import { formatSessionSets, percentTable, plateStep } from '../exerciseDetail';
 
 test('plate step is 5 lb / 2.5 kg', () => {
   expect(plateStep('lb')).toBe(5);
@@ -40,9 +40,4 @@ test('PR values: weight converted from lb, distance and pace in their unit', () 
   expect(formatPrValue({ kind: 'heaviest', unit: 'lb' }, 185, 'lb')).toBe('185 lb');
   expect(formatPrValue({ kind: 'distance', unit: 'mi' }, 3.1)).toBe('3.1 mi');
   expect(formatPrValue({ kind: 'pace', unit: 'km' }, 345)).toBe('5:45/km');
-});
-
-test('a PR never reads as a gain of 0, also where the server rounds a half the other way', () => {
-  expect(formatPrGain({ kind: 'e1rm', value: 120.33, previous_best: 120.25, unit: 'lb' })).toBe('+0.1 lb');
-  expect(formatPrGain({ kind: 'heaviest', value: 285, previous_best: 275, unit: 'lb' })).toBe('+10 lb');
 });

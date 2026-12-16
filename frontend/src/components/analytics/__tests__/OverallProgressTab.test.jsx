@@ -17,14 +17,14 @@ jest.mock('../cards/StrengthGoalsCard', () => ({ onReady }) => {
 });
 jest.mock('../cards/ConsistencyCard', () => ({ goal }) => <div>consistency {String(goal)}</div>);
 jest.mock('../cards/MuscleBalanceCard', () => () => <div>muscles</div>);
-jest.mock('../cards/RecentRecordsCard', () => () => <div>records</div>);
+jest.mock('../cards/BestLiftsCard', () => () => <div>lifts</div>);
 
 beforeEach(() => { mockReady = {}; });
 afterEach(() => jest.useRealTimers());
 
 test('the Habit Goal comes first, and no card can widen the page', () => {
   const { container } = render(<OverallProgressTab />);
-  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmusclesrecords$/);
+  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmuscleslifts$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
 });
 
