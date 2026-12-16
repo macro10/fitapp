@@ -55,6 +55,10 @@ def weeks_of_history(first_day, recent_start):
     return max(0, min(days // 7, USUAL_WEEKS))  # negative when the first workout is in the last 7 days
 
 
+def shown_usual(usual):
+    return None if usual is None else round(usual, 1)
+
+
 def group_state(recent, usual, days_since, resting):
     """
     'above' | 'usual' | 'less' (Neglected) | 'resting' (no strength training at all this week, so nothing
@@ -77,13 +81,25 @@ def group_state(recent, usual, days_since, resting):
     return 'usual'
 
 
+# --- Shared with the muscle group sheet (muscle_group_service) ---
+
+def strength_rows(user, today):
+    """The user's strength exercises with sets, up to `today`."""
+    return PerformedExercise.objects.filter(
+        workout__user=user, workout__workout_day__lte=today, sets__gt=0).exclude(exercise__category='cardio')
+
+
+def recent_start_of(today):
+    """First of the last 7 days."""
+    return today - timedelta(days=RECENT_DAYS - 1)
+
+
 class MuscleBalanceService:
     @staticmethod
     def overview(user, today):
         """Per muscle group: Weekly Sets of the last 7 days against the user's average week of the 8 before."""
-        recent_start = today - timedelta(days=RECENT_DAYS - 1)
-        strength = PerformedExercise.objects.filter(
-            workout__user=user, workout__workout_day__lte=today, sets__gt=0).exclude(exercise__category='cardio')
+        recent_start = recent_start_of(today)
+        strength = strength_rows(user, today)
         days_per_group = list(
             strength.order_by().values_list('exercise__muscle_group')
             .annotate(first=Min('workout__workout_day'), last=Max('workout__workout_day')))
@@ -112,7 +128,7 @@ class MuscleBalanceService:
             groups.append({
                 'muscle_group': group,
                 'recent_sets': recent[group],
-                'usual_sets': None if usual is None else round(usual, 1),
+                'usual_sets': shown_usual(usual),
                 'last_trained': last,
                 'days_since': days_since,
                 'state': group_state(recent[group], usual, days_since, resting),

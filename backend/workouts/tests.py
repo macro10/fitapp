@@ -3783,6 +3783,138 @@ class MuscleBalanceAPITests(APITestCase):
         self.assertEqual(self.client.get(self.url).status_code, 401)
 
 
+class MuscleGroupAPITests(APITestCase):
+    """/api/analytics/muscle-balance/<group>/: the facts behind one group of the Muscle balance card."""
+    today = date(2026, 12, 16)
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='group', password='password123')
+        self.client.force_authenticate(self.user)
+        self.squat = Exercise.objects.create(name='Group squat', muscle_group='legs', secondaryMuscles=['lower back'])
+        self.deadlift = Exercise.objects.create(
+            name='Group deadlift', muscle_group='back', secondaryMuscles=['hamstrings', 'glutes'])
+
+    def log(self, days_ago, exercise, sets=3, weight=100, user=None, **fields):
+        day = self.today - timedelta(days=days_ago)
+        workout = Workout.objects.create(user=user or self.user, workout_day=day, name='Leg day', date=datetime(
+            day.year, day.month, day.day, 18, tzinfo=dt_timezone.utc))
+        PerformedExercise.objects.create(**{
+            'workout': workout, 'exercise': exercise, 'sets': sets, 'reps_per_set': [5] * sets,
+            'weights_per_set': [weight] * sets, 'weight_unit': 'lb', **fields})
+        return workout
+
+    def facts(self, group='legs'):
+        res = self.client.get(f'/api/analytics/muscle-balance/{group}/', {'today': self.today})
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def card(self, group='legs'):
+        res = self.client.get('/api/analytics/muscle-balance/', {'today': self.today})
+        return next(g for g in res.json()['groups'] if g['muscle_group'] == group)
+
+    def assertMatchesCard(self, group='legs'):
+        facts, card = self.facts(group), self.card(group)
+        self.assertEqual((facts['recent_sets'], facts['usual_sets']), (card['recent_sets'], card['usual_sets']))
+        weeks = [week['sets'] for week in facts['weeks']]
+        self.assertEqual(weeks[-1], facts['recent_sets'])
+        if len(weeks) > 1:
+            self.assertEqual(round(sum(weeks[:-1]) / len(weeks[:-1]), 1), facts['usual_sets'])
+        else:
+            self.assertIsNone(facts['usual_sets'])
+        return weeks
+
+    def test_the_weeks_match_the_card_at_the_edges_of_each_window(self):
+        for days_ago, sets in ((0, 1), (6, 2), (7, 3), (13, 1), (14, 5), (62, 4), (63, 9)):
+            self.log(days_ago, self.squat, sets)
+        self.log(8, self.deadlift, 3)  # counts half
+        self.assertEqual(self.assertMatchesCard(), [4, 0, 0, 0, 0, 0, 5, 5.5, 3])
+        self.assertEqual([self.facts()['weeks'][i]['start'] for i in (0, -1)], ['2026-10-15', '2026-12-10'])
+
+    def test_little_history_shows_only_its_whole_weeks(self):
+        self.log(3, self.squat, 3)
+        self.assertEqual(self.assertMatchesCard(), [3])
+        self.log(22, self.deadlift, 4)  # two whole weeks and a part of one
+        self.assertEqual(self.assertMatchesCard(), [0, 0, 3])
+
+    def test_main_exercises_latest_first_with_their_heaviest_lift_ever(self):
+        press = Exercise.objects.create(name='Group press', muscle_group='legs')
+        self.log(400, self.squat, weight=315)
+        self.log(5, self.squat, weight=225)
+        self.log(2, press, weight=0)
+        rows = self.facts()['exercises']
+        self.assertEqual([(r['exercise_name'], r['last_day']) for r in rows],
+                         [('Group press', '2026-12-14'), ('Group squat', '2026-12-11')])
+        self.assertIsNone(rows[0]['best'])
+        self.assertEqual(rows[1]['best'], {'kind': 'heaviest', 'set': {'weight': 315, 'reps': 5, 'weight_unit': 'lb'}})
+
+    def test_bodyweight_exercises_show_added_weight_or_most_reps(self):
+        pistol = Exercise.objects.create(name='Group pistol', muscle_group='legs', body_weight_share=80)
+        self.log(5, pistol, 1, weight=0, body_weight_used=180, body_weight_used_unit='lb', reps_per_set=[12])
+        self.assertEqual(self.facts()['exercises'][0]['best']['kind'], 'reps')
+        self.assertEqual(self.facts()['exercises'][0]['best']['set']['reps'], 12)
+        self.log(3, pistol, 1, weight=20, body_weight_used=180, body_weight_used_unit='lb')
+        best = self.facts()['exercises'][0]['best']
+        self.assertEqual((best['kind'], best['set']['weight']), ('added', 20))
+
+    def test_also_worked_by_holds_only_exercises_that_count_half(self):
+        self.log(1, self.deadlift)
+        self.log(1, self.squat)
+        facts = self.facts()
+        self.assertEqual([r['exercise_name'] for r in facts['exercises']], ['Group squat'])
+        self.assertEqual(facts['also_worked_by'], [
+            {'exercise_id': self.deadlift.id, 'exercise_name': 'Group deadlift', 'last_day': '2026-12-15'}])
+
+    def test_exercises_of_the_last_26_weeks_only(self):
+        self.log(181, self.squat)
+        self.log(182, Exercise.objects.create(name='Old one', muscle_group='legs'))
+        self.log(182, self.deadlift)
+        facts = self.facts()
+        self.assertEqual([r['exercise_name'] for r in facts['exercises']], ['Group squat'])
+        self.assertEqual(facts['also_worked_by'], [])
+
+    def test_last_trained_is_the_latest_workout_with_a_main_exercise(self):
+        self.log(300, self.squat)
+        latest = self.log(300, self.squat)
+        self.log(1, self.deadlift)
+        facts = self.facts()
+        self.assertEqual(facts['last_trained'], {'workout_id': latest.id, 'workout_name': 'Leg day', 'workout_day': '2026-02-19'})
+        self.assertEqual(facts['last_trained']['workout_day'], self.card()['last_trained'])
+
+    def test_never_trained(self):
+        nothing = {'muscle_group': 'legs', 'recent_sets': 0, 'usual_sets': None, 'weeks': [{'start': '2026-12-10', 'sets': 0}],
+                   'exercises': [], 'also_worked_by': [], 'last_trained': None}
+        self.assertEqual(self.facts(), nothing)
+
+    def test_cardio_other_users_and_later_workouts_do_not_count(self):
+        run = Exercise.objects.create(name='Group run', muscle_group='legs', category='cardio')
+        other = User.objects.create_user(username='group2', password='password123')
+        self.log(1, run, 0, reps_per_set=[], weights_per_set=[], weight_unit=None, duration_sec=600)
+        self.log(1, self.squat, user=other)
+        self.log(-1, self.squat)
+        facts = self.facts()
+        self.assertEqual((facts['recent_sets'], facts['exercises'], facts['last_trained']), (0, [], None))
+        self.log(1, self.squat, weight=50)
+        self.log(1, self.squat, weight=500, user=other)
+        self.assertLess(self.facts()['exercises'][0]['best']['set']['weight'], 500)
+
+    def test_unknown_group_bad_date_and_signed_out(self):
+        url = '/api/analytics/muscle-balance/legs/'
+        self.assertEqual(self.client.get('/api/analytics/muscle-balance/tail/').status_code, 404)
+        self.assertEqual(self.client.get(url, {'today': 'nope'}).status_code, 400)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_queries_do_not_grow_with_history(self):
+        self.log(1, self.squat)
+        with CaptureQueriesContext(connection) as few:
+            self.facts()
+        for n in range(12):
+            self.log(n * 7, Exercise.objects.create(name=f'Legs {n}', muscle_group='legs'))
+        with CaptureQueriesContext(connection) as many:
+            self.facts()
+        self.assertEqual(len(few), len(many))
+
+
 class StrengthGoalReachedTests(APITestCase):
     """A Strength Goal is reached by a logged set in a workout saved after the goal was set."""
     url = "/api/strength-goals/"

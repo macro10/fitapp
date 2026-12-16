@@ -152,6 +152,15 @@ export const getMuscleBalance = async (today) => {
   return response.data;
 };
 
+// One muscle group; today: local 'YYYY-MM-DD'. { muscle_group, recent_sets, usual_sets|null, weeks: [{ start, sets }]
+// oldest first and ending with the last 7 days, exercises: [{ exercise_id, exercise_name, last_day,
+// best: { kind: 'heaviest'|'added'|'reps', set }|null }], also_worked_by: [{ exercise_id, exercise_name, last_day }],
+// last_trained: { workout_id, workout_name, workout_day }|null }
+export const getMuscleGroup = async (group, today) => {
+  const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/${group}/`, { params: { today } });
+  return response.data;
+};
+
 // The best real set of each exercise, best first; today: local 'YYYY-MM-DD'. { lifts, bodyweight, cardio }, each
 // [{ exercise_id, exercise_name, set: { weight, reps, weight_unit }, workout_day, is_new }]; bodyweight rows also
 // have kind 'added'|'reps', lifts milestone: { kind: 'body_weight'|'plates' (a side), value } | null, cardio rows entry: { distance, distance_unit, duration_sec } instead of set
