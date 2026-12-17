@@ -1,4 +1,5 @@
-// A friend's page (/friends/people/:id): the days they trained in the last four weeks, and their workouts as in the Feed.
+// A friend's page (/friends/people/:id): the days they trained in the last four weeks, the lifts you both do, and their
+// workouts as in the Feed.
 // Friends only: for anyone else the server answers 404, as for a user who doesn't exist → "Not available".
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -21,6 +22,7 @@ import { Skeleton } from "../ui/skeleton";
 import { TopBar } from "../ui/top-bar";
 import { FeedDays } from "./FeedItem";
 import LoadMore from "./LoadMore";
+import SharedLifts from "./SharedLifts";
 
 const FEED_PATH = "/friends";
 
@@ -160,6 +162,7 @@ function Friend({ id }) {
     body = (
       <>
         <Weeks weeks={page.data.weeks} today={page.data.today} />
+        <SharedLifts lifts={page.data.lifts} user={page.data.user} />
         <section aria-labelledby="friend-workouts" className="mt-6">
           <h2 id="friend-workouts" className="mb-3 text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Workouts</h2>
           {feed.items.length === 0

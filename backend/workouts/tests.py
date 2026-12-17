@@ -6286,10 +6286,10 @@ class FriendPagePrivacyTests(FriendPageTestCase):
         self.client.force_authenticate(self.noah)
         self.assert_like_missing(self.me.id)
 
-    def test_holds_only_the_username_and_trained_days(self):
+    def test_holds_only_the_username_trained_days_and_lifts(self):
         self.train(self.noah, self.today)
         before = self.page(self.noah.id).json()
-        self.assertEqual(set(before), {"user", "weeks"})
+        self.assertEqual(set(before), {"user", "weeks", "lifts"})
         self.assertEqual(before["user"], {"id": self.noah.id, "username": "noah"})
         for week in before["weeks"]:
             self.assertEqual(set(week), {"starts_on", "trained_days"})
@@ -6352,6 +6352,129 @@ class FriendPageAPITests(FriendPageTestCase):
     def test_crew_moments_only_in_the_whole_feed(self):
         self.assertNotIn("crew_moments", self.feed(self.noah.id).json())
         self.assertIn("crew_moments", self.client.get("/api/feed/").json())
+
+
+class FriendPageLiftsTests(FriendPageTestCase):
+    """`lifts`: the catalog's strength exercises both have logged, each one's best logged set. Never body weight."""
+
+    def setUp(self):
+        super().setUp()
+        self.bench = self.exercise("Lifts Bench")
+        self.pull_up = self.exercise("Lifts Pull-up", body_weight_share=100)
+
+    def exercise(self, name, **extra):
+        return Exercise.objects.create(**{"name": name, "muscle_group": "chest", "category": "strength", **extra})
+
+    def log(self, user, exercise, *sets, ago=0, unit="lb", body_weight=None):
+        """`sets`: (weight, reps)."""
+        return PerformedExercise.objects.create(
+            workout=self.train(user, self.today - timedelta(days=ago)), exercise=exercise, sets=len(sets),
+            weights_per_set=[weight for weight, _ in sets], reps_per_set=[reps for _, reps in sets], weight_unit=unit,
+            body_weight_used=body_weight, body_weight_used_unit=body_weight and "lb")
+
+    def lifts(self):
+        return self.page(self.noah.id).json()["lifts"]
+
+    def only(self):
+        (lift,) = self.lifts()["items"]
+        return lift["yours"], lift["theirs"]
+
+    def best(self, weight, reps, unit="lb", added=False):
+        return {"weight": weight, "reps": reps, "weight_unit": unit, "added": added}
+
+    def test_nothing_in_common(self):
+        self.log(self.me, self.bench, (135, 5))
+        self.log(self.noah, self.pull_up, (0, 5), body_weight=181)
+        self.assertEqual(self.lifts(), {"items": [], "more": False})
+
+    def test_heaviest_set_as_entered_more_reps_on_a_tie(self):
+        self.log(self.me, self.bench, (225, 3), (225, 5), (135, 12), ago=9)
+        self.log(self.me, self.bench, (100, 1), unit="kg")  # 220.5 lb
+        self.log(self.noah, self.bench, (240, 8))
+        self.log(self.noah, self.bench, (110, 2), unit="kg", ago=3)  # 242.5 lb
+        self.assertEqual(self.lifts(), {"more": False, "items": [{
+            "exercise": {"id": self.bench.id, "name": "Lifts Bench"},
+            "yours": self.best(225, 5), "theirs": self.best(110, 2, "kg")}]})
+
+    def test_sets_without_weight_or_reps_dont_count(self):
+        self.log(self.me, self.bench, (135, 5), (300, 0))
+        self.log(self.noah, self.bench, (0, 12))
+        self.assertEqual(self.lifts()["items"], [])
+        self.log(self.noah, self.bench, (95, 5))
+        self.assertEqual(self.only(), (self.best(135, 5), self.best(95, 5)))
+
+    def test_bodyweight_most_reps_when_nobody_added(self):
+        self.log(self.me, self.pull_up, (0, 8), (0, 12), body_weight=195)
+        self.log(self.noah, self.pull_up, (0, 10), body_weight=181)
+        self.assertEqual(self.only(), (self.best(None, 12, None), self.best(None, 10, None)))
+
+    def test_bodyweight_most_added_when_either_added(self):
+        self.log(self.me, self.pull_up, (0, 8), (0, 12), body_weight=195)
+        self.log(self.noah, self.pull_up, (0, 15), (25, 5), (25, 6), body_weight=181)
+        self.assertEqual(self.only(), (self.best(0, 12, added=True), self.best(25, 6, added=True)))
+
+    def test_rows_without_body_weight_used(self):
+        """Their weight may be the typed body weight: a friend's are left out, yours count for reps only."""
+        self.log(self.me, self.pull_up, (195, 14))
+        self.log(self.noah, self.pull_up, (181, 20))
+        self.assertEqual(self.lifts()["items"], [])
+        self.log(self.noah, self.pull_up, (0, 10), body_weight=181, ago=30)
+        self.assertEqual(self.only(), (self.best(None, 14, None), self.best(None, 10, None)))
+        self.log(self.noah, self.pull_up, (25, 5), body_weight=181, ago=30)
+        self.assertEqual(self.only(), (self.best(0, 14, added=True), self.best(25, 5, added=True)))
+
+    def test_body_weight_changes_nothing(self):
+        self.log(self.me, self.pull_up, (10, 8), body_weight=195)
+        theirs = self.log(self.noah, self.pull_up, (25, 5), body_weight=181)
+        before = self.lifts()
+        PerformedExercise.objects.filter(pk=theirs.pk).update(body_weight_used=333)
+        self.assertEqual(self.lifts(), before)
+
+    def test_custom_and_cardio_never_match(self):
+        custom = self.exercise("Lifts Mine", is_custom=True, owner=self.me)
+        run = self.exercise("Lifts Run", category="cardio")
+        for user in (self.me, self.noah):
+            self.log(user, custom, (100, 5))
+            PerformedExercise.objects.create(
+                workout=self.train(user, self.today), exercise=run, sets=0, reps_per_set=[], weights_per_set=[],
+                duration_sec=600)
+        self.assertEqual(self.lifts()["items"], [])
+
+    def test_nobody_elses_sets(self):
+        self.log(self.me, self.bench, (135, 5))
+        self.log(self.ana, self.bench, (315, 5))
+        self.assertEqual(self.lifts()["items"], [])
+
+    def test_latest_day_of_either_first(self):
+        row = self.exercise("Lifts Row")
+        self.log(self.me, self.bench, (135, 5), ago=40)
+        self.log(self.noah, self.bench, (135, 5), ago=2)
+        self.log(self.me, self.pull_up, (0, 5), body_weight=195, ago=1)
+        self.log(self.noah, self.pull_up, (0, 5), body_weight=181, ago=50)
+        self.log(self.me, row, (135, 5), ago=3)
+        self.log(self.noah, row, (135, 5), ago=3)
+        self.assertEqual([lift["exercise"]["id"] for lift in self.lifts()["items"]],
+                         [self.pull_up.id, self.bench.id, row.id])
+
+    def test_at_most_twenty_and_two_queries(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.lifts()
+        without_lifts = len(queries)
+        from .services.friend_page_service import FriendPageService
+        for n in range(20):
+            exercise = self.exercise(f"Lifts {n}")
+            self.log(self.me, exercise, (100, 5), ago=n)
+            self.log(self.noah, exercise, (100, 5), ago=n)
+        self.assertIs(self.lifts()["more"], False)
+        for user in (self.me, self.noah):
+            self.log(user, self.bench, (100, 5), ago=60)
+        with self.assertNumQueries(without_lifts):
+            lifts = self.lifts()
+        self.assertEqual((len(lifts["items"]), lifts["more"]), (20, True))
+        self.assertNotIn(self.bench.id, [lift["exercise"]["id"] for lift in lifts["items"]])
+        with CaptureQueriesContext(connection) as queries:
+            FriendPageService.lifts(self.me, self.noah)
+        self.assertLessEqual(len(queries), 2)
 
 
 class IsFriendTests(FriendPageTestCase):
