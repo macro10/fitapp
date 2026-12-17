@@ -2,9 +2,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
-import { getMuscleBalance, getProfile, updateProfile } from '../../../api';
+import { getMuscleBalance, getMuscleGroup, getProfile, updateProfile } from '../../../api';
 
-jest.mock('../../../api', () => ({ getMuscleBalance: jest.fn(), getProfile: jest.fn(), updateProfile: jest.fn() }));
+jest.mock('../../../api', () => ({ getMuscleBalance: jest.fn(), getMuscleGroup: jest.fn(() => new Promise(() => {})), getProfile: jest.fn(), updateProfile: jest.fn() }));
 jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 
 const renderCard = () => render(<PreferencesProvider><MuscleBalanceCard /></PreferencesProvider>);
@@ -60,29 +60,12 @@ test('a week without strength training claims nothing: dates, in the neutral col
   expect(fill('chest')).toBe(fill('legs'));
 });
 
-test('tapping a group shows one line with its sets; tapping it again hides it', async () => {
-  mockGroups(GROUPS);
-  renderCard();
-  const [chest, back] = await rows();
-  fireEvent.click(chest);
-  expect(screen.getByText('10 sets in the last 7 days, usually 8')).toBeInTheDocument();
-  fireEvent.click(back);
-  expect(back).toHaveAttribute('aria-pressed', 'true');
-  expect(chest).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByText('6.5 sets in the last 7 days, usually 8')).toBeInTheDocument();
-  expect(screen.queryByText(/^10 sets/)).not.toBeInTheDocument();
-  fireEvent.click(back);
-  expect(screen.queryByText(/in the last 7 days/)).not.toBeInTheDocument();
-});
-
 test('with little history a group shows its sets, without a comparison', async () => {
   mockGroups([group('chest', 'new', 1, null, '2026-12-15'), group('back', 'new', 4, null, '2026-12-15'), ...NEVER.slice(2)]);
   renderCard();
   const [chest, back] = await rows();
   expect(chest).toHaveTextContent('Chest 1 set');
   expect(back).toHaveTextContent('Back 4 sets');
-  fireEvent.click(chest);
-  expect(screen.getByText('1 set in the last 7 days')).toBeInTheDocument();
 });
 
 test('no strength workouts yet: a short invitation, no map or list', async () => {
@@ -106,12 +89,12 @@ test('a failed load can be retried', async () => {
 test('reopened: it refreshes quietly, and a failed refresh keeps the list', async () => {
   mockGroups(GROUPS);
   renderCard();
-  fireEvent.click((await rows())[0]);
+  expect((await rows())[0]).toHaveTextContent('Chest Above');
 
   mockGroups([group('chest', 'usual', 9, 8, '2026-12-15'), ...GROUPS.slice(1)]);
   fireEvent(document, new Event('visibilitychange'));
   expect(screen.getByRole('list', { name: 'Muscle groups' })).toBeInTheDocument(); // no flash while loading
-  expect(await screen.findByText('9 sets in the last 7 days, usually 8')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Chest Usual' })).toBeInTheDocument();
 
   getMuscleBalance.mockRejectedValueOnce(new Error('offline'));
   await act(async () => { fireEvent(document, new Event('visibilitychange')); });
@@ -152,7 +135,8 @@ describe('the body figure', () => {
     const choices = within(await picker()).getAllByRole('button');
     expect(choices.map((b) => b.textContent)).toEqual(['Female', 'Male']);
     fireEvent.click((await rows())[0]);
-    expect(screen.getByText('10 sets in the last 7 days, usually 8')).toBeInTheDocument();
+    expect(getMuscleGroup).toHaveBeenCalledWith('chest', '2026-12-16');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     await act(async () => { fireEvent.click(choices[1]); });
     expect(updateProfile).toHaveBeenCalledWith({ gender: 'male' });

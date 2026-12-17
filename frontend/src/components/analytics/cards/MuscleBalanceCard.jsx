@@ -9,6 +9,7 @@ import { Button } from "../../ui/button";
 import { usePreferences } from "../../../contexts/PreferencesContext";
 import { GENDERS } from "../../../utils/gender";
 import BodyMap, { BodyFigure } from "../charts/BodyMap";
+import MuscleGroupSheet, { setCount } from "./MuscleGroupSheet";
 
 const NEUTRAL = { fill: "fill-muted-foreground/75", dot: "bg-muted-foreground/75" };
 const COLORS = {
@@ -18,7 +19,6 @@ const COLORS = {
 const colorOf = (group) => COLORS[group.state] ?? NEUTRAL;
 
 const nameOf = ({ muscle_group: name }) => name[0].toUpperCase() + name.slice(1);
-const setCount = (n) => `${n} ${n === 1 ? "set" : "sets"}`;
 
 function stateLabel({ state, last_trained, recent_sets }) {
   if (state === "above") return "Above";
@@ -30,13 +30,8 @@ function stateLabel({ state, last_trained, recent_sets }) {
   return state === "less" ? "Less" : setCount(recent_sets);
 }
 
-function detail({ recent_sets, usual_sets }) {
-  const recent = `${setCount(recent_sets)} in the last 7 days`;
-  return usual_sets ? `${recent}, usually ${usual_sets}` : recent;
-}
-
 /** The body map; both figures to pick from until the user has chosen one. */
-function Figure({ fills }) {
+function Figure({ fills, outlined, onPick }) {
   const { gender, setGender, loadFailed, reload } = usePreferences();
   const [saveFailed, setSaveFailed] = useState(false);
   const area = useRef(null);
@@ -49,7 +44,7 @@ function Figure({ fills }) {
 
   let content;
   if (gender) {
-    content = <BodyMap gender={gender} fills={fills} />;
+    content = <BodyMap gender={gender} fills={fills} outlined={outlined} onPick={onPick} />;
   } else if (gender === null) {
     content = (
       <div role="group" aria-labelledby="pick-figure" className="space-y-2">
@@ -86,24 +81,36 @@ function Figure({ fills }) {
 }
 
 function Balance({ groups }) {
-  const [picked, setPicked] = useState(null); // a muscle group's name
-  const shown = groups.find((g) => g.muscle_group === picked);
+  const [picked, setPicked] = useState(null); // the muscle group last opened: the sheet still shows it while closing
+  const [open, setOpen] = useState(false);
+  const rows = useRef({}); // muscle group -> its button
+
+  const show = (group) => {
+    setPicked(group);
+    setOpen(true);
+  };
+  const focusRow = (e) => {
+    e.preventDefault();
+    rows.current[picked]?.focus({ preventScroll: true }); // after a tap on the map, the map stays in view
+  };
 
   return (
     <>
-      <Figure fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))} />
+      <Figure
+        fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
+        outlined={open ? picked : null}
+        onPick={show}
+      />
       {/* Two columns; one where they would be too narrow for the names (large text) */}
       <ul aria-label="Muscle groups" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(7rem,40%)),1fr))] gap-x-4">
         {groups.map((g) => (
           <li key={g.muscle_group}>
             <button
               type="button"
-              aria-pressed={g.muscle_group === picked}
-              onClick={() => setPicked(g.muscle_group === picked ? null : g.muscle_group)}
-              className={cn(
-                "-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] flex-col justify-center rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                g.muscle_group === picked && "bg-muted"
-              )}
+              ref={(el) => { rows.current[g.muscle_group] = el; }}
+              aria-haspopup="dialog"
+              onClick={() => show(g.muscle_group)}
+              className="-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] flex-col justify-center rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex items-center gap-2">
                 <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf(g).dot)} />
@@ -114,9 +121,7 @@ function Balance({ groups }) {
           </li>
         ))}
       </ul>
-      <div role="status" className="text-sm leading-5 text-muted-foreground num">
-        {shown && <><span className="sr-only">{nameOf(shown)}: </span><span>{detail(shown)}</span></>}
-      </div>
+      <MuscleGroupSheet group={picked} open={open} onOpenChange={setOpen} onCloseAutoFocus={focusRow} />
     </>
   );
 }

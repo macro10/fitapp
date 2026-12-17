@@ -79,12 +79,12 @@ const Sheet = DialogPrimitive.Root
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
-const SheetContent = React.forwardRef(({ className, children, style, ...props }, ref) => {
+const SheetContent = React.forwardRef(({ className, overlayClassName, children, style, ...props }, ref) => {
   const closeRef = React.useRef(null)
   const drag = useDragToDismiss(closeRef)
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={overlayClass} />
+      <DialogPrimitive.Overlay className={cn(overlayClass, overlayClassName)} />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(contentClass, className)}
