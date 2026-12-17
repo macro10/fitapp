@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import TemplatePicker from '../TemplatePicker';
 import { getTemplates, deleteTemplate } from '../../../api';
+import { swipeOpen, touchPhone } from '../../../test/swipe';
 
 const mockToast = jest.fn();
 jest.mock('../../../api', () => ({ getTemplates: jest.fn(), deleteTemplate: jest.fn() }));
@@ -79,9 +80,10 @@ test('failed delete keeps the template and shows an error toast', async () => {
 test('delete via the swipe action also confirms first', async () => {
   getTemplates.mockResolvedValue([t(1, 'Push Day', 3)]);
   deleteTemplate.mockResolvedValue({});
+  touchPhone();
   render(<TemplatePicker onPick={() => {}} />);
-  // the swipe-revealed action button (revealed by dragging on mobile)
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete template Push Day' }));
+  await swipeOpen(await screen.findByRole('button', { name: 'Start Push Day' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete template Push Day' }));
   const sheet = await screen.findByRole('alertdialog');
   expect(deleteTemplate).not.toHaveBeenCalled();
   fireEvent.click(within(sheet).getByRole('button', { name: 'Delete' }));

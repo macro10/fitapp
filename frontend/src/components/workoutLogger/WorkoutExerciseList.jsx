@@ -25,6 +25,7 @@ export function WorkoutExerciseList({ rows }) {
           {row.onRemove ? (
             <SwipeableRow
               onDelete={row.onRemove}
+              actionText={row.state === "queued" ? "Skip" : "Remove"}
               actionLabel={row.state === "queued" ? `Skip ${row.name ?? "exercise"}` : `Remove ${label(row)}`}
             >
               <Row row={row} />

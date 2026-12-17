@@ -91,24 +91,26 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Landscape blocker for touch devices only (prevents showing on desktop) */
-.orientation-lock { display: none; }
-
-@media screen and (orientation: landscape) and (hover: none) and (pointer: coarse) {
-  .orientation-lock {
-    position: fixed;
-    inset: 0;
-    z-index: 2147483647;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: hsl(var(--background));
-    color: hsl(var(--foreground));
-    text-align: center;
-    padding: 2rem;
+/*
+ * Phones in landscape show the app in a centered, phone-width column (iPhone web apps can't be locked
+ * to portrait); tablets are taller than 500px and keep the normal layout. Fixed elements don't follow #root's padding: edge to edge ones use .inset-x-column, and
+ * max-w-lg (sheets, dialogs) is capped at --column-width in tailwind.config.js.
+ * The padding is on #root, not body, because an open sheet's scroll lock resets body's.
+ */
+:root {
+  --column-width: 100vw;
+  --column-gutter: 0px;
+}
+@media screen and (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
+  :root {
+    --column-width: 26.875rem; /* 430px, the widest iPhone */
+    --column-gutter: max(
+      (100vw - var(--column-width)) / 2,
+      env(safe-area-inset-left, 0px),
+      env(safe-area-inset-right, 0px)
+    );
   }
-  /* Optional: prevent interaction with app underneath */
-  #root { pointer-events: none; }
+  #root { padding-inline: var(--column-gutter); }
 }
 
 /* Hide horizontal scrollbar but keep scrollability */
@@ -118,6 +120,7 @@
 @layer utilities {
   /* Tabular numerals for weights, reps, timers, volume: digits keep equal width so values don't jitter. */
   .num { font-variant-numeric: tabular-nums lining-nums; }
+  .inset-x-column { left: var(--column-gutter); right: var(--column-gutter); }
   .shadow-card { box-shadow: var(--card-shadow); }
   .shadow-raised { box-shadow: var(--raised-shadow); }
 }
