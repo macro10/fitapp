@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
+from .models import Kudos, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
@@ -562,12 +562,15 @@ class FeedItemSerializer(serializers.ModelSerializer):
     headline = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
     kudoed_by_me = serializers.BooleanField(read_only=True)
+    reactions = serializers.DictField(read_only=True)
+    my_reaction = serializers.CharField(read_only=True)
     is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec', 'prs', 'headline', 'kudos_count', 'kudoed_by_me', 'is_own']
+                  'cardio_duration_sec', 'prs', 'headline', 'kudos_count', 'kudoed_by_me',
+                  'reactions', 'my_reaction', 'is_own']
         read_only_fields = fields
 
     def get_prs(self, obj):
@@ -609,6 +612,16 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
         return obj.exercise.body_weight_share is not None and obj.body_weight_used is not None
 
 
+class ReactionSerializer(serializers.ModelSerializer):
+    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
+    user = PublicUserSerializer(read_only=True)
+    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
+
+    class Meta:
+        model = Kudos
+        fields = ['user', 'kind']
+
+
 class SocialWorkoutSerializer(serializers.ModelSerializer):
     """
     A friend's (or own) whole workout, read-only. `total_volume` in lb; no body weight fields.
@@ -621,12 +634,15 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
     prs = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
     kudoed_by_me = serializers.BooleanField(read_only=True)
+    reactions = serializers.DictField(read_only=True)
+    my_reaction = serializers.CharField(read_only=True)
     kudos = PublicUserSerializer(source='kudos_givers', many=True, read_only=True)
+    reacted_by = ReactionSerializer(many=True, read_only=True)
 
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
-                  'kudos_count', 'kudoed_by_me', 'kudos']
+                  'kudos_count', 'kudoed_by_me', 'kudos', 'reactions', 'my_reaction', 'reacted_by']
         read_only_fields = fields
 
     def get_prs(self, obj):

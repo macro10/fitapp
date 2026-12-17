@@ -1,7 +1,7 @@
 // A Feed Item's whole workout, read-only (/friends/workouts/:id): own or a friend's (ADR 0004).
 // Reuses PerformedExerciseList in its `social` mode: no exercise-detail links, bodyweight sets read
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
-// Kudos: toggle on a friend's workout (none on your own), and everyone who can see it sees who gave Kudos.
+// Reactions: buttons on a friend's workout (none on your own), and everyone who can see it sees who reacted.
 // 404 (deleted, or no longer friends) → "not available".
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
@@ -17,7 +17,7 @@ import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
-import { KudosButton, kudosLabel, useKudos } from "./KudosButton";
+import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
 
 const FEED_PATH = "/friends";
 
@@ -30,30 +30,29 @@ function Stat({ label, value }) {
   );
 }
 
-/** Kudos toggle (friend's workout only) and who gave Kudos, in the public user shape. */
-function KudosSection({ workout }) {
-  const givers = workout.kudos || [];
-  const kudos = useKudos(workout.workout_id, workout);
-  const count = workout.is_own ? givers.length : kudos.count;
+/** The viewer's reaction (friend's workout only), and who reacted how. */
+function ReactionsSection({ workout }) {
+  const reactions = useReactions(workout.workout_id, workout);
+  // an older server only lists who gave Kudos
+  const reactedBy = workout.reacted_by || (workout.kudos || []).map((user) => ({ user, kind: "kudos" }));
 
   return (
-    <section aria-label="Kudos" className="mt-4 rounded-xl border bg-card px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Kudos</h2>
-        {workout.is_own
-          ? count > 0 && <span data-testid="kudos-count" className="text-sm text-muted-foreground num">{kudosLabel(count)}</span>
-          : <KudosButton kudos={kudos} />}
+    <section aria-label="Reactions" className="mt-4 rounded-xl border bg-card px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h2 className="text-sm font-semibold">Reactions</h2>
+        {workout.is_own ? <ReactionCounts workout={workout} /> : <ReactionButtons reactions={reactions} />}
       </div>
-      {givers.length === 0 ? (
+      {reactedBy.length === 0 ? (
         <p className="mt-1 text-sm text-muted-foreground">
-          {workout.is_own ? "No Kudos yet." : "Be the first to give Kudos."}
+          {workout.is_own ? "No reactions yet." : "Be the first to react."}
         </p>
       ) : (
-        <ul aria-label="Kudos from" className="mt-2 space-y-1.5">
-          {givers.map((u) => (
-            <li key={u.id} className="flex items-center gap-2">
-              <UserAvatar user={u} className="h-7 w-7 text-xs" />
-              <span className="truncate text-sm">{u.username}</span>
+        <ul aria-label="Reactions from" className="mt-2 space-y-1.5">
+          {reactedBy.map(({ user, kind }) => (
+            <li key={user.id} className="flex items-center gap-2">
+              <UserAvatar user={user} className="h-7 w-7 text-xs" />
+              <span className="truncate text-sm">{user.username}</span>
+              <ReactionIcon kind={kind} />
             </li>
           ))}
         </ul>
@@ -155,7 +154,7 @@ export default function FriendWorkoutPage() {
                 <PrBadges prs={workout.prs} />
               </section>
             )}
-            <KudosSection key={workout.workout_id} workout={workout} />
+            <ReactionsSection key={workout.workout_id} workout={workout} />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>

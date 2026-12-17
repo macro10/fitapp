@@ -25,6 +25,7 @@ from .serializers import (
     PublicUserSerializer,
     CrewNameSerializer,
     CrewSerializer,
+    ReactionSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
@@ -650,12 +651,17 @@ def feed_workout(request, workout_id):
 @permission_classes([IsAuthenticated])
 def feed_workout_kudos(request, workout_id):
     """
-    PUT gives Kudos, DELETE takes it back; both idempotent. Friend's workout only: own → 400,
-    anyone else's → 404 (ADR 0004). `{kudos_count, kudoed_by_me, kudos: [user]}`.
+    PUT `{kind?}` sets the viewer's Reaction (Kudos without a kind; unknown → 400), DELETE takes it back; both
+    idempotent. Friend's workout only: own → 400, anyone else's → 404 (ADR 0004).
+    `{kudos_count, kudoed_by_me, kudos: [user], reactions: {kind: count}, my_reaction, reacted_by: [{user, kind}]}`.
     """
-    action = FeedService.give_kudos if request.method == 'PUT' else FeedService.take_back_kudos
     try:
-        workout = action(request.user, workout_id)
+        if request.method == 'PUT':
+            reaction = ReactionSerializer(data=request.data)
+            reaction.is_valid(raise_exception=True)
+            workout = FeedService.give_kudos(request.user, workout_id, reaction.validated_data['kind'])
+        else:
+            workout = FeedService.take_back_kudos(request.user, workout_id)
     except KudosError as e:
         return _error(e.status, e.code, e.message)
     if workout is None:
@@ -665,6 +671,9 @@ def feed_workout_kudos(request, workout_id):
         'kudos_count': workout.kudos_count,
         'kudoed_by_me': workout.kudoed_by_me,
         'kudos': PublicUserSerializer(workout.kudos_givers, many=True).data,
+        'reactions': workout.reactions,
+        'my_reaction': workout.my_reaction,
+        'reacted_by': ReactionSerializer(workout.reacted_by, many=True).data,
     })
 
 

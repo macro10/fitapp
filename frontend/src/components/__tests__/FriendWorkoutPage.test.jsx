@@ -1,9 +1,9 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FriendWorkoutPage from '../friends/FriendWorkoutPage';
-import { getFeedWorkout, setKudos } from '../../api';
+import { getFeedWorkout, setReaction } from '../../api';
 
-jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setKudos: jest.fn() }));
+jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setReaction: jest.fn() }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
@@ -84,7 +84,7 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.queryAllByRole('link')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Give Kudos']);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Kudos', 'Strong', 'Fire']);
 });
 
 test('404 shows not available, back to Feed', async () => {
@@ -160,36 +160,59 @@ test('no PRs → no PR section', async () => {
 const ana = { id: 5, username: 'ana' };
 const me = { id: 1, username: 'lifter' };
 
-test('lists who gave Kudos and toggles the viewer\'s own Kudos in the list', async () => {
-  getFeedWorkout.mockResolvedValue({ ...workout, kudos_count: 1, kudos: [ana] });
-  setKudos.mockResolvedValueOnce({ kudos_count: 2, kudoed_by_me: true, kudos: [ana, me] });
-  setKudos.mockResolvedValueOnce({ kudos_count: 1, kudoed_by_me: false, kudos: [ana] });
+const counts = (some) => ({ kudos: 0, strong: 0, fire: 0, ...some });
+
+test('lists who reacted and how; the viewer\'s own reaction joins and leaves the list', async () => {
+  const anas = { user: ana, kind: 'fire' };
+  getFeedWorkout.mockResolvedValue({
+    ...workout, kudos_count: 1, kudos: [ana], reactions: counts({ fire: 1 }), my_reaction: null, reacted_by: [anas],
+  });
+  setReaction.mockResolvedValueOnce({
+    kudos_count: 2, kudoed_by_me: true, kudos: [ana, me], reactions: counts({ fire: 1, strong: 1 }),
+    my_reaction: 'strong', reacted_by: [anas, { user: me, kind: 'strong' }],
+  });
+  setReaction.mockResolvedValueOnce({
+    kudos_count: 1, kudoed_by_me: false, kudos: [ana], reactions: counts({ fire: 1 }), my_reaction: null, reacted_by: [anas],
+  });
   renderAt();
-  const list = await screen.findByRole('list', { name: 'Kudos from' });
-  expect(within(list).getByText('ana')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /^Give Kudos/ }));
-  expect(await within(list).findByText('lifter')).toBeInTheDocument();
-  expect(setKudos).toHaveBeenLastCalledWith(9, true);
-  const takeBack = screen.getByRole('button', { name: /^Take back Kudos/ });
-  expect(within(takeBack).getByTestId('kudos-count')).toHaveTextContent('2');
-  fireEvent.click(takeBack);
-  await screen.findByRole('button', { name: /^Give Kudos/ });
-  await waitFor(() => expect(within(list).queryByText('lifter')).not.toBeInTheDocument());
-  expect(setKudos).toHaveBeenLastCalledWith(9, false);
+  const list = await screen.findByRole('list', { name: 'Reactions from' });
+  const rows = () => within(list).getAllByRole('listitem').map((li) => li.textContent);
+  expect(rows()).toEqual(['ANanaFire']);
+  fireEvent.click(screen.getByRole('button', { name: 'Strong' }));
+  await waitFor(() => expect(rows()).toEqual(['ANanaFire', 'LIlifterStrong']));
+  expect(setReaction).toHaveBeenLastCalledWith(9, 'strong');
+  fireEvent.click(screen.getByRole('button', { name: 'Strong, 1' }));
+  await waitFor(() => expect(rows()).toEqual(['ANanaFire']));
+  expect(setReaction).toHaveBeenLastCalledWith(9, null);
 });
 
-test('own workout: who gave Kudos, count, but no Kudos button', async () => {
-  getFeedWorkout.mockResolvedValue({ ...workout, user: me, is_own: true, kudos_count: 2, kudos: [noah, ana] });
+test('own workout: who reacted and the counts, but no reaction buttons', async () => {
+  getFeedWorkout.mockResolvedValue({
+    ...workout, user: me, is_own: true, kudos_count: 2, kudos: [noah, ana], reactions: counts({ kudos: 1, fire: 1 }),
+    my_reaction: null, reacted_by: [{ user: noah, kind: 'kudos' }, { user: ana, kind: 'fire' }],
+  });
   renderAt();
-  const list = await screen.findByRole('list', { name: 'Kudos from' });
-  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['NBnoah_b', 'ANana']);
-  expect(screen.getByTestId('kudos-count')).toHaveTextContent('2 Kudos');
-  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
+  const list = await screen.findByRole('list', { name: 'Reactions from' });
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['NBnoah_bKudos', 'ANanaFire']);
+  expect(screen.getByTestId('reaction-counts')).toHaveTextContent('1 Kudos 1 Fire');
+  expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
 });
 
-test('no Kudos yet on a friend\'s workout invites the first one', async () => {
+test('own workout without reactions says so', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, user: me, is_own: true });
+  renderAt();
+  expect(await screen.findByText('No reactions yet.')).toBeInTheDocument();
+});
+
+test('no reaction yet on a friend\'s workout invites the first one', async () => {
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
-  expect(await screen.findByText('Be the first to give Kudos.')).toBeInTheDocument();
-  expect(screen.queryByRole('list', { name: 'Kudos from' })).not.toBeInTheDocument();
+  expect(await screen.findByText('Be the first to react.')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Reactions from' })).not.toBeInTheDocument();
+});
+
+test('an answer without `reacted_by` (older server) lists Kudos', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, kudos_count: 1, kudos: [ana] });
+  renderAt();
+  expect(await screen.findByRole('list', { name: 'Reactions from' })).toHaveTextContent('anaKudos');
 });

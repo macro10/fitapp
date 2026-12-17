@@ -7,7 +7,7 @@ import { clearKept } from '../../utils/keptPages';
 import * as api from '../../api';
 
 jest.mock('../../api', () => ({
-  getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), getFeedWorkout: jest.fn(), setKudos: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
+  getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), getFeedWorkout: jest.fn(), setReaction: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
 }));
 
 const sam = { id: 2, username: 'sam' };
@@ -33,7 +33,10 @@ const open = (path) => render(
 beforeEach(() => {
   api.getFeed.mockImplementation(async (page) => ({ results: PAGES[page], next: page === 1 ? 2 : null, has_friends: true }));
   api.getFeedWorkout.mockResolvedValue(workout);
-  api.setKudos.mockResolvedValue({ kudos_count: 1, kudoed_by_me: true, kudos: [{ id: 1, username: 'me' }] });
+  api.setReaction.mockResolvedValue({
+    kudos_count: 1, kudoed_by_me: true, kudos: [{ id: 1, username: 'me' }], reactions: { kudos: 0, strong: 0, fire: 1 },
+    my_reaction: 'fire', reacted_by: [{ user: { id: 1, username: 'me' }, kind: 'fire' }],
+  });
   api.getFriends.mockResolvedValue({ friends: [sam], incoming: [], outgoing: [] });
   api.getInviteLink.mockResolvedValue({ token: 'abc' });
 });
@@ -69,20 +72,20 @@ test('a page that arrives after a logout is not kept', async () => {
 test.each([
   ["the workout's page", '/friends/workouts/1', 'the Feed', '/friends'],
   ['the Feed', '/friends', "the workout's page", '/friends/workouts/1'],
-])('Kudos given on %s show on %s', async (_a, from, _b, to) => {
+])('a reaction given on %s shows on %s', async (_a, from, _b, to) => {
   const other = open(to);
-  await screen.findByRole('button', { name: /^Give Kudos/ });
+  await screen.findByRole('button', { name: 'Fire' });
   other.unmount();
   const { unmount } = open(from);
-  fireEvent.click(await screen.findByRole('button', { name: /^Give Kudos/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
   await act(async () => {});
   unmount();
 
   api.getFeed.mockImplementation(never);
   api.getFeedWorkout.mockImplementation(never);
   open(to);
-  expect(screen.getByRole('button', { name: 'Take back Kudos (1 Kudos)' })).toBeInTheDocument();
-  if (to !== '/friends') expect(screen.getByRole('list', { name: 'Kudos from' })).toHaveTextContent('me');
+  expect(screen.getByRole('button', { name: 'Fire, 1' })).toHaveAttribute('aria-pressed', 'true');
+  if (to !== '/friends') expect(screen.getByRole('list', { name: 'Reactions from' })).toHaveTextContent('meFire');
 });
 
 test('a kept workout that is gone now turns into "not available"', async () => {
