@@ -9,7 +9,11 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from .models import BodyWeightEntry, Exercise, Friendship, PerformedExercise, StrengthGoal, Workout
+from .models import (
+    BodyWeightEntry, Break, Crew, CrewMember, CrewWeek, Exercise, Friendship, HabitGoal, PerformedExercise, StrengthGoal,
+    Workout,
+)
+from .services.crew_service import CrewService
 from .services.performed_exercise_service import PerformedExerciseService
 
 
@@ -4828,9 +4832,7 @@ class FeedHeadlineAPITests(APITestCase):
             self.assertEqual(self.headline(mixed, viewer)['exercise_name'], 'Headline Bench')
 
 
-class CrewAPITests(APITestCase):
-    """A Crew: start, invite, join, leave, and the trained days its members see of each other (ADR 0007)."""
-
+class CrewTestCase(APITestCase):
     def setUp(self):
         self.today = datetime.now(dt_timezone.utc).date()
         self.monday = self.today - timedelta(days=self.today.weekday())
@@ -4878,6 +4880,10 @@ class CrewAPITests(APITestCase):
         self.client.force_authenticate(user)
         return self.client.get("/api/social/badge/").data["crew_invitations"]
 
+
+class CrewAPITests(CrewTestCase):
+    """A Crew: start, invite, join, leave, and the trained days its members see of each other (ADR 0007)."""
+
     def test_login_is_required(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/crew/").status_code, 401)
@@ -4893,6 +4899,7 @@ class CrewAPITests(APITestCase):
                 "name": "Early birds",
                 "max_members": 8,
                 "week_starts_on": self.monday.isoformat(),
+                "week": {"trained_days": 0, "target": None, "streak": 0, "counts_you": False},
                 "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []}],
                 "invited": [],
             },
@@ -5233,3 +5240,207 @@ class PrivateBodyWeightTests(APITestCase):
                 self.log(owner, date(2026, 2, 1) + timedelta(weeks=week), rows)
         self.assertGreater(one, 0)
         self.assertEqual(feed_queries(), one)
+
+
+class CrewWeekAPITests(CrewTestCase):
+    """The Crew Week: one shared count against a target fixed on Monday, and the Crew Streak."""
+
+    def crew_since(self, weeks, *users):
+        """A Crew whose first full week was `weeks` weeks ago; it was started the Friday before."""
+        started_on = self.monday - timedelta(days=7 * weeks + 3)
+        crew = Crew.objects.create(name="Early birds", started_on=started_on)
+        for user in users:
+            CrewMember.objects.create(crew=crew, user=user, joined_on=started_on)
+        return crew
+
+    def train(self, user, weeks_ago, *weekdays):
+        for weekday in weekdays:
+            Workout.objects.create(
+                user=user, date=timezone.now(), workout_day=self.monday + timedelta(days=weekday - 7 * weeks_ago))
+
+    def week(self, user):
+        return self.overview(user)["crew"]["week"]
+
+    def test_target_is_the_average_of_the_last_four_weeks_rounded_up(self):
+        self.crew_since(0, self.ann, self.bob)
+        for weeks_ago in (1, 2, 3, 4):
+            self.train(self.ann, weeks_ago, 0, 2, 4)
+        self.train(self.bob, 1, 5, 5)  # two workouts, one day: 13 days in 4 weeks
+        self.train(self.bob, 5, 0, 1, 2, 3, 4, 5, 6)  # too long ago
+        self.train(self.ann, 0, 0, 0, 1)
+
+        expected = {"trained_days": 2, "target": 4, "streak": 0, "counts_you": True}
+        self.assertEqual(self.week(self.ann), expected)
+        self.assertEqual(self.week(self.bob), expected)
+
+    def test_target_is_at_least_one_day_per_member(self):
+        self.crew_since(0, self.ann, self.bob, self.cat)
+        self.train(self.ann, 1, 0, 1, 2, 3, 4)
+        self.assertEqual(self.week(self.ann)["target"], 3)
+
+    def test_target_stays_once_the_week_has_it(self):
+        crew = self.crew_since(0, self.ann)
+        self.assertEqual(self.week(self.ann)["target"], 1)
+
+        self.train(self.ann, 1, 0, 1, 2, 3, 4)
+        self.join(self.ann, self.bob, crew.id)
+
+        self.assertEqual(self.week(self.ann)["target"], 1)
+
+    def test_a_member_who_joins_midweek_counts_from_the_next_monday(self):
+        crew = self.crew_since(0, self.ann)
+        self.train(self.ann, 0, 0)
+        self.train(self.bob, 0, 0, 1, 2)
+        self.join(self.ann, self.bob, crew.id)
+
+        self.assertEqual(self.week(self.ann), {"trained_days": 1, "target": 1, "streak": 1, "counts_you": True})
+        self.assertEqual(self.week(self.bob), {"trained_days": 1, "target": 1, "streak": 1, "counts_you": False})
+
+        next_week = CrewService.overview(self.bob, self.monday + timedelta(days=7))["crew"]["week"]
+        self.assertEqual((next_week["target"], next_week["counts_you"]), (2, True))
+
+    def test_the_week_a_crew_starts_has_a_count_but_no_target(self):
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.train(self.ann, 0, 0, 1)
+        self.train(self.bob, 0, 1)
+        self.assertEqual(
+            self.week(self.ann), {"trained_days": 3, "target": None, "streak": 0, "counts_you": False})
+
+    def test_a_new_week_for_one_member_leaves_the_old_one_for_the_other(self):
+        """Around midnight two members can be in different weeks; each week has the same numbers for both."""
+        self.crew_since(1, self.ann, self.bob)
+        self.train(self.ann, 1, 0, 1)
+        sunday = self.monday - timedelta(days=1)
+
+        ahead = CrewService.overview(self.ann, self.monday)["crew"]["week"]
+        behind = CrewService.overview(self.bob, sunday)["crew"]["week"]
+
+        self.assertEqual((ahead["trained_days"], ahead["target"], ahead["streak"]), (0, 2, 1))
+        self.assertEqual((behind["trained_days"], behind["target"], behind["streak"]), (2, 2, 1))
+        self.assertEqual(CrewService.overview(self.ann, sunday)["crew"]["week"], behind)
+
+    def test_leaving_on_a_sunday_that_is_monday_in_utc_stays_out_of_the_next_target(self):
+        from unittest.mock import patch
+        self.crew_since(5, self.ann, self.bob)
+        for weeks_ago in range(1, 5):
+            self.train(self.ann, weeks_ago, 0)
+            self.train(self.bob, weeks_ago, 0, 1, 2, 3, 4)
+        monday_in_utc = datetime.combine(self.monday, datetime.min.time(), tzinfo=dt_timezone.utc) + timedelta(minutes=30)
+        with patch("workouts.services.crew_service.timezone.now", return_value=monday_in_utc):
+            CrewService.leave(self.bob, self.monday - timedelta(days=1))
+
+        week = CrewService.overview(self.ann, self.monday)["crew"]["week"]
+        self.assertEqual((week["target"], week["trained_days"]), (1, 0))
+
+    def test_joining_on_sunday_does_not_enter_a_week_others_have_begun(self):
+        crew = self.crew_since(1, self.ann)
+        CrewService.overview(self.ann, self.monday)
+        self.invite(self.ann, self.bob)
+        CrewService.accept(self.bob, crew.id, self.monday - timedelta(days=1))
+        self.train(self.bob, 0, 0)
+
+        week = CrewService.overview(self.bob, self.monday)["crew"]["week"]
+        self.assertEqual((week["trained_days"], week["target"], week["counts_you"]), (0, 1, False))
+
+    def test_streak_forgives_one_miss_in_any_four_also_in_weeks_nobody_looked(self):
+        self.crew_since(6, self.ann)
+        for weeks_ago in (6, 5, 3, 2, 1):  # week 4 is missed, this week is still running
+            self.train(self.ann, weeks_ago, 0)
+        self.assertEqual(self.week(self.ann)["streak"], 5)
+
+        self.train(self.ann, 0, 0)
+        self.assertEqual(self.week(self.ann)["streak"], 6)
+
+    def test_a_second_miss_within_four_weeks_ends_the_streak(self):
+        self.crew_since(6, self.ann)
+        for weeks_ago in (6, 5, 3, 1):
+            self.train(self.ann, weeks_ago, 0)
+        self.assertEqual(self.week(self.ann)["streak"], 1)
+
+    def test_a_day_logged_late_still_counts_in_its_week(self):
+        self.crew_since(2, self.ann)
+        self.train(self.ann, 2, 0)
+        self.assertEqual(self.week(self.ann)["streak"], 1)
+        self.train(self.ann, 1, 6)
+        self.assertEqual(self.week(self.ann)["streak"], 2)
+
+    def weeks_before_and_after(self, go):
+        """The numbers Ann sees before and after Bob goes, Bob having carried the last week and begun this one."""
+        self.crew_since(1, self.ann, self.bob)
+        self.train(self.bob, 1, 0, 1)
+        self.train(self.bob, 0, 0)
+        before = self.week(self.ann)
+        self.assertEqual((before["trained_days"], before["streak"]), (1, 1))
+        go()
+        self.train(self.bob, 0, 1) if User.objects.filter(pk=self.bob.pk).exists() else None
+        return before, self.week(self.ann)
+
+    def test_days_of_a_member_who_left_stay_in_the_count(self):
+        before, after = self.weeks_before_and_after(lambda: self.call(self.bob, "delete"))
+        self.assertEqual(after, before)
+        self.assertEqual(self.members(self.ann), ["ann"])
+
+    def test_days_of_a_removed_account_stay_in_the_count(self):
+        before, after = self.weeks_before_and_after(lambda: User.objects.get(pk=self.bob.pk).delete())
+        self.assertEqual(after, before)
+        self.assertEqual(self.members(self.ann), ["ann"])
+
+    def test_leaving_keeps_weeks_that_nobody_had_looked_at(self):
+        self.crew_since(3, self.ann, self.bob)
+        for weeks_ago in (3, 2, 1):
+            self.train(self.bob, weeks_ago, 0, 1, 2)
+        self.call(self.bob, "delete")
+        self.assertEqual(self.week(self.ann)["streak"], 3)
+
+    def test_coming_back_does_not_count_twice(self):
+        crew = self.crew_since(1, self.ann, self.bob)
+        self.train(self.bob, 0, 0, 1)
+        self.call(self.bob, "delete")
+        self.join(self.ann, self.bob, crew.id)
+        self.assertEqual(self.week(self.ann)["trained_days"], 2)
+        self.assertFalse(self.week(self.bob)["counts_you"])
+
+    def test_an_outsider_neither_sees_nor_creates_a_week(self):
+        crew = self.crew_since(1, self.ann)
+        self.assertIsNone(self.overview(self.bob)["crew"])
+        self.invite(self.ann, self.bob)
+        CrewWeek.objects.all().delete()
+        self.assertNotIn("week", str(self.overview(self.bob)))  # invited is still outside
+        self.assertFalse(CrewWeek.objects.filter(crew=crew).exists())
+
+    def test_shows_only_shared_numbers_besides_the_trained_days(self):
+        self.crew_since(1, self.ann, self.bob)
+        data = self.overview(self.ann)["crew"]
+        self.assertEqual(set(data), {"id", "name", "max_members", "week_starts_on", "week", "members", "invited"})
+        self.assertEqual(set(data["week"]), {"trained_days", "target", "streak", "counts_you"})
+        for member in data["members"]:
+            self.assertEqual(set(member), {"user", "trained_days"})
+
+    def test_private_goals_and_breaks_change_nothing(self):
+        self.crew_since(3, self.ann, self.bob)
+        self.train(self.ann, 3, 0, 1)
+        self.train(self.ann, 1, 0)
+        before = self.week(self.bob)
+        CrewWeek.objects.all().delete()
+        long_ago = self.monday - timedelta(days=70)
+        HabitGoal.objects.create(user=self.ann, starts_on=long_ago, days_per_week=7)
+        Break.objects.create(user=self.ann, starts_on=self.monday - timedelta(days=14), weeks=2)
+        self.assertEqual(self.week(self.bob), before)
+
+    def test_queries_do_not_grow_with_weeks_or_members(self):
+        def queries(user):
+            with CaptureQueriesContext(connection) as first:
+                self.overview(user)
+            with CaptureQueriesContext(connection) as again:
+                self.overview(user)
+            return len(first), len(again)
+
+        self.crew_since(1, self.ann)
+        small = queries(self.ann)
+        Crew.objects.all().delete()
+        extras = [self.user(f"extra{i}") for i in range(6)]
+        self.crew_since(30, self.ann, *extras)
+        for extra in extras:
+            self.train(extra, 2, 0, 1)
+        self.assertEqual(queries(self.ann), small)

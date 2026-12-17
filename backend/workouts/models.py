@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Now
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 from django.contrib.auth.models import User
 from django.utils import timezone
@@ -383,6 +383,30 @@ class CrewMember(models.Model):
 
   def __str__(self):
     return f"{self.user.username} in {self.crew.name}"
+
+
+class CrewWeek(models.Model):
+  """One counted week of a Crew: its target, fixed when the week's first visitor opens it."""
+  crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='weeks')
+  starts_on = models.DateField()  # a Monday
+  target = models.PositiveSmallIntegerField()  # trained days; 0 = nobody counted yet, so there is no target
+  departed_days = models.PositiveSmallIntegerField(default=0)  # trained days of members who have left since
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['crew', 'starts_on'], name='unique_week_per_crew'),
+    ]
+
+  def __str__(self):
+    return f"{self.crew.name}: week of {self.starts_on}"
+
+
+@receiver(pre_delete, sender=CrewMember)
+def keep_departing_days(instance, **kwargs):
+  """What the Crew did together stays, whether a member leaves or their account is removed."""
+  from .services.crew_service import keep_days_of  # the service imports these models
+  keep_days_of(instance)
 
 
 @receiver(post_delete, sender=CrewMember)

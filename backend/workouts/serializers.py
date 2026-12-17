@@ -526,11 +526,20 @@ class CrewMemberWeekSerializer(serializers.Serializer):
     trained_days = serializers.ListField(child=serializers.DateField())
 
 
+class CrewSharedWeekSerializer(serializers.Serializer):
+    """The Crew Week's shared numbers, and whether the viewer counts in them. Nobody is named."""
+    trained_days = serializers.IntegerField()
+    target = serializers.IntegerField(allow_null=True)
+    streak = serializers.IntegerField()
+    counts_you = serializers.BooleanField()
+
+
 class CrewSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     max_members = serializers.IntegerField()
     week_starts_on = serializers.DateField()
+    week = CrewSharedWeekSerializer()
     members = CrewMemberWeekSerializer(many=True)
     invited = PublicUserSerializer(many=True)
 

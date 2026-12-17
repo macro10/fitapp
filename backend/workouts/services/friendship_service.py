@@ -38,12 +38,12 @@ def visible_owner_ids(viewer):
     return {viewer.pk, *low, *high}
 
 
-def crew_member_ids(viewer):
+def crew_members(viewer):
     """
-    The second cross-user read check (ADR 0007): ids of everyone in `viewer`'s Crew, themselves included; empty
+    The second cross-user read check (ADR 0007): the memberships of everyone in `viewer`'s Crew, themselves included; empty
     without one. It only ever guards usernames and trained days; anything else goes through `is_self_or_friend`.
     """
-    return set(CrewMember.objects.filter(crew__members__user=viewer).values_list('user_id', flat=True))
+    return CrewMember.objects.filter(crew__members__user=viewer)
 
 
 def lock_friendship(user, other_id):
