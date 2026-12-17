@@ -1,5 +1,6 @@
 // Body Weight Entry helpers. Entries are { id, date: 'YYYY-MM-DD', weight, weight_unit }, stored in the
 // unit entered (ADR 0002); everything here returns values in the display `unit`.
+import { getKept, setKept } from "./keptPages";
 import { convertWeight, roundWeight } from './weight';
 import { formatShortDate } from './formatDate';
 
@@ -76,4 +77,16 @@ export function wheelParts(weight, unit) {
   const value = weight === '' || weight == null || !Number.isFinite(n) ? start : n;
   const tenths = Math.min(max * 10 + 9, Math.max(min * 10, Math.round(value * 10)));
   return { whole: Math.floor(tenths / 10), tenth: tenths % 10 };
+}
+
+export const BODY_WEIGHT_KEY = "body-weight"; // kept page: all entries, newest first
+
+/** Entries with `entry` put in (replacing any on its date), newest first. */
+export const upsertEntry = (entries, entry) =>
+  sortNewestFirst([...entries.filter((e) => e.date !== entry.date && e.id !== entry.id), entry]);
+
+/** A weigh-in saved elsewhere, so the kept page (and what it prefills) has it too. */
+export function keepBodyWeight(entry) {
+  const entries = getKept(BODY_WEIGHT_KEY);
+  if (entries) setKept(BODY_WEIGHT_KEY, upsertEntry(entries, entry));
 }

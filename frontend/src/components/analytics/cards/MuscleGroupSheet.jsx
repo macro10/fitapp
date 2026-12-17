@@ -1,8 +1,9 @@
 // The facts for one muscle group, opened from the Muscle balance card: sets per week, exercises, last workout.
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getMuscleGroup } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { useKeptData } from "../../../hooks/useKeptData";
 import { useResumableDraft } from "../../../hooks/useResumableDraft";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
@@ -168,21 +169,7 @@ function StartButton({ group }) {
 
 /** Loads one group. Mounted anew for each group, so an answer for another group never lands here. */
 function MuscleGroupFacts({ group }) {
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [facts, setFacts] = useState(null);
-
-  const load = useCallback(async () => {
-    setStatus("loading");
-    try {
-      setFacts(await getMuscleGroup(group, toDateKey()));
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    }
-  }, [group]);
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { data: facts, status, reload } = useKeptData(`muscle-group:${group}`, () => getMuscleGroup(group, toDateKey()));
 
   const { text, note } = status === "ready" ? summary(facts) : {};
   return (
@@ -196,7 +183,7 @@ function MuscleGroupFacts({ group }) {
       {status === "error" && (
         <div role="alert" className="space-y-2 text-sm">
           <p>Couldn't load your {group} sets.</p>
-          <Button variant="outline" className="h-11" onClick={load}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       )}
       {status === "ready" && <Facts facts={facts} />}

@@ -7,10 +7,19 @@ import { useToastOffset } from "../../hooks/useToastOffset";
 import { useSocialBadge, FRIENDS_TAB_PATH } from "../../hooks/useSocialBadge";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
+const HOME_PATH = "/";
+const PROGRESS_PATH = "/analytics";
+export const TAB_PATHS = [HOME_PATH, PROGRESS_PATH, FRIENDS_TAB_PATH];
+
+const scrollToTop = () => {
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+};
 
 /**
  * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
- * bar, then the Home / Progress / Friends tabs. Layout pads the page by the chrome's height, so nothing overlaps.
+ * bar, then the Home / Progress / Friends tabs. Home is their root: the other two share one history entry above it
+ * (`state.fromHome`), so back from either goes Home. Tapping the current tab scrolls to the top. Layout pads the page by the chrome's height, so nothing overlaps.
  */
 export function BottomNav({ top = null }) {
   const location = useLocation();
@@ -19,9 +28,26 @@ export function BottomNav({ top = null }) {
   useToastOffset(ref);
   const friendsCount = useSocialBadge(location.pathname);
 
+  const onHome = location.pathname === HOME_PATH;
+  const fromHome = onHome || !!location.state?.fromHome;
+
+  const onTabClick = (event, to) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return; // opens elsewhere
+    if (to === location.pathname) {
+      event.preventDefault();
+      scrollToTop();
+    } else if (to === HOME_PATH && fromHome) {
+      event.preventDefault();
+      navigate(-1);
+    }
+  };
+
   const tab = (to, Icon, label, count = 0) => (
     <Link
       to={to}
+      replace={!onHome}
+      state={to === HOME_PATH ? undefined : { fromHome }}
+      onClick={(event) => onTabClick(event, to)}
       aria-label={count > 0 ? `${label}, ${count} new` : undefined}
       aria-current={location.pathname === to ? "page" : undefined}
       className={cn(
@@ -55,8 +81,8 @@ export function BottomNav({ top = null }) {
         </Button>
       </div>
       <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-3 px-4">
-        {tab("/", HomeIcon, "Home")}
-        {tab("/analytics", BarChart2Icon, "Progress")}
+        {tab(HOME_PATH, HomeIcon, "Home")}
+        {tab(PROGRESS_PATH, BarChart2Icon, "Progress")}
         {tab(FRIENDS_TAB_PATH, UsersIcon, "Friends", friendsCount)}
       </nav>
     </div>

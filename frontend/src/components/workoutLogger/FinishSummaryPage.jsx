@@ -16,7 +16,7 @@ import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
-import { forgetHomeScroll } from "../../utils/homeScroll";
+import { forgetPlace } from "../../utils/keptPages";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
@@ -168,7 +168,7 @@ export default function FinishSummaryPage() {
   const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
 
   const done = () => {
-    forgetHomeScroll(); // Home opens at the top, with the new workout first
+    forgetPlace("/"); // Home opens at the top, with the new workout first
     navigate("/", { replace: true });
   };
 

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import HabitGoalCard from '../cards/HabitGoalCard';
 import { cancelBreak, changeBreak, getHabitGoal, planBreak, removeHabitGoal, setHabitGoal } from '../../../api';
+import { clearKept } from '../../../utils/keptPages';
 
 jest.mock('../../../api', () => ({
   getHabitGoal: jest.fn(),
@@ -29,6 +30,7 @@ const streakOf = (current, longest, forgiven, met, of) => ({ current, longest, f
 const noGoal = (more) => goalOf({ days: null, status: null, trained: [], ...more });
 
 const show = async (goal) => {
+  clearKept(); // each one is a newly opened app
   getHabitGoal.mockResolvedValue(goal);
   const view = render(<HabitGoalCard />);
   await waitFor(() => expect(screen.queryByTestId('habit-goal-loading')).not.toBeInTheDocument());

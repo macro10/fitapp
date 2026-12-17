@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, memo, useMemo } from "react";
+import { useEffect, useState, useCallback, memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -16,7 +16,6 @@ import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import { useMinuteClock } from "../hooks/useMinuteClock";
-import { rememberHomeScroll, takeHomeScroll } from "../utils/homeScroll";
 import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
 import { GENDERS } from "../utils/gender";
 import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
@@ -346,18 +345,6 @@ export default function WorkoutListPage() {
     loadWorkouts().catch(() => {});
   }, [user, loadWorkouts]);
 
-  // Coming back from a workout's detail page: restore where the list was scrolled to.
-  const scrollRestoredRef = useRef(false);
-  // Cached workouts stay on screen during a background reload (no skeleton swap),
-  // so the restored position isn't clamped away when the reload starts.
-  const listReady = workouts.length > 0;
-  useLayoutEffect(() => {
-    if (scrollRestoredRef.current || !listReady) return;
-    scrollRestoredRef.current = true;
-    const y = takeHomeScroll();
-    if (y != null) window.scrollTo(0, y);
-  }, [listReady]);
-
   const now = useMinuteClock();
   const today = now.toDateString(); // regroup when the day changes, not every minute
   const groups = useMemo(() => groupWorkoutsByWeek(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -365,7 +352,6 @@ export default function WorkoutListPage() {
   const retry = () => loadWorkouts({ force: true }).catch(() => {});
 
   const openWorkout = useCallback((workoutId) => {
-    rememberHomeScroll();
     navigate(`/workouts/${workoutId}`);
   }, [navigate]);
 

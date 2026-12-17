@@ -14,7 +14,7 @@ import { ConfirmSheet } from "./ui/sheet";
 import SaveTemplateDialog from "./SaveTemplateDialog";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 import { draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
-import { forgetHomeScroll } from "../utils/homeScroll";
+import { forgetPlace } from "../utils/keptPages";
 import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
 import { repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
@@ -94,7 +94,7 @@ export default function WorkoutDetailPage() {
   const handleRepeat = () => {
     if (deleting || repeatingRef.current || !repeatTemplate?.exercises.length) return;
     repeatingRef.current = true;
-    forgetHomeScroll(); // leaving Home's context for the logger
+    forgetPlace("/"); // leaving Home's context for the logger
     const draft = saveDraft(draftFromTemplate(repeatTemplate));
     navigate(`/log/${encodeURIComponent(draft.id)}`);
   };

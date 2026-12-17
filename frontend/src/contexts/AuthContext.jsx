@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import api from "../apiClient";
 import { clearPendingInvite } from "../utils/inviteLink";
+import { clearKept } from "../utils/keptPages";
 
 const AuthContext = createContext(null);
 
@@ -30,6 +31,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem("refresh", refresh);
     localStorage.setItem("username", username);
     api.defaults.headers.common["Authorization"] = `Bearer ${access}`;
+    clearKept(); // may be someone else than before
     setUsername(username);
     setUser(access);
   };
@@ -48,6 +50,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     clearPendingInvite(); // a later login on this tab must not redeem it
+    clearKept();
     setUser(null);
   };
 

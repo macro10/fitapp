@@ -1,3 +1,4 @@
+import { keepPlace, placeOf } from '../../../utils/keptPages';
 import { StrictMode } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
@@ -199,12 +200,12 @@ test('Save as template opens the shared sheet and saves the exercises', async ()
 });
 
 test('Done returns Home at the top', async () => {
-  sessionStorage.setItem('homeScrollY', JSON.stringify({ y: 500, at: Date.now() }));
+  keepPlace('/', 500);
   renderAt();
   await screen.findAllByTestId('pr-row');
   fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
   expect(screen.getByText('home')).toBeInTheDocument();
-  expect(sessionStorage.getItem('homeScrollY')).toBeNull();
+  expect(placeOf('/')).toBe(0);
 });
 
 describe('superset grouping', () => {

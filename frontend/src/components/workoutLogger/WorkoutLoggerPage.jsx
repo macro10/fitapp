@@ -18,7 +18,7 @@ import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeig
 import { useWeightUnit } from '../../contexts/PreferencesContext';
 import { getBodyWeightEntries, saveBodyWeightEntry } from '../../api';
 import { isBodyweight } from '../../utils/setLoad';
-import { entryOnOrBefore, prefillWeight, toDateKey, wheelParts } from '../../utils/bodyWeight';
+import { entryOnOrBefore, keepBodyWeight, prefillWeight, toDateKey, wheelParts } from '../../utils/bodyWeight';
 
 import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
 import { exerciseVolume } from '../../utils/workoutDetail';
@@ -384,6 +384,7 @@ function WorkoutLogger({ draftId }) {
         try {
           // Dated the user's local today, like the Body weight page
           const saved = await saveBodyWeightEntry({ date: toDateKey(), weight, weight_unit: weightUnit });
+          keepBodyWeight(saved);
           setBodyWeightEntries((prev) => [...(prev || []).filter((e) => e.date !== saved.date), saved]);
         } catch {
           toast({ title: "Couldn't save body weight", variant: "destructive" });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
@@ -6,6 +6,9 @@ import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { UserAvatar } from "../ui/user-avatar";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { useKeptData } from "../../hooks/useKeptData";
+import { FEED_KEY } from "../../utils/keptFriends";
+import { getKept } from "../../utils/keptPages";
 import { formatVolume } from "../../utils/weight";
 import { relativeDay } from "../../utils/workoutWeeks";
 import { cardioCardText } from "../../utils/workoutSummary";
@@ -92,49 +95,40 @@ function NoFriends({ onAdd }) {
   );
 }
 
+/** Adds a page to the Feed. A workout saved meanwhile shifts pages: skip items already shown. */
+function addPage(feed, { results, next, has_friends }) {
+  const seen = new Set(feed.items.map((i) => i.workout_id));
+  return {
+    items: [...feed.items, ...results.filter((i) => !seen.has(i.workout_id))],
+    next,
+    hasFriends: has_friends,
+    pages: feed.pages + 1,
+  };
+}
+
+/** As many pages as were loaded before; one after the other, since there may be fewer by now. */
+async function loadFeed() {
+  const wanted = getKept(FEED_KEY)?.pages ?? 1;
+  let feed = addPage({ items: [], pages: 0 }, await getFeed(1));
+  while (feed.next && feed.pages < wanted) feed = addPage(feed, await getFeed(feed.next));
+  return feed;
+}
+
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
 export default function FeedPage() {
   const navigate = useNavigate();
-  const [items, setItems] = useState(null);
-  const [next, setNext] = useState(null);
-  const [hasFriends, setHasFriends] = useState(true);
-  const [error, setError] = useState(false);
+  const { data: feed, status, reload, setData } = useKeptData(FEED_KEY, loadFeed);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
-  const loadId = useRef(0);
-
-  const load = useCallback(async () => {
-    const id = ++loadId.current;
-    setError(false);
-    try {
-      const data = await getFeed(1);
-      if (id !== loadId.current) return;
-      setItems(data.results);
-      setNext(data.next);
-      setHasFriends(data.has_friends);
-    } catch {
-      if (id === loadId.current) setError(true);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   const loadMore = async () => {
-    if (loadingMore || !next) return;
-    const id = loadId.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
-      const data = await getFeed(next);
-      if (id !== loadId.current) return;
-      // a workout saved meanwhile shifts pages: skip items already shown
-      setItems((prev) => {
-        const seen = new Set(prev.map((i) => i.workout_id));
-        return [...prev, ...data.results.filter((i) => !seen.has(i.workout_id))];
-      });
-      setNext(data.next);
+      const page = await getFeed(feed.next);
+      setData((shown) => addPage(shown, page));
     } catch {
-      if (id === loadId.current) setMoreError(true);
+      setMoreError(true);
     } finally {
       setLoadingMore(false);
     }
@@ -143,26 +137,27 @@ export default function FeedPage() {
   const manage = () => navigate(MANAGE_FRIENDS_PATH, { state: { fromFeed: true } });
 
   let body;
-  if (items === null && error) {
+  if (status === "error") {
     body = (
       <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-6 py-10 text-center">
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
           <AlertTriangle className="h-5 w-5" />
         </span>
         <p className="font-semibold">Couldn't load the feed</p>
-        <Button variant="outline" className="h-11 min-w-[8rem]" onClick={load}>
+        <Button variant="outline" className="h-11 min-w-[8rem]" onClick={reload}>
           <RotateCcw className="mr-2 h-4 w-4" />
           Retry
         </Button>
       </div>
     );
-  } else if (items === null) {
+  } else if (status === "loading") {
     body = (
       <div aria-label="Loading feed" role="status" className="space-y-2">
         {[1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}
       </div>
     );
   } else {
+    const { items, next, hasFriends } = feed;
     body = (
       <>
         {!hasFriends && <NoFriends onAdd={manage} />}

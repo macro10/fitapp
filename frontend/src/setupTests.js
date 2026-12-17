@@ -3,6 +3,13 @@
 // expect(element).toHaveTextContent(/react/i)
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
+import { clearKept } from './utils/keptPages';
+
+// Pages keep their last answers for the app's life; a test starts without any.
+afterEach(() => clearKept());
+
+// jsdom only logs "not implemented" for it
+window.scrollTo = () => {};
 
 // jsdom lacks matchMedia (used by SwipeableRow)
 if (!window.matchMedia) {

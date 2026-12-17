@@ -1,9 +1,9 @@
 // "Best lifts" on Progress: the Heaviest Lift of each exercise, then bodyweight and cardio bests.
 // Each row opens its exercise.
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getBestLifts } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { useKeptData, useKeptState } from "../../../hooks/useKeptData";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatDistance, formatPace } from "../../../utils/cardio";
@@ -86,7 +86,7 @@ function BestList({ label, rows }) {
 }
 
 function Lifts({ lifts }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useKeptState("best-lifts-open", false);
   return (
     <div>
       <BestList label="Best lifts" rows={all ? lifts : lifts.slice(0, FIRST_ROWS)} />
@@ -113,33 +113,9 @@ function SmallGroup({ title, rows }) {
 }
 
 export default function BestLiftsCard() {
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [best, setBest] = useState(null); // { lifts, bodyweight, cardio }
-
-  const latest = useRef(0); // an older answer must not replace a newer one
-
-  // `quiet`: a refresh keeps the rows on screen, also when it fails
-  const load = useCallback(async ({ quiet = false } = {}) => {
-    const call = ++latest.current;
-    if (!quiet) setStatus("loading");
-    try {
-      const newest = await getBestLifts(toDateKey());
-      if (call !== latest.current) return;
-      setBest(newest);
-      setStatus("ready");
-    } catch {
-      if (call === latest.current) setStatus((s) => (quiet && s === "ready" ? s : "error"));
-    }
-  }, []);
-  useEffect(() => {
-    load();
-    // Like the Consistency card: a page reopened later must show what was logged since
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load({ quiet: true });
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load]);
+  const { data: best, status, reload } = useKeptData("best-lifts", () => getBestLifts(toDateKey()), {
+    refreshOnVisible: true, // a page reopened later must show what was logged since
+  }); // { lifts, bodyweight, cardio }
 
   if (status === "loading") {
     return <div role="status" aria-label="Loading best lifts" className="h-80 animate-pulse rounded-2xl bg-muted" />;
@@ -153,7 +129,7 @@ export default function BestLiftsCard() {
       {status === "error" && (
         <div role="alert" className="space-y-2 text-sm">
           <p>Couldn't load your best lifts.</p>
-          <Button variant="outline" className="h-11" onClick={() => load()}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       )}
       {status === "ready" && !hasRows && (

@@ -1,10 +1,12 @@
 // "Strength goals" on Progress: up to three goals, each with its best set and a bar from the best
 // when the goal was set to the target, its Lift Trend and when the target may be reached. A goal opens its form;
 // without goals, a short invitation. "Reached" opens the goals already reached, when there are any.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { getReachedStrengthGoals, getStrengthGoals } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { useKeptData } from "../../../hooks/useKeptData";
+import { REACHED_GOALS_KEY, STRENGTH_GOALS_KEY } from "../../../utils/keptWorkouts";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatShortDate } from "../../../utils/formatDate";
@@ -62,22 +64,6 @@ function GoalRow({ goal, unit, today }) {
   );
 }
 
-// Whether any goal was reached; a failed load just leaves the link out.
-function useHasReached() {
-  const [hasReached, setHasReached] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const reached = await getReachedStrengthGoals();
-        if (alive) setHasReached(reached.length > 0);
-      } catch { /* no link */ }
-    })();
-    return () => { alive = false; };
-  }, []);
-  return hasReached;
-}
-
 const ReachedLink = () => (
   <Link to="/goals/reached" aria-label="Reached strength goals" className={cn(LINK, "font-medium text-muted-foreground")}>
     Reached
@@ -88,20 +74,10 @@ const ReachedLink = () => (
 export default function StrengthGoalsCard({ onReady }) {
   const unit = useWeightUnit();
   const today = toDateKey();
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [goals, setGoals] = useState([]);
-  const hasReached = useHasReached();
+  const { data: goals, status, reload } = useKeptData(STRENGTH_GOALS_KEY, () => getStrengthGoals(toDateKey()));
+  const { data: reached } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
+  const hasReached = reached?.length > 0; // a failed load just leaves the link out
 
-  const load = useCallback(async () => {
-    setStatus("loading");
-    try {
-      setGoals(await getStrengthGoals(toDateKey()));
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
   useEffect(() => { if (status !== "loading") onReady?.(); }, [status, onReady]);
 
   if (status === "loading") {
@@ -132,7 +108,7 @@ export default function StrengthGoalsCard({ onReady }) {
       {status === "error" ? (
         <div role="alert" className="space-y-2 pb-4 text-sm">
           <p>Couldn't load your strength goals.</p>
-          <Button variant="outline" className="h-11" onClick={load}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       ) : (
         <ul className="divide-y">
