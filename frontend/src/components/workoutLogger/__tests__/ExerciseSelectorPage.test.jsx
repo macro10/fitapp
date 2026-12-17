@@ -87,6 +87,23 @@ test('chips filter by muscle group; All resets', () => {
   expect(sectionRows('All A–Z')).toHaveLength(4);
 });
 
+test('?group= starts filtered; the chip clears like a tapped one and search still works', () => {
+  renderAt('/workout/exercise-selector?group=legs');
+  const legs = screen.getByRole('button', { name: 'Legs' });
+  expect(legs).toHaveAttribute('aria-pressed', 'true');
+  expect(sectionRows('All A–Z')).toHaveLength(1);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bench' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(legs).toHaveAttribute('aria-pressed', 'false');
+  expect(sectionRows('All A–Z')).toEqual(['Bench PressChest · Barbell']);
+});
+
+test('an unknown ?group= is ignored', () => {
+  renderAt('/workout/exercise-selector?group=wings');
+  expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  expect(sectionRows('All A–Z')).toHaveLength(4);
+});
+
 test('search has a clear button that empties it', () => {
   renderAt();
   const input = screen.getByRole('searchbox', { name: 'Search exercises' });

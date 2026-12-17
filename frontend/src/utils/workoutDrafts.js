@@ -226,6 +226,36 @@ export function deleteDraft(id) {
   writeAll(all);
 }
 
+/**
+ * Before another exercise is added to a draft from outside the logger: an open exercise without sets
+ * would be replaced by it, so it goes to the queue, and a reopened entry goes back to its place.
+ * Logged sets stay in `current`; the logger completes those itself.
+ */
+export function parkOpenExercise(id) {
+  const draft = getDraft(id);
+  if (!draft) return;
+  const { current, exercises = [], queue = [] } = draft;
+  const logged = currentSetCount(current) > 0;
+  const reopened = [current?.returnEntry ?? []].flat();
+  const members = current?.members?.length > 1 ? current.members : [current];
+  const waiting = members.filter((m) =>
+    m?.exercise && !m.sets?.length
+    && !reopened.some((e) => e.exercise === m.exercise.id)
+    && !queue.some((q) => q.exercise?.id === m.exercise.id));
+  if (waiting.length === 0 && (logged || reopened.length === 0)) return;
+  // members that wait together stay a superset
+  const group = waiting.length > 1 ? { superset_group: nextSupersetGroup(queue) } : {};
+  const at = current.returnIndex ?? exercises.length;
+  saveDraft({
+    ...draft,
+    exercises: logged ? exercises : [...exercises.slice(0, at), ...reopened, ...exercises.slice(at)],
+    queue: [...queue, ...waiting.map((m) => (
+      { id: makeId(), exercise: m.exercise, target_sets: m.targetSets ?? null, ...group }
+    ))],
+    current: logged ? current : emptyCurrent(),
+  });
+}
+
 /** Drop drafts with nothing worth resuming; returns the remaining drafts, newest first. */
 export function pruneEmptyDrafts() {
   const drafts = listDrafts();

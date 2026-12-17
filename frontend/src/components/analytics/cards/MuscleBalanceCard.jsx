@@ -84,14 +84,16 @@ function Balance({ groups }) {
   const [picked, setPicked] = useState(null); // the muscle group last opened: the sheet still shows it while closing
   const [open, setOpen] = useState(false);
   const rows = useRef({}); // muscle group -> its button
+  const fromMap = useRef(false);
 
-  const show = (group) => {
+  const show = (group, { map = false } = {}) => {
+    fromMap.current = map;
     setPicked(group);
     setOpen(true);
   };
   const focusRow = (e) => {
     e.preventDefault();
-    rows.current[picked]?.focus({ preventScroll: true }); // after a tap on the map, the map stays in view
+    rows.current[picked]?.focus({ preventScroll: fromMap.current }); // after a tap on the map, the map stays in view
   };
 
   return (
@@ -99,7 +101,7 @@ function Balance({ groups }) {
       <Figure
         fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
         outlined={open ? picked : null}
-        onPick={show}
+        onPick={(group) => show(group, { map: true })}
       />
       {/* Two columns; one where they would be too narrow for the names (large text) */}
       <ul aria-label="Muscle groups" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(7rem,40%)),1fr))] gap-x-4">
