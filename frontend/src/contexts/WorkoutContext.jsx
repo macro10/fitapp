@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { getWorkoutSummaries as apiGetWorkoutSummaries, deleteWorkout as apiDeleteWorkout, getWorkoutDetail as apiGetWorkoutDetail } from "../api";
+import { getWorkoutSummaries as apiGetWorkoutSummaries, deleteWorkout as apiDeleteWorkout, getWorkoutDetail as apiGetWorkoutDetail, updateWorkout as apiUpdateWorkout } from "../api";
 import { useAuth } from "./AuthContext";
-import { forgetWorkout } from "../utils/keptWorkouts";
+import { forgetWorkout, keepRenamed } from "../utils/keptWorkouts";
 import { keptSince } from "../utils/keptPages";
 import { keepSteady } from "../utils/steadyScroll";
 
@@ -43,6 +43,8 @@ export function WorkoutProvider({ children }) {
   const inFlightRef = useRef(null);
   const pendingDeleteIds = useRef(new Set()); // barrier for optimistic deletes
   const detailInFlightRef = useRef(new Map()); // workoutId -> Promise
+  const renames = useRef(0);
+  const renamedAt = useRef(new Map()); // workoutId -> its number in `renames`: requests started before it have the old name
 
   const readCache = useCallback(() => {
     try {
@@ -87,6 +89,7 @@ export function WorkoutProvider({ children }) {
 
   const fetchWorkouts = useCallback(async () => {
     const since = keptSince();
+    const renamesBefore = renames.current;
     const data = await apiGetWorkoutSummaries();
     if (since !== keptSince()) return; // logged out meanwhile: not the next user's workouts
     const list = sortByDateDesc(Array.isArray(data) ? data : []);
@@ -97,9 +100,11 @@ export function WorkoutProvider({ children }) {
       const prevById = new Map(prev.map(w => [w.id, w]));
       const merged = masked.map(w => {
         const prevW = prevById.get(w.id);
-        return prevW && Array.isArray(prevW.performed_exercises)
-          ? { ...w, performed_exercises: prevW.performed_exercises }
-          : w;
+        if (!prevW) return w;
+        const next = renamedAt.current.get(w.id) > renamesBefore ? { ...w, name: prevW.name } : w;
+        return Array.isArray(prevW.performed_exercises)
+          ? { ...next, performed_exercises: prevW.performed_exercises, version: prevW.version }
+          : next;
       });
       lastFetchedRef.current = Date.now();
       writeCache(merged);
@@ -167,6 +172,21 @@ export function WorkoutProvider({ children }) {
     await doFetch(false).catch(() => {});
   }, [workouts, writeCache, doFetch]);
 
+  // Throws if it fails; the new name then shows nowhere
+  const renameWorkout = useCallback(async (workoutId, name) => {
+    const since = keptSince();
+    const renamed = await apiUpdateWorkout(workoutId, { name });
+    if (since !== keptSince()) return;
+    renamedAt.current.set(workoutId, ++renames.current);
+    setWorkouts(prev => {
+      const merged = prev.map(w => (w.id === workoutId ? { ...w, ...renamed } : w));
+      clearTimeout(debounceRef.current); // a write still to come has the old name
+      writeCache(merged);
+      return merged;
+    });
+    keepRenamed(renamed);
+  }, [writeCache]);
+
   // Upsert newly-created workout (keeps sort) — unaffected by delete barrier
   const upsertWorkout = useCallback((workout) => {
     const merged = sortByDateDesc([workout, ...workouts.filter(w => w.id !== workout.id)]);
@@ -189,8 +209,10 @@ export function WorkoutProvider({ children }) {
     const p = (async () => {
       try {
         const since = keptSince();
+        const renamesBefore = renames.current;
         const detail = await apiGetWorkoutDetail(workoutId);
         if (since !== keptSince()) return;
+        if (renamedAt.current.get(workoutId) > renamesBefore) return; // the rename's answer had the details
         // Merge while preserving order, using functional updater to avoid races
         setWorkouts(prev => {
           const merged = prev.map(w => (w.id === workoutId ? { ...w, ...detail } : w));
@@ -273,10 +295,11 @@ export function WorkoutProvider({ children }) {
     loadWorkouts,
     refresh: () => loadWorkouts({ force: true }),
     deleteWorkout,
+    renameWorkout,
     upsertWorkout,
     setWorkouts,
     loadWorkoutDetail,
-  }), [workouts, loading, error, loadWorkouts, deleteWorkout, upsertWorkout, loadWorkoutDetail]);
+  }), [workouts, loading, error, loadWorkouts, deleteWorkout, renameWorkout, upsertWorkout, loadWorkoutDetail]);
 
   return (
     <WorkoutContext.Provider value={value}>

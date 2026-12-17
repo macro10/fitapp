@@ -15,6 +15,13 @@ function changeFeedItem(workoutId, change) {
   setKept(FEED_KEY, { ...feed, items });
 }
 
+/** After a rename of one's own workout. */
+export function keepName(workoutId, name) {
+  changeFeedItem(workoutId, () => ({ name }));
+  const workout = getKept(friendWorkoutKey(workoutId));
+  if (workout) setKept(friendWorkoutKey(workoutId), { ...workout, name });
+}
+
 /** Reactions as the server just answered, so the Feed and the workout's page agree whichever is opened next. */
 export function keepReactions(workoutId, { kudos = [], reacted_by, ...counts }) {
   changeFeedItem(workoutId, () => counts);
