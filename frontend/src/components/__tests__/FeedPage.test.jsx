@@ -168,12 +168,12 @@ test('Load more failure keeps the items and offers it again', async () => {
   expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
 });
 
-test('no friends: empty state with Add friends going to the manage screen; own workouts still listed', async () => {
+test('no friends: empty state with a quiet link going to the manage screen; own workouts still listed', async () => {
   getFeed.mockResolvedValue(page([item(1, { user: me })], null, false));
   renderPage();
   expect(await screen.findByText('No friends yet')).toBeInTheDocument();
   expect(screen.getAllByTestId('feed-item')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Add friends' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Add by username' }));
   expect(screen.getByText('manage page')).toBeInTheDocument();
 });
 
