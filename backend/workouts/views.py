@@ -25,6 +25,8 @@ from .serializers import (
     PublicUserSerializer,
     CrewNameSerializer,
     CrewSerializer,
+    CommentInputSerializer,
+    CommentSerializer,
     ReactionSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
@@ -43,6 +45,7 @@ from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
+from .services.comment_service import CommentError, CommentService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
@@ -677,13 +680,50 @@ def feed_workout_kudos(request, workout_id):
     })
 
 
+@extend_schema(request=CommentInputSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def feed_workout_comments(request, workout_id):
+    """
+    Own or a friend's workout only, anyone else's → 404 (ADR 0004).
+    GET `{comments: [{id, user, text, created_at, can_delete}]}`, oldest first. POST `{text, client_id}` (a UUID per
+    comment) answers the comment: 201, or 200 when this `client_id` was already sent; too many in a minute → 429.
+    """
+    context = {'request': request}
+    if request.method == 'GET':
+        comments = CommentService.list(request.user, workout_id)
+        if comments is None:
+            return _not_found()
+        return Response({'comments': CommentSerializer(comments, many=True, context=context).data})
+    comment_input = CommentInputSerializer(data=request.data)
+    comment_input.is_valid(raise_exception=True)
+    try:
+        posted = CommentService.post(request.user, workout_id, **comment_input.validated_data)
+    except CommentError as e:
+        return _error(e.status, e.code, e.message)
+    if posted is None:
+        return _not_found()
+    comment, created = posted
+    return Response(CommentSerializer(comment, context=context).data, status=201 if created else 200)
+
+
+@extend_schema(request=None, responses=None)
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def feed_workout_comment(request, workout_id, comment_id):
+    """One's own comment, or any on one's own workout: 204. Every other → 404."""
+    if CommentService.delete(request.user, workout_id, comment_id) is None:
+        return _not_found()
+    return Response(status=204)
+
+
 # --- Friends tab badge ---
 
 @extend_schema(responses=OpenApiTypes.OBJECT)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def social_badge(request):
-    """`{incoming_requests, crew_invitations, new_kudos}`: pending ones + Kudos received since last seen."""
+    """`{incoming_requests, crew_invitations, new_kudos, new_comments}`: pending ones + what came in since last seen."""
     return Response(SocialBadgeService.badge(request.user))
 
 
@@ -691,7 +731,7 @@ def social_badge(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def social_seen(request):
-    """The user opened the Friends tab: Kudos received until now stop counting. 204."""
+    """The user opened the Friends tab: Kudos and comments received until now stop counting. 204."""
     SocialBadgeService.mark_seen(request.user)
     return Response(status=204)
 

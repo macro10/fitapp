@@ -5,8 +5,9 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Kudos, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
+from .models import Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
+from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
 from .services.workout_template_service import WorkoutTemplateService
@@ -566,6 +567,41 @@ class OutgoingFriendRequestSerializer(serializers.ModelSerializer):
         fields = ['id', 'to', 'created_at']
 
 
+class LatestCommentSerializer(serializers.ModelSerializer):
+    """A comment as the Feed shows it."""
+    user = PublicUserSerializer(read_only=True)
+
+    class Meta:
+        model = WorkoutComment
+        fields = ['user', 'text', 'created_at']
+        read_only_fields = fields
+
+
+class CommentSerializer(LatestCommentSerializer):
+    """A comment on the workout page. `can_delete`: the viewer wrote it or owns the workout."""
+    can_delete = serializers.SerializerMethodField()
+
+    class Meta(LatestCommentSerializer.Meta):
+        fields = ['id', 'user', 'text', 'created_at', 'can_delete']
+        read_only_fields = fields
+
+    def get_can_delete(self, obj):
+        return self.context['request'].user.pk in (obj.user_id, obj.workout.user_id)
+
+
+class CommentInputSerializer(serializers.Serializer):
+    text = serializers.CharField(allow_blank=True, trim_whitespace=False)
+    client_id = serializers.UUIDField()
+
+    def validate_text(self, value):
+        text = clean_comment_text(value)
+        if not text:
+            raise serializers.ValidationError('Write something first.')
+        if len(text) > WorkoutComment.MAX_LENGTH:
+            raise serializers.ValidationError(f'A comment can have up to {WorkoutComment.MAX_LENGTH} characters.')
+        return text
+
+
 class FeedItemSerializer(serializers.ModelSerializer):
     """
     A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
@@ -583,13 +619,15 @@ class FeedItemSerializer(serializers.ModelSerializer):
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
     my_reaction = serializers.CharField(read_only=True)
+    comment_count = serializers.IntegerField(read_only=True)
+    latest_comment = LatestCommentSerializer(read_only=True)
     is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
                   'cardio_duration_sec', 'prs', 'headline', 'kudos_count', 'kudoed_by_me',
-                  'reactions', 'my_reaction', 'is_own']
+                  'reactions', 'my_reaction', 'comment_count', 'latest_comment', 'is_own']
         read_only_fields = fields
 
     def get_total_volume(self, obj):

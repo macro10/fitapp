@@ -271,7 +271,8 @@ export const cancelFriendRequest = async (requestId) => {
 };
 
 // Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
-// total_volume (lb), cardio_duration_sec, prs, kudos_count, kudoed_by_me, reactions, my_reaction (as setReaction), is_own }], next: page | null, has_friends }
+// total_volume (lb), cardio_duration_sec, prs, kudos_count, kudoed_by_me, reactions, my_reaction (as setReaction),
+// comment_count, latest_comment: { user, text, created_at } | null, is_own }], next: page | null, has_friends }
 // prs (also on getFeedWorkout): [{ exercise_id, exercise_name, kind, value | null, unit }]; weights in lb;
 // value null = a friend's bodyweight Est. 1RM (body weight privacy)
 export const getFeed = async (page = 1) => {
@@ -317,13 +318,32 @@ export const setReaction = async (workoutId, kind) => {
   return response.data;
 };
 
-// Friends tab badge: { incoming_requests, new_kudos } (Kudos received since the tab was last opened).
+// Comments on an own or a friend's workout (else 404), oldest first: [{ id, user, text, created_at, can_delete }]
+export const getComments = async (workoutId) => {
+  const response = await api.get(`${API_BASE}/api/feed/workouts/${workoutId}/comments/`);
+  return response.data.comments;
+};
+
+// → the comment (as getComments). Sending the same `clientId` (a UUID) again gives the comment it made the first time.
+// Too many in a minute → 429 with a message.
+export const postComment = async (workoutId, text, clientId) => {
+  const url = `${API_BASE}/api/feed/workouts/${workoutId}/comments/`;
+  const response = await api.post(url, { text, client_id: clientId }, { timeout: 15000 });
+  return response.data;
+};
+
+// One's own, or any on one's own workout. 204; already gone → 404.
+export const deleteComment = async (workoutId, commentId) => {
+  await api.delete(`${API_BASE}/api/feed/workouts/${workoutId}/comments/${commentId}/`, { timeout: 15000 });
+};
+
+// Friends tab badge: { incoming_requests, crew_invitations, new_kudos, new_comments } (new: since the tab was last opened).
 export const getSocialBadge = async () => {
   const response = await api.get(`${API_BASE}/api/social/badge/`);
   return response.data;
 };
 
-// The user opened the Friends tab: clears the Kudos part of the badge (pending requests keep counting). 204.
+// The user opened the Friends tab: clears the Kudos and comments part of the badge (pending requests keep counting). 204.
 export const markSocialSeen = async () => {
   await api.post(`${API_BASE}/api/social/seen/`);
 };
