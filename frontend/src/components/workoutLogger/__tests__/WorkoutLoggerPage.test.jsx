@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route, useParams, useLocation } from 'react-route
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
-import { newDraft, saveDraft, getDraft, draftFromTemplate } from '../../../utils/workoutDrafts';
+import { newDraft, saveDraft, getDraft, draftFromTemplate, savePick } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 import { swipeOpen, touchPhone } from '../../../test/swipe';
 
@@ -105,7 +105,7 @@ test('← on the workout screen goes Home and keeps the draft', () => {
   seed();
   renderAt('/log/b');
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
-  fireEvent.click(screen.getByRole('button', { name: /back to home/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByText('home')).toBeInTheDocument();
   const d = getDraft('b');
   expect(d.name).toBe('My Legs');
@@ -207,7 +207,8 @@ test('add exercise carries the draft id to the selector', () => {
   expect(screen.getByText('selector')).toBeInTheDocument();
 });
 
-test('opening a fresh draft id stores nothing until there is content', async () => {
+test('an open workout is not stored until there is content', async () => {
+  saveDraft(newDraft('fresh'));
   renderAt('/log/fresh');
   await waitFor(() => expect(screen.getByDisplayValue('Untitled Workout')).toBeInTheDocument());
   expect(getDraft('fresh')).toBeNull();
@@ -519,7 +520,7 @@ describe('exercise screen', () => {
   test('starting another exercise resets the timer to neutral', () => {
     saveDraft({ ...newDraft('e'), exercises: [pe('x', 1)], restTimerStart: Date.now() - 60000 });
     // the selector hands the picked exercise back via route state
-    renderAt({ pathname: '/log/e', state: { selectedExercise: mockExercises[1] } });
+    renderPick('/log/e', mockExercises[1]);
     expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
     expect(screen.getByTestId('rest-timer').textContent).toMatch(/starts after set 1/i);
     expect(getDraft('e').restTimerStart).toBeNull();
@@ -893,6 +894,7 @@ describe('workout screen', () => {
   });
 
   test('Finish is disabled until a set is logged', () => {
+    saveDraft(newDraft('fresh'));
     renderAt('/log/fresh');
     expect(screen.getByRole('button', { name: /finish workout/i })).toBeDisabled();
     expect(screen.getByText(/No exercises yet/)).toBeInTheDocument();
@@ -923,7 +925,7 @@ describe('workout screen', () => {
 
   test('auto-rename after adding an exercise shows a toast', async () => {
     saveDraft({ ...newDraft('r'), exercises: [pe('x', 1)] });
-    renderAt({ pathname: '/log/r', state: { selectedExercise: mockExercises[1] } });
+    renderPick('/log/r', mockExercises[1]);
     fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
     fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
     expect(screen.getByRole('textbox', { name: 'Workout name' })).toHaveValue('Chest and Leg Workout');
@@ -939,7 +941,7 @@ describe('workout screen', () => {
 
   test('a custom title is never auto-renamed', () => {
     saveDraft({ ...newDraft('r'), exercises: [pe('x', 1)] });
-    renderAt({ pathname: '/log/r', state: { selectedExercise: mockExercises[1] } });
+    renderPick('/log/r', mockExercises[1]);
     fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Workout name' }), { target: { value: 'Push' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }));
@@ -957,19 +959,19 @@ describe('workout screen', () => {
   });
 });
 
-test('← on the workout screen goes Home with a "Saved as draft" toast and keeps the draft', async () => {
+test('← on the workout screen keeps the draft, without a toast', () => {
   seed();
   renderAt('/log/a');
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByText('home')).toBeInTheDocument();
-  expect(await screen.findByText('Saved as draft')).toBeInTheDocument();
+  expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
   expect(getDraft('a').exercises).toHaveLength(1);
 });
 
 test('← on an empty workout goes Home without a draft toast', () => {
   saveDraft(newDraft('e'));
   renderAt('/log/e');
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByText('home')).toBeInTheDocument();
   expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
 });
@@ -977,7 +979,7 @@ test('← on an empty workout goes Home without a draft toast', () => {
 test('← after clearing the title of an otherwise empty workout shows no draft toast', () => {
   saveDraft({ ...newDraft('n'), name: '', isCustomName: true });
   renderAt('/log/n');
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByText('home')).toBeInTheDocument();
   expect(screen.queryByText('Saved as draft')).not.toBeInTheDocument();
 });
@@ -1014,7 +1016,7 @@ describe('supersets', () => {
 
   test('a partner from the selector joins: member strip with the current highlighted, chip at its end', () => {
     saveDraft({ ...newDraft('s'), current: { step: 1, exercise: bench, sets: [] } });
-    renderAt({ pathname: '/log/s', state: { supersetPartner: row } });
+    renderPick('/log/s', row, { superset: true });
     expect(strip().getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bench Press', '·Row']);
     expect(current()).toBe('Bench Press');
     expect(heading()).toBe('Bench Press');
@@ -1107,7 +1109,7 @@ describe('supersets', () => {
     const { unmount } = renderAt('/log/s');
     log(1);
     unmount(); // the selector replaces the logger
-    renderAt({ pathname: '/log/s', state: { supersetPartner: row } });
+    renderPick('/log/s', row, { superset: true });
     expect(current()).toBe('Row');
   });
 
@@ -1143,7 +1145,7 @@ describe('supersets', () => {
   });
 
   test('+ Superset before any set on a brand-new workout keeps the first exercise', () => {
-    renderAt({ pathname: '/log/n', state: { selectedExercise: bench } });
+    renderPick('/log/n', bench);
     fireEvent.click(screen.getByRole('button', { name: /superset/i }));
     expect(screen.getByText('selector')).toBeInTheDocument();
     expect(getDraft('n')?.current?.exercise?.id).toBe(1);
@@ -1213,7 +1215,7 @@ describe('supersets', () => {
     log(1); // Bench → Row
     tap(member('Squat'));
     unmount(); // the selector replaces the logger
-    renderAt({ pathname: '/log/s', state: { supersetPartner: { id: 99, name: 'Curl', muscle_group: 'arms' } } });
+    renderPick('/log/s', { id: 99, name: 'Curl', muscle_group: 'arms' }, { superset: true });
     expect(current()).toBe('Squat');
   });
 
@@ -1362,7 +1364,7 @@ describe('superset card in the workout list', () => {
     fireEvent.click(screen.getByRole('button', { name: /^\+? ?superset$/i }));
     expect(screen.getByText('?draft=c&superset=1&exclude=1%2C3')).toBeInTheDocument();
     unmount();
-    renderAt({ pathname: '/log/c', state: { supersetPartner: squat } });
+    renderPick('/log/c', squat, { superset: true });
     // Row was logged last: the new member is next in the round
     expect(current()).toBe('Squat');
     fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
@@ -1482,7 +1484,7 @@ describe('cardio exercise', () => {
   const running = mockExercises[3];
   const openCardio = (draft = newDraft('c')) => {
     saveDraft(draft);
-    renderAt({ pathname: `/log/${draft.id}`, state: { selectedExercise: running } });
+    renderPick(`/log/${draft.id}`, running);
   };
   const typeInto = (button, input, value) => {
     fireEvent.click(screen.getByRole('button', { name: button }));
@@ -1739,3 +1741,9 @@ test('tapping the exercise name opens its detail page; back resumes the exercise
   expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
   expect(screen.getAllByTestId('logged-set').map((r) => r.textContent)).toEqual(['5 × 225 lb']);
 });
+
+// Open the workout as the selector leaves it: with the picked exercise in the draft.
+function renderPick(path, exercise, { superset = false } = {}) {
+  savePick(path.split('/').pop(), { exercise, superset });
+  return renderAt(path);
+}

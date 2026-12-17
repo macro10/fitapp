@@ -9,9 +9,11 @@ import { STEPS } from '../../constants/workout';
 import { useWorkoutLogger } from '../../hooks/useWorkoutLogger';
 import { useExerciseLogger } from '../../hooks/useExerciseLogger';
 import { useCancelWorkout } from '../../hooks/useCancelWorkout';
-import { useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
+import { useNavigate, useParams, Navigate } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
+import { useLayer } from "../../contexts/LayerContext";
+import useGoBack from '../../hooks/useGoBack';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
 import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeight } from '../../utils/setEntry';
@@ -20,7 +22,7 @@ import { getBodyWeightEntries, saveBodyWeightEntry } from '../../api';
 import { isBodyweight } from '../../utils/setLoad';
 import { entryOnOrBefore, keepBodyWeight, prefillWeight, toDateKey, wheelParts } from '../../utils/bodyWeight';
 
-import { DEFAULT_WORKOUT_NAME, getDraft, isDraftEmpty } from '../../utils/workoutDrafts';
+import { DEFAULT_WORKOUT_NAME, getDraft } from '../../utils/workoutDrafts';
 import { exerciseVolume } from '../../utils/workoutDetail';
 import { formatVolume, normalizeUnit } from '../../utils/weight';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
@@ -69,12 +71,18 @@ export default function WorkoutLoggerPage() {
   const { draftId } = useParams();
   if (!draftId) return <Navigate to="/" replace />;
   // Remount per draft so all state is reloaded from that draft
-  return <WorkoutLogger key={draftId} draftId={draftId} />;
+  return <StoredWorkout key={draftId} draftId={draftId} />;
+}
+
+// Every way into a workout stores its draft first, so without one it was finished or cancelled.
+function StoredWorkout({ draftId }) {
+  const [stored] = useState(() => getDraft(draftId) !== null); // once: an open workout that gets empty isn't stored
+  return stored ? <WorkoutLogger draftId={draftId} /> : <Navigate to="/" replace />;
 }
 
 function WorkoutLogger({ draftId }) {
   const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack("/");
   const { user } = useAuth();
   // the preference: unit for newly started exercises and every weight/volume shown
   const weightUnit = useWeightUnit();
@@ -91,7 +99,9 @@ function WorkoutLogger({ draftId }) {
     templateName,
     setWorkoutName,
     initialCurrentExercise,
+    pick,
     setCurrentExerciseState,
+    parkExercise,
     restTimerStart,
     setRestTimerStart,
     error,
@@ -149,7 +159,7 @@ function WorkoutLogger({ draftId }) {
   const handleCancelConfirm = () => {
     clearWorkout();
     resetExerciseState();
-    navigate("/");
+    goBack();
   };
 
   const {
@@ -236,32 +246,38 @@ function WorkoutLogger({ draftId }) {
   const addPartnerRef = useRef(addPartner);
   addPartnerRef.current = addPartner;
 
+  // Open what was picked in the selector. The draft drops it once it is open.
+  const pickRef = useRef(pick);
   useEffect(() => {
-    if (location.state?.selectedExercise) {
-      startExerciseRef.current(location.state.selectedExercise);
-      navigate(location.pathname, { replace: true, state: {} });
-    } else if (location.state?.supersetPartner) {
-      addPartnerRef.current(location.state.supersetPartner);
-      navigate(location.pathname, { replace: true, state: {} });
-    }
-  }, [location, navigate]);
+    const picked = pickRef.current;
+    pickRef.current = null; // once: StrictMode runs effects twice
+    if (picked?.superset) addPartnerRef.current(picked.exercise);
+    else if (picked) startExerciseRef.current(picked.exercise);
+  }, []);
 
   // A set-delete Undo spans superset members (the screen remounts per member; Undo restores
   // into the member it came from) but ends when the exercise screen is left.
   const undoSetRef = useRef(null);
-  const onExerciseScreen = step === STEPS.LOG_SETS && !!currentExercise;
+  const onExerciseScreen = step === STEPS.LOG_SETS && !!currentExercise && !isSaving; // nothing changes during a save
   useEffect(() => {
     if (!onExerciseScreen) undoSetRef.current?.dismiss();
   }, [onExerciseScreen]);
-  useEffect(() => () => undoSetRef.current?.dismiss(), []);
+  // An Undo works on this screen's draft, so it can't outlive it
+  const undoEntryRef = useRef(null);
+  useEffect(() => () => {
+    undoSetRef.current?.dismiss();
+    undoEntryRef.current?.dismiss();
+  }, []);
 
+  // The selector on top of this workout: it stores the pick in the draft and goes back here.
+  const openSelector = (params = "") => {
+    keepDraft();
+    navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}${params}`, { state: { fromWorkout: true } });
+  };
   // "+ Superset": pick a partner, hiding exercises already in this superset.
   const openSupersetPicker = () => {
     const exclude = members.map((m) => m.exercise?.id).filter((id) => id != null).join(",");
-    keepDraft(); // a brand-new draft with no sets yet would otherwise be dropped
-    navigate(
-      `/workout/exercise-selector?draft=${encodeURIComponent(draftId)}&superset=1&exclude=${encodeURIComponent(exclude)}`
-    );
+    openSelector(`&superset=1&exclude=${encodeURIComponent(exclude)}`);
   };
 
   // The exercise's detail page; the draft (incl. the open exercise and its sets) is kept so
@@ -314,7 +330,7 @@ function WorkoutLogger({ draftId }) {
       const entry = returnEntry;
       const index = returnIndex;
       const group = Array.isArray(entry);
-      undoToast({
+      undoEntryRef.current = undoToast({
         title: `${group ? "Superset" : currentExercise?.name ?? "Exercise"} removed`,
         onUndo: () => (group ? insertExercisesAt(entry, index) : insertExerciseAt(entry, index)),
       });
@@ -336,7 +352,7 @@ function WorkoutLogger({ draftId }) {
         .filter(({ entry }) => setsOf(entry.exercise) === 0);
       if (dropped.length) {
         const names = dropped.map(({ entry }) => exerciseMap?.[entry.exercise]?.name ?? "Exercise");
-        undoToast({
+        undoEntryRef.current = undoToast({
           title: `${names.join(", ")} removed`,
           onUndo: () => dropped.forEach(({ entry, at }) => insertExerciseAt(entry, at)),
         });
@@ -400,11 +416,17 @@ function WorkoutLogger({ draftId }) {
     navigate('/body-weight');
   };
 
-  // ←: back to the workout, keeping any logged sets in progress.
+  // ← and swipe: back to the workout, where the exercise stays: in progress with its sets, or waiting
+  // without (a reopened one as it was). Back never removes anything.
   const handleExerciseBack = () => {
-    if (loggedSetCount === 0) closeEmptyExercise();
-    else setStep(STEPS.SELECT_EXERCISE);
+    if (loggedSetCount > 0) {
+      setStep(STEPS.SELECT_EXERCISE);
+      return;
+    }
+    parkExercise();
+    resetExerciseState();
   };
+  useLayer(onExerciseScreen, handleExerciseBack);
 
   // A superset moves on to the next active member after each log; a second tap of a double tap
   // would land on that member, so a log right after another is ignored there.
@@ -442,7 +464,7 @@ function WorkoutLogger({ draftId }) {
   // Cardio: one entry per open, saved straight into the workout (never "in progress"). A new
   // entry is prefilled from the last session of the exercise (an entry of it already in this
   // workout, else the newest past session with a cardio entry); a reopened one shows its values.
-  if (step === STEPS.LOG_SETS && currentExercise && isCardio(currentExercise)) {
+  if (onExerciseScreen && isCardio(currentExercise)) {
     const reopened = returnEntry && !Array.isArray(returnEntry) && returnIndex != null ? returnEntry : null;
     const prefill = reopened ? null : [
       ...workoutExercises.filter((e) => e.exercise === currentExercise.id).reverse(),
@@ -465,16 +487,12 @@ function WorkoutLogger({ draftId }) {
           resetExerciseState();
         }}
         onClear={closeEmptyExercise}
-        onBack={() => {
-          // ← leaves a reopened entry as it was
-          if (reopened) insertExerciseAt(reopened, returnIndex);
-          resetExerciseState();
-        }}
+        onBack={handleExerciseBack}
       />
     );
   }
 
-  if (step === STEPS.LOG_SETS && currentExercise) {
+  if (onExerciseScreen) {
     return (
       <ExerciseScreen
         // fresh screen state (wheels, edit, Undo) per superset member
@@ -514,7 +532,8 @@ function WorkoutLogger({ draftId }) {
 
   return (
     <WorkoutScreen
-      draftId={draftId}
+      onBack={goBack}
+      onAddExercise={() => openSelector()}
       workoutName={workoutName}
       setWorkoutName={setWorkoutName}
       startedAt={startedAt}
@@ -557,7 +576,8 @@ function WorkoutLogger({ draftId }) {
 }
 
 function WorkoutScreen({
-  draftId,
+  onBack,
+  onAddExercise,
   workoutName,
   setWorkoutName,
   startedAt,
@@ -594,21 +614,11 @@ function WorkoutScreen({
   setShowCancelDialog,
   onDiscardConfirm,
 }) {
-  const navigate = useNavigate();
   const now = useNow();
 
   // Undo toasts belong to this draft; drop them if the logger goes away.
   const undoRef = useRef(null);
   useEffect(() => () => undoRef.current?.dismiss(), []);
-
-  // ←: home, leaving the draft resumable (empty drafts are just dropped).
-  const leaveWorkout = () => {
-    const saved = getDraft(draftId); // empty drafts are deleted as soon as they're persisted
-    if (saved && !isDraftEmpty(saved)) {
-      toast({ title: "Saved as draft", description: "Resume it from Home or Progress." });
-    }
-    navigate("/");
-  };
 
   const nameOf = (id) => exerciseMap?.[id]?.name ?? (namesResolved ? "Unknown Exercise" : null);
 
@@ -775,8 +785,7 @@ function WorkoutScreen({
         titleLabel="Workout name"
         titlePlaceholder={DEFAULT_WORKOUT_NAME}
         subtitle={subtitle}
-        onBack={leaveWorkout}
-        backLabel="Back to Home"
+        onBack={onBack}
         className={isSaving ? "pointer-events-none opacity-60" : undefined}
         right={
           <ActionMenu
@@ -809,7 +818,7 @@ function WorkoutScreen({
         <Button
           variant="outline"
           className="h-12 w-full rounded-xl"
-          onClick={() => navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}`)}
+          onClick={onAddExercise}
         >
           <Plus className="h-5 w-5" />
           Add exercise

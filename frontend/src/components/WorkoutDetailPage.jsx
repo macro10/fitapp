@@ -2,9 +2,10 @@
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Delete (⋯ menu).
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkPlus, MoreHorizontal, RotateCcw, Trash2Icon } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
+import useGoBack from "../hooks/useGoBack";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { useExercises } from "../contexts/ExerciseContext";
 import { useToast } from "../hooks/use-toast";
@@ -48,7 +49,7 @@ export default function WorkoutDetailPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack("/");
   const { toast } = useToast();
   const { deleteWorkout } = useWorkouts();
   const { exerciseMap } = useExercises();
@@ -64,12 +65,6 @@ export default function WorkoutDetailPage() {
     mountedRef.current = true; // re-set: StrictMode runs cleanup + effect again on mount
     return () => { mountedRef.current = false; };
   }, []);
-
-  // Back: pop history when we came from inside the app (Home restores its scroll), else go Home.
-  const goBack = () => {
-    if (location.key && location.key !== "default") navigate(-1);
-    else navigate("/");
-  };
 
   const handleDelete = async () => {
     setConfirmDelete(false);
@@ -96,7 +91,7 @@ export default function WorkoutDetailPage() {
     repeatingRef.current = true;
     forgetPlace("/"); // leaving Home's context for the logger
     const draft = saveDraft(draftFromTemplate(repeatTemplate));
-    navigate(`/log/${encodeURIComponent(draft.id)}`);
+    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true }); // back goes to where this page was opened
   };
 
   const canSaveTemplate = !!workout && templateExercisesFromWorkout(workout).length > 0;

@@ -14,11 +14,13 @@ import {
   isDraftEmpty,
   makeId,
   nextSupersetGroup,
+  withParkedExercise,
   withTemplateTitle,
 } from "../utils/workoutDrafts";
 import { withValidSupersetGroups } from "../utils/workoutTemplate";
 import { isCardio, isCardioEntry } from "../utils/cardio";
 import { normalizeUnit } from "../utils/weight";
+import { STEPS } from "../constants/workout";
 import { rowVolume } from "../utils/setLoad";
 
 export const CARDIO_WORKOUT_NAME = "Cardio Workout";
@@ -123,11 +125,17 @@ export const generateWorkoutName = (workoutExercises, exerciseMap) => {
   return `${capitalize(sortedMuscleGroups[0])} and ${capitalize(sortedMuscleGroups[1])} Workout`;
 };
 
+const isOpen = (exercise, current) => current.step === STEPS.LOG_SETS
+  && [current, ...(current.members || [])].some((m) => m.exercise?.id === exercise.id);
+
 // Load a draft by id, or start a fresh one under that id.
 const loadDraft = (draftId) => {
   const saved = getDraft(draftId);
   return saved ? withTemplateTitle({ ...newDraft(draftId), ...saved }) : newDraft(draftId);
 };
+
+// Saves under way, by draft id: the workout can be left and opened again before its save ends.
+const savesUnderWay = new Map(); // id -> promise of { path, state } of the summary
 
 /**
  * State for one in-progress workout (draft), persisted to localStorage under its id.
@@ -144,9 +152,30 @@ export const useWorkoutLogger = (draftId) => {
   const { upsertWorkout } = useWorkouts();
 
   const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(() => savesUnderWay.has(draftId));
   const navigate = useNavigate();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true; // re-set: StrictMode runs cleanup + effect again on mount
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  /** Waits for the save: then to the summary, or the draft can be finished again. */
+  const followSave = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const { path, state } = await savesUnderWay.get(draftId);
+      closedRef.current = true;
+      if (mountedRef.current) navigate(path, { replace: true, state }); // else the user has left meanwhile
+    } catch {
+      setError("Couldn’t save your workout. It’s kept as a draft — try again.");
+    }
+    setSaving(false);
+  };
+  useEffect(() => {
+    if (savesUnderWay.has(draftId)) followSave(); // opened again while it is being saved
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the auto-generated name in sync with the exercises. The first sync after load is
   // silent; later renames caused by adding a new exercise (count above any seen so far) show a
@@ -169,6 +198,7 @@ export const useWorkoutLogger = (draftId) => {
   // Persist the draft, or drop it while there is nothing to resume (same rule as the Home cards)
   useEffect(() => {
     if (closedRef.current) return;
+    if (draft.pick) return; // stored as it is until the pick is open, so a kill can't half-apply it
     if (isDraftEmpty(draft)) {
       deleteDraft(draft.id);
     } else {
@@ -254,15 +284,20 @@ export const useWorkoutLogger = (draftId) => {
   };
 
   const setCurrentExerciseState = useCallback((current) => {
-    setDraft(prev => ({ ...prev, current }));
+    setDraft(({ pick, ...prev }) => (
+      pick && !isOpen(pick.exercise, current) ? { ...prev, current, pick } : { ...prev, current }
+    ));
   }, []);
+
+  // Leave the open exercise without sets: it waits in the queue, a reopened entry goes back in place.
+  const parkExercise = () => setDraft(withParkedExercise);
 
   const setRestTimerStart = useCallback((ts) => {
     setDraft(prev => ({ ...prev, restTimerStart: ts }));
   }, []);
 
-  // Save the draft even while it counts as empty (an exercise open with no sets): the user is
-  // stepping out to the superset picker and must come back to it.
+  // Save the draft now, even while it counts as empty: the user is stepping out to another page and
+  // must come back to it.
   const keepDraft = () => {
     if (!closedRef.current) saveDraft(draft);
   };
@@ -276,12 +311,17 @@ export const useWorkoutLogger = (draftId) => {
   // members with sets; saved along with the rest, at `pendingIndex` if given (a reopened
   // completed exercise), else last.
   const handleFinishWorkout = async (pending = null, pendingIndex = null) => {
-    if (savingRef.current) return; // a double tap must not create the workout twice
-    savingRef.current = true;
+    if (savesUnderWay.has(draft.id)) return; // a double tap must not create the workout twice
+    const save = saveWorkout(pending, pendingIndex);
+    savesUnderWay.set(draft.id, save);
+    const ended = () => savesUnderWay.delete(draft.id);
+    save.then(ended, ended);
+    await followSave();
+  };
+
+  const saveWorkout = async (pending, pendingIndex) => {
     const finishedAt = Date.now(); // duration ends at the tap, not after a slow save/retry
     try {
-      setError(null);
-      setSaving(true);
       let exercises = draft.exercises;
       if (pending) {
         const at = pendingIndex == null ? exercises.length : Math.min(Math.max(pendingIndex, 0), exercises.length);
@@ -305,20 +345,17 @@ export const useWorkoutLogger = (draftId) => {
       upsertWorkout(created);
       closeDraft();
       const durationMs = finishedAt - new Date(draft.startedAt || draft.createdAt).getTime();
-      navigate(`/workouts/${created.id}/summary`, {
-        replace: true,
+      return {
+        path: `/workouts/${created.id}/summary`,
         state: {
           // a draft left and resumed days later has no meaningful duration
           durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null,
           reachedGoals: created.reached_goals,
         },
-      });
+      };
     } catch (err) {
-      setError("Couldn’t save your workout. It’s kept as a draft — try again.");
       console.error(err);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
+      throw err;
     }
   };
 
@@ -336,7 +373,9 @@ export const useWorkoutLogger = (draftId) => {
     templateName: draft.templateName || null,
     setWorkoutName,
     initialCurrentExercise: draft.current,
+    pick: draft.pick,
     setCurrentExerciseState,
+    parkExercise,
     restTimerStart: draft.restTimerStart,
     setRestTimerStart,
     error,

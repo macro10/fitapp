@@ -3,7 +3,7 @@
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
 // Kudos: toggle on a friend's workout (none on your own), and everyone who can see it sees who gave Kudos.
 // 404 (deleted, or no longer friends) → "not available".
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { getFeedWorkout } from "../../api";
 import { Button } from "../ui/button";
@@ -11,6 +11,7 @@ import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
 import PrBadges from "./PrBadges";
 import { useKeptData } from "../../hooks/useKeptData";
+import useGoBack from "../../hooks/useGoBack";
 import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
@@ -90,14 +91,8 @@ export default function FriendWorkoutPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack(FEED_PATH);
   const { data: workout, status, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
-
-  // Back: pop history when we came from inside the app (the Feed), else go to the Feed.
-  const goBack = () => {
-    if (location.key && location.key !== "default") navigate(-1);
-    else navigate(FEED_PATH);
-  };
 
   const ready = Boolean(workout);
   const name = (workout?.name || "").trim() || "Untitled Workout";

@@ -3,7 +3,6 @@
 // opens the native picker; one entry per day, so a date that already has one is replaced), "change vs 30 days ago", an all-time chart, and the list with delete + Undo.
 // Entries are stored in the unit entered (ADR 0002) and shown in the user's Weight Unit.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
 import { TopBar } from "./ui/top-bar";
@@ -13,6 +12,7 @@ import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
 import { deleteBodyWeightEntry, getBodyWeightEntries, saveBodyWeightEntry } from "../api";
 import { useKeptData } from "../hooks/useKeptData";
+import useGoBack from "../hooks/useGoBack";
 import { getKept } from "../utils/keptPages";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 import { convertWeight, formatWeight, formatWeightNumber, roundWeight } from "../utils/weight";
@@ -64,8 +64,7 @@ function BodyWeightChart({ entries, unit }) {
 
 export default function BodyWeightPage() {
   const unit = useWeightUnit();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack("/");
   const { data: entries = NO_ENTRIES, status, reload: load, setData: setEntries } = useKeptData(
     BODY_WEIGHT_KEY, async () => sortNewestFirst(await getBodyWeightEntries())
   );
@@ -102,11 +101,6 @@ export default function BodyWeightPage() {
     prefilled.current = true;
     typeWeight(toReadout(prefillWeight(entries, unit) ?? WHEEL_RANGE[unit]?.start ?? WHEEL_RANGE.lb.start));
   }, [status, entries, unit]);
-
-  const goBack = () => {
-    if (location.key && location.key !== "default") navigate(-1);
-    else navigate("/");
-  };
 
   const today = toDateKey();
   const date = pickedDate === null ? today : pickedDate;

@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-route
 import ExerciseSelectorPage from '../ExerciseSelectorPage';
 import { Toaster } from '../../ui/toaster';
 import { createCustomExercise, updateCustomExercise, getTemplates } from '../../../api';
-import { getDraft } from '../../../utils/workoutDrafts';
+import { getDraft, listDrafts } from '../../../utils/workoutDrafts';
 import { daysBefore, toDateKey } from '../../../utils/bodyWeight';
 
 jest.mock('../../../api', () => ({
@@ -36,7 +36,8 @@ jest.mock('../../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWo
 function LoggerProbe() {
   const { draftId } = useParams();
   const { state } = useLocation();
-  const picked = state?.selectedExercise?.name ?? (state?.supersetPartner && `partner=${state.supersetPartner.name}`);
+  const pick = listDrafts().find((d) => d.pick)?.pick;
+  const picked = pick && (pick.superset ? `partner=${pick.exercise.name}` : pick.exercise.name);
   return <div>logger:{draftId}:{picked ?? 'none'}</div>;
 }
 

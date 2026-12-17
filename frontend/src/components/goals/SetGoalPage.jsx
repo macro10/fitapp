@@ -1,7 +1,7 @@
 // Strength Goal form. /goals/new: the lift comes from the exercise selector (?for=goal) in the route
 // state; /goals/:id edits the target and deadline (the lift is fixed) or removes the goal.
 // Weights are entered in the user's Weight Unit; an untouched weight is saved back as it was entered.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Minus, Plus } from "lucide-react";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useFormMemory } from "../../hooks/useFormMemory";
+import useGoBack from "../../hooks/useGoBack";
 import { toDateKey } from "../../utils/bodyWeight";
 import { defaultStep, maxWeight } from "../../utils/setEntry";
 import { isBodyweight } from "../../utils/setLoad";
@@ -218,7 +219,7 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
 export default function SetGoalPage() {
   const { id } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
+  const goBack = useGoBack("/analytics");
   const unit = useWeightUnit();
   const picked = location.state?.exercise;
   const pickedId = picked?.id;
@@ -239,11 +240,6 @@ export default function SetGoalPage() {
       });
     return () => { alive = false; };
   }, [id, pickedId, attempt]);
-
-  const goBack = useCallback(() => {
-    if (location.key && location.key !== "default") navigate(-1);
-    else navigate("/analytics", { replace: true });
-  }, [location.key, navigate]);
 
   if (!id && !picked) return <Navigate to={PICK_LIFT} replace />;
 

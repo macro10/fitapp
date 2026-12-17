@@ -11,6 +11,7 @@
 //             returnEntry is its entry, or an array of the member entries for a reopened superset)
 //            + { members: [{ exercise, sets, targetSets }], active, lastLogged } while it is a superset
 //            (exercise/sets/targetSets then mirror the current member)
+//   pick: { exercise, superset },      // picked in the selector, until the logger has opened it
 //   restTimerStart,                    // ms timestamp or null
 //   queue: [{ id, exercise, target_sets, superset_group? }], // exercises queued from a template, not
 //                                      //  yet logged (items sharing superset_group = one superset)
@@ -111,31 +112,31 @@ export function currentSetCount(current) {
 }
 
 /**
- * True when a draft has nothing worth resuming: no exercises, no sets, no queue, and no
+ * True when a draft has nothing worth resuming: no exercises, none open, no sets, no queue, and no
  * name of the user's own (the default or the template's name doesn't count).
  */
 export function isDraftEmpty(draft) {
   if (!draft) return true;
   const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
   // a reopened entry (e.g. a cardio entry, which has no sets) is held only in `current`
-  const hasSets = currentSetCount(draft.current) > 0 || draft.current?.returnEntry != null;
+  const hasCurrent = currentSetCount(draft.current) > 0 || draft.current?.returnEntry != null
+    || draft.current?.exercise != null // open, also without sets yet
+    || draft.pick != null;
   const hasCustomName = !!draft.isCustomName && (draft.name || '').trim() !== '' &&
     draft.name !== DEFAULT_WORKOUT_NAME && draft.name !== draft.templateName;
-  return !hasExercises && !hasSets && !hasCustomName;
+  return !hasExercises && !hasCurrent && !hasCustomName;
 }
 
 /**
- * Number of exercises in a draft: logged, the in-progress one once it has sets (each superset
- * member with sets), and queued ones.
+ * Number of exercises in a draft: logged, open (each superset member, also without sets, and one
+ * just picked) and queued. An open one that is still in the queue counts once.
  */
 export function draftExerciseCount(draft) {
   const done = (draft?.exercises || []).length;
-  const queued = (draft?.queue || []).length;
-  const members = draft?.current?.members;
-  const inProgress = Array.isArray(members) && members.length > 1
-    ? members.filter((m) => (m?.sets || []).length > 0).length
-    : ((draft?.current?.sets || []).length > 0 ? 1 : 0);
-  return done + queued + inProgress;
+  const members = draft?.current?.members?.length > 1 ? draft.current.members : [draft?.current];
+  const open = new Set([...members, draft?.pick].map((m) => m?.exercise?.id).filter((id) => id != null));
+  const queued = (draft?.queue || []).filter((q) => !open.has(q.exercise?.id)).length;
+  return done + queued + open.size;
 }
 
 /** Next unused superset group number among a draft's completed exercises. */
@@ -219,6 +220,11 @@ export function saveDraft(draft, now = new Date()) {
   return saved;
 }
 
+/** Keep the exercise picked in the selector in its draft (a new one if it isn't stored) for the logger to open. */
+export function savePick(id, pick) {
+  saveDraft({ ...newDraft(id), ...getDraft(id), pick });
+}
+
 export function deleteDraft(id) {
   const all = readAll();
   if (!(id in all)) return;
@@ -227,13 +233,10 @@ export function deleteDraft(id) {
 }
 
 /**
- * Before another exercise is added to a draft from outside the logger: an open exercise without sets
- * would be replaced by it, so it goes to the queue, and a reopened entry goes back to its place.
- * Logged sets stay in `current`; the logger completes those itself.
+ * The draft with its open exercise left: without sets it goes to the queue, and a reopened entry goes
+ * back to its place. Logged sets stay in `current`. The same draft if there is nothing to move.
  */
-export function parkOpenExercise(id) {
-  const draft = getDraft(id);
-  if (!draft) return;
+export function withParkedExercise(draft) {
   const { current, exercises = [], queue = [] } = draft;
   const logged = currentSetCount(current) > 0;
   const reopened = [current?.returnEntry ?? []].flat();
@@ -242,18 +245,29 @@ export function parkOpenExercise(id) {
     m?.exercise && !m.sets?.length
     && !reopened.some((e) => e.exercise === m.exercise.id)
     && !queue.some((q) => q.exercise?.id === m.exercise.id));
-  if (waiting.length === 0 && (logged || reopened.length === 0)) return;
+  if (waiting.length === 0 && (logged || reopened.length === 0)) return draft;
   // members that wait together stay a superset
   const group = waiting.length > 1 ? { superset_group: nextSupersetGroup(queue) } : {};
   const at = current.returnIndex ?? exercises.length;
-  saveDraft({
+  return {
     ...draft,
     exercises: logged ? exercises : [...exercises.slice(0, at), ...reopened, ...exercises.slice(at)],
     queue: [...queue, ...waiting.map((m) => (
       { id: makeId(), exercise: m.exercise, target_sets: m.targetSets ?? null, ...group }
     ))],
     current: logged ? current : emptyCurrent(),
-  });
+  };
+}
+
+/**
+ * Before another exercise is added to a draft from outside the logger, which would replace an open
+ * one without sets. The logger itself completes one with sets.
+ */
+export function parkOpenExercise(id) {
+  const draft = getDraft(id);
+  if (!draft) return;
+  const parked = withParkedExercise(draft);
+  if (parked !== draft) saveDraft(parked);
 }
 
 /** Drop drafts with nothing worth resuming; returns the remaining drafts, newest first. */

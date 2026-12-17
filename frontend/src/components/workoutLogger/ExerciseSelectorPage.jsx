@@ -1,9 +1,10 @@
 // Exercise selector: sticky header (search, muscle chips, Exercises | Templates tabs),
 // Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import useGoBack from "../../hooks/useGoBack";
 import { Pencil, Plus, Search, X } from "lucide-react";
-import { makeId, draftFromTemplate, parkOpenExercise, saveDraft } from "../../utils/workoutDrafts";
+import { draftFromTemplate, getDraft, makeId, parkOpenExercise, saveDraft, savePick } from "../../utils/workoutDrafts";
 import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
 import { isCardio } from "../../utils/cardio";
 import { useExercises } from "../../contexts/ExerciseContext";
@@ -145,6 +146,10 @@ export default function ExerciseSelectorPage() {
   // ?draft=<id> when adding to an existing draft; otherwise selecting starts a new draft
   const [searchParams] = useSearchParams();
   const draftId = searchParams.get("draft");
+  // opened from inside the workout, which is the page below this one
+  const fromWorkout = !!useLocation().state?.fromWorkout && !!draftId;
+  const [workoutGone] = useState(() => fromWorkout && !getDraft(draftId)); // finished or cancelled, then forward
+  const goBack = useGoBack(draftId ? `/log/${encodeURIComponent(draftId)}` : "/");
   // ?superset=1: picking a superset partner; ?exclude=<ids> hides the superset's current members
   const forSuperset = !!draftId && searchParams.get("superset") === "1";
   // ?for=goal: picking the lift of a new Strength Goal
@@ -214,25 +219,28 @@ export default function ExerciseSelectorPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [hasMore, tab]);
 
+  const pickingRef = useRef(false); // ignore double taps (each would create a draft or go back a step)
   const handleSelect = (exercise) => {
     if (forGoal) {
       navigate("/goals/new", { replace: true, state: { exercise } });
       return;
     }
+    if (pickingRef.current) return;
+    pickingRef.current = true;
     if (fromGroup && draftId) parkOpenExercise(draftId);
-    navigate(`/log/${encodeURIComponent(draftId || makeId())}`, {
-      replace: !!fromGroup, // back from the workout goes to Progress
-      state: forSuperset ? { supersetPartner: exercise } : { selectedExercise: exercise },
-    });
+    const id = draftId || makeId();
+    savePick(id, { exercise, superset: forSuperset });
+    // either way back from the workout goes to the tab it was started from
+    if (fromWorkout) goBack();
+    else navigate(`/log/${encodeURIComponent(id)}`, { replace: true });
   };
 
   // Starting from a template creates a new draft with the template's exercises queued
-  const pickingRef = useRef(false); // ignore double taps (each would create a draft)
   const handleTemplatePick = (template) => {
     if (pickingRef.current) return;
     pickingRef.current = true;
     const draft = saveDraft(draftFromTemplate(template));
-    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: !!fromGroup });
+    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true });
   };
 
   const clearSearch = () => {
@@ -299,12 +307,13 @@ export default function ExerciseSelectorPage() {
     </button>
   );
 
+  if (workoutGone) return <Navigate to="/" replace />;
   return (
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
         <TopBar
           title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : "Add exercise"}
-          onBack={() => navigate(-1)}
+          onBack={goBack}
           className="static border-b-0 bg-transparent backdrop-blur-none"
         />
         <div className="mx-auto w-full max-w-2xl space-y-3 px-4 pb-3">
