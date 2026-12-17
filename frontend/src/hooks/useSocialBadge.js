@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSocialBadge, markSocialSeen } from "../api";
 import { FRIENDS_TAB_PATH } from "../constants/tabs";
+import { CREW_KEY } from "../utils/crew";
+import { getKept, subscribeKept } from "../utils/keptPages";
+
+const shownInvitations = () => getKept(CREW_KEY)?.invitations.length;
 
 /**
- * Friends tab badge count: incoming Friend Requests + Kudos received since the tab was last opened.
+ * Friends tab badge count: incoming Friend Requests + Crew invitations + Kudos received since the tab was last opened.
  * Refreshed on route change and app focus; while on the Friends tab, it marks Kudos seen first
- * (the Kudos part clears at once, requests keep counting until handled). Failures keep the last count.
+ * (the Kudos part clears at once, requests and invitations keep counting until handled). Failures keep the last count.
  */
 export function useSocialBadge(pathname) {
-  const [badge, setBadge] = useState({ incoming_requests: 0, new_kudos: 0 });
+  const [badge, setBadge] = useState({ incoming_requests: 0, new_kudos: 0, crew_invitations: 0 });
   const onTab = pathname === FRIENDS_TAB_PATH;
   const latest = useRef(0);
   const pendingSeen = useRef(null);
@@ -45,6 +49,15 @@ export function useSocialBadge(pathname) {
     refresh();
   }, [pathname, refresh]);
 
+  // An invitation answered (or new) on the Friends tab itself: no route change to refresh on
+  const invitations = useSyncExternalStore(subscribeKept, shownInvitations);
+  const countedInvitations = useRef(invitations);
+  useEffect(() => {
+    const before = countedInvitations.current;
+    countedInvitations.current = invitations;
+    if (before !== undefined && invitations !== undefined && before !== invitations) refresh();
+  }, [invitations, refresh]);
+
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
@@ -57,5 +70,5 @@ export function useSocialBadge(pathname) {
     };
   }, [refresh]);
 
-  return (badge.incoming_requests || 0) + (badge.new_kudos || 0);
+  return (badge.incoming_requests || 0) + (badge.crew_invitations || 0) + (badge.new_kudos || 0);
 }

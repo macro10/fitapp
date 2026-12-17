@@ -4,6 +4,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Now
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.contrib.auth.models import User
 from django.utils import timezone
 from zoneinfo import ZoneInfo
@@ -131,6 +133,8 @@ class UserProfile(models.Model):
   invite_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
   # Friends tab badge: Kudos received after this count as new; null = never opened (all count)
   social_seen_at = models.DateTimeField(null=True, blank=True)
+  # "Not now" on the Friends page's card to start a Crew
+  crew_start_dismissed = models.BooleanField(default=False, db_default=False)
 
   def __str__(self):
     return f"{self.user.username}'s profile"
@@ -360,6 +364,50 @@ class FriendRequest(models.Model):
 
   def __str__(self):
     return f"{self.from_user.username} -> {self.to_user.username}"
+
+
+class Crew(models.Model):
+  """A named group of up to 8 users (ADR 0007). Exists only as long as it has a member."""
+  name = models.CharField(max_length=30)
+  started_on = models.DateField()  # the first member's own date
+
+  def __str__(self):
+    return self.name
+
+
+class CrewMember(models.Model):
+  """One user's place in a Crew; one-to-one, so at most one Crew per user."""
+  crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='members')
+  user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='crew_membership')
+  joined_on = models.DateField()  # the user's own date
+
+  def __str__(self):
+    return f"{self.user.username} in {self.crew.name}"
+
+
+@receiver(post_delete, sender=CrewMember)
+def end_empty_crew(instance, **kwargs):
+  """The last one out ends the Crew, whether they left or their account was removed."""
+  crew = Crew.objects.select_for_update().filter(pk=instance.crew_id).first()
+  if crew and not crew.members.exists():
+    crew.delete()
+
+
+class CrewInvitation(models.Model):
+  """A pending invitation to a Crew; deleted once accepted, declined or withdrawn (decline leaves no trace)."""
+  crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='invitations')
+  from_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_crew_invitations')
+  to_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='received_crew_invitations')
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['-created_at', '-id']
+    constraints = [
+      models.UniqueConstraint(fields=['crew', 'from_user', 'to_user'], name='unique_pending_crew_invitation'),
+    ]
+
+  def __str__(self):
+    return f"{self.from_user.username} -> {self.to_user.username} ({self.crew.name})"
 
 
 class Kudos(models.Model):

@@ -2456,7 +2456,7 @@ class SocialBadgeAPITests(APITestCase):
         self.assertEqual(self.client.post("/api/social/seen/").status_code, 401)
 
     def test_empty(self):
-        self.assertEqual(self.badge(), {"incoming_requests": 0, "new_kudos": 0})
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 0})
 
     def test_counts_incoming_requests_and_kudos_received(self):
         self.client.force_authenticate(self.zoe)
@@ -2469,8 +2469,8 @@ class SocialBadgeAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         User.objects.create_user(username="stranger2", password="pw")
         self.client.post("/api/friend-requests/", {"username": "stranger2"}, format="json")
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 2})
-        self.assertEqual(self.badge(self.noah), {"incoming_requests": 0, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 2})
+        self.assertEqual(self.badge(self.noah), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1})
 
     def test_seen_resets_kudos_only(self):
         from datetime import timedelta
@@ -2481,13 +2481,13 @@ class SocialBadgeAPITests(APITestCase):
         self.kudos_from(self.noah)
         Kudos.objects.update(created_at=timezone.now() - timedelta(minutes=1))
         self.seen()
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 0})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 0})
         self.kudos_from(self.ana)
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 1})
         # handling the request clears that part
         req = FriendRequest.objects.get(to_user=self.me)
         self.client.post(f"/api/friend-requests/{req.id}/decline/")
-        self.assertEqual(self.badge(), {"incoming_requests": 0, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1})
 
     def test_unfriended_givers_kudos_dont_count(self):
         self.kudos_from(self.noah)
@@ -4685,3 +4685,267 @@ class FeedHeadlineAPITests(APITestCase):
         mixed = self.log((self.pull_up, 8, 0, body(250)), (self.bench, 6, 185, {}))
         for viewer in (self.viewer, self.friend):
             self.assertEqual(self.headline(mixed, viewer)['exercise_name'], 'Headline Bench')
+
+
+class CrewAPITests(APITestCase):
+    """A Crew: start, invite, join, leave, and the trained days its members see of each other (ADR 0007)."""
+
+    def setUp(self):
+        self.today = datetime.now(dt_timezone.utc).date()
+        self.monday = self.today - timedelta(days=self.today.weekday())
+        self.ann, self.bob, self.cat = (self.user(name) for name in ("ann", "bob", "cat"))
+        self.befriend(self.ann, self.bob)
+        self.befriend(self.bob, self.cat)
+
+    def user(self, name):
+        return User.objects.create(username=name)
+
+    def befriend(self, a, b):
+        from .services.friendship_service import FriendshipService
+        FriendshipService.make_friends(a, b)
+
+    def call(self, user, method, path="", data=None, today=None):
+        self.client.force_authenticate(user)
+        return getattr(self.client, method)(f"/api/crew/{path}?today={today or self.today}", data, format="json")
+
+    def overview(self, user):
+        return self.call(user, "get").data
+
+    def start(self, user, name="Early birds"):
+        response = self.call(user, "post", data={"name": name})
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["crew"]["id"]
+
+    def invite(self, sender, target):
+        return self.call(sender, "put", f"invited/{target.id}/")
+
+    def join(self, inviter, user, crew_id):
+        self.assertEqual(self.invite(inviter, user).status_code, 200)
+        response = self.call(user, "post", f"invitations/{crew_id}/accept/")
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def members(self, user):
+        return [m["user"]["username"] for m in self.overview(user)["crew"]["members"]]
+
+    def fill(self, crew_id, inviter, count):
+        for i in range(count):
+            extra = self.user(f"extra{i}")
+            self.befriend(inviter, extra)
+            self.join(inviter, extra, crew_id)
+
+    def badge(self, user):
+        self.client.force_authenticate(user)
+        return self.client.get("/api/social/badge/").data["crew_invitations"]
+
+    def test_login_is_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/crew/").status_code, 401)
+
+    def test_start_a_crew(self):
+        self.assertEqual(self.overview(self.ann), {"crew": None, "invitations": [], "suggest_start": True})
+
+        crew_id = self.start(self.ann, "  Early   birds ")
+
+        self.assertEqual(self.overview(self.ann), {
+            "crew": {
+                "id": crew_id,
+                "name": "Early birds",
+                "max_members": 8,
+                "week_starts_on": self.monday.isoformat(),
+                "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []}],
+                "invited": [],
+            },
+            "invitations": [],
+            "suggest_start": True,
+        })
+
+    def test_crew_names(self):
+        for name in ("", "   ", "\u200b", "x" * 31, None, 5 * ["a"]):
+            self.assertEqual(self.call(self.ann, "post", data={"name": name}).status_code, 400, name)
+        self.start(self.ann, "x" * 30)
+
+    def test_one_crew_per_user(self):
+        self.start(self.ann)
+        response = self.call(self.ann, "post", data={"name": "Second"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "already_in_crew")
+
+    def test_any_member_renames_and_an_outsider_cannot(self):
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+
+        self.assertEqual(self.call(self.bob, "patch", data={"name": " Lifters "}).status_code, 200)
+        self.assertEqual(self.overview(self.ann)["crew"]["name"], "Lifters")
+        self.assertEqual(self.call(self.cat, "patch", data={"name": "Mine"}).status_code, 404)
+
+    def test_invitation_is_seen_by_the_invited_and_the_sender_only(self):
+        crew_id = self.start(self.ann)
+        self.assertEqual(self.invite(self.ann, self.bob).status_code, 200)
+        self.assertEqual(self.invite(self.ann, self.bob).status_code, 200)  # again: no second one
+
+        self.assertEqual(self.overview(self.bob), {
+            "crew": None,
+            "invitations": [
+                {"crew": {"id": crew_id, "name": "Early birds"}, "from": {"id": self.ann.id, "username": "ann"}},
+            ],
+            "suggest_start": True,
+        })
+        self.assertEqual(self.overview(self.ann)["crew"]["invited"], [{"id": self.bob.id, "username": "bob"}])
+        self.assertEqual(self.badge(self.bob), 1)
+        self.assertEqual(self.badge(self.ann), 0)
+
+    def test_a_member_sees_only_their_own_invited_friends(self):
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.invite(self.bob, self.cat)
+        self.assertEqual(self.overview(self.ann)["crew"]["invited"], [])
+
+    def test_two_members_inviting_the_same_friend_read_as_one_invitation(self):
+        self.befriend(self.ann, self.cat)
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.invite(self.ann, self.cat)
+        self.invite(self.bob, self.cat)
+
+        self.assertEqual(len(self.overview(self.cat)["invitations"]), 1)
+        self.assertEqual(self.badge(self.cat), 1)
+        self.call(self.cat, "post", f"invitations/{crew_id}/decline/")
+        self.assertEqual(self.overview(self.cat)["invitations"], [])
+
+    def test_only_friends_outside_the_crew_can_be_invited(self):
+        self.assertEqual(self.invite(self.ann, self.bob).status_code, 404)  # no crew
+        crew_id = self.start(self.ann)
+        for target_id in (self.cat.id, self.ann.id, 99999):
+            self.assertEqual(self.call(self.ann, "put", f"invited/{target_id}/").status_code, 404)
+        self.join(self.ann, self.bob, crew_id)
+        self.assertEqual(self.invite(self.ann, self.bob).data["error"]["code"], "already_member")
+
+    def test_accept_decline_and_withdraw_can_be_repeated(self):
+        crew_id = self.start(self.ann)
+        self.invite(self.ann, self.bob)
+        for _ in range(2):
+            self.assertEqual(self.call(self.bob, "post", f"invitations/{crew_id}/decline/").status_code, 200)
+        self.assertEqual(self.overview(self.ann)["crew"]["invited"], [])
+        self.assertEqual(self.call(self.bob, "post", f"invitations/{crew_id}/accept/").status_code, 404)
+
+        self.invite(self.ann, self.bob)
+        for _ in range(2):
+            self.assertEqual(self.call(self.ann, "delete", f"invited/{self.bob.id}/").status_code, 200)
+        self.assertEqual(self.overview(self.bob)["invitations"], [])
+
+        self.join(self.ann, self.bob, crew_id)
+        self.assertEqual(self.call(self.bob, "post", f"invitations/{crew_id}/accept/").status_code, 200)
+        self.assertEqual(self.members(self.bob), ["bob", "ann"])
+        self.assertEqual(self.badge(self.bob), 0)
+
+    def test_joining_needs_an_invitation(self):
+        crew_id = self.start(self.ann)
+        for wanted in (crew_id, crew_id + 999):
+            self.assertEqual(self.call(self.bob, "post", f"invitations/{wanted}/accept/").status_code, 404)
+
+    def test_joining_while_in_another_crew_asks_to_leave_it_first(self):
+        crew_id = self.start(self.ann)
+        self.start(self.bob, "Night owls")
+        self.invite(self.ann, self.bob)
+
+        response = self.call(self.bob, "post", f"invitations/{crew_id}/accept/")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "in_another_crew")
+        self.assertIn("Night owls", response.data["error"]["message"])
+        self.assertEqual(len(self.overview(self.bob)["invitations"]), 1)
+
+        self.call(self.bob, "delete")
+        self.assertEqual(self.call(self.bob, "post", f"invitations/{crew_id}/accept/").status_code, 200)
+
+    def test_a_full_crew_keeps_the_invitation_for_later(self):
+        crew_id = self.start(self.ann)
+        self.invite(self.ann, self.bob)
+        self.fill(crew_id, self.ann, 7)
+        self.start(self.bob, "Night owls")  # full is said before "leave your crew first"
+
+        response = self.call(self.bob, "post", f"invitations/{crew_id}/accept/")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "crew_full")
+        self.assertEqual(len(self.members(self.ann)), 8)
+        self.assertEqual(len(self.overview(self.bob)["invitations"]), 1)
+
+    def test_leaving_takes_back_own_invitations_and_the_last_one_out_ends_the_crew(self):
+        from .models import Crew
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.invite(self.bob, self.cat)
+
+        self.assertIsNone(self.call(self.bob, "delete").data["crew"])
+        self.assertEqual(self.call(self.bob, "delete").status_code, 200)
+        self.assertEqual(self.overview(self.cat)["invitations"], [])
+        self.assertEqual(self.members(self.ann), ["ann"])
+
+        self.invite(self.ann, self.bob)
+        self.call(self.ann, "delete")
+        self.assertEqual(self.overview(self.bob)["invitations"], [])
+        self.assertFalse(Crew.objects.exists())
+
+    def test_unfriending_ends_the_invitation_but_not_the_membership(self):
+        from .services.friendship_service import FriendshipService
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.invite(self.bob, self.cat)
+
+        FriendshipService.unfriend(self.cat, self.bob.id)
+        FriendshipService.unfriend(self.ann, self.bob.id)
+
+        self.assertEqual(self.overview(self.cat)["invitations"], [])
+        self.assertEqual(self.members(self.ann), ["ann", "bob"])
+
+    def test_a_removed_account_disappears_from_its_crew(self):
+        from .models import Crew
+        crew_id = self.start(self.ann)
+        self.join(self.ann, self.bob, crew_id)
+        self.invite(self.bob, self.cat)
+        self.bob.delete()
+        self.assertEqual(self.members(self.ann), ["ann"])
+        self.assertEqual(self.overview(self.cat)["invitations"], [])
+        self.ann.delete()
+        self.assertFalse(Crew.objects.exists())
+
+    def test_members_see_username_and_trained_days_only(self):
+        crew_id = self.start(self.bob)
+        self.join(self.bob, self.ann, crew_id)
+        self.join(self.bob, self.cat, crew_id)
+        tuesday = self.monday + timedelta(days=1)
+        for day in (tuesday, tuesday, self.monday + timedelta(days=6),
+                    self.monday - timedelta(days=1), self.monday + timedelta(days=7)):
+            Workout.objects.create(user=self.cat, workout_day=day, name="Secret Leg Day", total_volume=54321)
+
+        # ann and cat aren't friends. Anything beyond these keys needs a new decision, not a new test value
+        self.assertEqual(self.overview(self.ann)["crew"]["members"], [
+            {"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []},
+            {"user": {"id": self.bob.id, "username": "bob"}, "trained_days": []},
+            {"user": {"id": self.cat.id, "username": "cat"},
+             "trained_days": [tuesday.isoformat(), (self.monday + timedelta(days=6)).isoformat()]},
+        ])
+        self.client.force_authenticate(self.ann)
+        feed = self.client.get("/api/feed/").data["results"]
+        self.assertNotIn("cat", [item["user"]["username"] for item in feed])
+        workout = Workout.objects.filter(user=self.cat).first()
+        self.assertEqual(self.client.get(f"/api/feed/workouts/{workout.id}/").status_code, 404)
+
+    def test_only_the_current_week_can_be_asked_for(self):
+        self.start(self.ann)
+        for days, status in ((-2, 400), (-1, 200), (1, 200), (2, 400)):
+            day = self.today + timedelta(days=days)
+            self.assertEqual(self.call(self.ann, "get", today=day).status_code, status, days)
+
+    def test_queries_do_not_grow_with_the_crew(self):
+        crew_id = self.start(self.ann)
+        with CaptureQueriesContext(connection) as alone:
+            self.overview(self.ann)
+        expected = len(alone)
+        self.fill(crew_id, self.ann, 7)
+        with self.assertNumQueries(expected):
+            self.overview(self.ann)
+
+    def test_the_start_card_can_be_dismissed_per_user(self):
+        self.assertEqual(self.call(self.ann, "post", "dismiss-start/").status_code, 204)
+        self.assertFalse(self.overview(self.ann)["suggest_start"])
+        self.assertTrue(self.overview(self.bob)["suggest_start"])
