@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CopyIcon, RotateCcwIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import {
@@ -19,6 +19,7 @@ import { ConfirmSheet } from "../ui/sheet";
 import { UserAvatar } from "../ui/user-avatar";
 import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
+import { useKeptData } from "../../hooks/useKeptData";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -112,22 +113,11 @@ function AddFriendForm({ onSent, listChanged }) {
 /** The user's Invite Link: copy to share, reset to kill the old one. */
 function InviteLinkCard() {
   const { toast } = useToast();
-  const [token, setToken] = useState(null);
-  const [error, setError] = useState(false);
+  const { data: link, status, reload, setData: setLink } = useKeptData("invite-link", getInviteLink);
+  const token = link?.token;
   const [resetting, setResetting] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const resettingRef = useRef(false);
-
-  const load = useCallback(async () => {
-    setError(false);
-    try {
-      setToken((await getInviteLink()).token);
-    } catch {
-      setError(true);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   const copy = async () => {
     try {
@@ -144,7 +134,7 @@ function InviteLinkCard() {
     resettingRef.current = true;
     setResetting(true);
     try {
-      setToken((await resetInviteLink()).token);
+      setLink(await resetInviteLink());
       toast({ title: "New invite link ready", description: "The old link no longer works." });
     } catch {
       toast({ title: "Couldn't reset your invite link", variant: "destructive" });
@@ -157,10 +147,10 @@ function InviteLinkCard() {
   return (
     <section aria-label="Invite link" className="mb-6">
       <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Invite link</h2>
-      {error ? (
+      {status === "error" ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2">
           <span className="text-sm text-muted-foreground">Couldn't load your invite link.</span>
-          <Button size="sm" variant="outline" onClick={load}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={reload}>Retry</Button>
         </div>
       ) : !token ? (
         <Skeleton aria-label="Loading invite link" className="h-11 w-full rounded-xl" />
@@ -216,24 +206,10 @@ export default function FriendsPage() {
   const location = useLocation();
   // back to the Feed: pop it when we came from it, else replace (direct link, reload)
   const goBack = () => (location.state?.fromFeed ? navigate(-1) : navigate("/friends", { replace: true }));
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(false);
+  const { data, status, reload } = useKeptData("friends", getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);
   const [actions, setActions] = useState(0);
-
-  const load = useCallback(async () => {
-    try {
-      setData(await getFriends());
-      setError(false);
-      return true;
-    } catch {
-      setError(true);
-      return false;
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   const setRowBusy = (key, on) =>
     setBusy((prev) => {
@@ -251,7 +227,7 @@ export default function FriendsPage() {
     } catch {
       toast({ title: failTitle, variant: "destructive" });
     } finally {
-      if (!(await load())) toast({ title: "Couldn't refresh your friends", variant: "destructive" });
+      if (!(await reload())) toast({ title: "Couldn't refresh your friends", variant: "destructive" });
       setRowBusy(key, false);
     }
   };
@@ -262,11 +238,11 @@ export default function FriendsPage() {
   };
 
   let body;
-  if (!data && error) {
+  if (status === "error") {
     body = (
       <div className="py-10 text-center">
         <p className="mb-3 text-muted-foreground">Couldn't load your friends.</p>
-        <Button variant="outline" onClick={load}>Retry</Button>
+        <Button variant="outline" onClick={reload}>Retry</Button>
       </div>
     );
   } else if (!data) {
@@ -359,7 +335,7 @@ export default function FriendsPage() {
     <div className="min-h-screen pb-8">
       <TopBar title="Manage friends" onBack={goBack} />
       <main className="container mx-auto max-w-3xl px-4 pt-4">
-        <AddFriendForm onSent={load} listChanged={actions} />
+        <AddFriendForm onSent={reload} listChanged={actions} />
         <InviteLinkCard />
         {body}
       </main>

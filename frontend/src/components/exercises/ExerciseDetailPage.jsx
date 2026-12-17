@@ -3,13 +3,15 @@
 // plus recent sessions from the history endpoint. Strength: headline, % table, est. 1RM chart,
 // PR list, sessions. Cardio: PR list, distance chart, sessions. Everything in the Weight Unit.
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Trophy } from "lucide-react";
 import { getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { useKeptData } from "../../hooks/useKeptData";
+import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { Button } from "../ui/button";
 import { formatShortDate } from "../../utils/formatDate";
@@ -22,28 +24,19 @@ import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 
 
-// Records + recent sessions of exercise `id`, keyed by id; `reload` refetches both.
+// Records + recent sessions of exercise `id`; `reload` refetches both.
 function useExerciseDetail(id) {
-  const [state, setState] = useState({ key: null, records: null, sessions: [], error: false });
-  const [attempt, setAttempt] = useState(0);
-  const key = `${id}:${attempt}`;
-  useEffect(() => {
-    if (id == null) return undefined;
-    let alive = true;
-    Promise.all([getExerciseRecords(id), getExerciseHistory(id)])
-      .then(([records, sessions]) => {
-        if (alive) setState({ key, records: records || {}, sessions: Array.isArray(sessions) ? sessions : [], error: false });
-      })
-      .catch((err) => {
-        if (alive) setState({ key, records: null, sessions: [], error: err?.response?.status === 404 ? "notFound" : true });
-      });
-    return () => { alive = false; };
-  }, [id, key]);
-  const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  if (state.key !== key) return { status: "loading", reload };
-  if (state.error === "notFound") return { status: "notFound", reload };
-  if (state.error) return { status: "error", reload };
-  return { status: "ready", records: state.records, sessions: state.sessions, reload };
+  const { data, status, reload } = useKeptData(exerciseKey(id), async () => {
+    if (id == null) return null;
+    try {
+      const [records, sessions] = await Promise.all([getExerciseRecords(id), getExerciseHistory(id)]);
+      return { records: records || {}, sessions: Array.isArray(sessions) ? sessions : [] };
+    } catch (err) {
+      if (err?.response?.status === 404) return null;
+      throw err;
+    }
+  });
+  return { ...data, status: data === null ? "notFound" : status, reload };
 }
 
 function Section({ title, children, ...rest }) {
@@ -86,7 +79,7 @@ function ProgressChart({ data, label, format }) {
             labelFormatter={(d) => formatShortDate(d)}
             formatter={(v) => [format(v, true), label]}
           />
-          <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={2.5} dot={{ r: 3 }} />
+          <Line isAnimationActive={false} type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={2.5} dot={{ r: 3 }} />
         </LineChart>
       </ResponsiveContainer>
     </div>

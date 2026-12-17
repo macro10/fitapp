@@ -50,7 +50,7 @@ test('"Not now" hides it at once and keeps the place for the keyboard', async ()
 
   // coming back to the page while it saves must not bring it back
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-  expect(getNextStep).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('region')).not.toBeInTheDocument();
   await act(async () => { saved(); });
   expect(screen.queryByRole('region')).not.toBeInTheDocument();
 });
@@ -81,6 +81,7 @@ test('a first answer after the page is on screen waits for the next visit; a lat
   let view;
   await act(async () => { view = render(late(0)); });
   expect(screen.queryByText('Worth a look')).not.toBeInTheDocument();
+  getNextStep.mockResolvedValue({ ...(await getNextStep()) }); // a new object, as every answer is
   await act(async () => { view.rerender(late(1)); });
   expect(screen.getByText('Worth a look')).toBeInTheDocument();
 });

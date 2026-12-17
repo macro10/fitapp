@@ -1,9 +1,11 @@
 // Reached Strength Goals (/goals/reached), newest first. Each opens the workout that reached it and can be removed.
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { deleteStrengthGoal, getReachedStrengthGoals } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { useKeptData } from "../../hooks/useKeptData";
+import { REACHED_GOALS_KEY } from "../../utils/keptWorkouts";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatGoalTarget } from "../../utils/strengthGoal";
 import { Button } from "../ui/button";
@@ -53,28 +55,16 @@ export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
   const navigate = useNavigate();
   const location = useLocation();
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [goals, setGoals] = useState([]);
+  const { data: goals, status, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
-
-  const load = useCallback(async () => {
-    setStatus("loading");
-    try {
-      setGoals(await getReachedStrengthGoals());
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
 
   const remove = async (id) => {
     setBusy(true);
     setRemoveFailed(false);
     try {
       await deleteStrengthGoal(id);
-      setGoals((current) => current.filter((goal) => goal.id !== id));
+      setData((current) => current?.filter((goal) => goal.id !== id));
     } catch {
       setRemoveFailed(true);
     }
@@ -96,7 +86,7 @@ export default function ReachedGoalsPage() {
         {status === "error" && (
           <div role="alert" className="space-y-2 rounded-2xl border bg-card p-4 text-sm">
             <p>Couldn't load your reached goals.</p>
-            <Button variant="outline" className="h-11" onClick={load}>Retry</Button>
+            <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
           </div>
         )}
         {status === "ready" && goals.length === 0 && (

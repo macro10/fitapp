@@ -2,10 +2,11 @@
 // without a suggestion, so it never asks for attention it doesn't need. `refresh`: a new value loads it again. `quiet`: show nothing now.
 // `onReady()`: the first answer is in. `late`: the page is already on screen; a first answer after that waits for
 // the next visit instead of pushing the page down.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { dismissNextStep, getNextStep } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { useKeptData } from "../../../hooks/useKeptData";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { nextStepWords } from "../../../utils/nextStep";
 
@@ -13,41 +14,31 @@ const ACTION = "inline-flex min-h-[44px] items-center rounded-md text-[15px] foc
 
 export default function NextStepCard({ refresh, quiet, late, onReady }) {
   const unit = useWeightUnit();
-  const [step, setStep] = useState(null);
-  const [notice, setNotice] = useState(null); // after "Not now": 'hidden' | 'failed'
-  const latest = useRef(0); // an older answer must not replace a newer one
-  const saving = useRef(false);
-  const answered = useRef(false);
-  const isLate = useRef(false);
-  isLate.current = Boolean(late);
+  const { data, status, reload, setData } = useKeptData("next-step", () => getNextStep(toDateKey()), {
+    refreshOnVisible: true, // a page reopened on another day must show that day's
+  });
+  const [saving, setSaving] = useState(false); // "Not now" is being saved
+  const [notice, setNotice] = useState(null); // after "Not now": 'hidden' | { failed: step }
+  const answered = useRef(status !== "loading"); // kept data was there from the start, so it is never late
+  const tooLate = useRef(null); // the answer that waits for the next visit
   const moveFocus = useRef(false);
   const notNow = useRef(null);
   const hiddenNote = useRef(null);
 
-  const load = useCallback(async () => {
-    if (saving.current) return; // it could bring back what is being hidden
-    const call = ++latest.current;
-    let next = null;
-    try {
-      next = await getNextStep(toDateKey());
-    } catch { /* no card */ }
-    if (call !== latest.current) return;
-    const tooLate = !answered.current && isLate.current;
+  if (!answered.current && status !== "loading") {
     answered.current = true;
-    onReady?.();
-    if (tooLate) return;
-    setStep(next);
-    if (next) setNotice(null);
-  }, [onReady]);
+    if (late) tooLate.current = data;
+  }
+  const step = saving || data === tooLate.current ? null : data;
+
+  useEffect(() => { if (status !== "loading") onReady?.(); }, [status, onReady]);
+
+  const loadedFor = useRef(refresh);
   useEffect(() => {
-    load();
-    // Like the other cards: a page reopened on another day must show that day's
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load, refresh]);
+    if (loadedFor.current === refresh) return;
+    loadedFor.current = refresh;
+    reload();
+  }, [refresh, reload]);
 
   // "Not now" goes away when pressed: focus waits in its place, and returns with it if saving fails
   useEffect(() => {
@@ -57,20 +48,19 @@ export default function NextStepCard({ refresh, quiet, late, onReady }) {
   }, [step, notice]);
 
   const dismiss = async () => {
-    if (saving.current) return;
-    saving.current = true;
-    latest.current += 1; // drop an answer still on its way
     moveFocus.current = true;
-    setStep(null);
+    setSaving(true);
+    setData(null);
     setNotice("hidden");
     try {
       await dismissNextStep(step.topic, toDateKey());
+      setData(null); // again: an answer that came in meanwhile could bring it back
     } catch {
       moveFocus.current = document.activeElement === hiddenNote.current;
-      setStep(step);
-      setNotice("failed");
+      setData(step);
+      setNotice({ failed: step });
     } finally {
-      saving.current = false;
+      setSaving(false);
     }
   };
 
@@ -89,7 +79,7 @@ export default function NextStepCard({ refresh, quiet, late, onReady }) {
         <Link to={link.to} className={`${ACTION} font-semibold text-primary`}>{link.label}</Link>
         <button ref={notNow} type="button" onClick={dismiss} className={`${ACTION} font-medium text-muted-foreground`}>Not now</button>
       </div>
-      {notice === "failed" && <p role="status" className="pb-2 text-sm text-muted-foreground">Couldn't save that. You can try again.</p>}
+      {notice?.failed === step && <p role="status" className="pb-2 text-sm text-muted-foreground">Couldn't save that. You can try again.</p>}
     </section>
   );
 }

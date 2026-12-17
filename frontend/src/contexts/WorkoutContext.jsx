@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { getWorkoutSummaries as apiGetWorkoutSummaries, deleteWorkout as apiDeleteWorkout, getWorkoutDetail as apiGetWorkoutDetail } from "../api";
 import { useAuth } from "./AuthContext";
+import { forgetWorkout } from "../utils/keptWorkouts";
+import { keptSince } from "../utils/keptPages";
+import { keepSteady } from "../utils/steadyScroll";
 
 const TTL_MS = 2 * 60 * 1000; // 2 minutes
 
@@ -83,12 +86,14 @@ export function WorkoutProvider({ children }) {
   }, []);
 
   const fetchWorkouts = useCallback(async () => {
+    const since = keptSince();
     const data = await apiGetWorkoutSummaries();
+    if (since !== keptSince()) return; // logged out meanwhile: not the next user's workouts
     const list = sortByDateDesc(Array.isArray(data) ? data : []);
     const masked = applyPendingDeletes(list);
 
     // Preserve existing details (performed_exercises) for unchanged workouts
-    setWorkouts(prev => {
+    keepSteady(() => setWorkouts(prev => {
       const prevById = new Map(prev.map(w => [w.id, w]));
       const merged = masked.map(w => {
         const prevW = prevById.get(w.id);
@@ -99,7 +104,7 @@ export function WorkoutProvider({ children }) {
       lastFetchedRef.current = Date.now();
       writeCache(merged);
       return merged;
-    });
+    }));
   }, [applyPendingDeletes, writeCache]);
 
   const doFetch = useCallback(async (showLoading) => {
@@ -157,6 +162,7 @@ export function WorkoutProvider({ children }) {
       throw e;
     }
     pendingDeleteIds.current.delete(workoutId);
+    forgetWorkout(workoutId);
     // Single sync to confirm server state; the delete itself already succeeded
     await doFetch(false).catch(() => {});
   }, [workouts, writeCache, doFetch]);
@@ -182,7 +188,9 @@ export function WorkoutProvider({ children }) {
 
     const p = (async () => {
       try {
+        const since = keptSince();
         const detail = await apiGetWorkoutDetail(workoutId);
+        if (since !== keptSince()) return;
         // Merge while preserving order, using functional updater to avoid races
         setWorkouts(prev => {
           const merged = prev.map(w => (w.id === workoutId ? { ...w, ...detail } : w));
@@ -208,6 +216,7 @@ export function WorkoutProvider({ children }) {
       inFlightRef.current = null;
       pendingDeleteIds.current.clear();
       detailInFlightRef.current.clear();
+      clearTimeout(debounceRef.current); // a write still to come
       clearCache();
     }
   }, [user, clearCache]);
