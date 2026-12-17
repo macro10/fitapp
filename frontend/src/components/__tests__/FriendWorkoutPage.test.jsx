@@ -84,7 +84,7 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.queryAllByRole('link')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Give Kudos (0 Kudos)']);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Give Kudos']);
 });
 
 test('404 shows not available, back to Feed', async () => {

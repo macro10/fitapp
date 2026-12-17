@@ -11,9 +11,10 @@ jest.mock('../../api', () => ({
 }));
 
 const sam = { id: 2, username: 'sam' };
+const headline = { exercise_id: 1, exercise_name: 'Squat', kind: 'heaviest', value: 225, unit: 'lb', gain: 10, set: null, more_records: 0 }; // a full post, so with a Kudos button
 const item = (id, name) => ({
   workout_id: id, name, user: sam, date: '2026-12-01', workout_day: '2026-12-01', exercise_count: 1, total_sets: 3,
-  total_volume: '100.00', cardio_duration_sec: 0, prs: [], kudos_count: 0, kudoed_by_me: false, is_own: false,
+  total_volume: '100.00', cardio_duration_sec: 0, prs: [], headline, kudos_count: 0, kudoed_by_me: false, is_own: false,
 });
 const PAGES = { 1: [item(1, 'Chest Workout')], 2: [item(2, 'Leg Workout')] };
 const workout = { ...item(1, 'Chest Workout'), performed_exercises: [], kudos: [] };

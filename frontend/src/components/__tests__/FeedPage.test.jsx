@@ -36,41 +36,107 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('card shows avatar, username, name, relative date, counts, volume and cardio chip', async () => {
+const bench = {
+  exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 325, unit: 'lb', gain: 10, set: null, more_records: 3,
+};
+const dayItems = (day) => within(screen.getByRole('list', { name: day })).getAllByTestId('feed-item');
+
+test('a workout with a record is a full post: who, what, the record with its gain, and one line of stats', async () => {
+  getFeed.mockResolvedValue(page([item(1, { headline: bench, cardio_duration_sec: 1800 })]));
+  renderPage();
+  const post = within(await screen.findByTestId('feed-item'));
+  expect(getFeed).toHaveBeenCalledWith(1);
+  expect(post.getByText('NB')).toBeInTheDocument();
+  expect(post.getByText('noah_b')).toBeInTheDocument();
+  expect(post.getByText('Chest Workout')).toBeInTheDocument();
+  expect(post.getByTestId('headline')).toHaveTextContent('325 lb +10 lb Bench Press, heaviest yet');
+  expect(post.getByTestId('feed-item-stats'))
+    .toHaveTextContent(/^3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio$/);
+  expect(post.getByRole('button', { name: 'Give Kudos' })).toBeInTheDocument();
+  expect(post.queryByText('0')).not.toBeInTheDocument();
+});
+
+test('one more record is singular, none is left out', async () => {
   getFeed.mockResolvedValue(page([
-    item(1),
-    item(2, { user: me, name: 'Leg Workout', date: '2026-12-07T23:30:00Z', workout_day: '2026-12-07', exercise_count: 1, total_sets: 1,
-      cardio_duration_sec: 1800 }),
+    item(1, { headline: { ...bench, more_records: 1 } }), item(2, { headline: { ...bench, more_records: 0 } }),
   ]));
   renderPage();
-  const cards = await screen.findAllByTestId('feed-item');
-  expect(getFeed).toHaveBeenCalledWith(1);
-  const first = within(cards[0]);
-  expect(first.getByText('NB')).toBeInTheDocument();
-  expect(first.getByText('noah_b')).toBeInTheDocument();
-  expect(first.getByText('Chest Workout')).toBeInTheDocument();
-  expect(first.getByTestId('feed-item-date')).toHaveTextContent('Today');
-  expect(first.getByTestId('feed-item-stats')).toHaveTextContent('4 exercises · 12 sets · 10.0k lb');
-  expect(first.queryByTestId('feed-item-cardio')).not.toBeInTheDocument();
-  const second = within(cards[1]);
-  expect(second.getByText('lifter')).toBeInTheDocument();
-  expect(second.getByTestId('feed-item-date')).toHaveTextContent('Yesterday');
-  expect(second.getByTestId('feed-item-stats')).toHaveTextContent('1 exercise · 1 set · 10.0k lb');
-  expect(second.getByTestId('feed-item-cardio')).toHaveTextContent('+ 30 min cardio');
+  const stats = await screen.findAllByTestId('feed-item-stats');
+  expect(stats[0]).toHaveTextContent(/^1 more record · 4 exercises/);
+  expect(stats[1]).toHaveTextContent(/^4 exercises/);
 });
 
-test('volume (lb from the API) is shown in the viewer’s kg', async () => {
+test('a friend\'s bodyweight estimate names the exercise without any number', async () => {
+  getFeed.mockResolvedValue(page([item(1, {
+    headline: { ...bench, exercise_name: 'Pull Up', kind: 'e1rm', value: null, gain: null, more_records: 0 },
+  })]));
+  renderPage();
+  expect((await screen.findByTestId('headline')).textContent.trim()).toBe('Pull Up, strongest yet');
+});
+
+test('a workout without a record or Kudos is one line that opens it, without a Kudos button', async () => {
+  getFeed.mockResolvedValue(page([item(1, { headline: null }), item(2, { name: ' ', total_sets: 0, cardio_duration_sec: 600 })]));
+  renderPage();
+  const lines = await screen.findAllByTestId('feed-item');
+  expect(within(lines[0]).getByRole('link')).toHaveTextContent('noah_b Chest Workout 12 sets');
+  expect(within(lines[0]).getByRole('link')).toHaveAttribute('href', '/friends/workouts/1');
+  expect(within(lines[1]).getByRole('link')).toHaveTextContent('noah_b Untitled Workout 10 min cardio');
+  expect(screen.queryByTestId('headline')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
+});
+
+test('an answer without `headline` (older server) reads as a line', async () => {
+  getFeed.mockResolvedValue(page([item(1, { prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 225, unit: 'lb' }] })]));
+  renderPage();
+  expect(await screen.findByTestId('feed-item')).toHaveTextContent('noah_b Chest Workout 12 sets');
+});
+
+test('own workouts are by "You"', async () => {
+  getFeed.mockResolvedValue(page([
+    item(1, { user: me, is_own: true, headline: bench }), item(2, { user: me, is_own: true }),
+  ]));
+  renderPage();
+  const items = await screen.findAllByTestId('feed-item');
+  items.forEach((i) => expect(within(i).getByText('You')).toBeInTheDocument());
+  expect(screen.queryByText('lifter')).not.toBeInTheDocument();
+});
+
+test('days are headings; a day split over two pages has one', async () => {
+  const yesterday = { workout_day: '2026-12-07' };
+  getFeed
+    .mockResolvedValueOnce(page([item(1), item(2, yesterday)], 2))
+    .mockResolvedValueOnce(page([item(3, yesterday), item(4, { workout_day: '2026-11-20' })]));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+  await screen.findByRole('heading', { level: 2, name: 'Nov 20' });
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Today', 'Yesterday', 'Nov 20']);
+  expect(dayItems('Yesterday')).toHaveLength(2);
+});
+
+test('weights (lb from the API) are shown in the viewer’s kg', async () => {
   mockUnit = 'kg';
-  getFeed.mockResolvedValue(page([item(1, { total_volume: 10000 })]));
+  getFeed.mockResolvedValue(page([item(1, { headline: { ...bench, value: 220.46, gain: 22.05, more_records: 0 } })]));
   renderPage();
-  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent('4 exercises · 12 sets · 4.5k kg');
+  expect(await screen.findByTestId('headline')).toHaveTextContent('100 kg +10 kg');
+  expect(screen.getByTestId('feed-item-stats')).toHaveTextContent('4 exercises · 12 sets · 4.5k kg');
 });
 
-test('cardio-only workout shows no volume', async () => {
-  getFeed.mockResolvedValue(page([item(1, { total_volume: 0, total_sets: 0, exercise_count: 1, cardio_duration_sec: 600 })]));
+test('a cardio-only post has no sets or volume', async () => {
+  getFeed.mockResolvedValue(page([
+    item(1, { kudos_count: 1, total_volume: 0, total_sets: 0, exercise_count: 1, cardio_duration_sec: 600 }),
+  ]));
   renderPage();
-  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^1 exercise · 0 sets$/);
-  expect(screen.getByTestId('feed-item-cardio')).toHaveTextContent('+ 10 min cardio');
+  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^1 exercise · 10 min cardio$/);
+});
+
+test('taking back the only Kudos keeps the post open under the finger, without a 0', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 1, kudoed_by_me: true })]));
+  setKudos.mockResolvedValue({ kudos_count: 0, kudoed_by_me: false, kudos: [] });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: /^Take back Kudos/ }));
+  await act(async () => {});
+  expect(screen.getByRole('button', { name: 'Give Kudos' })).toBeInTheDocument();
+  expect(screen.queryByTestId('kudos-count')).not.toBeInTheDocument();
 });
 
 test('Load more appends the next page and disappears on the last one', async () => {
@@ -126,45 +192,6 @@ test('tapping a Feed Item opens its read-only workout', async () => {
   renderPage();
   fireEvent.click(await screen.findByText('Chest Workout'));
   expect(await screen.findByText('friend workout page')).toBeInTheDocument();
-});
-
-const pr = (exercise_id, exercise_name, kind, value, unit = 'lb') => ({ exercise_id, exercise_name, kind, value, unit });
-const fivePrs = [
-  pr(1, 'Bench Press', 'heaviest', 225),
-  pr(1, 'Bench Press', 'e1rm', 262.5),
-  pr(3, 'Pull Up', 'reps', 12, 'reps'),
-  pr(3, 'Pull Up', 'e1rm', null),
-  pr(4, 'Run', 'distance', 6, 'km'),
-];
-
-test('PR badges: first 3, then "+N more"', async () => {
-  getFeed.mockResolvedValue(page([item(1, { prs: fivePrs }), item(2, { prs: [] })]));
-  renderPage();
-  const cards = await screen.findAllByTestId('feed-item');
-  const badges = within(cards[0]).getAllByTestId('pr-badge');
-  expect(badges.map((b) => b.textContent)).toEqual([
-    'Bench Press · Heaviest 225 lb', 'Bench Press · Est. 1RM 262.5 lb', 'Pull Up · Most reps 12 reps',
-  ]);
-  expect(within(cards[0]).getByTestId('pr-badge-more')).toHaveTextContent('+2 more');
-  expect(within(cards[1]).queryByTestId('pr-badge')).not.toBeInTheDocument();
-  expect(within(cards[1]).queryByTestId('pr-badge-more')).not.toBeInTheDocument();
-});
-
-test('exactly 3 PRs show no overflow; a valueless (friend bodyweight e1rm) badge has no number', async () => {
-  getFeed.mockResolvedValue(page([item(1, { prs: fivePrs.slice(2) })]));
-  renderPage();
-  const badges = await screen.findAllByTestId('pr-badge');
-  expect(badges.map((b) => b.textContent)).toEqual([
-    'Pull Up · Most reps 12 reps', 'Pull Up · Est. 1RM', 'Run · Longest distance 6 km',
-  ]);
-  expect(screen.queryByTestId('pr-badge-more')).not.toBeInTheDocument();
-});
-
-test('weight PR badges (lb from the API) are shown in the viewer’s kg', async () => {
-  mockUnit = 'kg';
-  getFeed.mockResolvedValue(page([item(1, { prs: [pr(1, 'Bench Press', 'heaviest', 220.46)] })]));
-  renderPage();
-  expect(await screen.findByTestId('pr-badge')).toHaveTextContent('Bench Press · Heaviest 100 kg');
 });
 
 test('Kudos toggle on a friend\'s card: give then take back, count follows the server', async () => {
