@@ -6,7 +6,10 @@ import { getFeed, setReaction } from '../../api';
 jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setReaction: jest.fn() }));
 
 let mockUnit = 'lb';
-jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
+let mockGender = 'female';
+jest.mock('../../contexts/PreferencesContext', () => ({
+  useWeightUnit: () => mockUnit, usePreferences: () => ({ gender: mockGender }),
+}));
 
 const noah = { id: 2, username: 'noah_b' };
 const me = { id: 1, username: 'lifter' };
@@ -36,6 +39,7 @@ const renderPage = () =>
 beforeEach(() => {
   jest.resetAllMocks();
   mockUnit = 'lb';
+  mockGender = 'female';
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
   jest.setSystemTime(new Date(2026, 11, 8, 20));
 });
@@ -54,7 +58,7 @@ test('a workout with a record is a full post: who, what, the record with its gai
   expect(post.getByText('NB')).toBeInTheDocument();
   expect(post.getByText('noah_b')).toBeInTheDocument();
   expect(post.getByText('Chest Workout')).toBeInTheDocument();
-  expect(post.getByTestId('headline')).toHaveTextContent('325 lb +10 lb Bench Press, heaviest yet');
+  expect(post.getByRole('link')).toHaveTextContent('325 lb +10 lb Bench Press, heaviest yet');
   expect(post.getByTestId('feed-item-stats'))
     .toHaveTextContent(/^3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio$/);
   expect(post.getByRole('button', { name: 'Kudos' })).toBeInTheDocument();
@@ -77,6 +81,7 @@ test('a friend\'s bodyweight estimate names the exercise without any number', as
   })]));
   renderPage();
   expect((await screen.findByTestId('headline')).textContent.trim()).toBe('Pull Up, strongest yet');
+  expect(screen.getByRole('link', { name: /strongest yet/ })).toHaveTextContent(/Chest Workout\s*Pull Up, strongest yet/);
 });
 
 test('a workout without a record or a reaction is one line that opens it, without reaction buttons', async () => {
@@ -122,7 +127,7 @@ test('weights (lb from the API) are shown in the viewer’s kg', async () => {
   mockUnit = 'kg';
   getFeed.mockResolvedValue(page([item(1, { headline: { ...bench, value: 220.46, gain: 22.05, more_records: 0 } })]));
   renderPage();
-  expect(await screen.findByTestId('headline')).toHaveTextContent('100 kg +10 kg');
+  expect(await screen.findByTestId('feed-item')).toHaveTextContent('100 kg +10 kg');
   expect(screen.getByTestId('feed-item-stats')).toHaveTextContent('4 exercises · 12 sets · 4.5k kg');
 });
 
@@ -332,4 +337,56 @@ test('an older server without comments: no comment button', async () => {
   renderPage();
   await screen.findByTestId('headline');
   expect(screen.queryByRole('link', { name: /^Comment on/ })).not.toBeInTheDocument();
+});
+
+describe('body map', () => {
+  const muscles = { main: ['back', 'arms'], secondary: ['shoulders'] };
+  const map = () => screen.queryByTestId('body-map');
+
+  test('a full post shows what it trained: a hidden drawing inside the link, and the same once in words', async () => {
+    getFeed.mockResolvedValue(page([item(1, { headline: bench, muscles })]));
+    renderPage();
+    const post = await screen.findByTestId('feed-item');
+    expect(screen.getAllByText('Trained back and arms, also shoulders')).toHaveLength(1);
+    expect(map()).toHaveAttribute('aria-hidden', 'true');
+    expect(within(post).getByRole('link')).toContainElement(map());
+    expect(map().querySelector('.fill-primary')).toBeInTheDocument();
+    expect(map().querySelector('[data-level="secondary"]')).toBeInTheDocument();
+  });
+
+  test('the figure is the viewer\'s own, whoever posted', async () => {
+    const drawings = [];
+    for (const gender of ['female', 'male']) {
+      mockGender = gender;
+      getFeed.mockResolvedValue(page([item(1, { headline: bench, muscles }), item(2, { headline: bench, muscles, is_own: true, user: me })]));
+      const { unmount } = renderPage();
+      const [first, second] = await screen.findAllByTestId('body-map');
+      expect(first.innerHTML).toBe(second.innerHTML);
+      drawings.push(first.innerHTML);
+      unmount();
+    }
+    expect(drawings[0]).not.toBe(drawings[1]);
+  });
+
+  test.each([
+    ['cardio only', { muscles: { main: [], secondary: [] } }, 'female'],
+    ['an older server', {}, 'female'],
+    ['no figure chosen', { muscles }, null],
+    ['preferences not loaded', { muscles }, undefined],
+  ])('no map: %s', async (_, extra, gender) => {
+    mockGender = gender;
+    getFeed.mockResolvedValue(page([item(1, { headline: bench, ...extra })]));
+    renderPage();
+    await screen.findByTestId('feed-item-stats');
+    expect(map()).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/^Trained/)).toHaveLength(gender ? 0 : 1);
+  });
+
+  test('a quiet line has no map and no extra words', async () => {
+    getFeed.mockResolvedValue(page([item(1, { muscles })]));
+    renderPage();
+    await screen.findByTestId('feed-item');
+    expect(map()).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Trained/)).not.toBeInTheDocument();
+  });
 });

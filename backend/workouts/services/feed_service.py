@@ -1,10 +1,10 @@
 from collections import defaultdict
 
 from django.db import IntegrityError
-from django.db.models import Count, Exists, IntegerField, Q, Sum
+from django.db.models import Count, Exists, IntegerField, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
 
-from ..models import Friendship, Kudos, PerformedExercise, Workout
+from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout
 from .comment_service import attach_comments
 from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
 from .records_service import compute_records
@@ -43,7 +43,10 @@ class FeedService:
         qs = (
             Workout.objects.filter(user_id__in=visible_owner_ids(viewer))
             .select_related('user')
-            .prefetch_related('performed_exercises')
+            .prefetch_related('performed_exercises', Prefetch(
+                'performed_exercises__exercise',  # for the muscle groups trained
+                queryset=Exercise.objects.defer('instructions', 'images', 'primaryMuscles'),
+            ))
             .annotate(
                 exercise_count=Count('performed_exercises'),
                 total_sets=Coalesce(Sum('performed_exercises__sets'), 0, output_field=IntegerField()),

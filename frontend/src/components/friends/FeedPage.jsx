@@ -170,7 +170,7 @@ export default function FeedPage() {
           aria-label="Manage friends"
           onClick={() => navigate(MANAGE_FRIENDS_PATH)}
         >
-          <UserPlusIcon className="h-5 w-5" />
+          <UserPlusIcon className="h-[20px] w-[20px]" />
         </Button>
       </header>
       <FriendRequests friendRequests={friendRequests} onAccepted={onAccepted} held={waiting} late={shown} />

@@ -57,3 +57,12 @@ export function gainText({ kind, gain, unit: gainUnit }, unit) {
   const text = formatPrValue({ kind, unit: gainUnit }, gain, unit);
   return parseFloat(text) > 0 ? `+${text}` : '';
 }
+
+const listed = (words) => [words.slice(0, -1).join(', '), words[words.length - 1]].filter(Boolean).join(' and ');
+
+/** What a workout trained, for screen readers: "Trained back and arms, also shoulders"; '' for nothing or unknown. */
+export function trainedText(muscles) {
+  if (!muscles?.main.length) return '';
+  const also = muscles.secondary.length ? `, also ${listed(muscles.secondary)}` : '';
+  return `Trained ${listed(muscles.main)}${also}`;
+}
