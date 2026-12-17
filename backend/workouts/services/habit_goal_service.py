@@ -81,6 +81,23 @@ def is_break_week(breaks, monday):
     return any(brk.starts_on <= monday <= brk.ends_on for brk in breaks)
 
 
+def streak_over(weeks_met):
+    """
+    `{current, longest, forgiven}` over counted weeks, oldest first: was each one met? One miss in any four is
+    forgiven. Leave out a running week that isn't met yet: it is no miss.
+    """
+    current = longest = forgiven = 0
+    for i, met in enumerate(weeks_met):
+        if met:
+            current += 1
+            longest = max(longest, current)
+        elif False in weeks_met[max(0, i - 3):i]:
+            current = forgiven = 0
+        elif current:
+            forgiven += 1
+    return {'current': current, 'longest': longest, 'forgiven': forgiven}
+
+
 def streak(goals, breaks, weeks, this_monday):
     """
     The Streak up to the week of `this_monday`, or None before the first Habit Goal. `weeks`: see days_by_week.
@@ -89,28 +106,19 @@ def streak(goals, breaks, weeks, this_monday):
     first = first_goal_week(goals)
     if first is None or first > this_monday:
         return None
-    current = longest = forgiven = 0
-    finished = []  # per counted week: was the goal met?
+    counted = []  # (monday, was the goal met?)
     for i in range((this_monday - first) // WEEK + 1):
         monday = first + i * WEEK
         target = target_for_week(goals, monday)
         if target is None or is_break_week(breaks, monday):
             continue
         met = len(weeks[monday]) >= target
-        if met:
-            current += 1
-            longest = max(longest, current)
-        elif monday == this_monday or target_for_week(goals, monday - WEEK) is None:
+        if not met and (monday == this_monday or target_for_week(goals, monday - WEEK) is None):
             continue  # never a miss: this week isn't over, and a goal may start late in its first week
-        elif False in finished[-3:]:
-            current = forgiven = 0
-        elif current:
-            forgiven += 1
-        if monday < this_monday:
-            finished.append(met)
-    recent = finished[-RECENT_WEEKS:]
+        counted.append((monday, met))
+    recent = [met for monday, met in counted if monday < this_monday][-RECENT_WEEKS:]
     return {
-        'current': current, 'longest': longest, 'forgiven': forgiven,
+        **streak_over([met for _, met in counted]),
         'recent': {'met': sum(recent), 'of': len(recent)},
     }
 

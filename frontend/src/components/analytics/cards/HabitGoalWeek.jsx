@@ -2,23 +2,12 @@ import { Check } from "lucide-react";
 import { breakText, goalWeekDays, pendingText, streakFacts, weekWords } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
-
-const RADIUS = 45;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+import { ProgressRing } from "../../ui/progress-ring";
 
 function Ring({ done, target }) {
-  const filled = Math.min(done / target, 1) * CIRCUMFERENCE;
   return (
     <div role="img" aria-label={`${done} of ${target} days this week`} className="relative h-[104px] w-[104px] shrink-0">
-      <svg viewBox="0 0 104 104" fill="none" strokeWidth="11" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="52" cy="52" r={RADIUS} className="stroke-muted" />
-        {filled > 0 && (
-          <circle
-            cx="52" cy="52" r={RADIUS} className="stroke-primary" strokeLinecap="round"
-            strokeDasharray={`${filled} ${CIRCUMFERENCE}`}
-          />
-        )}
-      </svg>
+      <ProgressRing done={done} target={target} className="h-full w-full" />
       <div className="absolute inset-0 flex flex-col items-center justify-center tabular-nums" aria-hidden="true">
         <span className="text-3xl font-bold leading-8 tracking-tight">{done}</span>
         <span className="text-[13px] leading-4 text-muted-foreground">of {target}</span>

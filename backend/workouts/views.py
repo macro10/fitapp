@@ -743,7 +743,8 @@ def _crew_name(request):
 def crew(request):
     """
     `?today=` (local date) here and on the invitation endpoints; all answer `{crew: {id, name, max_members,
-    week_starts_on, members: [{user, trained_days: this week's}] (viewer first), invited: [user] (by the viewer)} | null,
+    week_starts_on, week: {trained_days, target | null (the week it was started), streak, counts_you},
+    members: [{user, trained_days: this week's}] (viewer first), invited: [user] (by the viewer)} | null,
     invitations: [{crew: {id, name}, from: user}], suggest_start}`.
     POST `{name}`: start one (201). PATCH `{name}`: rename, any member. DELETE: leave; the last one out ends it.
     """
@@ -752,7 +753,7 @@ def crew(request):
     if request.method == 'PATCH':
         return _change_crew(request, CrewService.rename, _crew_name(request))
     if request.method == 'DELETE':
-        return _change_crew(request, CrewService.leave)
+        return _change_crew(request, CrewService.leave, _crew_today(request))
     return _crew_response(request.user, _crew_today(request))
 
 
