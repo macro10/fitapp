@@ -6,6 +6,8 @@ import Layout from '../Layout';
 const mockToast = jest.fn();
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
+jest.mock('../../api', () => ({ ...jest.requireActual('../../api'), getRecapCard: jest.fn(async () => null) }));
+
 let mockWorkoutCtx;
 const mockDeleteWorkout = jest.fn();
 const mockLoadWorkouts = jest.fn();

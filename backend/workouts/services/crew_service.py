@@ -237,6 +237,31 @@ class CrewService:
         }
 
     @staticmethod
+    def week_of(user, monday, today):
+        """
+        The Crew's week that starts on `monday`, as it was: {name, trained_days, target, streak, reached}. None without
+        a Crew or a target, and in a week the user didn't count in yet. Nothing about who trained (ADR 0007).
+        """
+        member = CrewMember.objects.filter(user=user).select_related('crew').first()
+        if member is None or not _counting([member], monday):
+            return None
+        weeks = _weeks_until(member.crew, monday)
+        if not weeks or weeks[-1].starts_on != monday or not weeks[-1].target:
+            return None
+        members = list(member.crew.members.all())
+        trained = _trained_days(members, weeks[0].starts_on, monday + timedelta(days=6))
+        week = _shared_week(weeks, members, trained, monday, user)
+        reached = week['trained_days'] >= week['target']
+        missed = not reached and monday + WEEK <= today  # a running week can still go on with the streak
+        return {
+            'name': member.crew.name,
+            'trained_days': week['trained_days'],
+            'target': week['target'],
+            'streak': 0 if missed else week['streak'],
+            'reached': reached,
+        }
+
+    @staticmethod
     def day_of(workout, today):
         """
         Which day of the Crew's current week this workout was: {crew: {name}, number, target, reached (by this one)}.

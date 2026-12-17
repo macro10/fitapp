@@ -144,6 +144,8 @@ class UserProfile(models.Model):
   social_seen_at = models.DateTimeField(null=True, blank=True)
   # "Not now" on the Friends page's card to start a Crew
   crew_start_dismissed = models.BooleanField(default=False, db_default=False)
+  # Monday of the last week whose recap card was put away on Home; null = none yet
+  recap_dismissed_week = models.DateField(null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username}'s profile"

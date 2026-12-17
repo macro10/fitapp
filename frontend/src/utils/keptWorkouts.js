@@ -8,6 +8,10 @@ export const exerciseKey = (id) => `${EXERCISE_PREFIX}${id}`; // { records, sess
 export const howToKey = (id) => `how-to:${id}`; // the whole exercise, with pictures, steps and note
 export const STRENGTH_GOALS_KEY = "strength-goals";
 export const REACHED_GOALS_KEY = "reached-goals";
+const RECAP_PREFIX = "recap:";
+export const recapKey = (monday) => `${RECAP_PREFIX}${monday}`; // a week's recap, or null: there is none
+export const RECAPS_KEY = `${RECAP_PREFIX}list`;
+export const RECAP_CARD_KEY = "recap-card"; // never dropped: Home would jump; it refreshes the card quietly itself
 // The Progress cards worked out from sets
 const PROGRESS_KEYS = ["best-lifts", "next-step", "muscle-balance", "weekly-volume"];
 
@@ -18,6 +22,7 @@ export function forgetWorkout(id) {
   const feed = getKept(FEED_KEY);
   if (feed) setKept(FEED_KEY, { ...feed, items: feed.items.filter((i) => i.workout_id !== id) });
   dropKeptStartingWith(EXERCISE_PREFIX);
+  dropKeptStartingWith(RECAP_PREFIX);
   dropKept(STRENGTH_GOALS_KEY); // a goal it had reached is active again
   dropKept(REACHED_GOALS_KEY);
 }
@@ -33,6 +38,7 @@ export function keepRenamed(workout) {
 export function keepReplaced(workout) {
   setKept(workoutKey(workout.id), workout);
   dropKeptStartingWith(EXERCISE_PREFIX);
+  dropKeptStartingWith(RECAP_PREFIX);
   dropKeptStartingWith("muscle-group:");
   [friendWorkoutKey(workout.id), FEED_KEY, STRENGTH_GOALS_KEY, REACHED_GOALS_KEY, ...PROGRESS_KEYS].forEach(dropKept);
 }
