@@ -112,6 +112,17 @@ function ConfirmSheet({
 }) {
   const cancelRef = React.useRef(null)
   const overlayRef = React.useRef(null)
+  // What was pressed to open it gets the focus back; without a Radix trigger nothing would
+  const openerRef = React.useRef(null)
+  const wasOpen = React.useRef(false)
+  if (open && !wasOpen.current) openerRef.current = document.activeElement
+  wasOpen.current = open
+  const focusOpener = (event) => {
+    const moved = !event.currentTarget.contains(document.activeElement) && document.activeElement !== document.body
+    // Its row may be gone after a confirm: then the page itself
+    const target = openerRef.current?.isConnected ? openerRef.current : document.querySelector("main[tabindex]")
+    if (!moved) target?.focus({ preventScroll: true })
+  }
   useLayer(open, () => onOpenChange?.(false)) // back is Cancel
   return (
     <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -119,6 +130,7 @@ function ConfirmSheet({
         <AlertDialogPrimitive.Overlay ref={overlayRef} className={overlayClass} onClick={() => onOpenChange?.(false)} />
         <AlertDialogPrimitive.Content
           className={cn(contentClass, "overflow-y-auto overscroll-none")}
+          onCloseAutoFocus={focusOpener}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <SheetHandle overlayRef={overlayRef} closeRef={cancelRef} />

@@ -7,20 +7,22 @@ import {
   declineFriendRequest,
   cancelFriendRequest,
   unfriend,
-  getInviteLink,
   resetInviteLink,
 } from "../../api";
-import { inviteUrl } from "../../utils/inviteLink";
+import { FRIENDS_KEY } from "../../utils/keptFriends";
 import CrewLink from "../crew/CrewLink";
 import { Button } from "../ui/button";
+import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 import { ConfirmSheet } from "../ui/sheet";
 import { UserAvatar } from "../ui/user-avatar";
 import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
+import { useInviteLink } from "../../hooks/useInviteLink";
 import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
+import ShareInvite from "./ShareInvite";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -44,10 +46,13 @@ function Section({ title, count, children }) {
 
 function UserRow({ user, children }) {
   return (
-    <li className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2">
-      <UserAvatar user={user} />
-      <span className="min-w-0 flex-1 truncate font-medium">{user.username}</span>
-      <div className="flex shrink-0 gap-2">{children}</div>
+    // The actions go below the name when there is no room beside it
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3 py-2">
+      <div className="flex min-w-0 flex-[1_1_8rem] items-center gap-3">
+        <UserAvatar user={user} />
+        <span className="min-w-0 flex-1 truncate font-medium">{user.username}</span>
+      </div>
+      <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">{children}</div>
     </li>
   );
 }
@@ -81,9 +86,9 @@ function AddFriendForm({ onSent, listChanged }) {
   return (
     <form onSubmit={submit} className="mb-6">
       <label htmlFor="friend-username" className="mb-2 block text-sm font-semibold text-muted-foreground">
-        Add a friend
+        Add by username
       </label>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Input
           id="friend-username"
           value={username}
@@ -93,8 +98,9 @@ function AddFriendForm({ onSent, listChanged }) {
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
+          className="min-w-0 flex-[1_1_9rem]"
         />
-        <Button type="submit" className="h-11 shrink-0" disabled={busy || !username.trim()}>
+        <Button type="submit" className="h-auto min-h-[44px] max-w-full whitespace-normal" disabled={busy || !username.trim()}>
           <UserPlusIcon className="mr-1 h-4 w-4" />
           Send request
         </Button>
@@ -111,23 +117,14 @@ function AddFriendForm({ onSent, listChanged }) {
   );
 }
 
-/** The user's Invite Link: copy to share, reset to kill the old one. */
-function InviteLinkCard() {
+/** Inviting with the Invite Link: share or copy it, reset to kill the old one. */
+function InviteCard() {
   const { toast } = useToast();
-  const { data: link, status, reload, setData: setLink } = useKeptData("invite-link", getInviteLink);
-  const token = link?.token;
+  const invite = useInviteLink();
+  const { url, setLink, copy } = invite;
   const [resetting, setResetting] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const resettingRef = useRef(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteUrl(token));
-      toast({ title: "Invite link copied" });
-    } catch {
-      toast({ title: "Couldn't copy. Select the link and copy it.", variant: "destructive" });
-    }
-  };
 
   const reset = async () => {
     setConfirmReset(false);
@@ -146,46 +143,36 @@ function InviteLinkCard() {
   };
 
   return (
-    <section aria-label="Invite link" className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Invite link</h2>
-      {status === "error" ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2">
-          <span className="text-sm text-muted-foreground">Couldn't load your invite link.</span>
-          <Button size="sm" variant="outline" onClick={reload}>Retry</Button>
+    <section aria-labelledby="invite-title" className="mb-6">
+      <Card className="rounded-2xl p-5 pb-3">
+        <h2 id="invite-title" className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">
+          Invite a friend
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">Anyone who opens your link becomes your friend.</p>
+        <div className="mt-3 flex flex-col gap-1">
+          <ShareInvite invite={invite}>Share invite link</ShareInvite>
+          {invite.status !== "error" && (
+            <>
+              <Button type="button" variant="ghost" className="h-auto min-h-[44px] whitespace-normal" disabled={!url} onClick={copy}>
+                <CopyIcon className="mr-1 h-4 w-4" />
+                Copy link
+              </Button>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 border-t pt-1 text-xs text-muted-foreground">
+                <span className="min-w-0">Shared it too widely?</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="-mr-3 h-auto min-h-[44px] whitespace-normal px-3 text-xs"
+                  disabled={!url || resetting}
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset link
+                </Button>
+              </div>
+            </>
+          )}
         </div>
-      ) : !token ? (
-        <Skeleton aria-label="Loading invite link" className="h-11 w-full rounded-xl" />
-      ) : (
-        <>
-          <div className="flex gap-2">
-            <Input
-              readOnly
-              aria-label="Your invite link"
-              value={inviteUrl(token)}
-              onFocus={(e) => e.target.select()}
-              className="text-sm text-muted-foreground"
-            />
-            <Button type="button" className="h-11 shrink-0" onClick={copy}>
-              <CopyIcon className="mr-1 h-4 w-4" />
-              Copy link
-            </Button>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">Anyone who opens it becomes your friend.</p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="shrink-0 text-muted-foreground"
-              disabled={resetting}
-              onClick={() => setConfirmReset(true)}
-            >
-              <RotateCcwIcon className="mr-1 h-3.5 w-3.5" />
-              Reset link
-            </Button>
-          </div>
-        </>
-      )}
+      </Card>
       <ConfirmSheet
         open={confirmReset}
         onOpenChange={setConfirmReset}
@@ -200,14 +187,19 @@ function InviteLinkCard() {
   );
 }
 
-/** Manage friends (from the Feed's header): add by exact username, incoming / sent requests, friends with unfriend. */
+/** Manage friends (from the Feed's header): invite, add by exact username, answer requests, unfriend, cancel sent requests. */
 export default function FriendsPage() {
   const { toast } = useToast();
   const goBack = useGoBack("/friends");
-  const { data, status, reload } = useKeptData("friends", getFriends);
+  const { data, status, reload } = useKeptData(FRIENDS_KEY, getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);
   const [actions, setActions] = useState(0);
+  const main = useRef(null);
+  useEffect(() => {
+    // The row with the pressed button may be gone
+    if (actions > 0 && busy.size === 0 && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  }, [actions, busy]);
 
   const setRowBusy = (key, on) =>
     setBusy((prev) => {
@@ -235,6 +227,7 @@ export default function FriendsPage() {
     act(`friend-${user.id}`, () => unfriend(user.id), `Couldn't unfriend ${user.username}`);
   };
 
+  const incoming = data?.incoming ?? [];
   let body;
   if (status === "error") {
     body = (
@@ -251,30 +244,22 @@ export default function FriendsPage() {
       </div>
     );
   } else {
-    const { friends, incoming, outgoing } = data;
+    const { friends, outgoing } = data;
     body = (
       <>
-        {incoming.length > 0 && (
-          <Section title="Requests" count={incoming.length}>
+        {friends.length > 0 && (
+          <Section title="Friends" count={friends.length}>
             <ul className="space-y-2">
-              {incoming.map((r) => (
-                <UserRow key={r.id} user={r.from}>
+              {friends.map((u) => (
+                <UserRow key={u.id} user={u}>
                   <Button
-                    size="sm"
-                    disabled={busy.has(`req-${r.id}`)}
-                    aria-label={`Accept ${r.from.username}`}
-                    onClick={() => act(`req-${r.id}`, () => acceptFriendRequest(r.id), "Couldn't accept the request")}
+                    className="h-11 px-3 text-muted-foreground"
+                    variant="ghost"
+                    disabled={busy.has(`friend-${u.id}`)}
+                    aria-label={`Unfriend ${u.username}`}
+                    onClick={() => setConfirmUnfriend(u)}
                   >
-                    Accept
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy.has(`req-${r.id}`)}
-                    aria-label={`Decline ${r.from.username}`}
-                    onClick={() => act(`req-${r.id}`, () => declineFriendRequest(r.id), "Couldn't decline the request")}
-                  >
-                    Decline
+                    Unfriend
                   </Button>
                 </UserRow>
               ))}
@@ -288,7 +273,7 @@ export default function FriendsPage() {
                 <UserRow key={r.id} user={r.to}>
                   <span className="self-center text-xs text-muted-foreground">Pending</span>
                   <Button
-                    size="sm"
+                    className="h-11 px-3"
                     variant="outline"
                     disabled={busy.has(`req-${r.id}`)}
                     aria-label={`Cancel request to ${r.to.username}`}
@@ -301,30 +286,6 @@ export default function FriendsPage() {
             </ul>
           </Section>
         )}
-        <Section title="Friends" count={friends.length}>
-          {friends.length === 0 ? (
-            <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-              No friends yet. Add one by their username to see each other's workouts.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {friends.map((u) => (
-                <UserRow key={u.id} user={u}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    disabled={busy.has(`friend-${u.id}`)}
-                    aria-label={`Unfriend ${u.username}`}
-                    onClick={() => setConfirmUnfriend(u)}
-                  >
-                    Unfriend
-                  </Button>
-                </UserRow>
-              ))}
-            </ul>
-          )}
-        </Section>
       </>
     );
   }
@@ -332,9 +293,36 @@ export default function FriendsPage() {
   return (
     <div className="min-h-screen pb-8">
       <TopBar title="Manage friends" onBack={goBack} />
-      <main className="container mx-auto max-w-3xl px-4 pt-4">
+      <main ref={main} tabIndex={-1} className="container mx-auto max-w-3xl px-4 pt-4 focus:outline-none">
+        <InviteCard />
         <AddFriendForm onSent={reload} listChanged={actions} />
-        <InviteLinkCard />
+        {incoming.length > 0 && (
+          <Section title="Requests" count={incoming.length}>
+            <ul className="space-y-2">
+              {incoming.map((r) => (
+                <UserRow key={r.id} user={r.from}>
+                  <Button
+                    className="h-11 px-3"
+                    disabled={busy.has(`req-${r.id}`)}
+                    aria-label={`Accept ${r.from.username}`}
+                    onClick={() => act(`req-${r.id}`, () => acceptFriendRequest(r.id), "Couldn't accept the request")}
+                  >
+                    Accept
+                  </Button>
+                  <Button
+                    className="h-11 px-3"
+                    variant="outline"
+                    disabled={busy.has(`req-${r.id}`)}
+                    aria-label={`Decline ${r.from.username}`}
+                    onClick={() => act(`req-${r.id}`, () => declineFriendRequest(r.id), "Couldn't decline the request")}
+                  >
+                    Decline
+                  </Button>
+                </UserRow>
+              ))}
+            </ul>
+          </Section>
+        )}
         <CrewLink />
         {body}
       </main>

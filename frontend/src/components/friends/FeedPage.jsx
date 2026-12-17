@@ -1,21 +1,26 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
-import { Button } from "../ui/button";
+import { MANAGE_FRIENDS_PATH } from "../../constants/tabs";
+import { Button, buttonVariants } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
+import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
+import { useFriendRequests } from "../../hooks/useFriendRequests";
+import { useInviteLink } from "../../hooks/useInviteLink";
 import { useKeptData } from "../../hooks/useKeptData";
 import { FEED_KEY } from "../../utils/keptFriends";
 import { getKept } from "../../utils/keptPages";
 import CrewCard from "../crew/CrewCard";
 import { FeedDays } from "./FeedItem";
+import FriendRequests from "./FriendRequests";
+import ShareInvite from "./ShareInvite";
 
 const CREW_WAIT_MS = 1500;
 
-export const MANAGE_FRIENDS_PATH = "/friends/manage";
-
-function NoFriends({ onAdd }) {
+function NoFriends() {
+  const invite = useInviteLink();
   return (
     <div className="mb-4 flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-8 text-center">
       <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -23,12 +28,15 @@ function NoFriends({ onAdd }) {
       </span>
       <p className="font-semibold">No friends yet</p>
       <p className="max-w-[30ch] text-sm text-muted-foreground">
-        Add friends to see each other's workouts here.
+        Invite someone to see each other's workouts here.
       </p>
-      <Button className="h-11 min-w-[9rem]" onClick={onAdd}>
-        <UserPlusIcon className="mr-1 h-4 w-4" />
-        Add friends
-      </Button>
+      <ShareInvite invite={invite}>Invite a friend</ShareInvite>
+      <Link
+        to={MANAGE_FRIENDS_PATH}
+        className={buttonVariants({ variant: "ghost", className: "h-auto min-h-[44px] whitespace-normal text-muted-foreground" })}
+      >
+        Add by username
+      </Link>
     </div>
   );
 }
@@ -68,13 +76,19 @@ export default function FeedPage() {
   const navigate = useNavigate();
   const { data: feed, status, reload, setData } = useKeptData(FEED_KEY, loadFeed);
   const crew = useCrew();
-  // The crew card above would push the Feed down, so the Feed waits for it: not for long, and not when it is kept
-  const [waitedOut, setWaitedOut] = useState(status !== "loading");
+  const friendRequests = useFriendRequests();
+  const { toast } = useToast();
+  // The cards above would push each other and the Feed down, so all come together: not waiting for long, and not
+  // when the Feed is kept. Once shown it stays, also when they load again.
+  const [shown, setShown] = useState(status !== "loading");
+  const [waitedOut, setWaitedOut] = useState(false);
   useEffect(() => {
-    if (crew.status !== "loading") return undefined;
     const timer = setTimeout(() => setWaitedOut(true), CREW_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [crew.status]);
+  }, []);
+  const waiting = !shown && !waitedOut && (crew.status === "loading" || friendRequests.status === "loading");
+  const showing = status !== "loading" && !waiting;
+  useEffect(() => { if (showing) setShown(true); }, [showing]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
 
@@ -91,7 +105,11 @@ export default function FeedPage() {
     }
   };
 
-  const manage = () => navigate(MANAGE_FRIENDS_PATH);
+  /** `friend`: null when the request was gone, perhaps because an earlier try had worked. */
+  const onAccepted = async (friend) => {
+    if (friend) toast({ title: `You and ${friend.username} are now friends` });
+    if (!(await reload())) toast({ title: "Couldn't refresh the feed" });
+  };
 
   let body;
   if (status === "error") {
@@ -107,7 +125,7 @@ export default function FeedPage() {
         </Button>
       </div>
     );
-  } else if (status === "loading" || (crew.status === "loading" && !waitedOut)) {
+  } else if (!showing) {
     body = (
       <FeedSkeleton />
     );
@@ -115,7 +133,7 @@ export default function FeedPage() {
     const { items, next, hasFriends } = feed;
     body = (
       <>
-        {!hasFriends && <NoFriends onAdd={manage} />}
+        {!hasFriends && <NoFriends />}
         {items.length === 0 ? (
           hasFriends && (
             <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
@@ -139,17 +157,24 @@ export default function FeedPage() {
 
   return (
     <div className="container mx-auto max-w-3xl px-4 pt-4 pb-4">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-2">
+      <header className="mb-5 flex items-center justify-between gap-2">
         <div>
           <div className="text-xs font-medium text-muted-foreground">FitApp</div>
           <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Friends</h1>
         </div>
-        <Button variant="outline" size="sm" className="h-10" onClick={manage}>
-          <UsersIcon className="mr-1 h-4 w-4" />
-          Manage friends
+        {/* px: next to the title there is no room for a button that grows with the text */}
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-[44px] w-[44px] shrink-0 rounded-full"
+          aria-label="Manage friends"
+          onClick={() => navigate(MANAGE_FRIENDS_PATH)}
+        >
+          <UserPlusIcon className="h-5 w-5" />
         </Button>
       </header>
-      <CrewCard crew={crew} late={waitedOut} />
+      <FriendRequests friendRequests={friendRequests} onAccepted={onAccepted} held={waiting} late={shown} />
+      <CrewCard crew={crew} canStart={!!feed?.hasFriends} held={waiting} late={shown} />
       {body}
     </div>
   );
