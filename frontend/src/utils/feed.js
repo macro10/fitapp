@@ -1,0 +1,59 @@
+// Feed Items for display: grouped by Workout Day, and their headline record in plain words.
+// `headline` = { exercise_name, kind, value|null, unit, gain|null, set|null, more_records }; weights in lb,
+// `set` (Estimated 1RM only) in the unit it was entered in.
+import { formatDuration } from './cardio';
+import { formatPrValue } from './exerciseDetail';
+import { formatWeight } from './weight';
+
+/** Feed Items → [{ day, items }], newest day first (after travel a later workout can have an earlier day). */
+export function groupByDay(items) {
+  const days = new Map();
+  for (const item of items) {
+    const day = item.workout_day || '';
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(item);
+  }
+  return [...days].map(([day, dayItems]) => ({ day, items: dayItems })).sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+const WHAT = {
+  heaviest: 'heaviest yet',
+  added: 'heaviest added weight yet',
+  reps: 'most reps yet',
+  distance: 'longest distance yet',
+  pace: 'fastest pace yet',
+  e1rm: 'strongest yet',
+};
+
+/** The real set behind an Estimated 1RM: "185 lb × 8"; a bodyweight one "8 × BW + 25 lb". */
+function realSet({ weight, reps, weight_unit, uses_body_weight }, unit) {
+  const shown = formatWeight(weight, unit, weight_unit);
+  if (!uses_body_weight) return `${shown} × ${reps}`;
+  return Number(weight) > 0 ? `${reps} × BW + ${shown}` : `${reps} × BW`;
+}
+
+function valueText(headline, unit) {
+  if (headline.kind === 'e1rm') return headline.set ? realSet(headline.set, unit) : '';
+  const value = formatPrValue(headline, headline.value, unit);
+  return headline.kind === 'added' ? `BW + ${value}` : value;
+}
+
+/** A headline record as { value: "325 lb", what: "heaviest yet" }; value '' when it is hidden from the viewer. */
+export function headlineText(headline, unit) {
+  return { value: valueText(headline, unit), what: WHAT[headline.kind] || 'best yet' };
+}
+
+/**
+ * What the record gained: "+10 lb", "+2 reps", "20 sec/km faster"; '' when unknown or too small to show.
+ * None for an Estimated 1RM: the estimate gained it, not the set shown.
+ */
+export function gainText({ kind, gain, unit: gainUnit }, unit) {
+  if (gain == null || kind === 'e1rm') return '';
+  if (kind === 'pace') {
+    const sec = Math.round(gain);
+    if (sec < 1) return '';
+    return sec < 60 ? `${sec} sec/${gainUnit} faster` : `${formatDuration(sec)}/${gainUnit} faster`;
+  }
+  const text = formatPrValue({ kind, unit: gainUnit }, gain, unit);
+  return parseFloat(text) > 0 ? `+${text}` : '';
+}

@@ -39,7 +39,7 @@ from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
-from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_prs
+from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
 from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -576,7 +576,8 @@ def cancel_friend_request(request, request_id):
 def feed(request):
     """
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
-    `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null).
+    `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
+    `headline` = the one record to lead with | null.
     """
     raw = request.query_params.get('page', '1')
     try:
@@ -588,7 +589,7 @@ def feed(request):
     workouts, has_next = FeedService.page(request.user, page)
     return Response({
         'results': FeedItemSerializer(
-            workouts, many=True, context={'request': request, 'prs': workout_prs(request.user, workouts)},
+            workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
         ).data,
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
@@ -637,7 +638,7 @@ def feed_workout(request, workout_id):
     if workout is None:
         return _not_found()
     return Response(SocialWorkoutSerializer(
-        workout, context={'request': request, 'prs': workout_prs(request.user, [workout])},
+        workout, context={'request': request, 'records': workout_records(request.user, [workout])},
     ).data)
 
 

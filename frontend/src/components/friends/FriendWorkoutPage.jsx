@@ -41,7 +41,7 @@ function KudosSection({ workout }) {
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Kudos</h2>
         {workout.is_own
-          ? <span data-testid="kudos-count" className="text-sm text-muted-foreground num">{kudosLabel(count)}</span>
+          ? count > 0 && <span data-testid="kudos-count" className="text-sm text-muted-foreground num">{kudosLabel(count)}</span>
           : <KudosButton kudos={kudos} />}
       </div>
       {givers.length === 0 ? (

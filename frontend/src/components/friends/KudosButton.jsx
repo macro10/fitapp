@@ -62,7 +62,7 @@ export function KudosCount({ count, className }) {
   );
 }
 
-/** One-tap Kudos toggle on a friend's workout, with its count. */
+/** One-tap Kudos toggle on a friend's workout, with its count once there is one. */
 export function KudosButton({ kudos, className }) {
   const { count, mine, error, toggle } = kudos;
   return (
@@ -71,16 +71,16 @@ export function KudosButton({ kudos, className }) {
         type="button"
         onClick={toggle}
         aria-pressed={mine}
-        aria-label={`${mine ? "Take back Kudos" : "Give Kudos"} (${kudosLabel(count)})`}
+        aria-label={`${mine ? "Take back Kudos" : "Give Kudos"}${count > 0 ? ` (${kudosLabel(count)})` : ""}`}
         className={cn(
-          "inline-flex h-11 min-w-[44px] items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          mine ? "border-primary bg-primary/10 text-primary" : "bg-card text-muted-foreground hover:bg-muted"
+          "inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          mine ? "text-primary" : "text-muted-foreground hover:text-foreground"
         )}
       >
         <ThumbsUp className={cn("h-4 w-4", mine && "fill-current")} aria-hidden="true" />
-        <span data-testid="kudos-count" className="num">{count}</span>
+        {count > 0 && <span data-testid="kudos-count" className="num">{count}</span>}
       </button>
-      {error && <span role="alert" className="text-xs text-destructive">Couldn't update Kudos</span>}
+      {error && <span role="alert" className="text-xs text-muted-foreground">Couldn't update Kudos</span>}
     </span>
   );
 }

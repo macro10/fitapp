@@ -94,6 +94,12 @@ def _event(workout, kind, value, previous_best, unit):
     }
 
 
+def _e1rm_set(best):
+    """The real set behind a workout's best estimated 1RM, as entered."""
+    return {key: best[key] for key in ('weight', 'reps', 'weight_unit', 'body_weight_share',
+                                       'body_weight_used', 'body_weight_used_unit')}
+
+
 def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
     """Records from one user's performed exercises of one exercise (any order)."""
     by_workout = {}
@@ -128,17 +134,13 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
         if b.e1rm is not None:
             cur = _round2(b.e1rm['value'])
             if prev_e1rm is not None and beats_weight(cur, prev_e1rm):
-                prs.append(_event(w, 'e1rm', cur, prev_e1rm, 'lb'))
+                prs.append({**_event(w, 'e1rm', cur, prev_e1rm, 'lb'), 'set': _e1rm_set(b.e1rm)})
             prev_e1rm = cur if prev_e1rm is None else max(prev_e1rm, cur)
             if best_e1rm is None or cur > best_e1rm['value']:
                 best_e1rm = {
                     'value': cur,
                     'unit': 'lb',
-                    'set': {'weight': b.e1rm['weight'], 'reps': b.e1rm['reps'],
-                            'weight_unit': b.e1rm['weight_unit'],
-                            'body_weight_share': b.e1rm['body_weight_share'],
-                            'body_weight_used': b.e1rm['body_weight_used'],
-                            'body_weight_used_unit': b.e1rm['body_weight_used_unit']},
+                    'set': _e1rm_set(b.e1rm),
                     'workout_id': w.id,
                     'date': w.date,
                     'workout_day': w.workout_day,
