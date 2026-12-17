@@ -1,4 +1,4 @@
-import { gainText, groupByDay, headlineText } from '../feed';
+import { gainText, groupByDay, headlineText, trainedText } from '../feed';
 
 const headline = (kind, value, extra = {}) => ({
   exercise_id: 1, exercise_name: 'Bench Press', kind, value, unit: 'lb', gain: null, set: null, more_records: 0, ...extra,
@@ -46,4 +46,13 @@ test.each([
   ['e1rm', 12, 'lb', 'lb', ''], // gained by the estimate, not by the set shown
 ])('gain of %s %s', (kind, gain, unit, shownUnit, text) => {
   expect(gainText(headline(kind, 100, { unit, gain }), shownUnit)).toBe(text);
+});
+
+test('what a workout trained, in words', () => {
+  expect(trainedText({ main: ['back'], secondary: [] })).toBe('Trained back');
+  expect(trainedText({ main: ['back', 'arms'], secondary: ['shoulders'] })).toBe('Trained back and arms, also shoulders');
+  expect(trainedText({ main: ['chest', 'back', 'legs'], secondary: ['arms', 'core'] }))
+    .toBe('Trained chest, back and legs, also arms and core');
+  expect(trainedText({ main: [], secondary: [] })).toBe('');
+  expect(trainedText(undefined)).toBe('');
 });

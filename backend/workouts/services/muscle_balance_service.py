@@ -46,6 +46,23 @@ def set_shares(muscle_group, secondary_muscles):
     return shares
 
 
+def trained_groups(rows):
+    """
+    The muscle groups that performed exercises `rows` trained: {main: [group], secondary: [group]}, in the fixed
+    order of MUSCLE_GROUPS. A group that is main for any of them is only main. Counts as `strength_rows` does:
+    no cardio, nothing without sets. Reads each row's `exercise`.
+    """
+    most = {}
+    for row in rows:
+        if row.sets > 0 and row.exercise.category != 'cardio':
+            for group, share in set_shares(row.exercise.muscle_group, row.exercise.secondaryMuscles).items():
+                most[group] = max(share, most.get(group, 0))
+    return {
+        'main': [group for group in MUSCLE_GROUPS if most.get(group) == 1],
+        'secondary': [group for group in MUSCLE_GROUPS if most.get(group) == SECONDARY_SHARE],
+    }
+
+
 def weeks_of_history(first_day, recent_start):
     """
     Whole weeks the usual is averaged over, 0 to 8. A part week is left out: it starts with a workout by

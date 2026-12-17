@@ -1979,7 +1979,7 @@ class FeedAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
-                                     "total_volume", "cardio_duration_sec", "prs", "headline", "kudos_count", "kudoed_by_me",
+                                     "total_volume", "cardio_duration_sec", "prs", "headline", "muscles", "kudos_count", "kudoed_by_me",
                                      "reactions", "my_reaction", "comment_count", "latest_comment", "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
@@ -4945,6 +4945,81 @@ class NoUserListTests(APITestCase):
         self.client.force_authenticate(user)
         for url in ('/api/users/', f'/api/users/{user.pk}/'):
             self.assertEqual(self.client.get(url).status_code, 404)
+
+
+class FeedMusclesAPITests(APITestCase):
+    """The muscle groups a shared workout trained, by the counting rule of Muscle balance."""
+
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.viewer = User.objects.create_user(username='muscle_viewer', password='x')
+        self.friend = User.objects.create_user(username='muscle_friend', password='x')
+        FriendshipService.make_friends(self.viewer, self.friend)
+        self.client.force_authenticate(self.viewer)
+        self.row = self.exercise('Muscle Row', 'back', secondaryMuscles=['biceps', 'shoulders', 'lats', 'unknown'])
+        self.curl = self.exercise('Muscle Curl', 'arms', secondaryMuscles=['forearms'])
+        self.squat = self.exercise('Muscle Squat', 'legs', secondaryMuscles=['lower back', 'abdominals'])
+        self.run = self.exercise('Muscle Run', 'legs', category='cardio', secondaryMuscles=['abdominals'])
+
+    def exercise(self, name, muscle_group, **fields):
+        return Exercise.objects.create(name=name, muscle_group=muscle_group, **fields)
+
+    def log(self, *exercises, sets=1):
+        workout = Workout.objects.create(user=self.friend, name='W', date=timezone.now())
+        for exercise in exercises:
+            cardio = exercise.category == 'cardio'
+            n = 0 if cardio else sets
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise, sets=n, reps_per_set=[5] * n, weights_per_set=[100] * n,
+                weight_unit=None if cardio else 'lb', duration_sec=600 if cardio else None)
+        return workout
+
+    def muscles(self, workout):
+        """As the Feed says it; the shared workout must say the same."""
+        items = self.client.get('/api/feed/').data['results']
+        muscles = next(i for i in items if i['workout_id'] == workout.id)['muscles']
+        self.assertEqual(self.client.get(f'/api/feed/workouts/{workout.id}/').data['muscles'], muscles)
+        return muscles
+
+    def test_main_and_secondary_groups_in_a_fixed_order(self):
+        self.assertEqual(self.muscles(self.log(self.row)), {'main': ['back'], 'secondary': ['shoulders', 'arms']})
+
+    def test_a_group_that_is_main_anywhere_is_not_secondary(self):
+        expected = {'main': ['back', 'arms', 'legs'], 'secondary': ['shoulders', 'core']}
+        self.assertEqual(self.muscles(self.log(self.squat, self.curl, self.row)), expected)
+        self.assertEqual(self.muscles(self.log(self.row, self.curl, self.squat)), expected)
+
+    def test_cardio_and_exercises_without_sets_train_no_group(self):
+        nothing = {'main': [], 'secondary': []}
+        self.assertEqual(self.muscles(self.log(self.run)), nothing)
+        self.assertEqual(self.muscles(self.log(self.row, sets=0)), nothing)
+        self.assertEqual(self.muscles(self.log(self.run, self.curl)), {'main': ['arms'], 'secondary': []})
+
+    def test_free_text_secondary_muscles_do_not_break_the_feed(self):
+        for junk in ('triceps', {'a': 1}, [None, 3, 'Triceps']):
+            odd = self.exercise(f'Odd {junk}', 'chest', secondaryMuscles=junk)
+            self.assertEqual(self.muscles(self.log(odd))['main'], ['chest'])
+
+    def test_more_workouts_need_no_more_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.log(self.row)
+        with CaptureQueriesContext(connection) as one:
+            self.client.get('/api/feed/')
+        for _ in range(5):
+            self.log(self.row, self.curl, self.squat, self.run)
+        with self.assertNumQueries(len(one)):
+            self.client.get('/api/feed/')
+
+    def test_no_response_tells_anyones_gender(self):
+        from .models import UserProfile
+        UserProfile.objects.update_or_create(user=self.friend, defaults={'gender': 'female'})
+        UserProfile.objects.update_or_create(user=self.viewer, defaults={'gender': 'male'})
+        workout = self.log(self.row)
+        for url in ('/api/feed/', f'/api/feed/workouts/{workout.id}/', '/api/friends/'):
+            body = self.client.get(url).content.decode().lower()
+            for word in ('gender', 'male', 'figure'):
+                self.assertNotIn(word, body, url)
 
 
 class FeedHeadlineAPITests(APITestCase):

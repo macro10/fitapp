@@ -1,12 +1,13 @@
 // The Feed's items, day by day. A workout with a record, a reaction or a comment is a full post; a routine one is a single line,
 // and lines in a row share one card. Both open the read-only workout.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
 import { UserAvatar } from "../ui/user-avatar";
-import { useWeightUnit } from "../../contexts/PreferencesContext";
+import MiniBodyMap from "../analytics/charts/MiniBodyMap";
+import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext";
 import { cn } from "../../lib/utils";
-import { gainText, groupByDay, headlineText } from "../../utils/feed";
+import { gainText, groupByDay, headlineText, trainedText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
 import { relativeDay } from "../../utils/workoutWeeks";
@@ -23,21 +24,19 @@ const counted = (n, word) => (n > 0 ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
 const userName = (item) => (item.is_own ? "You" : item.user.username);
 const workoutName = (item) => (item.name || "").trim() || "Untitled Workout";
 
-function Headline({ headline }) {
-  const unit = useWeightUnit();
-  const { value, what } = headlineText(headline, unit);
-  const gain = gainText(headline, unit);
+/**
+ * The top of a post with the body map at its right, on the viewer's own figure. The map only takes free room: it has no
+ * height of its own, and where the text would have to wrap for it, it wraps below itself and is cut off there.
+ */
+function WithBodyMap({ muscles, children }) {
+  const { gender } = usePreferences();
+  if (!gender || !muscles?.main.length) return children;
   return (
-    <div data-testid="headline" className="mt-3">
-      {value && (
-        <p className="flex flex-wrap items-baseline gap-x-2 num">
-          <span className="text-2xl font-semibold tracking-tight">{value}</span>{" "}
-          {gain && <span className="text-sm font-medium text-primary">{gain}</span>}
-        </p>
-      )}{" "}
-      <p className={cn("break-words", value ? "text-sm" : "font-semibold")}>
-        {headline.exercise_name}, {what}
-      </p>
+    <div className="flex flex-wrap gap-x-3 overflow-hidden">
+      <div className="min-w-0 flex-[1_1_max-content]">{children}</div>
+      <div className="h-0">
+        <MiniBodyMap gender={gender} muscles={muscles} className="h-[68px] w-[54px]" />
+      </div>
     </div>
   );
 }
@@ -77,30 +76,52 @@ function Post({ item }) {
   const unit = useWeightUnit();
   const reactions = useReactions(item.workout_id, item);
   const volume = Number(item.total_volume) || 0;
+  const { headline } = item;
   const stats = [
-    counted(item.headline?.more_records, "more record"),
+    counted(headline?.more_records, "more record"),
     counted(item.exercise_count, "exercise"),
     counted(item.total_sets, "set"),
     volume > 0 && formatVolume(volume, unit, { label: true }),
     cardioText(item),
   ].filter(Boolean);
+  const trained = trainedText(item.muscles);
+
+  const { value, what } = headline ? headlineText(headline, unit) : {};
+  const gain = headline && gainText(headline, unit);
+  const recordValue = value && (
+    <p className="mt-3 flex flex-wrap items-baseline gap-x-2 num">
+      <span className="text-2xl font-semibold tracking-tight">{value}</span>{" "}
+      {gain && <span className="text-sm font-medium text-primary">{gain}</span>}
+    </p>
+  );
+  const recordName = headline && (
+    <p data-testid="headline" className={cn("break-words", value ? "text-sm" : "mt-3 font-semibold")}>
+      {headline.exercise_name}, {what}
+    </p>
+  );
+  const statsLine = stats.length > 0 && (
+    <p data-testid="feed-item-stats" className={cn("text-xs text-muted-foreground num", headline ? "mt-1" : "mt-3")}>
+      {stats.join(" · ")}
+    </p>
+  );
+  // the first of them goes beside the map, the others below it over the full width
+  const [first, ...others] = [recordValue, recordName, statsLine].filter(Boolean);
 
   return (
     <>
       <Link to={friendWorkoutPath(item.workout_id)} className={cn("block px-4 pb-1 pt-4", linkStyle)}>
-        <div className="flex items-center gap-3">
-          <UserAvatar user={item.user} className="h-9 w-9" />
-          <div className="min-w-0 flex-1 break-words text-sm">
-            <div className="font-medium">{userName(item)}</div>
-            <div className="text-muted-foreground">{workoutName(item)}</div>
+        <WithBodyMap muscles={item.muscles}>
+          <div className="flex items-center gap-3">
+            <UserAvatar user={item.user} className="h-9 w-9" />
+            <div className="min-w-0 flex-1 break-words text-sm">
+              <div className="font-medium">{userName(item)}</div>
+              <div className="text-muted-foreground">{workoutName(item)}</div>
+            </div>
           </div>
-        </div>
-        {item.headline && <Headline headline={item.headline} />}
-        {stats.length > 0 && (
-          <p data-testid="feed-item-stats" className={cn("text-xs text-muted-foreground num", item.headline ? "mt-1" : "mt-3")}>
-            {stats.join(" · ")}
-          </p>
-        )}
+          {first}
+        </WithBodyMap>{" "}
+        {others.map((line, i) => <Fragment key={i}>{line} </Fragment>)}
+        {trained && <span className="sr-only">{trained}</span>}
       </Link>
       {item.latest_comment && <LatestComment item={item} />}
       <div className="flex min-h-[12px] flex-wrap items-center px-1 pb-1">
