@@ -27,6 +27,7 @@ import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
 import ScrollKeeper from "./components/ScrollKeeper";
+import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
 
 function RequireAuth({ children }) {
@@ -162,6 +163,7 @@ function App() {
               />
             </Routes>
             <ScrollKeeper />
+            <LeaveSummary />
            </LayerProvider>
           </Router>
           <Toaster />

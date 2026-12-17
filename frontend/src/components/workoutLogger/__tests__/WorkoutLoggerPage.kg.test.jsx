@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
-import { newDraft, saveDraft, getDraft } from '../../../utils/workoutDrafts';
+import { newDraft, saveDraft, getDraft, savePick } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
 jest.mock('../../../api', () => ({
@@ -51,7 +51,8 @@ const stepRadios = () => within(screen.getByRole('radiogroup', { name: 'Weight s
 // Starts `exercise` from the selector (as a new exercise in the preference's unit).
 const startExercise = (exercise) => {
   saveDraft(newDraft('k'));
-  return renderAt('/log/k', { selectedExercise: exercise });
+  savePick('k', { exercise, superset: false });
+  return renderAt('/log/k');
 };
 const finish = async () => {
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));

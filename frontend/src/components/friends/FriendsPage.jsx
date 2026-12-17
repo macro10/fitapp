@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { CopyIcon, RotateCcwIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import {
   getFriends,
@@ -20,6 +19,7 @@ import { UserAvatar } from "../ui/user-avatar";
 import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
 import { useKeptData } from "../../hooks/useKeptData";
+import useGoBack from "../../hooks/useGoBack";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -202,10 +202,7 @@ function InviteLinkCard() {
 /** Manage friends (from the Feed's header): add by exact username, incoming / sent requests, friends with unfriend. */
 export default function FriendsPage() {
   const { toast } = useToast();
-  const navigate = useNavigate();
-  const location = useLocation();
-  // back to the Feed: pop it when we came from it, else replace (direct link, reload)
-  const goBack = () => (location.state?.fromFeed ? navigate(-1) : navigate("/friends", { replace: true }));
+  const goBack = useGoBack("/friends");
   const { data, status, reload } = useKeptData("friends", getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);

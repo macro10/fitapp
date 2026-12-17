@@ -81,8 +81,8 @@ describe('empty rules', () => {
   test('fresh draft is empty', () => {
     expect(isDraftEmpty(newDraft())).toBe(true);
   });
-  test('selected exercise with no sets is still empty', () => {
-    expect(isDraftEmpty({ ...newDraft(), current: { exercise: { id: 1 }, sets: [], step: 1 } })).toBe(true);
+  test('an open exercise without sets is worth resuming', () => {
+    expect(isDraftEmpty({ ...newDraft(), current: { exercise: { id: 1 }, sets: [], step: 1 } })).toBe(false);
     // a reopened cardio entry lives only in current (no sets) and must keep the draft
     expect(isDraftEmpty({ ...newDraft(), current: { exercise: { id: 4 }, sets: [], step: 1, returnIndex: 0, returnEntry: { exercise: 4, duration_sec: 1800 } } })).toBe(false);
   });
@@ -94,10 +94,14 @@ describe('empty rules', () => {
   test('custom flag with default name is empty', () => {
     expect(isDraftEmpty({ ...newDraft(), isCustomName: true })).toBe(true);
   });
-  test('exercise count includes in-progress exercise once it has sets', () => {
+  test('exercise count includes the open exercise, with or without sets', () => {
     const d = { ...newDraft(), exercises: [ex('e')], current: { exercise: { id: 1 }, sets: [{ reps: 1, weight: 1 }], step: 2 } };
     expect(draftExerciseCount(d)).toBe(2);
-    expect(draftExerciseCount({ ...d, current: { exercise: { id: 1 }, sets: [], step: 1 } })).toBe(1);
+    expect(draftExerciseCount({ ...d, current: { exercise: { id: 1 }, sets: [], step: 1 } })).toBe(2);
+  });
+  test('exercise count counts an open exercise from the queue once', () => {
+    const queue = [{ id: 'q1', exercise: { id: 1 } }, { id: 'q2', exercise: { id: 2 } }];
+    expect(draftExerciseCount({ ...newDraft(), queue, current: { exercise: { id: 1 }, sets: [], step: 2 } })).toBe(2);
   });
   test('pruneEmptyDrafts drops only empty drafts', () => {
     saveDraft(newDraft('empty'));

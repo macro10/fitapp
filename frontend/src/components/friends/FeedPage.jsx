@@ -134,7 +134,7 @@ export default function FeedPage() {
     }
   };
 
-  const manage = () => navigate(MANAGE_FRIENDS_PATH, { state: { fromFeed: true } });
+  const manage = () => navigate(MANAGE_FRIENDS_PATH);
 
   let body;
   if (status === "error") {

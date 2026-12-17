@@ -3,6 +3,7 @@ import { cn } from "../../lib/utils";
 import { HomeIcon, BarChart2Icon, PlusIcon, UsersIcon } from "lucide-react";
 import { Button } from "./button";
 import { useRef } from "react";
+import useGoBack from "../../hooks/useGoBack";
 import { useToastOffset } from "../../hooks/useToastOffset";
 import { useSocialBadge, FRIENDS_TAB_PATH } from "../../hooks/useSocialBadge";
 
@@ -24,6 +25,7 @@ const scrollToTop = () => {
 export function BottomNav({ top = null }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const goBackHome = useGoBack(HOME_PATH);
   const ref = useRef(null);
   useToastOffset(ref);
   const friendsCount = useSocialBadge(location.pathname);
@@ -38,7 +40,7 @@ export function BottomNav({ top = null }) {
       scrollToTop();
     } else if (to === HOME_PATH && fromHome) {
       event.preventDefault();
-      navigate(-1);
+      goBackHome();
     }
   };
 
