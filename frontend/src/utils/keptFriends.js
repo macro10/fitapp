@@ -11,6 +11,12 @@ export const friendLiftsKey = (userId) => `friend-lifts:${userId}`; // true: all
 export const friendWorkoutKey = (id) => `friend-workout:${id}`; // the workout, or null: not available
 export const commentsKey = (id) => `friend-workout:${id}:comments`; // oldest first, or null: not available
 
+/** For what a notification can lead to, when that page is open already: it loads again. */
+export function dropNotified() {
+  [FRIENDS_KEY, CREW_KEY].forEach(dropKept);
+  dropKeptStartingWith(friendWorkoutKey("")); // their comments too
+}
+
 /** In the Feed and on the friend's page. `change`: the workout's Feed Item → the fields that are different now. */
 function changeFeedItem(workoutId, change) {
   for (const key of [FEED_KEY, ...keptKeysStartingWith(friendFeedKey(""))]) {

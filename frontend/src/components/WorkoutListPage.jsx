@@ -15,6 +15,7 @@ import {
 import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
+import NotificationSettings from "./NotificationSettings";
 import RecapCard from "./recap/RecapCard";
 import { useRecapCard } from "../hooks/useRecapCard";
 import { useMinuteClock } from "../hooks/useMinuteClock";
@@ -70,7 +71,7 @@ function WeekHero({ workouts, today }) {
     >
       <div>
         <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This week</div>
-        <div className="mt-2 flex items-end gap-7">
+        <div className="mt-2 flex flex-wrap items-end gap-x-7 gap-y-3">
           <div>
             <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
             <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
@@ -243,6 +244,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           </label>
           <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
         </div>
+        <NotificationSettings />
         <ChoiceSetting
           id="weight-unit-label"
           label="Weight unit"

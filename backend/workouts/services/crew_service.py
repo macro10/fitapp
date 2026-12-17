@@ -15,6 +15,7 @@ from django.utils import timezone
 from ..models import Crew, CrewInvitation, CrewMember, CrewWeek, UserProfile, Workout
 from .friendship_service import FriendshipService, crew_members, lock_friendship
 from .habit_goal_service import WEEK, days_by_week, monday_of, streak_over
+from .push_service import notify_crew_invitation
 
 MAX_MEMBERS = 8
 TARGET_WEEKS = 4  # a target is the average of this many weeks before
@@ -343,7 +344,9 @@ class CrewService:
             raise _not_found()
         if CrewMember.objects.filter(crew=crew, user_id=friend_id).exists():
             raise CrewError(400, 'already_member', 'Already in this crew')
-        CrewInvitation.objects.get_or_create(crew=crew, from_user=user, to_user_id=friend_id)
+        invitation, created = CrewInvitation.objects.get_or_create(crew=crew, from_user=user, to_user_id=friend_id)
+        if created:
+            notify_crew_invitation(invitation)
 
     @staticmethod
     def withdraw(user, friend_id):

@@ -31,6 +31,7 @@ import InviteRedeemPage from "./components/friends/InviteRedeemPage";
 import FriendPage from "./components/friends/FriendPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
 import ScrollKeeper from "./components/ScrollKeeper";
+import PushKeeper from "./components/PushKeeper";
 import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
 
@@ -200,6 +201,7 @@ function App() {
             </Routes>
             <ScrollKeeper />
             <LeaveSummary />
+            <PushKeeper />
            </LayerProvider>
           </Router>
           <Toaster />

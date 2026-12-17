@@ -66,6 +66,13 @@ DATABASES = {
     }
 }
 
+# Notifications (push): `manage.py make_vapid_keys` prints a pair. Without all three they are off
+VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip()
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
+VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', '').strip()  # mailto:<address> or the site's https:// address
+PUSH_SENDER_THREAD = True
+SERVICE_WORKER_FILE = BASE_DIR / 'static' / 'sw.js'
+
 # `manage.py test` uses an isolated in-memory SQLite DB: no network/VPN, and no
 # remote test DB that the Supabase pooler's idle connections can keep from being dropped.
 if len(sys.argv) > 1 and sys.argv[1] == 'test':
@@ -77,6 +84,8 @@ if len(sys.argv) > 1 and sys.argv[1] == 'test':
     }
     # Migration 0006 downloads the exercise catalogue from GitHub; skip that in tests.
     POPULATE_EXERCISES_FROM_NETWORK = False
+    VAPID_PUBLIC_KEY = VAPID_PRIVATE_KEY = VAPID_SUBJECT = ''
+    PUSH_SENDER_THREAD = False
 
 # Static files
 STATIC_URL = '/static/'

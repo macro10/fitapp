@@ -473,3 +473,47 @@ export const getRecapCard = async (today) => {
 export const dismissRecap = async (monday, today) => {
   await api.post(`${API_BASE}/api/recaps/${monday}/dismiss/`, null, { params: { today } });
 };
+
+// --- Notifications (all answer { available, public_key | null, settings: { comments, requests, reactions } }) ---
+
+export const getPush = async () => {
+  const response = await api.get(`${API_BASE}/api/push/`);
+  return response.data;
+};
+
+// Any of { comments, requests, reactions }; for all of the user's devices.
+export const updatePushSettings = async (settings) => {
+  const response = await api.put(`${API_BASE}/api/push/settings/`, settings);
+  return response.data;
+};
+
+// This device: { endpoint, keys: { p256dh, auth }, time_zone }. Idempotent.
+export const addPushSubscription = async (subscription) => {
+  const response = await api.post(`${API_BASE}/api/push/subscriptions/`, subscription);
+  return response.data;
+};
+
+// 204, also when it's already gone.
+export const removePushSubscription = async (endpoint) => {
+  await api.post(`${API_BASE}/api/push/subscriptions/remove/`, { endpoint });
+};
+
+/**
+ * The same for someone logging out, with the tokens they had: not through apiClient, which would use those of the next
+ * user and open the login page on a 401. The access token is often too old by then, so it's renewed once.
+ */
+export const removePushSubscriptionAs = async ({ access, refresh }, endpoint) => {
+  const post = (path, body, token) =>
+    fetch(`${API_BASE}/api/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(body),
+      keepalive: true, // goes out even if the app is closed right after
+    });
+  const remove = (token) => post('push/subscriptions/remove/', { endpoint }, token);
+
+  const response = await remove(access);
+  if (response.status !== 401 || !refresh) return;
+  const renewed = await post('login/refresh/', { refresh });
+  if (renewed.ok) await remove((await renewed.json()).access);
+};
