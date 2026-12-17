@@ -458,3 +458,24 @@ class Kudos(models.Model):
 
   def __str__(self):
     return f"{self.user.username} {self.kind} workout {self.workout_id}"
+
+
+class WorkoutComment(models.Model):
+  """A short plain text on a Workout, by its owner or a friend of theirs. Deleted with the workout."""
+  MAX_LENGTH = 200
+
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='workout_comments')
+  workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name='comments')
+  text = models.CharField(max_length=MAX_LENGTH)
+  client_id = models.UUIDField()  # made by the client, so that a retried send is not a second comment
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['created_at', 'id']
+    indexes = [models.Index(fields=['workout', 'created_at'], name='comment_workout_created')]
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'client_id'], name='unique_comment_per_user_client_id'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username} on workout {self.workout_id}"

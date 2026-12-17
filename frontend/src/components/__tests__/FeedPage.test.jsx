@@ -310,3 +310,26 @@ test('quick taps reach the server one by one, so the last one wins there too', a
   expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
   expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('a comment makes a full post with the latest one, and how many when there are more', async () => {
+  const latest_comment = { user: { id: 3, username: 'Ging' }, text: 'Nice\nwork', created_at: '2026-12-08T16:00:00Z' };
+  getFeed.mockResolvedValue(page([
+    item(1, { comment_count: 1, latest_comment }), item(2, { comment_count: 3, latest_comment, is_own: true }),
+    item(3, { comment_count: 0, latest_comment: null }),
+  ]));
+  renderPage();
+  const lines = await screen.findAllByTestId('latest-comment');
+  expect(lines[0].textContent.trim()).toBe('Ging: Nice\nwork');
+  expect(lines[1]).toHaveTextContent('Ging: Nice work 3 comments');
+  expect(lines[1]).toHaveAttribute('href', '/friends/workouts/2');
+  expect(screen.getByRole('link', { name: "Comment on noah_b's Chest Workout" })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Comment on your Chest Workout' })).toBeInTheDocument();
+  expect(within(screen.getAllByTestId('feed-item')[2]).getAllByRole('link')).toHaveLength(1); // still one line
+});
+
+test('an older server without comments: no comment button', async () => {
+  getFeed.mockResolvedValue(page([item(1, { headline: bench })]));
+  renderPage();
+  await screen.findByTestId('headline');
+  expect(screen.queryByRole('link', { name: /^Comment on/ })).not.toBeInTheDocument();
+});

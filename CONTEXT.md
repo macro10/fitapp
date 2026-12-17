@@ -91,6 +91,10 @@ _Avoid_: Routine, program, plan
 What a user gives a friend's workout: Kudos (a thumbs up), Strong or Fire. One per person per workout; another kind replaces it. Never on one's own workout; counted and shown only while the two are friends.
 _Avoid_: Like, emoji, Kudos (that is the first kind, not the word for all three)
 
+**Comment**:
+A short plain text on a workout, up to 200 characters, by its owner or a friend of theirs. Whoever can see the workout can read it, but only while its writer is the owner or still their friend. Its writer can delete it, and so can the workout's owner.
+_Avoid_: Reply, message, note
+
 **Crew**:
 A named group of 2 to 8 users who chose to join it. Members see each other's username and trained days, also without a Friendship, and nothing else. At most one per user.
 _Avoid_: Team, squad, group, friends

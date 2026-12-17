@@ -20,13 +20,13 @@ function useCountChange(shownCount, onChange) {
 }
 
 /**
- * Friends tab badge count: incoming Friend Requests + Crew invitations + Kudos received since the tab was last opened.
- * Refreshed on route change and app focus; while on the Friends tab, it marks Kudos seen first
- * (the Kudos part clears at once, requests and invitations keep counting until handled). Failures keep the last count.
+ * Friends tab badge count: incoming Friend Requests + Crew invitations + Kudos and comments received since the tab was last opened.
+ * Refreshed on route change and app focus; while on the Friends tab, it marks those two seen first
+ * (their part clears at once, requests and invitations keep counting until handled). Failures keep the last count.
  * The number of Friend Requests is kept for the Feed, which shows them.
  */
 export function useSocialBadge(pathname) {
-  const [badge, setBadge] = useState({ incoming_requests: 0, new_kudos: 0, crew_invitations: 0 });
+  const [badge, setBadge] = useState({ incoming_requests: 0, new_kudos: 0, new_comments: 0, crew_invitations: 0 });
   const onTab = pathname === FRIENDS_TAB_PATH;
   const latest = useRef(0);
   const pendingSeen = useRef(null);
@@ -39,19 +39,19 @@ export function useSocialBadge(pathname) {
       if (onTab) {
         let previous;
         setBadge((b) => {
-          previous = b.new_kudos;
-          return { ...b, new_kudos: 0 };
+          previous = { new_kudos: b.new_kudos, new_comments: b.new_comments };
+          return { ...b, new_kudos: 0, new_comments: 0 };
         });
         const seen = markSocialSeen();
         pendingSeen.current = seen.catch(() => {});
         try {
           await seen;
         } catch (e) {
-          if (call === latest.current) setBadge((b) => ({ ...b, new_kudos: previous ?? b.new_kudos }));
+          if (call === latest.current) setBadge((b) => ({ ...b, ...previous }));
           throw e;
         }
       } else if (pendingSeen.current) {
-        // a seen POST still in flight: a badge read before it lands would bring cleared Kudos back
+        // a seen POST still in flight: a badge read before it lands would bring what was cleared back
         await pendingSeen.current;
       }
       const data = await getSocialBadge();
@@ -85,5 +85,7 @@ export function useSocialBadge(pathname) {
     };
   }, [refresh]);
 
-  return (badge.incoming_requests || 0) + (badge.crew_invitations || 0) + (badge.new_kudos || 0);
+  return (
+    (badge.incoming_requests || 0) + (badge.crew_invitations || 0) + (badge.new_kudos || 0) + (badge.new_comments || 0)
+  );
 }

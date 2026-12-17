@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FriendWorkoutPage from '../friends/FriendWorkoutPage';
 import { getFeedWorkout, setReaction } from '../../api';
 
-jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setReaction: jest.fn() }));
+jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setReaction: jest.fn(), getComments: async () => [] }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
@@ -84,7 +84,7 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.queryAllByRole('link')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Kudos', 'Strong', 'Fire']);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Kudos', 'Strong', 'Fire', null]);
 });
 
 test('404 shows not available, back to Feed', async () => {
