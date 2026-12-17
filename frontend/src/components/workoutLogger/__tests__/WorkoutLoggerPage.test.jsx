@@ -5,6 +5,7 @@ import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft, draftFromTemplate } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
+import { swipeOpen, touchPhone } from '../../../test/swipe';
 
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
@@ -249,7 +250,9 @@ describe('started from a template', () => {
 
   test('skipping via swipe action removes a queued exercise', async () => {
     seedTemplate();
+    touchPhone();
     renderAt('/log/t');
+    await swipeOpen(screen.getByRole('button', { name: 'Log Squat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Skip Squat' }));
     await waitFor(() => expect(getDraft('t').queue.map((q) => q.exercise.id)).toEqual([1]));
   });
@@ -548,12 +551,14 @@ describe('exercise screen', () => {
       ] }, 'q'),
       current: { exercise: mockExercises[0], sets: [sets3[0]], step: 0, targetSets: 3 },
     });
+    touchPhone();
     renderAt('/log/q');
     expect(screen.getByRole('button', { name: 'Continue Bench Press' })).toBeInTheDocument();
     expect(rowTexts()).toEqual([
       expect.stringMatching(/In progress.*Bench Press.*1\/3 sets/),
       expect.stringMatching(/Queued.*Squat/),
     ]);
+    await swipeOpen(screen.getByRole('button', { name: 'Log Squat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Skip Squat' }));
     await waitFor(() => expect(getDraft('q').queue.map((q) => q.exercise.id)).toEqual([1]));
   });
@@ -803,7 +808,9 @@ describe('workout screen', () => {
 
   test('remove a done exercise via the swipe action', async () => {
     seedFull({ exercises: [bench, squat], current: undefined, queue: [] });
+    touchPhone();
     renderAt('/log/w');
+    await swipeOpen(screen.getByRole('button', { name: 'Edit Squat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Squat' }));
     await waitFor(() => expect(getDraft('w').exercises.map((e) => e.id)).toEqual(['d1']));
     expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
