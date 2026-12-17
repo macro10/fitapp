@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from importlib import import_module
 
+from django.utils import timezone
 from django.apps import apps as django_apps
 from django.contrib.auth.models import User
 from django.db import connection
@@ -1972,7 +1973,7 @@ class FeedAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
-                                     "total_volume", "cardio_duration_sec", "prs", "kudos_count", "kudoed_by_me",
+                                     "total_volume", "cardio_duration_sec", "prs", "headline", "kudos_count", "kudoed_by_me",
                                      "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
@@ -4570,3 +4571,117 @@ class NoUserListTests(APITestCase):
         self.client.force_authenticate(user)
         for url in ('/api/users/', f'/api/users/{user.pk}/'):
             self.assertEqual(self.client.get(url).status_code, 404)
+
+
+class FeedHeadlineAPITests(APITestCase):
+    """Feed: one headline record per workout, the same for everyone who may see it."""
+
+    def setUp(self):
+        from .models import Friendship
+        self.viewer = User.objects.create_user(username='viewer', password='x')
+        self.friend = User.objects.create_user(username='friend', password='x')
+        low, high = sorted([self.viewer, self.friend], key=lambda u: u.id)
+        Friendship.objects.create(user_low=low, user_high=high)
+        self.bench = self.exercise('Headline Bench')
+        self.squat = self.exercise('Headline Squat', muscle_group='legs')
+        self.pull_up = self.exercise('Headline Pull Up', muscle_group='back', body_weight_share=100)
+        self.day = 0
+
+    def exercise(self, name, muscle_group='chest', **fields):
+        return Exercise.objects.create(name=name, muscle_group=muscle_group, **fields)
+
+    def log(self, *rows, user=None):
+        """A workout a day after the last one; rows = (exercise, reps, weight, extra fields)."""
+        self.day += 1
+        workout = Workout.objects.create(
+            user=user or self.friend, name=f'W{self.day}',
+            date=timezone.now() - timedelta(days=100 - self.day),
+        )
+        for exercise, reps, weight, extra in rows:
+            PerformedExercise.objects.create(workout=workout, exercise=exercise, **{
+                'sets': 1, 'reps_per_set': [reps], 'weights_per_set': [weight], 'weight_unit': 'lb', **extra,
+            })
+        return workout
+
+    def cardio(self, exercise, distance, seconds):
+        return (exercise, 0, 0, {'sets': 0, 'reps_per_set': [], 'weights_per_set': [], 'weight_unit': None,
+                                 'distance': distance, 'distance_unit': 'km', 'duration_sec': seconds})
+
+    def headline(self, workout, viewer=None):
+        self.client.force_authenticate(viewer or self.viewer)
+        res = self.client.get('/api/feed/')
+        self.assertEqual(res.status_code, 200)
+        return next(i for i in res.data['results'] if i['workout_id'] == workout.id)['headline']
+
+    def test_a_workout_without_a_record_has_no_headline(self):
+        self.assertIsNone(self.headline(self.log((self.bench, 5, 185, {}))))
+
+    def test_one_exercise_is_one_record_heaviest_before_estimated_1rm(self):
+        self.log((self.bench, 5, 185, {}))
+        workout = self.log((self.bench, 5, 195, {}))
+        self.assertEqual(self.headline(workout), {
+            'exercise_id': self.bench.id, 'exercise_name': 'Headline Bench', 'kind': 'heaviest',
+            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'set': None, 'more_records': 0,
+        })
+
+    def test_the_biggest_relative_gain_leads_and_the_other_exercises_are_counted(self):
+        self.log((self.bench, 5, 100, {}), (self.squat, 5, 300, {}))
+        workout = self.log((self.squat, 5, 315, {}), (self.bench, 5, 110, {}))  # +5% (15 lb), +10% (10 lb)
+        headline = self.headline(workout)
+        self.assertEqual((headline['exercise_name'], headline['gain']), ('Headline Bench', 10.0))
+        self.assertEqual(headline['more_records'], 1)
+
+    def test_added_weight_comes_before_reps(self):
+        body = {'body_weight_used': 180, 'body_weight_used_unit': 'lb'}
+        self.log((self.pull_up, 5, 10, body))
+        headline = self.headline(self.log((self.pull_up, 10, 12.5, body)))
+        self.assertEqual((headline['kind'], headline['value'], headline['gain']), ('added', 12.5, 2.5))
+
+    def test_kind_order_holds_across_exercises_and_every_real_record_counts(self):
+        body = {'body_weight_used': 180, 'body_weight_used_unit': 'lb'}
+        self.log((self.pull_up, 5, 10, body), (self.bench, 5, 200, {}))
+        # reps double and added weight rises 25%, yet the heaviest bench (+5%) leads
+        headline = self.headline(self.log((self.pull_up, 10, 12.5, body), (self.bench, 5, 210, {})))
+        self.assertEqual((headline['exercise_name'], headline['kind']), ('Headline Bench', 'heaviest'))
+        self.assertEqual(headline['more_records'], 2)  # added + reps; estimates beside them don't count
+
+    def test_distance_comes_before_pace_and_both_count(self):
+        run = self.exercise('Headline Run', muscle_group='legs', category='cardio')
+        self.log(self.cardio(run, 5, 1500))
+        headline = self.headline(self.log(self.cardio(run, 6, 1500)))
+        self.assertEqual((headline['kind'], headline['more_records']), ('distance', 1))
+
+    def test_a_faster_pace_gains_the_seconds_saved(self):
+        run = self.exercise('Headline Run', muscle_group='legs', category='cardio')
+        self.log(self.cardio(run, 5, 1500))
+        headline = self.headline(self.log(self.cardio(run, 5, 1400)))
+        self.assertEqual((headline['kind'], headline['value'], headline['gain']), ('pace', 280, 20))
+
+    def test_estimated_1rm_leads_only_when_alone_and_carries_the_real_set(self):
+        self.log((self.bench, 5, 185, {}), (self.squat, 5, 300, {}))
+        alone = self.log((self.bench, 8, 185, {}))
+        headline = self.headline(alone)
+        self.assertEqual(headline['kind'], 'e1rm')
+        self.assertEqual(headline['set'], {'weight': 185.0, 'reps': 8, 'weight_unit': 'lb', 'uses_body_weight': False})
+        # bench's estimate rises far more, yet a real weight leads
+        both = self.log((self.bench, 12, 185, {}), (self.squat, 5, 301, {}))
+        headline = self.headline(both)
+        self.assertEqual((headline['exercise_name'], headline['kind'], headline['more_records']),
+                         ('Headline Squat', 'heaviest', 1))
+
+    def test_a_friends_bodyweight_estimate_shows_no_number_and_never_outranks(self):
+        """Load rose only because body weight did: the friend may learn that it is a record, nothing more."""
+        def body(weight):
+            return {'body_weight_used': weight, 'body_weight_used_unit': 'lb'}
+        self.log((self.pull_up, 8, 0, body(150)), (self.bench, 5, 185, {}))
+        alone = self.log((self.pull_up, 8, 0, body(190)))
+        self.assertEqual(self.headline(alone), {
+            'exercise_id': self.pull_up.id, 'exercise_name': 'Headline Pull Up', 'kind': 'e1rm',
+            'value': None, 'unit': 'lb', 'gain': None, 'set': None, 'more_records': 0,
+        })
+        own = self.headline(alone, viewer=self.friend)
+        self.assertEqual(own['set'], {'weight': 0.0, 'reps': 8, 'weight_unit': 'lb', 'uses_body_weight': True})
+        # its gain is far bigger than the bench's, which must not show: the bench leads for both
+        mixed = self.log((self.pull_up, 8, 0, body(250)), (self.bench, 6, 185, {}))
+        for viewer in (self.viewer, self.friend):
+            self.assertEqual(self.headline(mixed, viewer)['exercise_name'], 'Headline Bench')

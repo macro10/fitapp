@@ -142,12 +142,77 @@ def _kind_rank(pr):
     return PR_KIND_ORDER.index(pr['kind']) if pr['kind'] in PR_KIND_ORDER else len(PR_KIND_ORDER)
 
 
-def workout_prs(viewer, workouts):
+# Which record a workout leads with; an estimate only when nothing else is a record
+HEADLINE_KIND_ORDER = ['heaviest', 'added', 'reps', 'distance', 'pace', 'e1rm']
+
+
+def _relative_gain(pr):
+    previous = pr['previous_best']
+    return abs(pr['value'] - previous) / previous if previous else float('inf')
+
+
+def _headline_rank(pr):
     """
-    {workout_id: [{exercise_id, exercise_name, kind, value, unit}]} for `workouts` (any owners): the records
+    Lowest leads: HEADLINE_KIND_ORDER, then the biggest relative gain. A Bodyweight Exercise's estimate
+    comes last whatever its gain, for every viewer: its place would tell about the owner's body weight.
+    """
+    if pr['kind'] == 'e1rm' and pr['is_bodyweight']:
+        return len(HEADLINE_KIND_ORDER), 0
+    return HEADLINE_KIND_ORDER.index(pr['kind']), -_relative_gain(pr)
+
+
+def _headline_set(pr):
+    """The real set of an estimated 1RM; Body Weight Used only as a flag."""
+    if pr['kind'] != 'e1rm' or pr['hidden']:
+        return None
+    best = pr['set']
+    return {'weight': best['weight'], 'reps': best['reps'], 'weight_unit': best['weight_unit'],
+            'uses_body_weight': best['body_weight_used'] is not None}
+
+
+def _headline(prs):
+    """The one record a workout leads with, and how many more it has; None without a record."""
+    with_real_best = {pr['exercise_id'] for pr in prs if pr['kind'] != 'e1rm'}
+    # an estimate next to a real best of the same exercise is the same news twice
+    records = [pr for pr in prs if pr['kind'] != 'e1rm' or pr['exercise_id'] not in with_real_best]
+    if not records:
+        return None
+    lead = min(records, key=_headline_rank)  # equal ranks: the exercise done first in the workout
+    return {
+        **_public_pr(lead),
+        'gain': None if lead['hidden'] else round(abs(lead['value'] - lead['previous_best']), 2),
+        'set': _headline_set(lead),
+        'more_records': len(records) - 1,
+    }
+
+
+def _public_pr(pr):
+    return {
+        'exercise_id': pr['exercise_id'],
+        'exercise_name': pr['exercise_name'],
+        'kind': pr['kind'],
+        'value': None if pr['hidden'] else pr['value'],
+        'unit': pr['unit'],
+    }
+
+
+def workout_records(viewer, workouts):
+    """
+    {workout_id: {prs, headline}} for `workouts` (any owners), from one batched read.
+    prs: [{exercise_id, exercise_name, kind, value, unit}]; headline: one of them + {gain, set, more_records} | None.
+    """
+    return {
+        workout_id: {'prs': [_public_pr(pr) for pr in prs], 'headline': _headline(prs)}
+        for workout_id, prs in _prs_by_workout(viewer, workouts).items()
+    }
+
+
+def _prs_by_workout(viewer, workouts):
+    """
+    {workout_id: [PR event + exercise_id, exercise_name, is_bodyweight, hidden]}: the records
     endpoint's PRs (records_service.compute_records over each owner's whole history of each exercise) whose
     workout is that one, in workout order. Derived on read, never stored; batched (2 queries per call; only the page's (owner, exercise) pairs' history).
-    A Bodyweight Exercise's `e1rm` PR has `value: None` unless the viewer owns it (its load reveals body weight).
+    `hidden`: a Bodyweight Exercise's `e1rm` the viewer doesn't own; its numbers reveal body weight and never leave here.
     """
     ids = [w.id for w in workouts]
     if not ids:
@@ -181,13 +246,12 @@ def workout_prs(viewer, workouts):
         for pr in compute_records(rows, is_cardio=is_cardio, is_bodyweight=is_bodyweight)['prs']:
             if pr['workout_id'] not in wanted:
                 continue
-            hidden = is_bodyweight and pr['kind'] == 'e1rm' and owner_id != viewer.pk
             found[pr['workout_id']][exercise.id].append({
+                **pr,
                 'exercise_id': exercise.id,
                 'exercise_name': exercise.name,
-                'kind': pr['kind'],
-                'value': None if hidden else pr['value'],
-                'unit': pr['unit'],
+                'is_bodyweight': is_bodyweight,
+                'hidden': is_bodyweight and pr['kind'] == 'e1rm' and owner_id != viewer.pk,
             })
 
     result = {wid: [] for wid in ids}

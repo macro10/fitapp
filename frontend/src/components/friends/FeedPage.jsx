@@ -1,81 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
-import { UserAvatar } from "../ui/user-avatar";
-import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
 import { FEED_KEY } from "../../utils/keptFriends";
 import { getKept } from "../../utils/keptPages";
-import { formatVolume } from "../../utils/weight";
-import { relativeDay } from "../../utils/workoutWeeks";
-import { cardioCardText } from "../../utils/workoutSummary";
-import PrBadges from "./PrBadges";
-import { KudosButton, KudosCount, useKudos } from "./KudosButton";
-
-const FEED_PR_BADGES = 3;
+import { FeedDays } from "./FeedItem";
 
 export const MANAGE_FRIENDS_PATH = "/friends/manage";
-export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/**
- * Feed Item: avatar + username, workout name, relative date, exercises · sets · volume, cardio chip, PR badges
- * (first 3); opens the read-only workout. Kudos: a toggle on friends' items, just the count on the viewer's own.
- */
-function FeedItem({ item }) {
-  const unit = useWeightUnit();
-  const kudos = useKudos(item.workout_id, item);
-  const name = (item.name || "").trim() || "Untitled Workout";
-  const cardio = cardioCardText(item);
-  const volume = Number(item.total_volume) || 0;
-  const stats = [plural(item.exercise_count, "exercise"), plural(item.total_sets, "set")];
-  if (volume > 0) stats.push(formatVolume(volume, unit, { label: true }));
-
-  return (
-    <li data-testid="feed-item" className="overflow-hidden rounded-xl border bg-card shadow-card">
-      <Link
-        to={friendWorkoutPath(item.workout_id)}
-        className={`block p-3 ${item.is_own && !item.kudos_count ? "" : "pb-2"} transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
-      >
-        <div className="flex items-center gap-3">
-          <UserAvatar user={item.user} className="h-9 w-9" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{item.user.username}</div>
-            <div className="text-xs text-muted-foreground" data-testid="feed-item-date">{relativeDay(item.workout_day)}</div>
-          </div>
-        </div>
-        <div className="mt-2 font-semibold">{name}</div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground num">
-          <span data-testid="feed-item-stats">{stats.join(" · ")}</span>
-          {cardio && (
-            <span
-              data-testid="feed-item-cardio"
-              className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
-            >
-              {cardio}
-            </span>
-          )}
-        </div>
-        <PrBadges prs={item.prs} limit={FEED_PR_BADGES} className="mt-2" />
-      </Link>
-      {item.is_own ? (
-        item.kudos_count > 0 && (
-          <div className="px-3 pb-3">
-            <KudosCount count={item.kudos_count} />
-          </div>
-        )
-      ) : (
-        <div className="px-3 pb-2">
-          <KudosButton kudos={kudos} />
-        </div>
-      )}
-    </li>
-  );
-}
 
 function NoFriends({ onAdd }) {
   return (
@@ -91,6 +25,17 @@ function NoFriends({ onAdd }) {
         <UserPlusIcon className="mr-1 h-4 w-4" />
         Add friends
       </Button>
+    </div>
+  );
+}
+
+/** A day with one full post and a card of two lines. */
+function FeedSkeleton() {
+  return (
+    <div aria-label="Loading feed" role="status">
+      <Skeleton className="mb-2 h-5 w-16" />
+      <Skeleton className="h-44 w-full rounded-2xl" />
+      <Skeleton className="mt-2 h-[5.5rem] w-full rounded-2xl" />
     </div>
   );
 }
@@ -140,7 +85,7 @@ export default function FeedPage() {
   if (status === "error") {
     body = (
       <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-6 py-10 text-center">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <AlertTriangle className="h-5 w-5" />
         </span>
         <p className="font-semibold">Couldn't load the feed</p>
@@ -152,9 +97,7 @@ export default function FeedPage() {
     );
   } else if (status === "loading") {
     body = (
-      <div aria-label="Loading feed" role="status" className="space-y-2">
-        {[1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}
-      </div>
+      <FeedSkeleton />
     );
   } else {
     const { items, next, hasFriends } = feed;
@@ -168,13 +111,11 @@ export default function FeedPage() {
             </p>
           )
         ) : (
-          <ul aria-label="Feed" className="space-y-2">
-            {items.map((item) => <FeedItem key={item.workout_id} item={item} />)}
-          </ul>
+          <FeedDays items={items} />
         )}
         {next && (
           <div className="mt-4 flex flex-col items-center gap-2">
-            {moreError && <p role="alert" className="text-sm text-destructive">Couldn't load more. Try again.</p>}
+            {moreError && <p role="alert" className="text-sm text-muted-foreground">Couldn't load more. Try again.</p>}
             <Button variant="outline" className="h-11 min-w-[9rem]" disabled={loadingMore} onClick={loadMore}>
               {loadingMore ? "Loading…" : "Load more"}
             </Button>
@@ -186,7 +127,7 @@ export default function FeedPage() {
 
   return (
     <div className="container mx-auto max-w-3xl px-4 pt-4 pb-4">
-      <header className="mb-5 flex items-end justify-between gap-2">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-2">
         <div>
           <div className="text-xs font-medium text-muted-foreground">FitApp</div>
           <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Friends</h1>
