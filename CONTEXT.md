@@ -87,6 +87,18 @@ _Avoid_: Cycle, lap
 A saved, reusable list of exercises for starting a new workout, with a target set count per strength exercise (cardio exercises carry no target) and their superset grouping.
 _Avoid_: Routine, program, plan
 
+**Crew**:
+A named group of 2 to 8 users who chose to join it. Members see each other's username and trained days, also without a Friendship, and nothing else. At most one per user.
+_Avoid_: Team, squad, group, friends
+
+**Crew Week**:
+A Crew's trained days from Monday to Sunday, counted together against one shared target that is fixed on Monday from its last four weeks.
+_Avoid_: Challenge, competition, crew goal
+
+**Crew Streak**:
+The run of weeks in which a Crew met its target. One missed week in any four is forgiven, as for a Streak.
+_Avoid_: Streak (that is one user's)
+
 **Habit Goal**:
 The number of Workout Days a user aims for each week, Monday to Sunday. Any workout counts, cardio included; two workouts on one day count once. At most one per user; private to them. A changed goal applies from the next Monday (at once in the week the very first goal starts); earlier weeks keep the goal they had.
 _Avoid_: Frequency goal, weekly target
