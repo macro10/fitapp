@@ -1,12 +1,13 @@
 from collections import defaultdict
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, IntegerField, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
 
 from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout
 from .comment_service import attach_comments
 from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
+from .push_service import notify_reaction
 from .records_service import compute_records
 
 FEED_PAGE_SIZE = 20
@@ -121,7 +122,10 @@ class FeedService:
         if workout.user_id == viewer.pk:
             raise KudosError(400, 'own_workout', "You can't react to your own workout.")
         try:
-            Kudos.objects.update_or_create(user=viewer, workout=workout, defaults={'kind': kind})
+            with transaction.atomic():
+                kudos, created = Kudos.objects.update_or_create(user=viewer, workout=workout, defaults={'kind': kind})
+                if created:
+                    notify_reaction(kudos)
         except IntegrityError:
             pass  # given and taken back by other requests meanwhile: the answer shows what is left
         return workout

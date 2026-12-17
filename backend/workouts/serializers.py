@@ -1,6 +1,7 @@
 from datetime import timedelta, timezone as dt_timezone
 from collections import defaultdict
 from decimal import Decimal
+from zoneinfo import available_timezones
 
 from django.db import transaction
 from django.utils import timezone
@@ -10,6 +11,7 @@ from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
 from .services.muscle_balance_service import trained_groups
+from .services.push_client import decode_key, is_public_key, is_push_service
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
 from .services.workout_service import WorkoutChanged, WorkoutService, workout_version
 from .services.workout_template_service import WorkoutTemplateService
@@ -895,3 +897,48 @@ class NextStepDismissSerializer(serializers.Serializer):
     """Input of "Not now" on a Next Step."""
     topic = serializers.CharField(max_length=32)
     today = serializers.DateField()
+
+
+class NotificationSettingsSerializer(serializers.Serializer):
+    """The switches to change; one left out stays as it is (no `default`, so that a missing one isn't False)."""
+    comments = serializers.BooleanField(required=False)
+    requests = serializers.BooleanField(required=False)
+    reactions = serializers.BooleanField(required=False)
+
+
+class PushKeysSerializer(serializers.Serializer):
+    p256dh = serializers.CharField(max_length=100)
+    auth = serializers.CharField(max_length=30)
+
+    def validate_p256dh(self, value):
+        if not is_public_key(value):
+            raise serializers.ValidationError('Not a public key.')
+        return value
+
+    def validate_auth(self, value):
+        try:
+            decode_key(value, 16)
+        except ValueError:
+            raise serializers.ValidationError('Not a secret of 16 bytes.')
+        return value
+
+
+class PushSubscriptionSerializer(serializers.Serializer):
+    """What the browser's PushSubscription.toJSON() gives, and the device's time zone."""
+    endpoint = serializers.CharField(max_length=1000, trim_whitespace=False)
+    keys = PushKeysSerializer()
+    time_zone = serializers.CharField(max_length=64)
+
+    def validate_endpoint(self, value):
+        if not is_push_service(value):
+            raise serializers.ValidationError('Not a known push service.')
+        return value
+
+    def validate_time_zone(self, value):
+        if value not in available_timezones():
+            raise serializers.ValidationError('Not a time zone.')
+        return value
+
+
+class PushEndpointSerializer(serializers.Serializer):
+    endpoint = serializers.CharField(trim_whitespace=False)

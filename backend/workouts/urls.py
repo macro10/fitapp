@@ -11,6 +11,7 @@ from .views import (
 from django.urls import path, include
 from django.utils.dateparse import parse_datetime
 from .analytics import get_weekly_workout_frequency
+from .views import push, push_settings, push_subscribe, push_unsubscribe
 from .views import dismiss_week_recap, week_recap, week_recap_card, week_recaps
 
 router = DefaultRouter()
@@ -62,4 +63,8 @@ urlpatterns = router.urls + [
     path('recaps/card/', week_recap_card, name='week-recap-card'),
     path('recaps/<str:monday>/', week_recap, name='week-recap'),
     path('recaps/<str:monday>/dismiss/', dismiss_week_recap, name='week-recap-dismiss'),
+    path('push/', push, name='push'),
+    path('push/settings/', push_settings, name='push-settings'),
+    path('push/subscriptions/', push_subscribe, name='push-subscriptions'),
+    path('push/subscriptions/remove/', push_unsubscribe, name='push-subscription-remove'),
 ]

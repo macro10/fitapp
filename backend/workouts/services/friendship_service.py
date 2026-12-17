@@ -6,6 +6,7 @@ from django.db.models import OuterRef, Q
 from django.db.models.functions import Lower
 
 from ..models import CrewInvitation, CrewMember, Friendship, FriendRequest, UserProfile
+from .push_service import notify_friend_request
 
 
 def _pair(a_id, b_id):
@@ -141,6 +142,8 @@ class FriendshipService:
         try:
             with transaction.atomic():
                 request, created = FriendRequest.objects.get_or_create(from_user=sender, to_user=target)
+                if created:
+                    notify_friend_request(request)
         except IntegrityError:  # concurrent duplicate send
             request, created = FriendRequest.objects.get(from_user=sender, to_user=target), False
         if FriendRequest.objects.filter(from_user=target, to_user=sender).exists():

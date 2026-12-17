@@ -38,6 +38,9 @@ from .serializers import (
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
     SocialWorkoutSerializer,
+    NotificationSettingsSerializer,
+    PushEndpointSerializer,
+    PushSubscriptionSerializer,
 )
 from django.contrib.auth.models import User
 from .services.workout_service import WorkoutChanged, WorkoutService
@@ -57,6 +60,7 @@ from .services.crew_challenge_service import CrewChallengeService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
 from .services.week_recap_service import WeekRecapService
+from .services.push_service import PushService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -1039,4 +1043,51 @@ def dismiss_week_recap(request, monday):
     today = parse_today(request.query_params, changing=True)
     if not WeekRecapService.dismiss(request.user, _recap_monday(monday), today):
         raise Http404
+    return Response(status=204)
+
+
+# --- Notifications (push) ---
+
+def _validated(serializer_class, request):
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def push(request):
+    """
+    `{available, public_key, settings: {comments, requests, reactions}}`. Without keys on the server `available` is
+    false and `public_key` null; nothing here is an error then.
+    """
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=NotificationSettingsSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def push_settings(request):
+    """The switches sent change, for all the user's devices. Answers as `push`."""
+    PushService.change_settings(request.user, _validated(NotificationSettingsSerializer, request))
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=PushSubscriptionSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def push_subscribe(request):
+    """Notifications on for this device (idempotent; it moves from another user). Answers as `push`."""
+    device = _validated(PushSubscriptionSerializer, request)
+    PushService.register(request.user, device['endpoint'], time_zone=device['time_zone'], **device['keys'])
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=PushEndpointSerializer, responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def push_unsubscribe(request):
+    """Notifications off for this device of the user's; also before logging out. Idempotent, 204."""
+    PushService.remove(request.user, _validated(PushEndpointSerializer, request)['endpoint'])
     return Response(status=204)

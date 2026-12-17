@@ -3,6 +3,7 @@ import api from "../apiClient";
 import { clearFormMemory } from "../hooks/useFormMemory";
 import { clearPendingInvite } from "../utils/inviteLink";
 import { clearKept } from "../utils/keptPages";
+import { endPushOnLogout } from "../utils/push";
 
 const AuthContext = createContext(null);
 
@@ -50,6 +51,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    endPushOnLogout(); // first, as it needs the tokens; goes on by itself
     clearPendingInvite(); // a later login on this tab must not redeem it
     clearKept();
     clearFormMemory();

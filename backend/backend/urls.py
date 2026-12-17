@@ -24,7 +24,7 @@ from rest_framework_simplejwt.views import (
   TokenRefreshView,
 )
 from django.views.generic import TemplateView
-from .views import FrontendAppView
+from .views import FrontendAppView, service_worker
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -35,6 +35,7 @@ urlpatterns = [
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     # Serve your React app at the root URL
     path('', FrontendAppView.as_view(), name='home'),
+    path('sw.js', service_worker, name='service-worker'),
     # Catch all other frontend routes EXCEPT admin and api
     re_path(r'^(?!admin|api).*$', TemplateView.as_view(template_name='index.html')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) \
