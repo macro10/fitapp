@@ -85,6 +85,7 @@ fitapp/
 ### UserProfile
 - `user` (one-to-one, created lazily), `weight_unit` (`lb`|`kg`, default `lb`) — the Weight Unit preference
 - `invite_token` (nullable unique, URL-safe): the Invite Link secret, created on first `GET /api/invite-link/`, replaced on reset; never in `/api/profile/`
+- `gender` (`female`|`male`; null only for users from before it, who pick on the Muscle balance card): required at sign-up, only picks the body figure; private, never in any response about another user
 - `social_seen_at` (nullable datetime): last time the Friends tab was opened; Kudos received after it count on the tab badge (null = all)
 
 ### BodyWeightEntry
@@ -160,8 +161,9 @@ Order in `analytics/tabs/OverallProgressTab.jsx`; everything under the first car
 - **Worth a look** (`cards/NextStepCard.jsx`, words in `utils/nextStep.js`): at most one Next Step; "Not now" hides the topic 14 days and everything else that day, three times = for good. Quiet on a Break, the week after (habit excepted) and while the setup card asks
 - **Strength goals** (`cards/StrengthGoalsCard.jsx`; `/goals/new`, `/goals/:id`, `/goals/reached`; exercise selector `?for=goal`): up to 3 active, best set, bar from the best at creation, 12-week line, Lift Trend, projected month. Reaching one shows once on the finish summary
 - **Consistency** (`cards/ConsistencyCard.jsx`): days trained per week, 3M/6M, average over full weeks incl. empty ones, each week judged by the goal it had; links to `/analytics/volume` (Weekly Volume)
-- **Muscle balance** (`cards/MuscleBalanceCard.jsx`, decorative map `charts/BodyMap.jsx`): six groups against the user's usual; the list is the text equivalent
-- **Recent records** (`cards/RecentRecordsCard.jsx`): newest PRs, one per exercise per workout
+- **Muscle balance** (`cards/MuscleBalanceCard.jsx`, map `charts/BodyMap.jsx`, paths `bodyFigures.js`): six groups against the user's usual. A tap on the map or a list row opens `cards/MuscleGroupSheet.jsx`: sets per week, exercises of the last 26 weeks with Heaviest Lift, "Also worked by", last workout, and "Start a legs workout" / "Add legs exercises" (selector `?group=`). The list is the accessible way in; the map is pointer only
+- **Best lifts** (`cards/BestLiftsCard.jsx`): each strength exercise's Heaviest Lift, heaviest first; "New" for 30 days when the weight was raised (never a first workout); one Milestone label on barbell lifts (body weight before plates); small Bodyweight and Cardio groups. Estimated 1RM is on the exercise page only
+- Custom exercises: "Uses a barbell" in `CustomExerciseModal` sets `equipment` so they can earn Milestones
 
 ## API Endpoints
 
@@ -169,10 +171,10 @@ Order in `analytics/tabs/OverallProgressTab.jsx`; everything under the first car
 # Auth
 POST /api/login/              # Get JWT tokens
 POST /api/login/refresh/      # Refresh access token
-POST /api/register/           # Create account
+POST /api/register/           # Create account: { username, password, gender }
 
 # Profile
-GET/PATCH   /api/profile/         # current user's preferences: { weight_unit: 'lb'|'kg' }
+GET/PATCH   /api/profile/         # current user's preferences: { weight_unit: 'lb'|'kg', gender: 'female'|'male'|null }
 
 # Body weight (user-scoped)
 GET    /api/body-weight/          # newest first: [{ id, date, weight, weight_unit }]
@@ -239,7 +241,9 @@ GET /api/analytics/weekly-frequency/?start_date=&end_date=   # per week: week, w
             # both: whole Monday-Sunday weeks, empty ones as zero, incl. the current week
 GET /api/analytics/muscle-balance/?today=   # { groups: [{ muscle_group, recent_sets, usual_sets|null, last_trained|null, days_since|null,
             #   state: above|usual|less|resting|none|new }] }; main muscle 1 set, secondary groups 0.5; thresholds in muscle_balance_service.py
-GET /api/analytics/recent-records/          # { records: [{ exercise_id, exercise_name, kind, value, previous_best, unit, set|null, workout_id, workout_day }] }, newest 8
+GET /api/analytics/muscle-balance/{group}/?today=   # the sheet's facts (muscle_group_service.py); unknown group 404
+GET /api/analytics/best-lifts/?today=       # { lifts: [{ exercise_id, exercise_name, set (as entered), workout_day, is_new, milestone: { kind: plates|body_weight, value }|null }],
+            #   bodyweight: [{ ..., kind: added|reps }], cardio: [{ ..., entry }] } (best_lifts_service.py; 3 rows max in the last two)
 # volumes from analytics and total_volume are in lb; the frontend converts to the preference
 ```
 
