@@ -46,7 +46,29 @@ const Sheet = withLayer(DialogPrimitive.Root)
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
+/** What was pressed to open a sheet; for an item of a menu, which is gone by then, the button of that menu. */
+function openerOf(element) {
+  const menu = element?.closest('[role="dialog"]')
+  return (menu?.id && document.querySelector(`[aria-controls="${menu.id}"]`)) || element
+}
+
+/** Gives the focus back when a sheet closes; without a Radix trigger nothing would. */
+function focusOpener(event, opener) {
+  const { activeElement, body } = document
+  if (activeElement !== body && !event.currentTarget.contains(activeElement)) return // moved on purpose
+  // Its row may be gone after a confirm: then the page itself
+  const target = opener?.isConnected ? opener : document.querySelector("main[tabindex]")
+  target?.focus({ preventScroll: true })
+}
+
+/** Inside a sheet's content, so first rendered when it opens, before anything in it takes the focus. */
+function RememberOpener({ openerRef }) {
+  React.useState(() => { openerRef.current = openerOf(document.activeElement) })
+  return null
+}
+
 const SheetContent = React.forwardRef(({ className, overlayClassName, children, ...props }, ref) => {
+  const openerRef = React.useRef(null)
   const closeRef = React.useRef(null)
   const overlayRef = React.useRef(null)
   return (
@@ -55,8 +77,10 @@ const SheetContent = React.forwardRef(({ className, overlayClassName, children, 
       <DialogPrimitive.Content
         ref={ref}
         className={cn(contentClass, className)}
+        onCloseAutoFocus={(event) => focusOpener(event, openerRef.current)}
         {...props}
       >
+        <RememberOpener openerRef={openerRef} />
         <SheetHandle overlayRef={overlayRef} closeRef={closeRef} />
         <DialogPrimitive.Close ref={closeRef} className={closeButtonClass}>
           <X className="h-5 w-5" />
@@ -112,17 +136,7 @@ function ConfirmSheet({
 }) {
   const cancelRef = React.useRef(null)
   const overlayRef = React.useRef(null)
-  // What was pressed to open it gets the focus back; without a Radix trigger nothing would
   const openerRef = React.useRef(null)
-  const wasOpen = React.useRef(false)
-  if (open && !wasOpen.current) openerRef.current = document.activeElement
-  wasOpen.current = open
-  const focusOpener = (event) => {
-    const moved = !event.currentTarget.contains(document.activeElement) && document.activeElement !== document.body
-    // Its row may be gone after a confirm: then the page itself
-    const target = openerRef.current?.isConnected ? openerRef.current : document.querySelector("main[tabindex]")
-    if (!moved) target?.focus({ preventScroll: true })
-  }
   useLayer(open, () => onOpenChange?.(false)) // back is Cancel
   return (
     <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -130,9 +144,10 @@ function ConfirmSheet({
         <AlertDialogPrimitive.Overlay ref={overlayRef} className={overlayClass} onClick={() => onOpenChange?.(false)} />
         <AlertDialogPrimitive.Content
           className={cn(contentClass, "overflow-y-auto overscroll-none")}
-          onCloseAutoFocus={focusOpener}
+          onCloseAutoFocus={(event) => focusOpener(event, openerRef.current)}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
+          <RememberOpener openerRef={openerRef} />
           <SheetHandle overlayRef={overlayRef} closeRef={cancelRef} />
           <div className="flex flex-col items-center gap-2 pb-5 pt-1 text-center">
             {Icon && (

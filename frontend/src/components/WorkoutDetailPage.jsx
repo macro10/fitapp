@@ -1,10 +1,10 @@
 // Full-screen detail page for a saved workout (/workouts/:id).
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
-// GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Delete (⋯ menu).
+// GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Rename and Delete (⋯ menu).
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { slidePage } from "../utils/pageMotion";
-import { ArrowLeft, BookmarkPlus, MoreHorizontal, RotateCcw, Trash2Icon } from "lucide-react";
+import { ArrowLeft, BookmarkPlus, MoreHorizontal, Pencil, RotateCcw, Trash2Icon } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
 import useGoBack from "../hooks/useGoBack";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -14,6 +14,7 @@ import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { ConfirmSheet } from "./ui/sheet";
 import SaveTemplateDialog from "./SaveTemplateDialog";
+import RenameWorkoutDialog from "./RenameWorkoutDialog";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 import { draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
 import { forgetPlace } from "../utils/keptPages";
@@ -52,7 +53,7 @@ export default function WorkoutDetailPage() {
   const navigate = useNavigate();
   const goBack = useGoBack("/");
   const { toast } = useToast();
-  const { deleteWorkout } = useWorkouts();
+  const { deleteWorkout, renameWorkout } = useWorkouts();
   const { exerciseMap } = useExercises();
   const [deleting, setDeleting] = useState(false);
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
@@ -60,6 +61,7 @@ export default function WorkoutDetailPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const repeatingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -118,6 +120,14 @@ export default function WorkoutDetailPage() {
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 p-1">
                 <Button
+                  variant="ghost"
+                  className="h-11 w-full justify-start"
+                  onClick={() => { setMenuOpen(false); setRenameOpen(true); }}
+                >
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Rename
+                </Button>
+                <Button
                   variant="ghostDestructive"
                   className="h-11 w-full justify-start"
                   onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}
@@ -154,7 +164,7 @@ export default function WorkoutDetailPage() {
 
         {status === "ready" && workout && (
           <>
-            <h1 className="text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
+            <h1 className="break-words text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {formatWorkoutDateTime(workout)}
             </p>
@@ -176,11 +186,11 @@ export default function WorkoutDetailPage() {
 
       {status === "ready" && workout && (canRepeat || canSaveTemplate) && (
         <div className="sticky bottom-0 z-20 border-t bg-background/90 backdrop-blur pb-[env(safe-area-inset-bottom,0px)]">
-          <div className="mx-auto flex max-w-2xl gap-2 px-4 py-3">
+          <div className="mx-auto flex max-w-2xl flex-wrap gap-2 px-4 py-3">
             {canSaveTemplate && (
               <Button
                 variant="outline"
-                className="h-12 shrink-0 rounded-xl"
+                className="h-auto min-h-[48px] max-w-full grow whitespace-normal rounded-xl"
                 disabled={deleting}
                 onClick={() => setTemplateOpen(true)}
               >
@@ -189,7 +199,7 @@ export default function WorkoutDetailPage() {
               </Button>
             )}
             {canRepeat && (
-              <Button className="h-12 flex-1 rounded-xl text-base" disabled={deleting} onClick={handleRepeat}>
+              <Button className="h-auto min-h-[48px] max-w-full flex-[2] basis-auto whitespace-normal rounded-xl text-base" disabled={deleting} onClick={handleRepeat}>
                 <RotateCcw className="h-4 w-4" />
                 Repeat workout
               </Button>
@@ -210,6 +220,14 @@ export default function WorkoutDetailPage() {
       />
       {workout && (
         <SaveTemplateDialog open={templateOpen} onOpenChange={setTemplateOpen} workout={workout} />
+      )}
+      {workout && (
+        <RenameWorkoutDialog
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+          workout={workout}
+          onRename={(name) => renameWorkout(id, name)}
+        />
       )}
     </div>
   );

@@ -20,8 +20,8 @@ export function BottomActionBar({ primary, secondary, children, className }) {
       )}
     >
       {children && <div className="mb-3">{children}</div>}
-      <div className="flex gap-2">
-        <div className="flex-1 [&>*]:w-full">{primary}</div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <div className="min-w-0 flex-1 basis-24 [&>*]:w-full">{primary}</div>
         {secondary}
       </div>
     </div>

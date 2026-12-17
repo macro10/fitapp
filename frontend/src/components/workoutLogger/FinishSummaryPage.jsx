@@ -360,7 +360,7 @@ export default function FinishSummaryPage() {
         }
         secondary={
           canSaveTemplate ? (
-            <Button variant="outline" className="h-12 shrink-0 rounded-xl" onClick={() => setTemplateOpen(true)}>
+            <Button variant="outline" className="h-auto min-h-[48px] max-w-full whitespace-normal rounded-xl" onClick={() => setTemplateOpen(true)}>
               <BookmarkPlus className="h-4 w-4" />
               Save as template
             </Button>

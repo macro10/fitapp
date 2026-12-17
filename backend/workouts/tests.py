@@ -1,4 +1,5 @@
 import random
+import uuid
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from importlib import import_module
 
@@ -11,7 +12,7 @@ from django.test.utils import CaptureQueriesContext
 
 from .models import (
     BodyWeightEntry, Break, Crew, CrewMember, CrewWeek, Exercise, Friendship, HabitGoal, PerformedExercise, StrengthGoal,
-    Workout,
+    Kudos, Workout,
 )
 from .services.crew_service import CrewService
 from .services.performed_exercise_service import PerformedExerciseService
@@ -5903,3 +5904,232 @@ class CrewMomentAPITests(CrewTestCase):
             self.train(self.ann, weeks_ago, 0, 1)
         with self.assertNumQueries(4):
             CrewService.moments(self.cat)
+
+
+class WorkoutContentsAPITests(APITestCase):
+    """PUT /api/workouts/{id}/contents/: a saved workout's name and exercises, replaced in one step."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='editor', password='pw')
+        self.other = User.objects.create_user(username='stranger', password='pw')
+        self.client.force_authenticate(self.user)
+        self.bench = Exercise.objects.create(name='Bench X', muscle_group='chest', category='strength')
+        self.row = Exercise.objects.create(name='Row X', muscle_group='back', category='strength')
+        self.squat = Exercise.objects.create(name='Squat X', muscle_group='legs', category='strength')
+        self.run = Exercise.objects.create(name='Run X', muscle_group='legs', category='cardio')
+        self.pull_up = Exercise.objects.create(
+            name='Pull-up X', muscle_group='back', category='strength', body_weight_share=100)
+
+    def sets(self, exercise, weight=100, reps=(10,), **fields):
+        return {'exercise_id': exercise.id, 'sets': len(reps), 'reps_per_set': list(reps),
+                'weights_per_set': [weight] * len(reps), 'weight_unit': 'lb', **fields}
+
+    def create(self, *items, **fields):
+        response = self.client.post(
+            '/api/workouts/', {'name': 'Chest Workout', 'performed_exercises': list(items), **fields}, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data
+
+    def get(self, workout):
+        return self.client.get(f"/api/workouts/{workout['id']}/").data
+
+    def replace(self, workout, *items, **fields):
+        payload = {'name': workout['name'], 'version': workout['version'], 'performed_exercises': list(items), **fields}
+        return self.client.put(f"/api/workouts/{workout['id']}/contents/", payload, format='json')
+
+    def logged(self, workout):
+        return [(pe['exercise']['id'], pe['weights_per_set']) for pe in workout['performed_exercises']]
+
+    def test_replaces_name_and_exercises_and_keeps_the_rest(self):
+        saved = self.create(self.sets(self.bench), self.sets(self.row))
+        before = Workout.objects.get(pk=saved['id'])
+        kept = saved['performed_exercises'][0]['id']
+        response = self.replace(
+            saved, self.sets(self.bench, 110, (8, 8), id=kept), self.sets(self.squat, 200), name='  Push day ')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['name'], 'Push day')
+        self.assertEqual(self.logged(response.data), [(self.bench.id, [110, 110]), (self.squat.id, [200])])
+        self.assertEqual(response.data['performed_exercises'][0]['id'], kept)
+        self.assertEqual(response.data['total_volume'], 110 * 16 + 2000)
+        self.assertEqual(response.data['reached_goals'], [])
+        self.assertNotEqual(response.data['version'], saved['version'])
+        after = Workout.objects.get(pk=saved['id'])
+        for field in ('user_id', 'date', 'workout_day', 'saved_at'):
+            self.assertEqual(getattr(after, field), getattr(before, field), field)
+        answer = dict(response.data)
+        answer.pop('reached_goals')
+        self.assertEqual(answer, self.get(saved))
+
+    def test_reactions_and_comments_stay(self):
+        saved = self.create(self.sets(self.bench))
+        workout = Workout.objects.get(pk=saved['id'])
+        Kudos.objects.create(user=self.other, workout=workout)
+        workout.comments.create(user=self.other, text='Nice', client_id=uuid.uuid4())
+        self.assertEqual(self.replace(saved, self.sets(self.squat)).status_code, 200)
+        self.assertEqual(Kudos.objects.filter(workout=workout).count(), 1)
+        self.assertEqual(workout.comments.count(), 1)
+
+    def test_keeps_the_order_sent(self):
+        saved = self.create(self.sets(self.bench), self.sets(self.row), self.sets(self.run, sets=0, reps_per_set=[],
+                            weights_per_set=[], weight_unit=None, duration_sec=600))
+        bench, row, run = saved['performed_exercises']
+        cardio = {'id': run['id'], 'exercise_id': self.run.id, 'duration_sec': 900, 'distance': 2.5, 'distance_unit': 'km'}
+        response = self.replace(
+            saved, cardio, self.sets(self.squat), self.sets(self.row, id=row['id']), self.sets(self.bench, id=bench['id']))
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([pe['exercise']['id'] for pe in response.data['performed_exercises']],
+                         [self.run.id, self.squat.id, self.row.id, self.bench.id])
+        first = response.data['performed_exercises'][0]
+        self.assertEqual((first['duration_sec'], float(first['distance']), first['sets']), (900, 2.5, 0))
+        self.assertEqual(PerformedExercise.objects.filter(workout_id=saved['id']).count(), 4)
+
+    def test_supersets_are_replaced_and_validated(self):
+        saved = self.create(self.sets(self.bench, superset_group=1), self.sets(self.row, superset_group=1))
+        bench, row = saved['performed_exercises']
+        alone = self.replace(saved, self.sets(self.bench, id=bench['id'], superset_group=1))
+        self.assertEqual(alone.status_code, 400)
+        self.assertEqual(self.get(saved), {k: v for k, v in saved.items() if k != 'reached_goals'})
+        response = self.replace(saved, self.sets(self.bench, id=bench['id']),
+                                self.sets(self.row, id=row['id'], superset_group=2), self.sets(self.squat, superset_group=2))
+        self.assertEqual([pe['superset_group'] for pe in response.data['performed_exercises']], [None, 2, 2])
+
+    def test_same_validation_as_creating(self):
+        saved = self.create(self.sets(self.bench))
+        foreign = Exercise.objects.create(name='Theirs', muscle_group='legs', is_custom=True, owner=self.other)
+        for items in (
+            [],
+            [self.sets(self.bench, weight_unit=None)],
+            [self.sets(self.bench, duration_sec=60)],
+            [{'exercise_id': self.run.id}],
+            [self.sets(foreign)],
+        ):
+            self.assertEqual(self.replace(saved, *items).status_code, 400, items)
+        for name in ('', '   ', 'x' * 101, None):
+            self.assertEqual(self.replace(saved, self.sets(self.bench), name=name).status_code, 400, name)
+        url = f"/api/workouts/{saved['id']}/contents/"
+        whole = {'name': 'A', 'version': saved['version'], 'performed_exercises': [self.sets(self.bench)]}
+        for missing in whole:
+            payload = {k: v for k, v in whole.items() if k != missing}
+            self.assertEqual(self.client.put(url, payload, format='json').status_code, 400, missing)
+        self.assertEqual(self.client.put(url, [], format='json').status_code, 400)
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+
+    def test_row_ids_must_be_this_workouts(self):
+        elsewhere = self.create(self.sets(self.bench))['performed_exercises'][0]['id']
+        self.client.force_authenticate(self.other)
+        theirs = self.create(self.sets(self.bench))['performed_exercises'][0]['id']
+        self.client.force_authenticate(self.user)
+        saved = self.create(self.sets(self.bench))
+        own = saved['performed_exercises'][0]['id']
+        answers = [self.replace(saved, self.sets(self.bench, 5, id=pk)) for pk in (elsewhere, theirs, 10 ** 9)]
+        self.assertEqual([a.status_code for a in answers], [400] * 3)
+        self.assertTrue(answers[0].data == answers[1].data == answers[2].data)
+        twice = self.replace(saved, self.sets(self.bench, id=own), self.sets(self.bench, id=own))
+        self.assertEqual(twice.status_code, 400)
+        self.assertEqual(PerformedExercise.objects.get(pk=theirs).weights_per_set, [100])
+
+    def test_only_the_owners(self):
+        saved = self.create(self.sets(self.bench))
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 404)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 401)
+
+    def test_changed_elsewhere_is_refused_with_the_newest(self):
+        saved = self.create(self.sets(self.bench))
+        first = self.replace(saved, self.sets(self.squat))
+        # its row is gone by now: still "changed", not "unknown row"
+        second = self.replace(saved, self.sets(self.bench, 120, id=saved['performed_exercises'][0]['id']))
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.data['error']['code'], 'workout_changed')
+        self.assertEqual(second.data['workout'], self.get(saved))
+        self.assertEqual(second.data['workout']['version'], first.data['version'])
+        self.assertEqual(self.logged(self.get(saved)), [(self.squat.id, [100])])
+
+    def test_version_follows_every_change_and_nothing_else(self):
+        saved = self.create(self.sets(self.bench))
+        url = f"/api/workouts/{saved['id']}/"
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+        self.assertEqual(self.client.get('/api/workouts/').data[0]['version'], saved['version'])
+        Kudos.objects.create(user=self.other, workout_id=saved['id'])
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+        versions = {saved['version']}
+        row_url = f"/api/performed-exercises/{saved['performed_exercises'][0]['id']}/"
+        for change in (
+            lambda: self.client.patch(url, {'name': 'Renamed'}, format='json'),
+            lambda: self.client.patch(row_url, {'weights_per_set': [105]}, format='json'),
+            lambda: self.client.post('/api/performed-exercises/',
+                                     self.sets(self.squat, workout=saved['id']), format='json'),
+            lambda: self.client.delete(row_url),
+        ):
+            self.assertLess(change().status_code, 300)
+            versions.add(self.get(saved)['version'])
+        self.assertEqual(len(versions), 5)
+
+    def test_rename_needs_no_version(self):
+        saved = self.create(self.sets(self.bench))
+        url = f"/api/workouts/{saved['id']}/"
+        response = self.client.patch(url, {'name': '  Push '}, format='json')
+        self.assertEqual((response.status_code, response.data['name']), (200, 'Push'))
+        self.assertEqual(response.data, self.get(saved))
+        for name in ('', '  ', 'x' * 101):
+            self.assertEqual(self.client.patch(url, {'name': name}, format='json').status_code, 400)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 409)
+
+    def test_body_weight_used_is_kept_or_from_the_workout_day(self):
+        day = timezone.now().date() - timedelta(days=10)
+        when = timezone.now() - timedelta(days=10)
+        BodyWeightEntry.objects.create(user=self.user, date=day, weight=180, weight_unit='lb')
+        saved = self.create(self.sets(self.pull_up, 0), self.sets(self.bench), date=when.isoformat(), workout_day=str(day))
+        BodyWeightEntry.objects.filter(user=self.user).update(weight=190)
+        BodyWeightEntry.objects.create(user=self.user, date=day + timedelta(days=5), weight=200, weight_unit='lb')
+        pull_up, bench = saved['performed_exercises']
+        response = self.replace(
+            saved,
+            self.sets(self.bench, id=pull_up['id']),  # another exercise: none
+            self.sets(self.pull_up, 0, id=bench['id'], body_weight_used=300, body_weight_used_unit='kg'),  # now this one
+        )
+        self.assertEqual([pe['body_weight_used'] for pe in response.data['performed_exercises']], [None, 190])
+        self.assertEqual(response.data['total_volume'], 1000 + 1900)
+        BodyWeightEntry.objects.filter(user=self.user, date=day).update(weight=170)
+        first, second = response.data['performed_exercises']
+        response = self.replace(  # kept even when moved up, next to a new one
+            response.data, self.sets(self.pull_up, 25, id=second['id'], body_weight_used=1),
+            self.sets(self.bench, id=first['id']), self.sets(self.pull_up, 0))
+        self.assertEqual([pe['body_weight_used'] for pe in response.data['performed_exercises']], [190, None, 170])
+
+    def test_goals_follow_the_new_numbers(self):
+        def goal(exercise, weight):
+            return StrengthGoal.objects.create(
+                user=self.user, exercise=exercise, weight=weight, weight_unit='lb', reps=5, start_e1rm=None)
+        bench, squat = goal(self.bench, 150), goal(self.squat, 300)
+        saved = self.create(self.sets(self.bench, 1500))
+        self.assertEqual([g['id'] for g in saved['reached_goals']], [bench.id])
+        response = self.replace(saved, self.sets(self.squat, 300))
+        self.assertEqual([g['id'] for g in response.data['reached_goals']], [squat.id])
+        bench.refresh_from_db()
+        self.assertIsNone(bench.reached_workout_id)
+        self.assertIsNone(bench.reached_on)
+        again = self.replace(response.data, self.sets(self.squat, 305, id=response.data['performed_exercises'][0]['id']))
+        self.assertEqual(again.data['reached_goals'], [])
+        squat.refresh_from_db()
+        self.assertEqual(squat.reached_workout_id, saved['id'])
+
+    def test_a_kept_cardio_row_from_before_durations_can_stay(self):
+        saved = self.create(self.sets(self.bench))
+        old = PerformedExercise.objects.create(
+            workout_id=saved['id'], exercise=self.run, sets=1, reps_per_set=[10], weights_per_set=[0])
+        as_sent = {'exercise_id': self.run.id, 'sets': 1, 'reps_per_set': [10], 'weights_per_set': [0]}
+        current = self.get(saved)
+        self.assertEqual(self.replace(current, as_sent).status_code, 400)
+        response = self.replace(current, {**as_sent, 'id': old.id, 'duration_sec': None, 'weight_unit': None})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['performed_exercises'][0]['reps_per_set'], [10])
+
+    def test_rows_dont_add_writes(self):
+        saved = self.create(*[self.sets(self.bench, w) for w in range(8)])
+        items = [self.sets(self.bench, 50, id=pe['id']) for pe in saved['performed_exercises']]
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.replace(saved, *items).status_code, 200)
+        writes = [q for q in queries if q['sql'].startswith(('UPDATE', 'INSERT', 'DELETE'))]
+        self.assertLessEqual(len(writes), 3)

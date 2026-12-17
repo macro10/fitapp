@@ -11,6 +11,7 @@ from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
 from .services.muscle_balance_service import trained_groups
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
+from .services.workout_service import WorkoutChanged, WorkoutService, workout_version
 from .services.workout_template_service import WorkoutTemplateService
 from .services.strength_goal_service import StrengthGoalService
 from django.contrib.auth.models import User
@@ -191,12 +192,16 @@ class WorkoutSerializer(serializers.ModelSerializer):
     `workout_day` is the user's local date (ADR 0005); without it, the timestamp's date in New York.
     """
     performed_exercises = WorkoutPerformedExerciseSerializer(many=True, required=False)
+    version = serializers.SerializerMethodField()  # what replacing the contents must be based on
 
     class Meta:
         model = Workout
         exclude = ('saved_at',)
         read_only_fields = ('user',)
         extra_kwargs = {'workout_day': {'required': False}}
+
+    def get_version(self, obj):
+        return workout_version(obj)
 
     def validate_workout_day(self, value):
         # Fixed once saved: weeks and Streaks depend on it
@@ -247,7 +252,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if hasattr(instance, 'reached_goals'):  # just created
+        if hasattr(instance, 'reached_goals'):  # just created or replaced
             data['reached_goals'] = ReachedGoalSerializer(instance.reached_goals, many=True).data
         return data
 
@@ -257,6 +262,58 @@ class WorkoutSerializer(serializers.ModelSerializer):
                 {'performed_exercises': 'Exercises can only be set when creating a workout.'}
             )
         return super().update(instance, validated_data)
+
+
+class WorkoutContentsRowSerializer(WorkoutPerformedExerciseSerializer):
+    """A row of a saved workout's new contents: as when creating, plus the `id` of the row it replaces."""
+    id = serializers.IntegerField(required=False)
+
+    def _saved_row(self, pk):
+        rows = self.root.instance.performed_exercises.all()  # prefetched
+        return next((pe for pe in rows if pe.id == pk), None)
+
+    def validate_id(self, value):
+        if self._saved_row(value) is None:
+            raise serializers.ValidationError("This exercise isn't in the workout.")
+        return value
+
+    def validate(self, attrs):
+        # a cardio row logged with sets, before cardio entries existed, stays valid as it is
+        row = self._saved_row(attrs.get('id'))
+        if (row and is_cardio(row.exercise) and row.duration_sec is None and attrs['exercise'] == row.exercise
+                and attrs.get('duration_sec') is None):
+            return self._validate_strength(attrs, attrs.get, legacy=True)
+        return super().validate(attrs)
+
+
+class WorkoutContentsSerializer(serializers.ModelSerializer):
+    """
+    A saved workout's new name and exercises, all of them, made on `version`. Pass the locked workout as instance.
+    WorkoutChanged when it has another version by now: checked first, as its rows may be gone too.
+    """
+    version = serializers.CharField()
+    performed_exercises = WorkoutContentsRowSerializer(many=True, allow_empty=False)
+
+    class Meta:
+        model = Workout
+        fields = ('version', 'name', 'performed_exercises')
+        extra_kwargs = {'name': {'required': True}}
+
+    def validate_version(self, value):
+        if value != workout_version(self.instance):
+            raise WorkoutChanged()
+        return value
+
+    def validate_performed_exercises(self, value):
+        ids = [item['id'] for item in value if 'id' in item]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError('The same row is sent twice.')
+        return validate_superset_groups(value)
+
+    def update(self, instance, validated_data):
+        return WorkoutService.replace_contents(
+            instance, validated_data['name'], validated_data['performed_exercises'])
+
 
 class WorkoutSummarySerializer(serializers.ModelSerializer):
     """

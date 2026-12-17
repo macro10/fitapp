@@ -3,11 +3,12 @@ from django.db.models import Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework import viewsets, generics, mixins
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
     ExerciseSerializer, 
     WorkoutSerializer, 
+    WorkoutContentsSerializer,
     PerformedExerciseSerializer, 
     UserRegistrationSerializer,
     WorkoutSummarySerializer,
@@ -34,7 +35,7 @@ from .serializers import (
     SocialWorkoutSerializer,
 )
 from django.contrib.auth.models import User
-from .services.workout_service import WorkoutService
+from .services.workout_service import WorkoutChanged, WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
@@ -147,6 +148,9 @@ class WorkoutViewSet(viewsets.ModelViewSet):
 
     destroy:
     Delete a workout.
+
+    contents:
+    Replace the workout's name and all its exercises in one step.
     """
     serializer_class = WorkoutSerializer
     permission_classes = [IsAuthenticated]
@@ -158,7 +162,9 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = WorkoutService.get_user_workouts(self.request.user)
         if self._is_summary_list():
-            qs = qs.annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+            qs = qs.prefetch_related(None).annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+        if self.request.method not in SAFE_METHODS:
+            qs = WorkoutService.locked(qs)  # so every change below is one transaction
         return qs
 
     def get_serializer_class(self):
@@ -171,6 +177,29 @@ class WorkoutViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
     @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=['put'])
+    @transaction.atomic
+    def contents(self, request, pk=None):
+        """{name, version, performed_exercises: [{id?, ...as when creating}]} -> the workout plus `reached_goals`;
+        409 workout_changed with the newest `workout` when `version` isn't its version any more."""
+        workout = self.get_object()
+        context = self.get_serializer_context()
+        serializer = WorkoutContentsSerializer(workout, data=request.data, context=context)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except WorkoutChanged:
+            response = _error(409, 'workout_changed', 'This workout was changed somewhere else.')
+            response.data['workout'] = WorkoutSerializer(workout, context=context).data
+            return response
+        return Response(WorkoutSerializer(serializer.save(), context=context).data)
+
     def perform_destroy(self, instance):
         exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
         StrengthGoalService.lock_goals(self.request.user, exercise_ids)
@@ -204,16 +233,37 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return PerformedExerciseService.get_user_performed_exercises(self.request.user)
 
+    def _lock_workouts(self, *ids):
+        list(WorkoutService.locked(Workout.objects.filter(user=self.request.user, pk__in=ids).order_by('pk')))
+
+    def get_object(self):
+        performed = super().get_object()
+        if self.request.method in SAFE_METHODS:
+            return performed
+        self._lock_workouts(performed.workout_id)
+        return super().get_object()  # as it is now; 404 if the workout's contents were replaced meanwhile
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
     # total_volume (lb) is stored on the workout, and reached Strength Goals on the goal: keep both in step
     @transaction.atomic
     def perform_create(self, serializer):
+        self._lock_workouts(serializer.validated_data['workout'].pk)
         StrengthGoalService.lock_goals(self.request.user, {serializer.validated_data['exercise'].pk})
         serializer.instance = PerformedExerciseService.create_performed_exercise(serializer.validated_data)
         StrengthGoalService.sync_reached(self.request.user, {serializer.instance.exercise_id})
 
-    @transaction.atomic
     def perform_update(self, serializer):
         previous_workout = serializer.instance.workout
+        target = serializer.validated_data.get('workout', previous_workout)
+        if target.pk != previous_workout.pk:
+            self._lock_workouts(target.pk)
         previous_exercise_id = serializer.instance.exercise_id
         exercise = serializer.validated_data.get('exercise')
         StrengthGoalService.lock_goals(
@@ -231,7 +281,6 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
             PerformedExerciseService.refresh_total_volume(previous_workout)
         StrengthGoalService.sync_reached(self.request.user, {previous_exercise_id, performed.exercise_id})
 
-    @transaction.atomic
     def perform_destroy(self, instance):
         workout = instance.workout
         StrengthGoalService.lock_goals(self.request.user, {instance.exercise_id})

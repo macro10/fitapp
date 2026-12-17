@@ -1,5 +1,5 @@
 // Keys of the kept pages that show a workout's sets, and what happens to them when a workout is deleted.
-import { FEED_KEY, friendWorkoutKey } from "./keptFriends";
+import { FEED_KEY, friendWorkoutKey, keepName } from "./keptFriends";
 import { dropKept, dropKeptStartingWith, getKept, setKept } from "./keptPages";
 
 export const workoutKey = (id) => `workout:${id}`; // the workout, or null: not found
@@ -17,4 +17,11 @@ export function forgetWorkout(id) {
   dropKeptStartingWith(EXERCISE_PREFIX);
   dropKept(STRENGTH_GOALS_KEY); // a goal it had reached is active again
   dropKept(REACHED_GOALS_KEY);
+}
+
+/** After a rename, with the workout as the server answered: every kept page that shows its name. */
+export function keepRenamed(workout) {
+  if (getKept(workoutKey(workout.id))) setKept(workoutKey(workout.id), workout);
+  keepName(workout.id, workout.name);
+  dropKeptStartingWith("muscle-group:"); // names the workout it was last trained in
 }
