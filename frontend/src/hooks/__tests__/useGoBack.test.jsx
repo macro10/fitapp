@@ -4,12 +4,13 @@ import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import useGoBack from "../useGoBack";
 
 let goBack;
-function Page() {
-  goBack = useGoBack("/fallback");
+function Page({ steps }) {
+  goBack = useGoBack("/fallback", { steps });
   return (
     <>
       <button type="button" onClick={goBack}>Back</button>
       <Link to="/other">Other</Link>
+      <Link to="/second">Second</Link>
     </>
   );
 }
@@ -26,6 +27,7 @@ const open = (url) => {
         <Routes>
           <Route path="/start" element={<Link to="/page">Open</Link>} />
           <Route path="/page" element={<Page />} />
+          <Route path="/second" element={<Page steps={2} />} />
           <Route path="*" element={<p>Elsewhere</p>} />
         </Routes>
       </BrowserRouter>
@@ -49,6 +51,15 @@ test("goes one step back, and stays there", async () => {
   await wait(LONGER_THAN_THE_WAIT);
   expect(path()).toBe("/start");
   expect(window.history.state.idx).toBe(0);
+});
+
+test("with two steps, leaves the page below too", async () => {
+  openFromStart();
+  fireEvent.click(screen.getByText("Second"));
+  tapBack();
+  await wait(60);
+  await wait(LONGER_THAN_THE_WAIT);
+  expect(path()).toBe("/start");
 });
 
 test("takes the fallback's place when nothing is below the page", async () => {

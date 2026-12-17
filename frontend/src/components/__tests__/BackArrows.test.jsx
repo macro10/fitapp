@@ -12,11 +12,12 @@ import ReachedGoalsPage from "../goals/ReachedGoalsPage";
 import SetGoalPage from "../goals/SetGoalPage";
 
 // Nothing ever loads: the arrow works before that
+jest.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: "token" }) }));
 jest.mock("../../api", () => new Proxy({}, {
   get: (_, name) => (name === "__esModule" ? true : () => new Promise(() => {})),
 }));
 jest.mock("../../contexts/WorkoutContext", () => {
-  const workouts = { workouts: [], upsertWorkout: () => {}, deleteWorkout: () => {} };
+  const workouts = { wasDeleted: () => false, workouts: [], upsertWorkout: () => {}, deleteWorkout: () => {} };
   return { useWorkouts: () => workouts };
 });
 jest.mock("../../contexts/ExerciseContext", () => {

@@ -23,6 +23,7 @@ import { isBodyweight } from '../../utils/setLoad';
 import { entryOnOrBefore, keepBodyWeight, prefillWeight, toDateKey, wheelParts } from '../../utils/bodyWeight';
 
 import { DEFAULT_WORKOUT_NAME, getDraft } from '../../utils/workoutDrafts';
+import { canOpenDraft, savedRowOf } from '../../utils/workoutEdit';
 import { exerciseVolume } from '../../utils/workoutDetail';
 import { formatVolume, normalizeUnit } from '../../utils/weight';
 import { formatElapsed, formatSetSummary, setsVolume } from '../../utils/workoutSummary';
@@ -41,10 +42,14 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ActionMenu } from "../ui/action-menu";
+import { ConfirmSheet } from "../ui/sheet";
 import { undoToast } from "../ui/undo-toast";
 import { toast } from "../../hooks/use-toast";
 
 import { Loader2, Plus, RotateCcw, Trash2Icon } from "lucide-react";
+
+// A save that fails had disabled its button, which lost the focus: the message takes it.
+const takeFocus = (element) => element?.focus();
 
 // Current time, re-rendering every second (drives the elapsed clock).
 function useNow(intervalMs = 1000) {
@@ -76,13 +81,17 @@ export default function WorkoutLoggerPage() {
 
 // Every way into a workout stores its draft first, so without one it was finished or cancelled.
 function StoredWorkout({ draftId }) {
-  const [stored] = useState(() => getDraft(draftId) !== null); // once: an open workout that gets empty isn't stored
-  return stored ? <WorkoutLogger draftId={draftId} /> : <Navigate to="/" replace />;
+  const { user } = useAuth();
+  const [stored] = useState(() => getDraft(draftId)); // once: an open workout that gets empty isn't stored
+  if (!canOpenDraft(stored, user)) return <Navigate to="/" replace />;
+  const { editing } = stored;
+  return <WorkoutLogger draftId={draftId} backTo={editing ? `/workouts/${editing.workoutId}` : "/"} />;
 }
 
-function WorkoutLogger({ draftId }) {
+function WorkoutLogger({ draftId, backTo }) {
   const navigate = useNavigate();
-  const goBack = useGoBack("/");
+  const goBack = useGoBack(backTo);
+  const leaveDeleted = useGoBack("/", { steps: 2 }); // the workout's page is right below, and is gone too
   const { user } = useAuth();
   // the preference: unit for newly started exercises and every weight/volume shown
   const weightUnit = useWeightUnit();
@@ -118,7 +127,12 @@ function WorkoutLogger({ draftId }) {
     clearWorkout,
     isSaving,
     keepDraft,
-  } = useWorkoutLogger(draftId);
+    editing,
+    hasChanges,
+    conflict,
+    takeNewest,
+    deleteEditedWorkout,
+  } = useWorkoutLogger(draftId, { leave: goBack, leaveDeleted });
 
   const {
     currentExercise,
@@ -152,7 +166,7 @@ function WorkoutLogger({ draftId }) {
   // Sets logged on the exercise being logged (every member's, for a superset).
   const loggedSetCount = members.reduce((n, m) => n + m.sets.length, 0);
 
-  const hasUnsavedWork = workoutExercises.length > 0 || queue.length > 0 ||
+  const hasUnsavedWork = editing ? hasChanges : workoutExercises.length > 0 || queue.length > 0 ||
     loggedSetCount > 0 || 
     (workoutName !== DEFAULT_WORKOUT_NAME && workoutName !== templateName);
 
@@ -189,11 +203,15 @@ function WorkoutLogger({ draftId }) {
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => !inProgress || !isMember(item.exercise?.id));
 
+  // The reopened entry of an exercise that is open, if it was in the workout already.
+  const reopenedEntry = (id) => [returnEntry ?? []].flat().find((e) => e.exercise === id);
+
   // What Done/Finish saves: the exercise, or for a superset its members with sets (in order).
   const toExerciseData = () => {
     const data = members
       .filter((m) => m.sets.length > 0)
       .map((m) => ({
+        ...savedRowOf(reopenedEntry(m.exercise.id)),
         exercise: m.exercise.id,
         sets: m.sets.length,
         reps_per_set: m.sets.map((s) => s.reps),
@@ -375,7 +393,14 @@ function WorkoutLogger({ draftId }) {
     return () => { cancelled = true; };
   }, [hasBodyweight]);
   // Matched by the local date, as the server snapshots by the Workout Day.
-  const bodyWeightEntry = bodyWeightEntries ? entryOnOrBefore(bodyWeightEntries, toDateKey()) : null;
+  const bodyWeightEntry = bodyWeightEntries ? entryOnOrBefore(bodyWeightEntries, editing?.day ?? toDateKey()) : null;
+  // A saved row keeps its Body Weight Used; any other takes the entry above.
+  const bodyWeightOf = (entry) => {
+    if (entry?.row_id == null) return bodyWeightEntry;
+    if (entry.body_weight_used == null) return null;
+    return { weight: Number(entry.body_weight_used), weight_unit: entry.body_weight_used_unit };
+  };
+  const bodyWeightOfOpen = (exercise) => bodyWeightOf(reopenedEntry(exercise?.id));
 
   // Weigh-in prompt: no entry on/before today. Skip hides it for that exercise in this workout (kept per
   // draft in sessionStorage, so leaving for the detail/body weight screen doesn't bring it back).
@@ -389,7 +414,7 @@ function WorkoutLogger({ draftId }) {
     return next;
   });
   const weighInFor = (exercise) => {
-    if (!isBodyweight(exercise) || !bodyWeightEntries || bodyWeightEntry || weighInSkipped.has(exercise.id)) return null;
+    if (editing || !isBodyweight(exercise) || !bodyWeightEntries || bodyWeightEntry || weighInSkipped.has(exercise.id)) return null;
     const prefill = prefillWeight(bodyWeightEntries, weightUnit);
     const { whole, tenth } = wheelParts(prefill, weightUnit); // clamped into the wheels' range
     return {
@@ -483,7 +508,7 @@ function WorkoutLogger({ draftId }) {
         historyError={historyError}
         onSave={(entry) => {
           if (entry.distance != null) rememberDistanceUnit(entry.distance_unit);
-          addExerciseToWorkout({ exercise: currentExercise.id, ...entry }, returnIndex);
+          addExerciseToWorkout({ ...savedRowOf(reopened), exercise: currentExercise.id, ...entry }, returnIndex);
           resetExerciseState();
         }}
         onClear={closeEmptyExercise}
@@ -515,9 +540,10 @@ function WorkoutLogger({ draftId }) {
         onDone={handleExerciseDone}
         onBack={handleExerciseBack}
         onOpenDetails={() => openExerciseDetails(currentExercise.id)}
-        bodyWeightEntry={bodyWeightEntry}
+        bodyWeightEntry={bodyWeightOfOpen(currentExercise)}
         onOpenBodyWeight={openBodyWeight}
         weighIn={weighInFor(currentExercise)}
+        showRestTimer={!editing}
         restTimerStart={restTimerStart}
         lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
@@ -532,6 +558,10 @@ function WorkoutLogger({ draftId }) {
 
   return (
     <WorkoutScreen
+      editing={!!editing}
+      conflict={!!conflict}
+      onTakeNewest={takeNewest}
+      onDeleteWorkout={deleteEditedWorkout}
       onBack={goBack}
       onAddExercise={() => openSelector()}
       workoutName={workoutName}
@@ -546,11 +576,11 @@ function WorkoutLogger({ draftId }) {
       inProgress={inProgress}
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
       inProgressMembers={isSuperset ? members.map((m) => ({
-        name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit, bodyweight: isBodyweight(m.exercise) && !!bodyWeightEntry,
+        name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit, bodyweight: isBodyweight(m.exercise) && !!bodyWeightOfOpen(m.exercise),
       })) : null}
       inProgressSets={members.flatMap((m) => m.sets)}
-      inProgressVolume={members.reduce((v, m) => v + setsVolume(m.sets, m.weightUnit, m.exercise, bodyWeightEntry), 0)}
-      bodyWeightEntry={bodyWeightEntry}
+      inProgressVolume={members.reduce((v, m) => v + setsVolume(m.sets, m.weightUnit, m.exercise, bodyWeightOfOpen(m.exercise)), 0)}
+      bodyWeightOf={bodyWeightOf}
       unit={weightUnit}
       inProgressTarget={isSuperset ? null : targetSets}
       inProgressIndex={returnIndex}
@@ -576,6 +606,10 @@ function WorkoutLogger({ draftId }) {
 }
 
 function WorkoutScreen({
+  editing,
+  conflict,
+  onTakeNewest,
+  onDeleteWorkout,
   onBack,
   onAddExercise,
   workoutName,
@@ -592,7 +626,7 @@ function WorkoutScreen({
   inProgressMembers,
   inProgressSets,
   inProgressVolume,
-  bodyWeightEntry,
+  bodyWeightOf,
   unit,
   inProgressTarget,
   inProgressIndex,
@@ -667,9 +701,10 @@ function WorkoutScreen({
 
   // One row per done exercise; a superset is one card (at its first member) listing its members.
   // A done Bodyweight Exercise row counts the current Body Weight Entry until saved (the server snapshots it).
-  const withBodyWeight = (e) => (isBodyweight(exerciseMap?.[e.exercise]) && bodyWeightEntry
-    ? { ...e, body_weight_used: bodyWeightEntry.weight, body_weight_used_unit: bodyWeightEntry.weight_unit }
-    : e);
+  const withBodyWeight = (e) => {
+    const used = isBodyweight(exerciseMap?.[e.exercise]) ? bodyWeightOf(e) : null;
+    return used ? { ...e, body_weight_used: used.weight, body_weight_used_unit: used.weight_unit } : e;
+  };
   const rowVolumeOf = (e) => exerciseVolume(withBodyWeight(e), exerciseMap);
   const summaryOf = (e) => formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit),
     { bodyweight: withBodyWeight(e) !== e });
@@ -772,16 +807,21 @@ function WorkoutScreen({
     (inProgress ? inProgressVolume : 0);
   // something to save: a logged set or a cardio entry
   const canFinish = totalSets > 0 || workoutExercises.some(isCardioEntry);
+  const canSave = exercisesReady && (canFinish || editing);
+  // Nothing left in a saved workout: it can only be deleted
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const save = () => (canFinish ? onFinish() : setConfirmDelete(true));
   const elapsed = formatElapsed(now - new Date(startedAt).getTime());
-  const subtitle = totalCount
+  const loggingSubtitle = totalCount
     ? `${elapsed} · ${doneCount}/${totalCount} done · ${formatVolume(volume, unit)} vol`
     : `${elapsed} · No exercises yet`;
+  const subtitle = editing ? `${workoutName} · ${formatVolume(volume, unit)} vol` : loggingSubtitle;
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
       <TopBar
-        title={workoutName}
-        onTitleChange={setWorkoutName}
+        title={editing ? "Edit workout" : workoutName}
+        onTitleChange={editing ? undefined : setWorkoutName}
         titleLabel="Workout name"
         titlePlaceholder={DEFAULT_WORKOUT_NAME}
         subtitle={subtitle}
@@ -790,7 +830,7 @@ function WorkoutScreen({
         right={
           <ActionMenu
             label="Workout actions"
-            items={[{ label: "Discard workout", icon: Trash2Icon, onSelect: onDiscard, destructive: true }]}
+            items={[{ label: editing ? "Discard changes" : "Discard workout", icon: Trash2Icon, onSelect: onDiscard, destructive: true }]}
           />
         }
       />
@@ -800,17 +840,27 @@ function WorkoutScreen({
         aria-busy={isSaving || undefined}
       >
         {error && !isSaving && (
-          <Alert variant="destructive" className="flex items-center gap-3">
+          <Alert ref={takeFocus} tabIndex={-1} variant="destructive" className="flex items-center gap-3">
             <AlertDescription className="flex-1">{error}</AlertDescription>
             <Button
               variant="outline"
               size="sm"
               className="h-11 shrink-0 rounded-xl"
-              onClick={onFinish}
-              disabled={!canFinish || !exercisesReady}
+              onClick={save}
+              disabled={!canSave}
             >
               <RotateCcw className="h-4 w-4" />
               Retry
+            </Button>
+          </Alert>
+        )}
+        {conflict && !isSaving && (
+          <Alert ref={takeFocus} tabIndex={-1} className="space-y-3">
+            <AlertDescription>
+              This workout was changed on another device. Your changes are still here, but can’t be saved over it.
+            </AlertDescription>
+            <Button variant="outline" className="h-auto min-h-[44px] whitespace-normal rounded-xl" onClick={onTakeNewest}>
+              Use the newest version
             </Button>
           </Alert>
         )}
@@ -829,23 +879,34 @@ function WorkoutScreen({
         primary={
           <Button
             className="h-12 rounded-xl text-base"
-            onClick={onFinish}
-            disabled={isSaving || !canFinish || !exercisesReady}
+            onClick={save}
+            disabled={isSaving || !canSave}
             aria-busy={isSaving || undefined}
           >
             {isSaving ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                Saving workout…
+                {editing ? "Saving…" : "Saving workout…"}
               </>
             ) : (
-              "Finish workout"
+              editing ? "Save changes" : "Finish workout"
             )}
           </Button>
         }
       />
 
+      <ConfirmSheet
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        icon={Trash2Icon}
+        title="Delete workout?"
+        description="There is nothing left in it. This can’t be undone."
+        confirmLabel="Delete workout"
+        cancelLabel="Keep editing"
+        onConfirm={() => { setConfirmDelete(false); onDeleteWorkout(); }}
+      />
       <CancelWorkoutDialog
+        editing={editing}
         open={showCancelDialog}
         onOpenChange={setShowCancelDialog}
         onConfirm={onDiscardConfirm}

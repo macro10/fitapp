@@ -305,6 +305,7 @@ export function ExerciseScreen({
   onOpenBodyWeight,
   // Bodyweight Exercise with no entry on/before today: { unit, initialWeight, onSave(weight), onSkip }
   weighIn = null,
+  showRestTimer = true,
   restTimerStart = null,
   lastSessionLine = null,
   lastSession = null,
@@ -566,7 +567,7 @@ export function ExerciseScreen({
         }
       >
         <div className="flex items-center justify-between gap-2">
-          <RestTimer startTime={restTimerStart} />
+          {showRestTimer && <RestTimer startTime={restTimerStart} />}
           <Button
             variant="ghost"
             size="sm"

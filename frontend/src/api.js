@@ -1,4 +1,5 @@
 import api from './apiClient'
+import { rowPayload } from './utils/workoutEdit';
 
 const API_BASE = process.env.REACT_APP_API_URL
 
@@ -109,25 +110,17 @@ export const createWorkoutWithExercises = async (date, performedExercises, name,
     name,
     total_volume,
     workout_day,
-    performed_exercises: performedExercises.map((e) => (e.duration_sec != null
-      ? {
-          // cardio entry: no sets, never in a superset
-          exercise_id: e.exercise,
-          duration_sec: e.duration_sec,
-          distance: e.distance ?? null,
-          distance_unit: e.distance != null ? e.distance_unit : null,
-        }
-      : {
-          exercise_id: e.exercise,
-          sets: e.sets,
-          reps_per_set: e.reps_per_set,
-          weights_per_set: e.weights_per_set,
-          weight_unit: e.weight_unit === 'kg' ? 'kg' : 'lb',
-          superset_group: e.superset_group ?? null,
-        })),
+    performed_exercises: performedExercises.map(rowPayload),
   })
   return response.data
 }
+
+// Gives a saved workout this name and exactly these exercises (editContents in utils/workoutEdit.js). Answers the
+// workout plus `reached_goals`; 409 with the newest `workout` when it isn't `contents.version` any more.
+export const replaceWorkoutContents = async (workoutId, contents) => {
+  const response = await api.put(`${API_BASE}/api/workouts/${workoutId}/contents/`, contents);
+  return response.data;
+};
 
 export const deleteWorkout = async (workoutId) => {
   const response = await api.delete(`${API_BASE}/api/workouts/${workoutId}/`);

@@ -66,8 +66,8 @@ function Row({ row }) {
             </span>
             <span className="flex flex-col gap-0.5 border-l-2 border-primary/40 pl-2.5">
               {row.members.map((m) => (
-                <span key={m.key} className="flex items-baseline justify-between gap-2" data-testid="superset-member">
-                  <span className="min-w-0 flex-1 truncate font-medium">
+                <span key={m.key} className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid="superset-member">
+                  <span className="min-w-0 flex-1 basis-24 truncate font-medium">
                     {m.name ?? <Skeleton className="h-5 w-32" />}
                   </span>
                   <span className={`shrink-0 text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
@@ -106,13 +106,16 @@ function Row({ row }) {
       >
         <Icon className={`h-5 w-5 shrink-0 ${iconClass}`} aria-hidden="true" />
         <span className="sr-only">{stateLabel}:</span>
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {row.name ?? <Skeleton className="h-5 w-32" />}
-        </span>
-        <span className="flex shrink-0 flex-col items-end text-right leading-tight">
-          <span className={`text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
-            {row.detail}
+        {/* A long detail goes below the name */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
+          <span className="min-w-0 flex-1 basis-24 truncate font-medium">
+            {row.name ?? <Skeleton className="h-5 w-32" />}
           </span>
+          <span className="ml-auto flex flex-col items-end text-right leading-tight">
+            <span className={`text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
+              {row.detail}
+            </span>
+        </span>
           {row.volume && (
             <span className="text-xs text-muted-foreground num">{row.volume}</span>
           )}

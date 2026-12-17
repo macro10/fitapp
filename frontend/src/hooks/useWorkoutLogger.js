@@ -18,6 +18,8 @@ import {
   withParkedExercise,
   withTemplateTitle,
 } from "../utils/workoutDrafts";
+import { continueFromSent, editContents, hasEditChanges, newestVersionOf, savedRowOf, withSent } from "../utils/workoutEdit";
+import { keptSince } from "../utils/keptPages";
 import { withValidSupersetGroups } from "../utils/workoutTemplate";
 import { isCardio, isCardioEntry } from "../utils/cardio";
 import { normalizeUnit } from "../utils/weight";
@@ -40,6 +42,7 @@ const toEntries = (data, draft) => {
   return list.map((d) => (isCardioEntry(d) ? {
     // a cardio entry: no sets, never in a superset
     id: makeId(),
+    ...savedRowOf(d),
     exercise: d.exercise,
     sets: 0,
     reps_per_set: [],
@@ -49,6 +52,7 @@ const toEntries = (data, draft) => {
     distance_unit: d.distance != null ? d.distance_unit ?? null : null,
   } : {
     id: makeId(),
+    ...savedRowOf(d),
     exercise: d.exercise,
     sets: d.sets,
     reps_per_set: d.reps_per_set,
@@ -136,22 +140,26 @@ const loadDraft = (draftId) => {
 };
 
 // Saves under way, by draft id: the workout can be left and opened again before its save ends.
-const savesUnderWay = new Map(); // id -> promise of { path, state } of the summary
+const savesUnderWay = new Map(); // id -> promise of { path, state } of the summary, or null after an edit
 
 /**
  * State for one in-progress workout (draft), persisted to localStorage under its id.
  * Drafts with nothing worth resuming are not stored. After finish/cancel the draft is
  * deleted and further state changes are no longer written back.
+ * With `editing` (utils/workoutEdit.js) it changes a saved workout; `leave` then goes back to that one,
+ * and `leaveDeleted` to where that one was opened from.
  */
-export const useWorkoutLogger = (draftId) => {
+export const useWorkoutLogger = (draftId, { leave, leaveDeleted } = {}) => {
   const [draft, setDraft] = useState(() => loadDraft(draftId));
   // Set once the draft is finished/cancelled so later state changes don't re-save it.
   // Callers remount (key by draft id) to switch drafts.
   const closedRef = useRef(false);
 
   const { exerciseMap } = useExercises();
-  const { upsertWorkout } = useWorkouts();
+  const { upsertWorkout, replaceWorkout, showVersion, deleteWorkout } = useWorkouts();
+  const editing = draft.editing ?? null;
 
+  const [conflict, setConflict] = useState(null); // the newest version, when it was changed elsewhere
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(() => savesUnderWay.has(draftId));
   const navigate = useNavigate();
@@ -161,18 +169,29 @@ export const useWorkoutLogger = (draftId) => {
     return () => { mountedRef.current = false; };
   }, []);
 
-  /** Waits for the save: then to the summary, or the draft can be finished again. */
+  /** Waits for the save: then to the summary (an edit: back to the workout), or the draft can be finished again. */
   const followSave = async () => {
     setError(null);
+    setConflict(null);
     setSaving(true);
     try {
-      const { path, state } = await savesUnderWay.get(draftId);
+      const summary = await savesUnderWay.get(draftId);
       closedRef.current = true;
+      if (!summary) {
+        if (mountedRef.current) leave();
+        return;
+      }
+      const { path, state } = summary;
       // Checked again when the slide starts: the user may have left meanwhile
       const open = () => { if (mountedRef.current) navigate(path, { replace: true, state }); };
       if (mountedRef.current) slidePage("forward", open);
-    } catch {
-      setError("Couldn’t save your workout. It’s kept as a draft — try again.");
+    } catch (err) {
+      if (editing) setDraft(loadDraft(draftId)); // what was sent, also if the save began before this page was opened
+      const newest = editing && newestVersionOf(err);
+      if (newest) setConflict(newest);
+      else setError(editing
+        ? "Couldn’t save your changes. They’re kept — try again."
+        : "Couldn’t save your workout. It’s kept as a draft — try again.");
       setSaving(false);
     }
   };
@@ -322,6 +341,23 @@ export const useWorkoutLogger = (draftId) => {
     await followSave();
   };
 
+  // `exercises`: the draft's, with the one still open. If an earlier save did arrive and only its answer got lost,
+  // the changes made since are sent on top of that one.
+  const saveEdit = async (from, exercises) => {
+    const since = keptSince();
+    const sending = withSent(from, exercises);
+    saveDraft(sending);
+    setDraft(sending);
+    try {
+      await replaceWorkout(editing.workoutId, editContents(sending, exercises));
+    } catch (err) {
+      const newest = newestVersionOf(err);
+      const next = newest && continueFromSent(sending, newest);
+      if (!next || since !== keptSince()) throw err; // changed elsewhere, or logged out meanwhile
+      await saveEdit(next, continueFromSent({ ...sending, exercises }, newest).exercises);
+    }
+  };
+
   const saveWorkout = async (pending, pendingIndex) => {
     const finishedAt = Date.now(); // duration ends at the tap, not after a slow save/retry
     try {
@@ -329,6 +365,11 @@ export const useWorkoutLogger = (draftId) => {
       if (pending) {
         const at = pendingIndex == null ? exercises.length : Math.min(Math.max(pendingIndex, 0), exercises.length);
         exercises = [...exercises.slice(0, at), ...toEntries(pending, draft), ...exercises.slice(at)];
+      }
+      if (editing) {
+        await saveEdit(draft, exercises);
+        closeDraft();
+        return null;
       }
       const name = pending && !draft.isCustomName && Object.keys(exerciseMap).length > 0
         ? generateWorkoutName(exercises, exerciseMap)
@@ -362,6 +403,28 @@ export const useWorkoutLogger = (draftId) => {
     }
   };
 
+  // Changed elsewhere: give up the edit for the newest version
+  const takeNewest = () => {
+    showVersion(conflict);
+    closeDraft();
+    leave();
+  };
+
+  // An edit that removed everything
+  const deleteEditedWorkout = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      await deleteWorkout(editing.workoutId);
+      closeDraft();
+      toast({ title: "Workout deleted", variant: "success", duration: 2000 });
+      if (mountedRef.current) leaveDeleted();
+    } catch {
+      setError("Couldn’t delete the workout. Try again.");
+      setSaving(false);
+    }
+  };
+
   // Cancel: delete only this draft
   const clearWorkout = () => {
     closeDraft();
@@ -369,6 +432,11 @@ export const useWorkoutLogger = (draftId) => {
 
   return {
     draftId: draft.id,
+    editing,
+    hasChanges: !!editing && hasEditChanges(draft),
+    conflict,
+    takeNewest,
+    deleteEditedWorkout,
     draftCreatedAt: draft.createdAt,
     startedAt: draft.startedAt || draft.createdAt,
     workoutExercises: draft.exercises,
