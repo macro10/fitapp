@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Pencil, Plus, Search, X } from "lucide-react";
-import { makeId, draftFromTemplate, saveDraft } from "../../utils/workoutDrafts";
+import { makeId, draftFromTemplate, parkOpenExercise, saveDraft } from "../../utils/workoutDrafts";
 import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
 import { isCardio } from "../../utils/cardio";
 import { useExercises } from "../../contexts/ExerciseContext";
@@ -40,6 +40,13 @@ function MuscleChips({ groups, active, onToggle, onAll }) {
     if (ro && scrollRef.current) ro.observe(scrollRef.current);
     return () => { window.removeEventListener("resize", measure); ro?.disconnect(); };
   }, [measure, groups.length]);
+
+  // A chip selected from the start (?group=) may sit past the edge of a small screen
+  useEffect(() => {
+    const el = scrollRef.current;
+    const selected = el?.querySelector('[aria-pressed="true"]');
+    if (selected) el.scrollLeft = selected.offsetLeft - (el.clientWidth - selected.offsetWidth) / 2;
+  }, [groups.length]);
 
   const chip = (key, text, isActive, onClick) => (
     <button
@@ -143,6 +150,9 @@ export default function ExerciseSelectorPage() {
   // ?for=goal: picking the lift of a new Strength Goal
   const forGoal = searchParams.get("for") === "goal";
   const excludeParam = searchParams.get("exclude") || "";
+  // ?group=<muscle group>: opened from that group's sheet on Progress, with its chip selected
+  const groupParam = searchParams.get("group");
+  const fromGroup = GROUP_ORDER.includes(groupParam) ? groupParam : null;
   const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
   const exercises = useMemo(() => {
     // Superset partners and Strength Goals are Strength only
@@ -155,7 +165,7 @@ export default function ExerciseSelectorPage() {
 
   const [tab, setTab] = useState("exercises");
   const [search, setSearch] = useState("");
-  const [activeGroups, setActiveGroups] = useState(() => new Set());
+  const [activeGroups, setActiveGroups] = useState(() => new Set(fromGroup ? [fromGroup] : []));
   const [visibleCount, setVisibleCount] = useState(PAGE);
   const [sheet, setSheet] = useState({ open: false, editing: null, initialName: "" });
   const searchRef = useRef(null);
@@ -209,7 +219,9 @@ export default function ExerciseSelectorPage() {
       navigate("/goals/new", { replace: true, state: { exercise } });
       return;
     }
+    if (fromGroup && draftId) parkOpenExercise(draftId);
     navigate(`/log/${encodeURIComponent(draftId || makeId())}`, {
+      replace: !!fromGroup, // back from the workout goes to Progress
       state: forSuperset ? { supersetPartner: exercise } : { selectedExercise: exercise },
     });
   };
@@ -220,7 +232,7 @@ export default function ExerciseSelectorPage() {
     if (pickingRef.current) return;
     pickingRef.current = true;
     const draft = saveDraft(draftFromTemplate(template));
-    navigate(`/log/${encodeURIComponent(draft.id)}`);
+    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: !!fromGroup });
   };
 
   const clearSearch = () => {
