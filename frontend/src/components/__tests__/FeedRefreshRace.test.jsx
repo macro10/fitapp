@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
 import { getFeed, setKudos } from '../../api';
 import { clearKept, getKept, setKept } from '../../utils/keptPages';
-jest.mock('../../api', () => ({ getFeed: jest.fn(), setKudos: jest.fn() }));
+jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setKudos: jest.fn() }));
 const later = () => { let done; const p = new Promise((r) => { done = r; }); return [p, done]; };
 const headline = { exercise_id: 1, exercise_name: 'Squat', kind: 'heaviest', value: 225, unit: 'lb', gain: 10, set: null, more_records: 0 }; // a full post, so with a Kudos button
 const item = (id, more) => ({ workout_id: id, user: { id: 2, username: 'bob' }, date: '2026-12-10', name: `W${id}`, exercise_count: 1, total_sets: 1, total_volume: 1, cardio_duration_sec: 0, prs: [], headline, kudos_count: 0, kudoed_by_me: false, is_own: false, ...more });

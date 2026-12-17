@@ -5,6 +5,7 @@ from .views import (
     invite_link, reset_invite_link, redeem_invite_link,
     feed, feed_workout, feed_workout_kudos, social_badge, social_seen, habit_goal, plan_break, change_break,
     next_step, dismiss_next_step,
+    crew, crew_invited, accept_crew_invitation, decline_crew_invitation, dismiss_crew_start,
 )
 from django.urls import path, include
 from django.utils.dateparse import parse_datetime
@@ -40,6 +41,11 @@ urlpatterns = router.urls + [
     path('feed/', feed, name='feed'),
     path('feed/workouts/<int:workout_id>/', feed_workout, name='feed-workout'),
     path('feed/workouts/<int:workout_id>/kudos/', feed_workout_kudos, name='feed-workout-kudos'),
+    path('crew/', crew, name='crew'),
+    path('crew/invited/<int:user_id>/', crew_invited, name='crew-invited'),
+    path('crew/invitations/<int:crew_id>/accept/', accept_crew_invitation, name='crew-invitation-accept'),
+    path('crew/invitations/<int:crew_id>/decline/', decline_crew_invitation, name='crew-invitation-decline'),
+    path('crew/dismiss-start/', dismiss_crew_start, name='crew-dismiss-start'),
     path('social/badge/', social_badge, name='social-badge'),
     path('social/seen/', social_seen, name='social-seen'),
 ]

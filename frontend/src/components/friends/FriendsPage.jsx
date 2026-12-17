@@ -11,6 +11,7 @@ import {
   resetInviteLink,
 } from "../../api";
 import { inviteUrl } from "../../utils/inviteLink";
+import CrewLink from "../crew/CrewLink";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
@@ -334,6 +335,7 @@ export default function FriendsPage() {
       <main className="container mx-auto max-w-3xl px-4 pt-4">
         <AddFriendForm onSent={reload} listChanged={actions} />
         <InviteLinkCard />
+        <CrewLink />
         {body}
       </main>
       <ConfirmSheet

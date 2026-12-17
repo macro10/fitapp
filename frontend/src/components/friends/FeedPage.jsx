@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
+import { useCrew } from "../../hooks/useCrew";
 import { useKeptData } from "../../hooks/useKeptData";
 import { FEED_KEY } from "../../utils/keptFriends";
 import { getKept } from "../../utils/keptPages";
+import CrewCard from "../crew/CrewCard";
 import { FeedDays } from "./FeedItem";
+
+const CREW_WAIT_MS = 1500;
 
 export const MANAGE_FRIENDS_PATH = "/friends/manage";
 
@@ -63,6 +67,14 @@ async function loadFeed() {
 export default function FeedPage() {
   const navigate = useNavigate();
   const { data: feed, status, reload, setData } = useKeptData(FEED_KEY, loadFeed);
+  const crew = useCrew();
+  // The crew card above would push the Feed down, so the Feed waits for it: not for long, and not when it is kept
+  const [waitedOut, setWaitedOut] = useState(status !== "loading");
+  useEffect(() => {
+    if (crew.status !== "loading") return undefined;
+    const timer = setTimeout(() => setWaitedOut(true), CREW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [crew.status]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
 
@@ -95,7 +107,7 @@ export default function FeedPage() {
         </Button>
       </div>
     );
-  } else if (status === "loading") {
+  } else if (status === "loading" || (crew.status === "loading" && !waitedOut)) {
     body = (
       <FeedSkeleton />
     );
@@ -137,6 +149,7 @@ export default function FeedPage() {
           Manage friends
         </Button>
       </header>
+      <CrewCard crew={crew} late={waitedOut} />
       {body}
     </div>
   );

@@ -22,6 +22,7 @@ import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import SetGoalPage from "./components/goals/SetGoalPage";
 import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
+import CrewPage from "./components/crew/CrewPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
@@ -64,6 +65,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <FriendsPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/friends/crew"
+                element={
+                  <RequireAuth>
+                    <CrewPage />
                   </RequireAuth>
                 }
               />

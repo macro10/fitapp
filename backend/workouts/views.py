@@ -23,6 +23,8 @@ from .serializers import (
     HabitGoalSerializer,
     NextStepDismissSerializer,
     PublicUserSerializer,
+    CrewNameSerializer,
+    CrewSerializer,
     IncomingFriendRequestSerializer,
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
@@ -40,6 +42,7 @@ from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
+from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -671,7 +674,7 @@ def feed_workout_kudos(request, workout_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def social_badge(request):
-    """`{incoming_requests, new_kudos}`: pending incoming Friend Requests + Kudos received since last seen."""
+    """`{incoming_requests, crew_invitations, new_kudos}`: pending ones + Kudos received since last seen."""
     return Response(SocialBadgeService.badge(request.user))
 
 
@@ -681,4 +684,98 @@ def social_badge(request):
 def social_seen(request):
     """The user opened the Friends tab: Kudos received until now stop counting. 204."""
     SocialBadgeService.mark_seen(request.user)
+    return Response(status=204)
+
+
+# --- Social: Crew (ADR 0007: members see each other's username and trained days, nothing else) ---
+
+TODAY_PARAMETER = OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")
+
+
+def _crew_today(request):
+    """Always within a day of the server's date, so nobody can page through another member's history."""
+    return parse_today(request.query_params, changing=True)
+
+
+def _crew_response(user, today, status=200):
+    overview = CrewService.overview(user, today)
+    return Response({
+        'crew': overview['crew'] and CrewSerializer(overview['crew']).data,
+        'invitations': [
+            {
+                'crew': {'id': invitation.crew.id, 'name': invitation.crew.name},
+                'from': PublicUserSerializer(invitation.from_user).data,
+            }
+            for invitation in overview['invitations']
+        ],
+        'suggest_start': overview['suggest_start'],
+    }, status=status)
+
+
+def _change_crew(request, change, *args, status=200):
+    """Runs a CrewService change and answers with the new overview, or with its error."""
+    today = _crew_today(request)
+    try:
+        change(request.user, *args)
+    except CrewError as e:
+        return _error(e.status, e.code, e.message)
+    return _crew_response(request.user, today, status)
+
+
+def _crew_name(request):
+    serializer = CrewNameSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data['name']
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=CrewNameSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['GET', 'POST', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def crew(request):
+    """
+    `?today=` (local date) here and on the invitation endpoints; all answer `{crew: {id, name, max_members,
+    week_starts_on, members: [{user, trained_days: this week's}] (viewer first), invited: [user] (by the viewer)} | null,
+    invitations: [{crew: {id, name}, from: user}], suggest_start}`.
+    POST `{name}`: start one (201). PATCH `{name}`: rename, any member. DELETE: leave; the last one out ends it.
+    """
+    if request.method == 'POST':
+        return _change_crew(request, CrewService.start, _crew_name(request), _crew_today(request), status=201)
+    if request.method == 'PATCH':
+        return _change_crew(request, CrewService.rename, _crew_name(request))
+    if request.method == 'DELETE':
+        return _change_crew(request, CrewService.leave)
+    return _crew_response(request.user, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def crew_invited(request, user_id):
+    """PUT: invite a friend to the viewer's Crew (404 for anyone else). DELETE: withdraw. Both idempotent."""
+    change = CrewService.invite if request.method == 'PUT' else CrewService.withdraw
+    return _change_crew(request, change, user_id)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def accept_crew_invitation(request, crew_id):
+    """Join (idempotent). 404 without an invitation, 400 `crew_full` / `in_another_crew` (the invitation stays)."""
+    return _change_crew(request, CrewService.accept, crew_id, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def decline_crew_invitation(request, crew_id):
+    """Silent and idempotent; a member may invite the user again."""
+    return _change_crew(request, CrewService.decline, crew_id)
+
+
+@extend_schema(request=None, responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dismiss_crew_start(request):
+    """"Not now" on the card to start a Crew: `suggest_start` stays false for this user. 204."""
+    CrewService.dismiss_start(request.user)
     return Response(status=204)
