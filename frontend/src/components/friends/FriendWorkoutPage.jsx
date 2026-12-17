@@ -96,6 +96,8 @@ export default function FriendWorkoutPage() {
   const ready = Boolean(workout);
   const name = (workout?.name || "").trim() || "Untitled Workout";
   const stats = ready ? workoutStats(workout) : null;
+  // A friend's volume counts logged weights only (ADR 0008): nothing to show when there are none
+  const showVolume = ready && (workout.is_own || formatVolume(stats.volume, unit) !== "0");
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
@@ -142,8 +144,8 @@ export default function FriendWorkoutPage() {
             <h1 className="mt-3 text-2xl font-bold tracking-tight">{name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
 
-            <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolume(stats.volume, unit)} />
+            <dl className={`mt-4 grid gap-2 ${showVolume ? "grid-cols-3" : "grid-cols-2"}`}>
+              {showVolume && <Stat label="Volume" value={formatVolume(stats.volume, unit)} />}
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>

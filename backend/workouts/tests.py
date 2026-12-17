@@ -1,3 +1,4 @@
+import random
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from importlib import import_module
 
@@ -8,7 +9,8 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from .models import BodyWeightEntry, Exercise, PerformedExercise, StrengthGoal, Workout
+from .models import BodyWeightEntry, Exercise, Friendship, PerformedExercise, StrengthGoal, Workout
+from .services.performed_exercise_service import PerformedExerciseService
 
 
 class ExerciseModelTests(TestCase):
@@ -1980,7 +1982,7 @@ class FeedAPITests(APITestCase):
         self.assertEqual(item["exercise_count"], 3)
         self.assertEqual(item["total_sets"], 5)
         self.assertEqual(item["cardio_duration_sec"], 1800)
-        self.assertEqual(item["total_volume"], Workout.objects.get(id=res.data["id"]).total_volume)
+        self.assertEqual(item["total_volume"], 3689)  # 26 × 60 kg + 10 × 25 lb: none of the 180 lb body weight
         self.assertNotIn("body_weight", str(self.client.get(self.url).content))
 
     def test_empty_workout_counts_zero(self):
@@ -2133,7 +2135,7 @@ class FriendWorkoutAPITests(APITestCase):
         self.assertEqual(data["user"], {"id": self.noah.id, "username": "noah"})
         self.assertFalse(data["is_own"])
         self.assertEqual(data["name"], "Chest and Back Workout")
-        self.assertEqual(data["total_volume"], self.workout.total_volume)
+        self.assertEqual(data["total_volume"], 2631)  # 18 × 60 kg + 10 × 25 lb: none of the 180 lb body weight
         pes = data["performed_exercises"]
         self.assertEqual([pe["exercise"]["name"] for pe in pes], ["Bench Press", "Pull Up V", "Run V"])
         bench, pullup, run = pes
@@ -5088,3 +5090,146 @@ class CrewAPITests(APITestCase):
         self.assertEqual(self.call(self.ann, "post", "dismiss-start/").status_code, 204)
         self.assertFalse(self.overview(self.ann)["suggest_start"])
         self.assertTrue(self.overview(self.bob)["suggest_start"])
+
+
+class PrivateBodyWeightTests(APITestCase):
+    """What a friend gets from the Feed and the shared workout says nothing about the owner's body weight (ADR 0008)."""
+
+    BODY_WEIGHTS = {"light": 120, "heavy": 250}
+
+    def setUp(self):
+        self.viewer = User.objects.create_user("bwviewer", password="pw12345678")
+        self.owners = {}
+        for name, weight in self.BODY_WEIGHTS.items():
+            owner = User.objects.create_user(f"bw{name}", password="pw12345678")
+            Friendship.objects.create(user_low=self.viewer, user_high=owner)
+            BodyWeightEntry.objects.create(user=owner, date=date(2026, 1, 1), weight=weight, weight_unit="lb")
+            self.owners[name] = owner
+        self.pull_up = Exercise.objects.create(name="BW Pull-up", muscle_group="back", body_weight_share=100)
+        self.push_up = Exercise.objects.create(name="BW Push-up", muscle_group="chest", body_weight_share=70)
+        self.bench = Exercise.objects.create(name="BW Bench", muscle_group="chest")
+
+    def log(self, owner, day, rows):
+        """A saved workout; `rows`: [(exercise, weight_unit, [(reps, logged weight)])]."""
+        workout = Workout.objects.create(
+            user=owner, name="Workout", workout_day=day,
+            date=datetime(day.year, day.month, day.day, 12, tzinfo=dt_timezone.utc))
+        for exercise, unit, sets in rows:
+            PerformedExerciseService.create_performed_exercise({
+                "workout": workout, "exercise": exercise, "sets": len(sets), "weight_unit": unit,
+                "reps_per_set": [reps for reps, _ in sets], "weights_per_set": [weight for _, weight in sets],
+            })
+        workout.refresh_from_db()
+        return workout
+
+    def random_sessions(self, seed):
+        """
+        Workouts of random sets. A Bodyweight Exercise's best set only ever gains reps or added weight: then whether
+        its estimated 1RM is a record, which a friend may see, doesn't depend on the body weight either.
+        """
+        rng = random.Random(seed)
+        unit = {e: rng.choice(["lb", "kg"]) for e in (self.pull_up, self.push_up, self.bench)}
+        best = {e: (rng.randint(3, 6), rng.choice([0, 5])) for e in (self.pull_up, self.push_up)}
+        sessions = []
+        for _ in range(5):
+            rows = []
+            for exercise, (reps, added) in best.items():
+                best[exercise] = reps, added = reps + rng.randint(0, 1), added + rng.choice([0, 5])
+                rows.append((exercise, unit[exercise], [(reps, added), (reps - 1, added)]))
+            rows.append((self.bench, unit[self.bench], [(rng.randint(1, 12), rng.randint(40, 120)) for _ in range(3)]))
+            sessions.append(rng.sample(rows, rng.randint(1, 3)))
+        return sessions
+
+    def get(self, user, path):
+        self.client.force_authenticate(user)
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def answers(self, viewer, owner):
+        """Everything `viewer` gets about `owner`'s workouts, without what names the owner or a row."""
+        items = [i for i in self.get(viewer, "/api/feed/")["results"] if i["user"]["id"] == owner.pk]
+        shared = [self.get(viewer, f"/api/feed/workouts/{i['workout_id']}/") for i in items]
+        for answer in items + shared:
+            del answer["workout_id"], answer["user"]
+            for row in answer.get("performed_exercises", []):
+                del row["id"]
+        return items, shared
+
+    def test_a_friend_gets_the_same_answers_whatever_the_body_weight(self):
+        for seed in range(6):
+            with self.subTest(seed=seed):
+                Workout.objects.all().delete()
+                for owner in self.owners.values():
+                    for week, rows in enumerate(self.random_sessions(seed)):
+                        self.log(owner, date(2026, 2, 1) + timedelta(weeks=week), rows)
+                light, heavy = (self.answers(self.viewer, owner) for owner in self.owners.values())
+                self.assertEqual(len(light[0]), 5)
+                self.assertEqual(light, heavy)
+
+    def test_a_friends_volume_is_reps_times_logged_weight_in_lb(self):
+        workout = self.log(self.owners["heavy"], date(2026, 2, 1), [
+            (self.pull_up, "lb", [(10, 25), (8, 0)]), (self.bench, "kg", [(5, 100)])])
+        (item,), (shared,) = self.answers(self.viewer, workout.user)
+        self.assertEqual(item["total_volume"], round(250 + 500 * 2.2046226))
+        self.assertEqual(shared["total_volume"], item["total_volume"])
+
+    def test_only_body_weight_lifted_is_no_volume_for_a_friend(self):
+        workout = self.log(self.owners["light"], date(2026, 2, 1), [(self.pull_up, "lb", [(10, 0), (8, 0)])])
+        (item,), (shared,) = self.answers(self.viewer, workout.user)
+        self.assertEqual((item["total_volume"], shared["total_volume"]), (0, 0))
+
+    def test_owners_keep_their_own_volume(self):
+        for name, owner in self.owners.items():
+            workout = self.log(owner, date(2026, 2, 1), [
+                (self.pull_up, "lb", [(10, 25)]), (self.push_up, "lb", [(10, 0)])])
+            expected = round(10 * (self.BODY_WEIGHTS[name] + 25) + 10 * 0.7 * self.BODY_WEIGHTS[name])
+            (item,), (shared,) = self.answers(owner, owner)
+            self.assertEqual((item["total_volume"], shared["total_volume"], workout.total_volume), (expected,) * 3)
+
+    def test_nobody_adds_a_row_to_someone_elses_workout_or_reads_its_body_weight_that_way(self):
+        owner = self.owners["light"]
+        theirs = self.log(owner, date(2026, 2, 1), [(self.pull_up, "lb", [(10, 0)])])
+        row = {"exercise_id": self.pull_up.id, "sets": 1, "reps_per_set": [1], "weights_per_set": [0], "weight_unit": "lb"}
+        stranger = User.objects.create_user("bwstranger", password="pw12345678")
+        for user in (self.viewer, stranger):
+            mine = Workout.objects.create(user=user, name="Mine", date=timezone.now())
+            self.client.force_authenticate(user)
+            added = self.client.post("/api/performed-exercises/", {**row, "workout": mine.id}, format="json")
+            self.assertEqual(added.status_code, 201, added.content)
+            url = f"/api/performed-exercises/{added.data['id']}/"
+            for workout_id in (theirs.id, 999999):
+                for response in (
+                    self.client.post("/api/performed-exercises/", {**row, "workout": workout_id}, format="json"),
+                    self.client.patch(url, {"workout": workout_id}, format="json"),
+                    self.client.put(url, {**row, "workout": workout_id}, format="json"),
+                ):
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("does not exist", response.content.decode())
+                    self.assertNotIn("120", response.content.decode())
+        self.assertEqual(theirs.performed_exercises.count(), 1)
+
+    def test_someone_elses_custom_exercise_cannot_be_logged_by_its_id(self):
+        theirs = Exercise.objects.create(name="Secret lift", muscle_group="chest", is_custom=True, owner=self.owners["light"])
+        mine = Workout.objects.create(user=self.viewer, name="Mine", date=timezone.now())
+        self.client.force_authenticate(self.viewer)
+        response = self.client.post("/api/performed-exercises/", {
+            "workout": mine.id, "exercise_id": theirs.id, "sets": 1, "reps_per_set": [1], "weights_per_set": [10],
+            "weight_unit": "lb"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("Secret lift", response.content.decode())
+
+    def test_no_query_per_workout(self):
+        def feed_queries():
+            with CaptureQueriesContext(connection) as queries:
+                self.get(self.viewer, "/api/feed/")
+            return len(queries)
+
+        rows = [(self.pull_up, "lb", [(10, 25)]), (self.bench, "lb", [(5, 100)])]
+        self.log(self.owners["light"], date(2026, 2, 1), rows)
+        one = feed_queries()
+        for week in range(1, 5):
+            for owner in self.owners.values():
+                self.log(owner, date(2026, 2, 1) + timedelta(weeks=week), rows)
+        self.assertGreater(one, 0)
+        self.assertEqual(feed_queries(), one)

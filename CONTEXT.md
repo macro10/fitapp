@@ -72,7 +72,7 @@ The user's single preference of lb or kg, used to show every weight in the app.
 _Avoid_: Units setting (ambiguous with distance)
 
 **Volume**:
-Sum of reps × weight over a workout's sets. Cardio contributes nothing. A bodyweight exercise's sets count Body Weight Share × Body Weight Used plus added weight; without a Body Weight Used they count the logged weight only.
+Sum of reps × weight over a workout's sets. Cardio contributes nothing. A bodyweight exercise's sets count Body Weight Share × Body Weight Used plus added weight; without a Body Weight Used they count the logged weight only. Anyone but the owner sees a volume that counts logged weights only, so it says nothing about the owner's body weight.
 _Avoid_: Load, tonnage
 
 **Superset**:
