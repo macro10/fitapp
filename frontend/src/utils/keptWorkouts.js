@@ -5,6 +5,7 @@ import { dropKept, dropKeptStartingWith, getKept, setKept } from "./keptPages";
 export const workoutKey = (id) => `workout:${id}`; // the workout, or null: not found
 const EXERCISE_PREFIX = "exercise:";
 export const exerciseKey = (id) => `${EXERCISE_PREFIX}${id}`; // { records, sessions }, or null: not found
+export const howToKey = (id) => `how-to:${id}`; // the whole exercise, with pictures, steps and note
 export const STRENGTH_GOALS_KEY = "strength-goals";
 export const REACHED_GOALS_KEY = "reached-goals";
 

@@ -19,7 +19,7 @@ const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest', category: 'st
 const run = { id: 7, name: 'Running', muscle_group: 'legs', category: 'cardio' };
 const pushup = { id: 3, name: 'Push Up', muscle_group: 'chest', category: 'strength' };
 const dip = { id: 4, name: 'Parallel Bar Dip', muscle_group: 'chest', category: 'strength', body_weight_share: 100 };
-const dips = { id: 8, name: 'Ring Dips', muscle_group: 'chest', category: 'strength', body_weight_share: 70 };
+const dips = { id: 8, name: 'Ring Dips', muscle_group: 'chest', category: 'strength', body_weight_share: 70, has_how_to: true };
 jest.mock('../../../contexts/ExerciseContext', () => ({
   useExercises: () => ({ exerciseMap: { 1: bench, 7: run, 3: pushup, 4: dip, 8: dips }, loadExercises: () => Promise.resolve() }),
 }));
@@ -276,4 +276,15 @@ test('plain strength and cardio exercises have no share figure', async () => {
   renderAt('/exercises/7');
   await screen.findByTestId('empty-state');
   expect(screen.queryByTestId('body-share-figure')).not.toBeInTheDocument();
+});
+
+test('the How to section is there before the first session, and only with content', async () => {
+  mockApi({ exercise_id: 8, best_e1rm: null, prs: [], series: [], series_unit: 'lb' }, []);
+  const { unmount } = renderAt('/exercises/8');
+  await screen.findByTestId('empty-state');
+  expect(screen.getByRole('button', { name: 'How to' })).toBeInTheDocument();
+  unmount();
+  renderAt('/exercises/1');
+  await screen.findByTestId('empty-state');
+  expect(screen.queryByRole('button', { name: 'How to' })).not.toBeInTheDocument();
 });

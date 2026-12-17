@@ -295,6 +295,69 @@ class ExerciseHistoryApiTests(TestCase):
         self.assertEqual(len(self.client.get(self.url(self.squat, "?limit=abc")).json()), 20)
 
 
+class ExerciseHowToApiTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(
+            name="Bench Press", muscle_group="chest", equipment="barbell", primaryMuscles=["chest"],
+            instructions=["Lie down.", "Press."], images=["https://raw.githubusercontent.com/a/0.jpg"])
+        self.bare = Exercise.objects.create(name="Bare", muscle_group="chest")
+        self.mine = Exercise.objects.create(
+            name="My Fly", muscle_group="chest", equipment="barbell", is_custom=True, owner=self.user)
+        self.theirs = Exercise.objects.create(
+            name="Their Fly", muscle_group="chest", is_custom=True, owner=self.other, note="secret cue")
+        self.client.force_authenticate(self.user)
+
+    def listed(self):
+        return {e["name"]: e for e in self.client.get("/api/exercises/").data}
+
+    def save_note(self, exercise, note):
+        return self.client.patch(f"/api/exercises/{exercise.id}/", {"note": note}, format="json")
+
+    def test_list_says_only_whether_there_is_a_how_to(self):
+        listed = self.listed()
+        self.assertEqual([listed[name]["has_how_to"] for name in ("Bench Press", "Bare", "My Fly")], [True, False, False])
+        self.assertNotIn("Their Fly", listed)
+        for field in ("instructions", "images", "note"):
+            self.assertNotIn(field, listed["Bench Press"])
+        self.assertEqual(listed["Bench Press"]["equipment"], "barbell")
+
+    def test_one_exercise_has_the_whole_how_to(self):
+        data = self.client.get(f"/api/exercises/{self.bench.id}/").data
+        self.assertEqual(data["instructions"], ["Lie down.", "Press."])
+        self.assertEqual(data["images"], ["https://raw.githubusercontent.com/a/0.jpg"])
+        self.assertEqual(data["note"], "")
+
+    def test_owner_writes_and_clears_a_note(self):
+        res = self.save_note(self.mine, "Elbows in.\nSlow down.")
+        self.assertEqual((res.status_code, res.data["note"], res.data["has_how_to"]),
+                         (200, "Elbows in.\nSlow down.", True))
+        self.assertTrue(self.listed()["My Fly"]["has_how_to"])
+        self.assertEqual(self.save_note(self.mine, "").data["has_how_to"], False)
+
+    def test_note_is_at_most_500_characters(self):
+        self.assertEqual(self.save_note(self.mine, "x" * 500).status_code, 200)
+        self.assertEqual(self.save_note(self.mine, "x" * 501).status_code, 400)
+
+    def test_notes_of_others_and_of_the_catalog_are_out_of_reach(self):
+        self.assertEqual(self.client.get(f"/api/exercises/{self.theirs.id}/").status_code, 404)
+        self.assertEqual(self.save_note(self.theirs, "hi").status_code, 404)
+        self.assertEqual(self.save_note(self.bench, "hi").status_code, 404)
+
+    def test_a_friend_never_gets_the_note(self):
+        low, high = sorted([self.user, self.other], key=lambda u: u.id)
+        Friendship.objects.create(user_low=low, user_high=high)
+        workout = Workout.objects.create(user=self.other, name="Chest Workout")
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.theirs, sets=1, reps_per_set=[5], weights_per_set=[50], weight_unit="lb")
+        for url in ("/api/feed/", f"/api/feed/workouts/{workout.id}/"):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("Chest Workout", res.content.decode())
+            self.assertNotIn("secret cue", res.content.decode())
+
+
 class ExerciseWriteApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="lifter", password="pw")

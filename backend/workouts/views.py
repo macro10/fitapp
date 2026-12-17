@@ -6,7 +6,8 @@ from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
-    ExerciseSerializer, 
+    ExerciseSerializer,
+    ExerciseSummarySerializer,
     WorkoutSerializer, 
     WorkoutContentsSerializer,
     PerformedExerciseSerializer, 
@@ -88,6 +89,9 @@ class ExerciseViewSet(viewsets.ModelViewSet):
             # Global exercises are shared: only your own custom ones are writable (others 404)
             qs = qs.filter(owner=self.request.user)
         return qs
+
+    def get_serializer_class(self):
+        return ExerciseSummarySerializer if self.action == 'list' else super().get_serializer_class()
 
     def perform_create(self, serializer):
         # Force custom, owned by creator

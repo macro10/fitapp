@@ -7,6 +7,18 @@ export const getExercises = async () => {
   return response.data
 }
 
+// One exercise with its How to: instructions, images and note (the list only says has_how_to)
+export const getExercise = async (exerciseId) => {
+  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/`);
+  return response.data;
+};
+
+// The owner's note on a custom exercise, at most 500 characters ("" clears it)
+export const updateExerciseNote = async (exerciseId, note) => {
+  const response = await api.patch(`${API_BASE}/api/exercises/${exerciseId}/`, { note });
+  return response.data;
+};
+
 export const getExerciseHistory = async (exerciseId, limit = 20) => {
   const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/history/`, {
     params: { limit },

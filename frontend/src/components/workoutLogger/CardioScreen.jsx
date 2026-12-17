@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
+import { HowToButton } from "../exercises/HowTo";
 import { WheelPicker, WheelPickerWrapper } from "../ui/wheel-picker";
 import { cn } from "../../lib/utils";
 import {
@@ -149,7 +150,7 @@ export function CardioScreen({
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
-      <TopBar title={exercise?.name || "Cardio"} subtitle="Cardio" onBack={onBack} backLabel="Back to workout" />
+      <TopBar title={exercise?.name || "Cardio"} subtitle="Cardio" onBack={onBack} backLabel="Back to workout" right={<HowToButton exercise={exercise} />} />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-4" data-testid="cardio-form">
         <section className="space-y-3">

@@ -88,6 +88,8 @@ class Exercise(models.Model):
     instructions = models.JSONField(default=list)
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='strength')
     images = models.JSONField(default=list)
+    # The owner's own words on a custom exercise (plain text); never part of a social answer
+    note = models.CharField(max_length=500, blank=True, default='', db_default='')
     # Body Weight Share (% of body weight moved, 10..100 in steps of 10); null = not a Bodyweight Exercise
     body_weight_share = models.PositiveSmallIntegerField(
         null=True, blank=True,
@@ -96,6 +98,13 @@ class Exercise(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def has_how_to(self):
+        """Whether there is a How to: the note of a custom exercise, or what the catalog knows."""
+        if self.is_custom:
+            return bool(self.note)
+        return bool(self.instructions or self.images or self.primaryMuscles or self.secondaryMuscles or self.equipment)
 
     def clean(self):
         super().clean()
