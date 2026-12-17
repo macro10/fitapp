@@ -6,8 +6,9 @@ import { keepSteady } from "../utils/steadyScroll";
  * Data a page loads when it opens. The last answer for `key` shows at once and is refreshed quietly: a failed
  * refresh leaves it on screen. Only without one is there a "loading", and an "error" (retry with `reload`).
  * `key` must name everything the answer depends on, but not the day: the refresh brings today's. `refreshOnVisible`: also when the app comes back to the front.
+ * `when`: loads only if it is truthy, and again when it changes.
  */
-export function useKeptData(key, fetch, { refreshOnVisible = false } = {}) {
+export function useKeptData(key, fetch, { refreshOnVisible = false, when = true } = {}) {
   const data = useSyncExternalStore(subscribeKept, () => getKept(key));
   const [failure, setFailure] = useState(null); // { key, error } of the newest request
   const fetchRef = useRef(fetch);
@@ -41,7 +42,7 @@ export function useKeptData(key, fetch, { refreshOnVisible = false } = {}) {
   }, [key]);
 
   const drops = useSyncExternalStore(subscribeKept, () => keptDrops(key));
-  useEffect(() => { reload(); }, [reload, drops]);
+  useEffect(() => { if (when) reload(); }, [reload, drops, when]);
 
   useEffect(() => {
     if (!refreshOnVisible) return undefined;

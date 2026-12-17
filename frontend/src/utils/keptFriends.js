@@ -1,6 +1,8 @@
 // The Feed and the opened friends' workouts as kept pages, and reactions reaching both.
 import { getKept, setKept } from "./keptPages";
 
+export const FRIENDS_KEY = "friends"; // { friends, incoming, outgoing }
+export const REQUEST_COUNT_KEY = "friend-request-count"; // from the badge; null while it is first asked for
 export const FEED_KEY = "feed"; // { items, next, hasFriends, pages }
 export const friendWorkoutKey = (id) => `friend-workout:${id}`; // the workout, or null: not available
 

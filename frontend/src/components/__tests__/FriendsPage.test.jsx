@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import FriendsPage from '../friends/FriendsPage';
 import { Toaster } from '../ui/toaster';
@@ -35,7 +35,8 @@ const renderPage = () =>
   );
 
 const section = (name) => screen.getByRole('region', { name });
-const typeUsername = (v) => fireEvent.change(screen.getByLabelText('Add a friend'), { target: { value: v } });
+const typeUsername = (v) => fireEvent.change(screen.getByLabelText('Add by username'), { target: { value: v } });
+const loaded = () => waitFor(() => expect(screen.queryByLabelText('Loading friends')).not.toBeInTheDocument());
 const submit = () => fireEvent.click(screen.getByRole('button', { name: /Send request/ }));
 
 beforeEach(() => {
@@ -44,12 +45,13 @@ beforeEach(() => {
   getInviteLink.mockResolvedValue({ token: 'tok-old' });
 });
 
-test('empty state shows the add form and a no-friends hint', async () => {
+test('without friends or requests only inviting and adding show', async () => {
   renderPage();
-  expect(await screen.findByText(/No friends yet/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Add a friend')).toBeInTheDocument();
+  await loaded();
+  expect(screen.getByLabelText('Add by username')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Requests' })).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Sent' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Friends' })).not.toBeInTheDocument();
 });
 
 test('lists incoming, sent and friends with initials avatars', async () => {
@@ -71,19 +73,19 @@ test('lists incoming, sent and friends with initials avatars', async () => {
 test('sending a request trims the username, confirms and refreshes the list', async () => {
   sendFriendRequest.mockResolvedValue({ status: 'requested', request: { id: 11, to: noah, created_at: 'x' } });
   renderPage();
-  await screen.findByText(/No friends yet/);
+  await loaded();
   getFriends.mockResolvedValue({ ...empty, outgoing: [{ id: 11, to: noah, created_at: 'x' }] });
   typeUsername('  noah ');
   submit();
   expect(await screen.findByRole('status')).toHaveTextContent('Request sent to Noah');
   expect(sendFriendRequest).toHaveBeenCalledWith('noah');
-  expect(screen.getByLabelText('Add a friend')).toHaveValue('');
+  expect(screen.getByLabelText('Add by username')).toHaveValue('');
   expect(await screen.findByRole('region', { name: 'Sent' })).toHaveTextContent('Noah');
 });
 
 test('send button is disabled for a blank username', async () => {
   renderPage();
-  await screen.findByText(/No friends yet/);
+  await loaded();
   expect(screen.getByRole('button', { name: /Send request/ })).toBeDisabled();
   typeUsername('   ');
   expect(screen.getByRole('button', { name: /Send request/ })).toBeDisabled();
@@ -97,18 +99,18 @@ test.each([
 ])('send error for %s is shown inline and the input is kept', async (name, err, message) => {
   sendFriendRequest.mockRejectedValue(err);
   renderPage();
-  await screen.findByText(/No friends yet/);
+  await loaded();
   typeUsername(name);
   submit();
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
-  expect(screen.getByLabelText('Add a friend')).toHaveValue(name);
+  expect(screen.getByLabelText('Add by username')).toHaveValue(name);
   typeUsername(name + 'x');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('repeat and crossing requests get their own confirmations', async () => {
   renderPage();
-  await screen.findByText(/No friends yet/);
+  await loaded();
   sendFriendRequest.mockResolvedValueOnce({ status: 'pending', request: { id: 11, to: noah, created_at: 'x' } });
   typeUsername('noah');
   submit();
@@ -131,6 +133,22 @@ test('accept moves the request into friends', async () => {
   expect(within(section('Friends')).getByText('Noah')).toBeInTheDocument();
 });
 
+test('cancelling a confirmation gives the focus back; after an unfriend it stays on the page', async () => {
+  getFriends.mockResolvedValue({ ...empty, friends: [noah] });
+  unfriend.mockResolvedValue();
+  renderPage();
+  const button = await screen.findByRole('button', { name: 'Unfriend Noah' });
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(button).toHaveFocus());
+  fireEvent.click(button);
+  getFriends.mockResolvedValue(empty);
+  fireEvent.click(await screen.findByRole('button', { name: 'Unfriend' }));
+  await waitFor(() => expect(button).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+});
+
 test('decline removes the request', async () => {
   getFriends.mockResolvedValue({ ...empty, incoming: [{ id: 10, from: noah, created_at: 'x' }] });
   declineFriendRequest.mockResolvedValue();
@@ -140,7 +158,6 @@ test('decline removes the request', async () => {
   fireEvent.click(within(incoming).getByRole('button', { name: 'Decline Noah' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Requests' })).not.toBeInTheDocument());
   expect(declineFriendRequest).toHaveBeenCalledWith(10);
-  expect(screen.getByText(/No friends yet/)).toBeInTheDocument();
 });
 
 test('cancel removes a sent request', async () => {
@@ -188,7 +205,7 @@ test('load error offers Retry', async () => {
   getFriends.mockRejectedValueOnce(new Error('down'));
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-  expect(await screen.findByText(/No friends yet/)).toBeInTheDocument();
+  await loaded();
 });
 
 test('a failed refresh after an action says so', async () => {
@@ -232,46 +249,113 @@ test('manage screen back button returns to the Feed when opened directly', async
   expect(screen.getByText('feed page')).toBeInTheDocument();
 });
 
+test('inviting comes first, Sent last', async () => {
+  getFriends.mockResolvedValue({
+    friends: [alex], incoming: [{ id: 10, from: noah, created_at: 'x' }], outgoing: [{ id: 11, to: sam, created_at: 'x' }],
+  });
+  renderPage();
+  await screen.findByRole('region', { name: 'Requests' });
+  const inOrder = [
+    section('Invite a friend'), screen.getByLabelText('Add by username'), section('Requests'), section('Friends'), section('Sent'),
+  ];
+  inOrder.slice(1).forEach((el, i) =>
+    expect(inOrder[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+});
+
 describe('invite link', () => {
-  const link = (t) => `${window.location.origin}/invite/${t}`;
-
-  test('shows the link and copies it', async () => {
-    const writeText = jest.fn().mockResolvedValue();
+  const URL_OLD = 'http://localhost/invite/tok-old';
+  const named = (name) => Object.assign(new Error(name), { name });
+  const ready = async () => {
+    renderPage();
+    const share = screen.getByRole('button', { name: 'Share invite link' });
+    await waitFor(() => expect(share).toBeEnabled());
+    return share;
+  };
+  let writeText;
+  beforeEach(() => {
+    writeText = jest.fn().mockResolvedValue();
     Object.assign(navigator, { clipboard: { writeText } });
+  });
+  afterEach(() => { delete navigator.share; });
+
+  test('the button is there but off until the link is loaded', async () => {
+    getInviteLink.mockReturnValue(new Promise(() => {}));
     renderPage();
-    const box = await screen.findByLabelText('Your invite link');
-    expect(box).toHaveValue(link('tok-old'));
-    fireEvent.click(screen.getByRole('button', { name: /Copy link/ }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(link('tok-old')));
-    expect(await screen.findByText('Invite link copied')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share invite link' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled();
+    await act(async () => {});
   });
 
-  test('copy failure tells the user to copy by hand', async () => {
-    Object.assign(navigator, { clipboard: { writeText: jest.fn().mockRejectedValue(new Error('denied')) } });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
-    expect(await screen.findByText(/Couldn't copy/)).toBeInTheDocument();
+  test('opens the share sheet right in the tap, and says nothing itself', async () => {
+    navigator.share = jest.fn().mockResolvedValue();
+    fireEvent.click(await ready());
+    expect(navigator.share).toHaveBeenCalledWith({ text: expect.any(String), url: URL_OLD });
+    await act(async () => {});
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByText('Link copied')).not.toBeInTheDocument();
   });
 
-  test('reset asks first, then shows the new link', async () => {
+  test('a second tap while the sheet is open does nothing', async () => {
+    navigator.share = jest.fn(() => new Promise(() => {}));
+    const share = await ready();
+    fireEvent.click(share);
+    fireEvent.click(share);
+    expect(navigator.share).toHaveBeenCalledTimes(1);
+  });
+
+  test('closing the share sheet says nothing', async () => {
+    navigator.share = jest.fn().mockRejectedValue(named('AbortError'));
+    fireEvent.click(await ready());
+    await act(async () => {});
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByText(/cop/i, { selector: '[role=status] *' })).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['without a share sheet', undefined],
+    ['when sharing fails', () => Promise.reject(named('NotAllowedError'))],
+  ])('%s the link is copied', async (_name, shareFn) => {
+    if (shareFn) navigator.share = shareFn;
+    fireEvent.click(await ready());
+    expect(await screen.findByText('Link copied')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(URL_OLD);
+  });
+
+  test('"Copy link" copies also where there is a share sheet', async () => {
+    navigator.share = jest.fn();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Link copied')).toBeInTheDocument();
+    expect(navigator.share).not.toHaveBeenCalled();
+  });
+
+  test('when copying fails too, the link shows to copy by hand', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    await ready();
+    expect(screen.queryByLabelText('Your invite link')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByLabelText('Your invite link')).toHaveValue(URL_OLD);
+  });
+
+  test('reset asks first, then the new link is shared', async () => {
     resetInviteLink.mockResolvedValue({ token: 'tok-new' });
-    renderPage();
-    await screen.findByLabelText('Your invite link');
-    fireEvent.click(screen.getByRole('button', { name: /Reset link/ }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/old link stops working/)).toBeInTheDocument();
+    const share = await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset link' }));
     expect(resetInviteLink).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(/old link stops working/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset link' }));
-    await waitFor(() => expect(screen.getByLabelText('Your invite link')).toHaveValue(link('tok-new')));
-    expect(resetInviteLink).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('New invite link ready')).toBeInTheDocument();
+    expect(resetInviteLink).toHaveBeenCalledTimes(1);
+    fireEvent.click(share);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://localhost/invite/tok-new'));
   });
 
-  test('load failure offers retry', async () => {
-    getInviteLink.mockRejectedValueOnce(new Error('down'));
+  test('load failure offers Retry', async () => {
+    getInviteLink.mockRejectedValueOnce(new Error('offline'));
     renderPage();
-    const region = await screen.findByRole('region', { name: 'Invite link' });
-    fireEvent.click(await within(region).findByRole('button', { name: 'Retry' }));
-    expect(await screen.findByLabelText('Your invite link')).toHaveValue(link('tok-old'));
+    const card = section('Invite a friend');
+    fireEvent.click(await within(card).findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Share invite link' })).toBeEnabled());
   });
 });

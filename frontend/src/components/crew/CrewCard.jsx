@@ -6,6 +6,7 @@ import { useSubmit } from "../../hooks/useSubmit";
 import { CREW_PATH } from "../../utils/crew";
 import { Button, buttonVariants } from "../ui/button";
 import { Card } from "../ui/card";
+import { AboveFeed } from "../friends/AboveFeed";
 import CrewInvitations from "./CrewInvitations";
 import CrewWeek from "./CrewWeek";
 
@@ -38,9 +39,10 @@ function StartCrewCard({ onDismissed }) {
 
 /**
  * Top of the Friends tab: the Crew's week, invitations to one, or a quiet card to start one; often nothing.
- * `crew`: what useCrew gives. `late`: the Feed was already showing when the answer came, so it opens calmly.
+ * `crew`: what useCrew gives. `canStart`: the user has someone to start a Crew with.
+ * `held`, `late`: see AboveFeed.
  */
-export default function CrewCard({ crew: { data, status, reload, setData, change }, late = false }) {
+export default function CrewCard({ crew: { data, status, reload, setData, change }, canStart, held, late }) {
   const section = useRef(null);
   const focusSection = () => section.current?.focus();
 
@@ -52,13 +54,13 @@ export default function CrewCard({ crew: { data, status, reload, setData, change
         <Button type="button" variant="ghost" className="h-11" onClick={reload}>Retry</Button>
       </div>
     );
-  } else if (data && (data.crew || data.invitations.length > 0 || data.suggest_start)) {
+  } else if (data && (data.crew || data.invitations.length > 0 || (canStart && data.suggest_start))) {
     const { crew, invitations, suggest_start, today } = data;
     content = (
       <>
         <CrewInvitations invitations={invitations} change={change} reload={reload} onAnswered={focusSection} />
         {crew && <CrewWeek crew={crew} today={today} />}
-        {!crew && invitations.length === 0 && suggest_start && (
+        {!crew && invitations.length === 0 && canStart && suggest_start && (
           <StartCrewCard
             onDismissed={() => {
               setData((shown) => ({ ...shown, suggest_start: false }));
@@ -71,19 +73,8 @@ export default function CrewCard({ crew: { data, status, reload, setData, change
   }
 
   return (
-    <section
-      ref={section}
-      tabIndex={-1}
-      aria-label="Crew"
-      className={`grid focus:outline-none ${late ? "transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none" : ""} ${content ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
-    >
-      {status === "loading" && <span role="status" className="sr-only">Loading crew</span>}
-      {content && (
-        // The padding keeps the cards' shadow from being cut off
-        <div className={`-mx-2 flex min-h-0 flex-col gap-3 overflow-hidden px-2 pb-4 ${late ? "duration-300 animate-in fade-in-0 motion-reduce:animate-none" : ""}`}>
-          {content}
-        </div>
-      )}
-    </section>
+    <AboveFeed ref={section} label="Crew" loading={status === "loading" && "Loading crew"} held={held} late={late}>
+      {content}
+    </AboveFeed>
   );
 }
