@@ -7,14 +7,14 @@ import { Button, buttonVariants } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
+import { useFeed } from "../../hooks/useFeed";
 import { useFriendRequests } from "../../hooks/useFriendRequests";
 import { useInviteLink } from "../../hooks/useInviteLink";
-import { useKeptData } from "../../hooks/useKeptData";
 import { FEED_KEY } from "../../utils/keptFriends";
-import { getKept } from "../../utils/keptPages";
 import CrewCard from "../crew/CrewCard";
 import { FeedDays } from "./FeedItem";
 import FriendRequests from "./FriendRequests";
+import LoadMore from "./LoadMore";
 import ShareInvite from "./ShareInvite";
 
 const CREW_WAIT_MS = 1500;
@@ -52,30 +52,10 @@ function FeedSkeleton() {
   );
 }
 
-/** Adds a page to the Feed. A workout saved meanwhile shifts pages: skip items already shown. */
-function addPage(feed, { results, next, has_friends, crew_moments }) {
-  const seen = new Set(feed.items.map((i) => i.workout_id));
-  return {
-    items: [...feed.items, ...results.filter((i) => !seen.has(i.workout_id))],
-    next,
-    hasFriends: has_friends,
-    crewMoments: crew_moments ?? feed.crewMoments ?? [], // only the first page has them
-    pages: feed.pages + 1,
-  };
-}
-
-/** As many pages as were loaded before; one after the other, since there may be fewer by now. */
-async function loadFeed() {
-  const wanted = getKept(FEED_KEY)?.pages ?? 1;
-  let feed = addPage({ items: [], pages: 0 }, await getFeed(1));
-  while (feed.next && feed.pages < wanted) feed = addPage(feed, await getFeed(feed.next));
-  return feed;
-}
-
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
 export default function FeedPage() {
   const navigate = useNavigate();
-  const { data: feed, status, reload, setData } = useKeptData(FEED_KEY, loadFeed);
+  const { feed, status, reload, more } = useFeed(FEED_KEY, getFeed);
   const crew = useCrew();
   const friendRequests = useFriendRequests();
   const { toast } = useToast();
@@ -90,22 +70,6 @@ export default function FeedPage() {
   const waiting = !shown && !waitedOut && (crew.status === "loading" || friendRequests.status === "loading");
   const showing = status !== "loading" && !waiting;
   useEffect(() => { if (showing) setShown(true); }, [showing]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState(false);
-
-  const loadMore = async () => {
-    setLoadingMore(true);
-    setMoreError(false);
-    try {
-      const page = await getFeed(feed.next);
-      setData((shown) => addPage(shown, page));
-    } catch {
-      setMoreError(true);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
   /** `friend`: null when the request was gone, perhaps because an earlier try had worked. */
   const onAccepted = async (friend) => {
     if (friend) toast({ title: `You and ${friend.username} are now friends` });
@@ -144,14 +108,7 @@ export default function FeedPage() {
         ) : (
           <FeedDays items={items} moments={crewMoments} more={!!next} />
         )}
-        {next && (
-          <div className="mt-4 flex flex-col items-center gap-2">
-            {moreError && <p role="alert" className="text-sm text-muted-foreground">Couldn't load more. Try again.</p>}
-            <Button variant="outline" className="h-11 min-w-[9rem]" disabled={loadingMore} onClick={loadMore}>
-              {loadingMore ? "Loading…" : "Load more"}
-            </Button>
-          </div>
-        )}
+        <LoadMore more={more} />
       </>
     );
   }

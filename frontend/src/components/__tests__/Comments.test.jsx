@@ -261,3 +261,15 @@ test('the same words sent again on purpose are a new comment', async () => {
   const [first, second] = api.postComment.mock.calls;
   expect(second[2]).not.toBe(first[2]);
 });
+
+test('only a friend\'s name opens their page: not a stranger\'s, not your own', async () => {
+  api.getComments.mockResolvedValue([
+    comment(1, 'Nice work', { is_friend: true }),
+    comment(2, 'Strong', { user: { id: 3, username: 'ana' }, is_friend: false }),
+    comment(3, 'Thanks', { user: me, is_friend: false, can_delete: true }),
+  ]);
+  open();
+  await screen.findByText('Nice work');
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  expect(within(rows()[0]).getByRole('link', { name: 'Ging' })).toHaveAttribute('href', '/friends/people/2');
+});

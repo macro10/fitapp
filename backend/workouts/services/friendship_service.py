@@ -83,6 +83,16 @@ class FriendshipService:
         ).order_by(Lower('username'), 'id')
 
     @staticmethod
+    def friend(user, friend_id):
+        """The user's friend with this id, or None for anyone else: stranger, inactive, themselves, nobody."""
+        return FriendshipService.friends_of(user).filter(is_active=True, id=friend_id).first()
+
+    @staticmethod
+    def friend_ids(user):
+        """Ids of everyone `friend` finds, for `is_friend` on lists of people."""
+        return set(FriendshipService.friends_of(user).filter(is_active=True).order_by().values_list('id', flat=True))
+
+    @staticmethod
     def incoming(user):
         return FriendRequest.objects.filter(to_user=user).select_related('from_user')
 

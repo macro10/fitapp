@@ -34,14 +34,16 @@ class KudosError(Exception):
 
 class FeedService:
     @staticmethod
-    def page(viewer, page_number):
+    def page(viewer, page_number, friend=None):
         """
         One Feed page (1-based): the viewer's and their friends' saved workouts, all history,
-        newest first (date, then id). Returns (workouts, has_next).
+        newest first (date, then id). Only `friend`'s when given (see FriendshipService.friend).
+        Returns (workouts, has_next).
         """
+        owner_ids = visible_owner_ids(viewer) if friend is None else [friend.pk]
         start = (page_number - 1) * FEED_PAGE_SIZE
         qs = (
-            Workout.objects.filter(user_id__in=visible_owner_ids(viewer))
+            Workout.objects.filter(user_id__in=owner_ids)
             .select_related('user')
             .prefetch_related('performed_exercises', Prefetch(
                 'performed_exercises__exercise',  # for the muscle groups trained

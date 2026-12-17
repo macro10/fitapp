@@ -4,28 +4,26 @@ import { CREW_PATH, crewWeekDays, crewWeekWords, trainedText } from "../../utils
 import { Card } from "../ui/card";
 import { ProgressRing } from "../ui/progress-ring";
 import { UserAvatar } from "../ui/user-avatar";
+import { PersonName } from "../friends/PersonName";
+import { DayDots, DayLetters } from "./DayDots";
 
-// In px, like the avatars: they leave the room to the names when the text is enlarged
-const DAYS_CLASS = "grid shrink-0 grid-cols-[repeat(7,14px)] gap-[4px]";
-
-const dotClass = (day) => [
-  "h-[14px] w-[14px] rounded-full",
-  day.active ? "bg-primary" : !day.isToday && "bg-muted/50 ring-1 ring-inset ring-border",
-  day.isToday && "border-2 border-foreground",
-].filter(Boolean).join(" ");
-
-function MemberRow({ name, member, today }) {
+function MemberRow({ isYou, member, today }) {
   const days = crewWeekDays(member.trained_days, today);
   return (
     <li className="flex items-center gap-[12px]">
       <UserAvatar user={member.user} className="h-[32px] w-[32px] text-[12px]" />
       {/* With large text the dots go below the name */}
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0 flex-1 basis-[3.75rem] truncate text-[0.9375rem] font-medium">{name}</span>
-        <span className="sr-only">{trainedText(days)}</span>
-        <span aria-hidden="true" className={`${DAYS_CLASS} ml-auto`}>
-          {days.map((day) => <span key={day.name} className={dotClass(day)} />)}
+        <span className="min-w-0 flex-1 basis-[3.75rem] text-[0.9375rem] font-medium">
+          {isYou ? "You" : (
+            <PersonName
+              user={member.user} isFriend={member.is_friend}
+              area="after:-inset-y-[10px] after:-left-[44px] after:right-0" className="block [&>bdi]:block [&>bdi]:truncate"
+            />
+          )}
         </span>
+        <span className="sr-only">{trainedText(days)}</span>
+        <DayDots days={days} className="ml-auto" />
       </span>
     </li>
   );
@@ -66,14 +64,10 @@ export default function CrewWeek({ crew, today }) {
       </div>
       {crew.week && <SharedWeek week={crew.week} />}
       <div className="flex flex-col gap-3">
-        <div aria-hidden="true" className={`${DAYS_CLASS} self-end text-center text-[11px] text-muted-foreground`}>
-          {crewWeekDays([], today).map((day) => (
-            <span key={day.name} className={day.isToday ? "text-foreground" : ""}>{day.letter}</span>
-          ))}
-        </div>
+        <DayLetters days={crewWeekDays([], today)} className="self-end" />
         <ul aria-label="Days trained this week" className="flex flex-col gap-3">
           {crew.members.map((member, i) => (
-            <MemberRow key={member.user.id} name={i === 0 ? "You" : member.user.username} member={member} today={today} />
+            <MemberRow key={member.user.id} isYou={i === 0} member={member} today={today} />
           ))}
         </ul>
       </div>

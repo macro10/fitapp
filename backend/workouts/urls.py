@@ -3,7 +3,7 @@ from .views import (
     ExerciseViewSet, WorkoutViewSet, PerformedExerciseViewSet, WorkoutTemplateViewSet, UserRegistrationView, UserProfileView, BodyWeightEntryViewSet, StrengthGoalViewSet, weekly_frequency,
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
     invite_link, reset_invite_link, redeem_invite_link,
-    feed, feed_workout, feed_workout_kudos, feed_workout_comments, feed_workout_comment, social_badge, social_seen, habit_goal, plan_break, change_break,
+    friend_page, feed, feed_workout, feed_workout_kudos, feed_workout_comments, feed_workout_comment, social_badge, social_seen, habit_goal, plan_break, change_break,
     next_step, dismiss_next_step,
     crew, crew_workout, crew_invited, accept_crew_invitation, decline_crew_invitation, dismiss_crew_start,
 )
@@ -31,6 +31,7 @@ urlpatterns = router.urls + [
     path('next-step/dismiss/', dismiss_next_step, name='next-step-dismiss'),
     path('friends/', friends_overview, name='friends'),
     path('friends/<int:user_id>/', unfriend, name='unfriend'),
+    path('friends/<int:user_id>/page/', friend_page, name='friend-page'),
     path('friend-requests/', send_friend_request, name='friend-requests'),
     path('friend-requests/<int:request_id>/', cancel_friend_request, name='friend-request-cancel'),
     path('friend-requests/<int:request_id>/accept/', accept_friend_request, name='friend-request-accept'),

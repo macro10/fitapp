@@ -13,7 +13,7 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from ..models import Crew, CrewInvitation, CrewMember, CrewWeek, UserProfile, Workout
-from .friendship_service import crew_members, lock_friendship
+from .friendship_service import FriendshipService, crew_members, lock_friendship
 from .habit_goal_service import WEEK, days_by_week, monday_of, streak_over
 
 MAX_MEMBERS = 8
@@ -215,6 +215,7 @@ class CrewService:
             key=lambda member: member.user_id != user.pk,  # the viewer first
         )
         trained = _trained_days(members, weeks[0].starts_on if weeks else monday, monday + timedelta(days=6))
+        friend_ids = FriendshipService.friend_ids(user)
         return {
             'id': crew.pk,
             'name': crew.name,
@@ -222,7 +223,13 @@ class CrewService:
             'week_starts_on': monday,
             'week': _shared_week(weeks, members, trained, monday, user),
             'members': [
-                {'user': member.user, 'trained_days': sorted(trained[member.user_id][monday])} for member in members],
+                {
+                    'user': member.user,
+                    'trained_days': sorted(trained[member.user_id][monday]),
+                    'is_friend': member.user_id in friend_ids,
+                }
+                for member in members
+            ],
             # only the viewer's own: another member's friend is a stranger to them
             'invited': User.objects.filter(
                 received_crew_invitations__crew=crew, received_crew_invitations__from_user=user,
