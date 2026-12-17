@@ -1,4 +1,4 @@
-// The Feed's items, day by day. A workout with a record or Kudos is a full post; a routine one is a single line,
+// The Feed's items, day by day. A workout with a record or a reaction is a full post; a routine one is a single line,
 // and lines in a row share one card. Both open the read-only workout.
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -9,7 +9,7 @@ import { gainText, groupByDay, headlineText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
 import { relativeDay } from "../../utils/workoutWeeks";
-import { KudosButton, KudosCount, useKudos } from "./KudosButton";
+import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
@@ -42,7 +42,7 @@ function Headline({ headline }) {
 
 function Post({ item }) {
   const unit = useWeightUnit();
-  const kudos = useKudos(item.workout_id, item);
+  const reactions = useReactions(item.workout_id, item);
   const volume = Number(item.total_volume) || 0;
   const stats = [
     counted(item.headline?.more_records, "more record"),
@@ -68,9 +68,9 @@ function Post({ item }) {
             {stats.join(" · ")}
           </p>
         )}
-        {item.is_own && <KudosCount count={item.kudos_count} className="mt-3" />}
+        {item.is_own && <ReactionCounts workout={item} className="mt-3" />}
       </Link>
-      {!item.is_own && <KudosButton kudos={kudos} className="px-1 pb-1" />}
+      {!item.is_own && <ReactionButtons reactions={reactions} className="px-1 pb-1" />}
     </>
   );
 }
@@ -127,7 +127,7 @@ function Day({ day, items, isPost }) {
 }
 
 export function FeedDays({ items }) {
-  // once a post, always a post while on screen: taking back Kudos must not shrink it under the finger
+  // once a post, always a post while on screen: taking back a reaction must not shrink it under the finger
   const [posts] = useState(() => new Set());
   for (const item of items) if (item.headline || item.kudos_count > 0) posts.add(item.workout_id);
 

@@ -1,9 +1,9 @@
 import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
-import { getFeed, setKudos } from '../../api';
+import { getFeed, setReaction } from '../../api';
 
-jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setKudos: jest.fn() }));
+jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setReaction: jest.fn() }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
@@ -15,6 +15,11 @@ const item = (id, extra = {}) => ({
   exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0,
   kudos_count: 0, kudoed_by_me: false, is_own: false, ...extra,
 });
+const reacted = (counts, mine = null) => ({
+  reactions: { kudos: 0, strong: 0, fire: 0, ...counts }, my_reaction: mine,
+  kudos_count: Object.values(counts).reduce((a, b) => a + b, 0), kudoed_by_me: mine !== null,
+});
+const reaction = (name) => screen.getByRole('button', { name });
 const page = (results, next = null, hasFriends = true) => ({ results, next, has_friends: hasFriends });
 
 const renderPage = () =>
@@ -52,7 +57,7 @@ test('a workout with a record is a full post: who, what, the record with its gai
   expect(post.getByTestId('headline')).toHaveTextContent('325 lb +10 lb Bench Press, heaviest yet');
   expect(post.getByTestId('feed-item-stats'))
     .toHaveTextContent(/^3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio$/);
-  expect(post.getByRole('button', { name: 'Give Kudos' })).toBeInTheDocument();
+  expect(post.getByRole('button', { name: 'Kudos' })).toBeInTheDocument();
   expect(post.queryByText('0')).not.toBeInTheDocument();
 });
 
@@ -74,7 +79,7 @@ test('a friend\'s bodyweight estimate names the exercise without any number', as
   expect((await screen.findByTestId('headline')).textContent.trim()).toBe('Pull Up, strongest yet');
 });
 
-test('a workout without a record or Kudos is one line that opens it, without a Kudos button', async () => {
+test('a workout without a record or a reaction is one line that opens it, without reaction buttons', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: null }), item(2, { name: ' ', total_sets: 0, cardio_duration_sec: 600 })]));
   renderPage();
   const lines = await screen.findAllByTestId('feed-item');
@@ -82,7 +87,7 @@ test('a workout without a record or Kudos is one line that opens it, without a K
   expect(within(lines[0]).getByRole('link')).toHaveAttribute('href', '/friends/workouts/1');
   expect(within(lines[1]).getByRole('link')).toHaveTextContent('noah_b Untitled Workout 10 min cardio');
   expect(screen.queryByTestId('headline')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
 });
 
 test('an answer without `headline` (older server) reads as a line', async () => {
@@ -129,14 +134,15 @@ test('a cardio-only post has no sets or volume', async () => {
   expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^1 exercise · 10 min cardio$/);
 });
 
-test('taking back the only Kudos keeps the post open under the finger, without a 0', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 1, kudoed_by_me: true })]));
-  setKudos.mockResolvedValue({ kudos_count: 0, kudoed_by_me: false, kudos: [] });
+test('taking back the only reaction keeps the post open under the finger, without a 0', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ fire: 1 }, 'fire'))]));
+  setReaction.mockResolvedValue(reacted({}));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: /^Take back Kudos/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Fire, 1' }));
   await act(async () => {});
-  expect(screen.getByRole('button', { name: 'Give Kudos' })).toBeInTheDocument();
-  expect(screen.queryByTestId('kudos-count')).not.toBeInTheDocument();
+  expect(setReaction).toHaveBeenCalledWith(5, null);
+  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByRole('group', { name: 'Your reaction' })).toHaveTextContent(/^$/);
 });
 
 test('Load more appends the next page and disappears on the last one', async () => {
@@ -194,83 +200,113 @@ test('tapping a Feed Item opens its read-only workout', async () => {
   expect(await screen.findByText('friend workout page')).toBeInTheDocument();
 });
 
-test('Kudos toggle on a friend\'s card: give then take back, count follows the server', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
-  // someone else gave Kudos meanwhile: the server's count wins over the optimistic one
-  setKudos.mockResolvedValueOnce({ kudos_count: 4, kudoed_by_me: true, kudos: [] });
-  setKudos.mockResolvedValueOnce({ kudos_count: 1, kudoed_by_me: false, kudos: [] });
+test('reacting shows at once, then the count follows the server; the same one takes it back', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 2 }))]));
+  // someone else reacted meanwhile: the server's counts win over the optimistic ones
+  setReaction.mockResolvedValueOnce(reacted({ kudos: 4 }, 'kudos'));
+  setReaction.mockResolvedValueOnce(reacted({ kudos: 1 }));
   renderPage();
-  const give = await screen.findByRole('button', { name: /^Give Kudos/ });
-  expect(give).toHaveAttribute('aria-pressed', 'false');
-  expect(within(give).getByTestId('kudos-count')).toHaveTextContent('2');
-  fireEvent.click(give);
-  const takeBack = screen.getByRole('button', { name: /^Take back Kudos/ });
-  expect(takeBack).toHaveAttribute('aria-pressed', 'true');
-  await waitFor(() => expect(within(takeBack).getByTestId('kudos-count')).toHaveTextContent('4'));
-  expect(setKudos).toHaveBeenLastCalledWith(5, true);
-  fireEvent.click(takeBack);
-  const again = screen.getByRole('button', { name: /^Give Kudos/ });
-  await waitFor(() => expect(within(again).getByTestId('kudos-count')).toHaveTextContent('1'));
-  expect(setKudos).toHaveBeenLastCalledWith(5, false);
-  // tapping Kudos doesn't open the workout
+  const kudos = await screen.findByRole('button', { name: 'Kudos, 2' });
+  expect(kudos).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(kudos);
+  expect(reaction('Kudos, 3')).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('button', { name: 'Kudos, 4' })).toHaveTextContent('4');
+  expect(setReaction).toHaveBeenLastCalledWith(5, 'kudos');
+  fireEvent.click(reaction('Kudos, 4'));
+  expect(await screen.findByRole('button', { name: 'Kudos, 1' })).toHaveAttribute('aria-pressed', 'false');
+  expect(setReaction).toHaveBeenLastCalledWith(5, null);
+  // reacting doesn't open the workout
   expect(screen.queryByText('friend workout page')).not.toBeInTheDocument();
 });
 
-test('already-given Kudos shows pressed; a failed toggle reverts', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 1, kudoed_by_me: true })]));
-  setKudos.mockRejectedValue(new Error('network'));
+test('another reaction replaces the first', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 2 }, 'kudos'))]));
+  setReaction.mockResolvedValue(reacted({ kudos: 1, strong: 1 }, 'strong'));
   renderPage();
-  const btn = await screen.findByRole('button', { name: /^Take back Kudos/ });
-  fireEvent.click(btn);
-  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update Kudos");
-  const reverted = screen.getByRole('button', { name: /^Take back Kudos/ });
-  expect(within(reverted).getByTestId('kudos-count')).toHaveTextContent('1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Strong' }));
+  const check = () => {
+    expect(reaction('Kudos, 1')).toHaveAttribute('aria-pressed', 'false');
+    expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
+    expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+  };
+  check();
+  await act(async () => {});
+  check();
+  expect(setReaction.mock.calls).toEqual([[5, 'strong']]);
 });
 
-test('own card has no Kudos button, just the count', async () => {
+test('a failed change goes back to the earlier reaction', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 1 }, 'kudos'))]));
+  setReaction.mockRejectedValue(new Error('network'));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update your reaction");
+  expect(reaction('Kudos, 1')).toHaveAttribute('aria-pressed', 'true');
+  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('own card has no reaction buttons, just the counts above 0', async () => {
   getFeed.mockResolvedValue(page([
-    item(6, { user: me, is_own: true, kudos_count: 3 }),
-    item(7, { user: me, is_own: true, kudos_count: 0 }),
+    item(6, { user: me, is_own: true, ...reacted({ kudos: 3, fire: 1 }) }),
+    item(7, { user: me, is_own: true, ...reacted({}) }),
   ]));
   renderPage();
   const cards = await screen.findAllByTestId('feed-item');
-  expect(screen.queryByRole('button', { name: /Kudos/ })).not.toBeInTheDocument();
-  expect(within(cards[0]).getByTestId('kudos-count')).toHaveTextContent('3 Kudos');
-  expect(within(cards[1]).queryByTestId('kudos-count')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
+  expect(within(cards[0]).getByTestId('reaction-counts')).toHaveTextContent('3 Kudos 1 Fire');
+  expect(within(cards[1]).queryByTestId('reaction-counts')).not.toBeInTheDocument();
 });
 
-test('Kudos count is part of the button name for screen readers', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+test('an answer without `reactions` (older server) reads as Kudos', async () => {
+  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2, kudoed_by_me: true })]));
   renderPage();
-  expect(await screen.findByRole('button', { name: 'Give Kudos (2 Kudos)' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Kudos, 2' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('rapid taps that both fail roll back to the server state, not an optimistic one', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 2 }))]));
   let rejectFirst;
-  setKudos.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
-  setKudos.mockRejectedValueOnce(new Error('network'));
+  setReaction.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
+  setReaction.mockRejectedValueOnce(new Error('network'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: /^Give Kudos/ }));
-  fireEvent.click(screen.getByRole('button', { name: /^Take back Kudos/ }));
-  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update Kudos");
+  fireEvent.click(await screen.findByRole('button', { name: 'Kudos, 2' }));
+  fireEvent.click(reaction('Fire'));
+  await act(async () => {}); // the first request starts just after the tap
   await act(async () => rejectFirst(new Error('network')));
-  const btn = screen.getByRole('button', { name: /^Give Kudos/ });
-  expect(btn).toHaveAttribute('aria-pressed', 'false');
-  expect(within(btn).getByTestId('kudos-count')).toHaveTextContent('2');
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update your reaction");
+  expect(reaction('Kudos, 2')).toHaveAttribute('aria-pressed', 'false');
+  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('a superseded failure then a failed latest tap keep the confirmed (given) state', async () => {
-  getFeed.mockResolvedValue(page([item(5, { kudos_count: 2 })]));
+test('a failed latest tap keeps what the server confirmed before it', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 2 }))]));
   let resolveFirst;
-  setKudos.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
-  setKudos.mockRejectedValueOnce(new Error('network'));
+  setReaction.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+  setReaction.mockRejectedValueOnce(new Error('network'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: /^Give Kudos/ }));
-  fireEvent.click(screen.getByRole('button', { name: /^Take back Kudos/ }));
-  await act(async () => resolveFirst({ kudos_count: 3, kudoed_by_me: true, kudos: [] }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kudos, 2' }));
+  fireEvent.click(reaction('Kudos, 3'));
+  await act(async () => {}); // the first request starts just after the tap
+  await act(async () => resolveFirst(reacted({ kudos: 3 }, 'kudos')));
   // the take-back failed: still given, as the server confirmed
   await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
-  const btn = screen.getByRole('button', { name: /^Take back Kudos/ });
-  expect(within(btn).getByTestId('kudos-count')).toHaveTextContent('3');
+  expect(reaction('Kudos, 3')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('quick taps reach the server one by one, so the last one wins there too', async () => {
+  getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 1 }))]));
+  let resolveFirst;
+  setReaction.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+  setReaction.mockResolvedValueOnce(reacted({ kudos: 1, strong: 1 }, 'strong'));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+  await act(async () => {});
+  fireEvent.click(reaction('Strong'));
+  await act(async () => {});
+  expect(setReaction.mock.calls).toEqual([[5, 'fire']]);
+  expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
+  await act(async () => resolveFirst(reacted({ kudos: 1, fire: 1 }, 'fire')));
+  expect(setReaction.mock.calls).toEqual([[5, 'fire'], [5, 'strong']]);
+  expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
+  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
 });

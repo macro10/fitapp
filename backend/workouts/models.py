@@ -411,9 +411,19 @@ class CrewInvitation(models.Model):
 
 
 class Kudos(models.Model):
-  """One user's Kudos on a friend's Workout (one kind, toggle); never on their own. Deleted with the workout."""
+  """
+  One user's Reaction to a friend's Workout: one per workout, of one kind; never on their own. Deleted with
+  the workout. `created_at` stays when the kind changes, so a change is not new on the Friends badge.
+  """
+  class Kind(models.TextChoices):
+    KUDOS = 'kudos', 'Kudos'
+    STRONG = 'strong', 'Strong'
+    FIRE = 'fire', 'Fire'
+
   user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='kudos_given')
   workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name='kudos')
+  # (db_default: an older release that doesn't know the column can still save)
+  kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.KUDOS, db_default=Kind.KUDOS)
   created_at = models.DateTimeField(auto_now_add=True)
 
   class Meta:
@@ -423,4 +433,4 @@ class Kudos(models.Model):
     ]
 
   def __str__(self):
-    return f"{self.user.username} kudos workout {self.workout_id}"
+    return f"{self.user.username} {self.kind} workout {self.workout_id}"

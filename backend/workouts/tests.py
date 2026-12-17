@@ -1974,7 +1974,7 @@ class FeedAPITests(APITestCase):
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "headline", "kudos_count", "kudoed_by_me",
-                                     "is_own"})
+                                     "reactions", "my_reaction", "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2417,6 +2417,145 @@ class KudosAPITests(APITestCase):
         item = self.feed_item(self.mine.id)
         self.assertEqual((item["kudos_count"], item["kudoed_by_me"], item["is_own"]), (0, False, True))
         self.assertFalse(self.feed_item(self.workout.id)["is_own"])
+
+
+class ReactionAPITests(APITestCase):
+    """Reactions (crew-feed 03): Kudos, Strong or Fire on a friend's workout, one per person per workout."""
+
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.noah = User.objects.create_user(username="noah", password="pw")
+        self.ana = User.objects.create_user(username="ana", password="pw")
+        self.stranger = User.objects.create_user(username="stranger", password="pw")
+        self.workout = Workout.objects.create(user=self.noah, name="W", total_volume=0)
+        self.mine = Workout.objects.create(user=self.me, name="Mine", total_volume=0)
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.make_friends(self.ana, self.noah)
+        self.detail_url = f"/api/feed/workouts/{self.workout.id}/"
+        self.url = f"{self.detail_url}kudos/"
+
+    def react(self, user, kind=None, url=None):
+        self.client.force_authenticate(user)
+        return self.client.put(url or self.url, {} if kind is None else {"kind": kind}, format="json")
+
+    def feed_item(self, user):
+        self.client.force_authenticate(user)
+        res = self.client.get("/api/feed/")
+        return next(i for i in res.data["results"] if i["workout_id"] == self.workout.id)
+
+    def detail(self, user):
+        self.client.force_authenticate(user)
+        return self.client.get(self.detail_url)
+
+    def test_another_kind_replaces_and_delete_takes_back(self):
+        res = self.react(self.me, "fire")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["reactions"], {"kudos": 0, "strong": 0, "fire": 1})
+        self.assertEqual(res.data["my_reaction"], "fire")
+        res = self.react(self.me, "strong")
+        self.assertEqual(res.data["reactions"], {"kudos": 0, "strong": 1, "fire": 0})
+        self.assertEqual(res.data["reacted_by"],
+                         [{"user": {"id": self.me.id, "username": "lifter"}, "kind": "strong"}])
+        self.assertEqual(self.workout.kudos.count(), 1)
+        res = self.client.delete(self.url)
+        self.assertEqual((res.data["reactions"], res.data["my_reaction"], res.data["reacted_by"]),
+                         ({"kudos": 0, "strong": 0, "fire": 0}, None, []))
+
+    def test_without_a_kind_it_is_kudos_also_without_a_body(self):
+        self.client.force_authenticate(self.me)
+        self.assertEqual(self.client.put(self.url).data["my_reaction"], "kudos")
+        self.assertEqual(self.react(self.ana).data["my_reaction"], "kudos")
+
+    def test_unknown_kind_is_400_and_changes_nothing(self):
+        self.react(self.me, "fire")
+        for kind in ["heart", "", "FIRE", 1, ["fire"], {"a": 1}]:
+            self.assertEqual(self.react(self.me, kind).status_code, 400, kind)
+        self.assertEqual(self.client.put(self.url, ["fire"], format="json").status_code, 400)
+        self.assertEqual(self.feed_item(self.me)["my_reaction"], "fire")
+
+    def test_fields_of_the_previous_frontend_count_every_kind(self):
+        self.react(self.ana)
+        data = self.react(self.me, "fire").data
+        self.assertEqual((data["kudos_count"], data["kudoed_by_me"]), (2, True))
+        self.assertEqual(data["kudos"], [{"id": self.ana.id, "username": "ana"},
+                                         {"id": self.me.id, "username": "lifter"}])
+        item = self.feed_item(self.me)
+        self.assertEqual((item["kudos_count"], item["kudoed_by_me"]), (2, True))
+
+    def test_the_previous_release_can_still_insert(self):
+        from django.db import connection
+        from django.utils import timezone
+        from .models import Kudos
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"INSERT INTO {Kudos._meta.db_table} (user_id, workout_id, created_at) VALUES (%s, %s, %s)",
+                [self.me.id, self.workout.id, timezone.now()])
+        self.assertEqual(self.feed_item(self.me)["my_reaction"], "kudos")
+
+    def test_feed_and_workout_agree_for_each_viewer(self):
+        self.react(self.ana, "strong")
+        self.react(self.me, "fire")
+        for viewer, own in [(self.me, "fire"), (self.ana, "strong"), (self.noah, None)]:
+            item, whole = self.feed_item(viewer), self.detail(viewer).data
+            for data in (item, whole):
+                self.assertEqual(data["reactions"], {"kudos": 0, "strong": 1, "fire": 1})
+                self.assertEqual(data["my_reaction"], own)
+            # the Feed only counts; who reacted is on the workout page, as { id, username }
+            self.assertNotIn("reacted_by", item)
+            self.assertEqual(whole["reacted_by"], [
+                {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong"},
+                {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire"},
+            ])
+
+    def test_own_workout_is_400(self):
+        res = self.react(self.me, "fire", url=f"/api/feed/workouts/{self.mine.id}/kudos/")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["code"], "own_workout")
+        self.assertEqual(self.mine.kudos.count(), 0)
+
+    def test_stranger_gets_404_and_no_names(self):
+        self.react(self.me, "fire")
+        res = self.react(self.stranger, "fire")
+        self.assertEqual(res.status_code, 404)
+        self.assertNotContains(res, "lifter", status_code=404)
+        self.assertNotContains(self.detail(self.stranger), "lifter", status_code=404)
+        self.assertEqual(self.client.delete(self.url).status_code, 404)
+        self.assertNotContains(self.client.get("/api/feed/"), "lifter")
+        self.assertEqual(self.workout.kudos.count(), 1)
+
+    def test_after_an_unfriend_the_reaction_is_hidden_from_everyone(self):
+        self.react(self.me, "fire")
+        self.react(self.ana, "strong")
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.react(self.me, "strong").status_code, 404)
+        self.assertEqual(self.detail(self.me).status_code, 404)
+        for viewer in (self.noah, self.ana):
+            self.assertEqual(self.feed_item(viewer)["reactions"], {"kudos": 0, "strong": 1, "fire": 0})
+            res = self.detail(viewer)
+            self.assertEqual([r["user"]["username"] for r in res.data["reacted_by"]], ["ana"])
+            self.assertNotContains(res, "lifter")
+        # what someone else's reaction answers doesn't name them either
+        self.assertNotContains(self.react(self.ana, "fire"), "lifter")
+
+    def test_a_first_reaction_is_new_on_the_badge_changing_it_is_not(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import Kudos
+
+        def new_kudos():
+            self.client.force_authenticate(self.noah)
+            return self.client.get("/api/social/badge/").data["new_kudos"]
+
+        self.react(self.me, "fire")
+        self.assertEqual(new_kudos(), 1)
+        Kudos.objects.update(created_at=timezone.now() - timedelta(minutes=1))
+        self.client.post("/api/social/seen/")
+        self.react(self.me, "strong")
+        self.assertEqual(new_kudos(), 0)
+        self.react(self.ana, "strong")
+        self.assertEqual(new_kudos(), 1)
 
 
 class SocialBadgeAPITests(APITestCase):

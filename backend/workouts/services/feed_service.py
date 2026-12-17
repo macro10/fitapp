@@ -1,6 +1,6 @@
 from collections import defaultdict
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.db.models import Count, Exists, IntegerField, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 
@@ -62,16 +62,23 @@ class FeedService:
 
     @staticmethod
     def _attach_kudos(viewer, workouts):
-        """Sets `kudos_count` and `kudoed_by_me` on each (visible) workout, in one query."""
-        counts, mine = {}, set()
-        rows = visible_kudos().filter(workout_id__in=[w.id for w in workouts]).values_list('workout_id', 'user_id')
-        for workout_id, user_id in rows:
-            counts[workout_id] = counts.get(workout_id, 0) + 1
-            if user_id == viewer.pk:
-                mine.add(workout_id)
+        """Sets the Reaction counts of each (visible) workout, in one query."""
+        by_workout = defaultdict(list)
+        for k in visible_kudos().filter(workout_id__in=[w.id for w in workouts]):
+            by_workout[k.workout_id].append(k)
         for w in workouts:
-            w.kudos_count = counts.get(w.id, 0)
-            w.kudoed_by_me = w.id in mine
+            FeedService._set_reactions(viewer, w, by_workout[w.id])
+
+    @staticmethod
+    def _set_reactions(viewer, workout, kudos):
+        """
+        From a workout's visible Kudos rows: `reactions` {kind: count} and `my_reaction` (kind | None).
+        `kudos_count` and `kudoed_by_me` say the same over all kinds.
+        """
+        workout.reactions = {kind: sum(k.kind == kind for k in kudos) for kind in Kudos.Kind.values}
+        workout.my_reaction = next((k.kind for k in kudos if k.user_id == viewer.pk), None)
+        workout.kudos_count = len(kudos)
+        workout.kudoed_by_me = workout.my_reaction is not None
 
     @staticmethod
     def has_friends(viewer):
@@ -93,32 +100,26 @@ class FeedService:
 
     @staticmethod
     def attach_kudos_givers(viewer, workout):
-        """Sets `kudos_givers`, `kudos_count`, `kudoed_by_me` on a visible workout."""
-        workout.kudos_givers = FeedService.kudos_givers(workout)
-        workout.kudos_count = len(workout.kudos_givers)
-        workout.kudoed_by_me = any(u.pk == viewer.pk for u in workout.kudos_givers)
+        """Sets a visible workout's Reaction counts and who reacted, oldest first (`reacted_by`, `kudos_givers`)."""
+        workout.reacted_by = list(visible_kudos().filter(workout=workout).select_related('user'))
+        workout.kudos_givers = [k.user for k in workout.reacted_by]
+        FeedService._set_reactions(viewer, workout, workout.reacted_by)
 
     @staticmethod
-    def kudos_givers(workout):
-        """Users whose Kudos on this (visible) workout count, oldest Kudos first."""
-        return [k.user for k in visible_kudos().filter(workout=workout).select_related('user')]
-
-    @staticmethod
-    def give_kudos(viewer, workout_id):
+    def give_kudos(viewer, workout_id, kind=Kudos.Kind.KUDOS):
         """
-        Idempotent. Returns the workout, or None when the viewer can't see it (404).
+        The viewer's Reaction to the workout becomes `kind`. Idempotent. Returns the workout, or None when the viewer can't see it (404).
         Raises KudosError(400) on the viewer's own workout.
         """
         workout = Workout.objects.select_related('user').filter(id=workout_id).first()
         if workout is None or not is_self_or_friend(viewer, workout.user):
             return None
         if workout.user_id == viewer.pk:
-            raise KudosError(400, 'own_workout', "You can't give Kudos to your own workout.")
+            raise KudosError(400, 'own_workout', "You can't react to your own workout.")
         try:
-            with transaction.atomic():
-                Kudos.objects.get_or_create(user=viewer, workout=workout)
+            Kudos.objects.update_or_create(user=viewer, workout=workout, defaults={'kind': kind})
         except IntegrityError:
-            pass  # a concurrent give won the race: already given
+            pass  # given and taken back by other requests meanwhile: the answer shows what is left
         return workout
 
     @staticmethod
@@ -128,7 +129,7 @@ class FeedService:
         if workout is None or not is_self_or_friend(viewer, workout.user):
             return None
         if workout.user_id == viewer.pk:
-            raise KudosError(400, 'own_workout', "You can't give Kudos to your own workout.")
+            raise KudosError(400, 'own_workout', "You can't react to your own workout.")
         Kudos.objects.filter(user=viewer, workout=workout).delete()
         return workout
 
