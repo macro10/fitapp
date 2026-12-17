@@ -2,6 +2,7 @@
 // Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { slidePage } from "../../utils/pageMotion";
 import useGoBack from "../../hooks/useGoBack";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { draftFromTemplate, getDraft, makeId, parkOpenExercise, saveDraft, savePick } from "../../utils/workoutDrafts";
@@ -222,7 +223,7 @@ export default function ExerciseSelectorPage() {
   const pickingRef = useRef(false); // ignore double taps (each would create a draft or go back a step)
   const handleSelect = (exercise) => {
     if (forGoal) {
-      navigate("/goals/new", { replace: true, state: { exercise } });
+      slidePage("forward", () => navigate("/goals/new", { replace: true, state: { exercise } }));
       return;
     }
     if (pickingRef.current) return;
@@ -232,7 +233,7 @@ export default function ExerciseSelectorPage() {
     savePick(id, { exercise, superset: forSuperset });
     // either way back from the workout goes to the tab it was started from
     if (fromWorkout) goBack();
-    else navigate(`/log/${encodeURIComponent(id)}`, { replace: true });
+    else slidePage("forward", () => navigate(`/log/${encodeURIComponent(id)}`, { replace: true }));
   };
 
   // Starting from a template creates a new draft with the template's exercises queued
@@ -240,7 +241,7 @@ export default function ExerciseSelectorPage() {
     if (pickingRef.current) return;
     pickingRef.current = true;
     const draft = saveDraft(draftFromTemplate(template));
-    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true });
+    slidePage("forward", () => navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true }));
   };
 
   const clearSearch = () => {
