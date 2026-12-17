@@ -5,15 +5,23 @@ import { formatDuration } from './cardio';
 import { formatPrValue } from './exerciseDetail';
 import { formatWeight } from './weight';
 
-/** Feed Items → [{ day, items }], newest day first (after travel a later workout can have an earlier day). */
-export function groupByDay(items) {
+/**
+ * Feed Items → [{ day, items, moment? }], newest day first (after travel a later workout can have an earlier day).
+ * `moments`: the days the Crew reached its target; while there are `more` items to load, only those within the days loaded.
+ */
+export function groupByDay(items, moments = [], more = false) {
   const days = new Map();
   for (const item of items) {
     const day = item.workout_day || '';
     if (!days.has(day)) days.set(day, []);
     days.get(day).push(item);
   }
-  return [...days].map(([day, dayItems]) => ({ day, items: dayItems })).sort((a, b) => (a.day < b.day ? 1 : -1));
+  const oldest = more ? [...days.keys()].filter(Boolean).sort()[0] : '';
+  const momentOn = new Map(moments.filter(({ day }) => day >= oldest).map((moment) => [moment.day, moment]));
+  for (const day of momentOn.keys()) if (!days.has(day)) days.set(day, []);
+  return [...days]
+    .map(([day, dayItems]) => ({ day, items: dayItems, moment: momentOn.get(day) }))
+    .sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
 const WHAT = {

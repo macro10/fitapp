@@ -53,12 +53,13 @@ function FeedSkeleton() {
 }
 
 /** Adds a page to the Feed. A workout saved meanwhile shifts pages: skip items already shown. */
-function addPage(feed, { results, next, has_friends }) {
+function addPage(feed, { results, next, has_friends, crew_moments }) {
   const seen = new Set(feed.items.map((i) => i.workout_id));
   return {
     items: [...feed.items, ...results.filter((i) => !seen.has(i.workout_id))],
     next,
     hasFriends: has_friends,
+    crewMoments: crew_moments ?? feed.crewMoments ?? [], // only the first page has them
     pages: feed.pages + 1,
   };
 }
@@ -130,18 +131,18 @@ export default function FeedPage() {
       <FeedSkeleton />
     );
   } else {
-    const { items, next, hasFriends } = feed;
+    const { items, next, hasFriends, crewMoments = [] } = feed;
     body = (
       <>
         {!hasFriends && <NoFriends />}
-        {items.length === 0 ? (
+        {items.length === 0 && crewMoments.length === 0 ? (
           hasFriends && (
             <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
               No workouts yet. Finished workouts from you and your friends show up here.
             </p>
           )
         ) : (
-          <FeedDays items={items} />
+          <FeedDays items={items} moments={crewMoments} more={!!next} />
         )}
         {next && (
           <div className="mt-4 flex flex-col items-center gap-2">

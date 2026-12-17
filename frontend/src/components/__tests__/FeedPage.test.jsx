@@ -2,6 +2,8 @@ import { act, render, screen, fireEvent, within, waitFor } from '@testing-librar
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
 import { getFeed, setReaction } from '../../api';
+import { FEED_KEY } from '../../utils/keptFriends';
+import { setKept } from '../../utils/keptPages';
 
 jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setReaction: jest.fn() }));
 
@@ -388,5 +390,54 @@ describe('body map', () => {
     await screen.findByTestId('feed-item');
     expect(map()).not.toBeInTheDocument();
     expect(screen.queryByText(/^Trained/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Crew moments', () => {
+  const moment = (day, extra = {}) => ({ starts_on: '2026-12-07', day, crew_name: 'Iron Crew', trained_days: 12, target: 12, ...extra });
+  const withMoments = (feedPage, ...moments) => ({ ...feedPage, crew_moments: moments });
+  const moments = () => screen.queryAllByRole('link', { name: /reached its target/ });
+
+  test('a reached target is one quiet card above the items of its day, going to the crew', async () => {
+    getFeed.mockResolvedValue(withMoments(page([item(1), item(2, { workout_day: '2026-12-07' })]), moment('2026-12-07')));
+    renderPage();
+    await screen.findAllByTestId('feed-item');
+    const [card, ...others] = moments();
+    expect(others).toEqual([]);
+    expect(card).toHaveTextContent(/^Iron Crew reached its target 12 of 12 days$/);
+    expect(card).toHaveAttribute('href', '/friends/crew');
+    const heading = screen.getByRole('heading', { level: 2, name: 'Yesterday' });
+    const list = screen.getByRole('list', { name: 'Yesterday' });
+    expect(heading.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dayItems('Yesterday')).toHaveLength(1);
+  });
+
+  test('it stays with Load more, and older ones wait until their day is loaded', async () => {
+    getFeed
+      .mockResolvedValueOnce(withMoments(page([item(1)], 2), moment('2026-12-08'), moment('2026-11-18', { crew_name: 'Old Crew' })))
+      .mockResolvedValueOnce(page([item(2, { workout_day: '2026-11-20' })]));
+    renderPage();
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    expect(moments()).toHaveLength(1);
+    fireEvent.click(more);
+    await waitFor(() => expect(moments()).toHaveLength(2)); // no next page: all of them, also below the last item
+    expect(screen.getByRole('heading', { level: 2, name: 'Nov 18' })).toBeInTheDocument();
+  });
+
+  test('shown without any workouts too', async () => {
+    getFeed.mockResolvedValue(withMoments(page([]), moment('2026-12-08')));
+    renderPage();
+    expect(await screen.findByRole('link', { name: /reached its target/ })).toBeInTheDocument();
+    expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  test('a Feed kept from before this field still opens', async () => {
+    setKept(FEED_KEY, { items: [item(1)], next: null, hasFriends: true, pages: 1 });
+    getFeed.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByTestId('feed-item')).toBeInTheDocument();
+    expect(moments()).toEqual([]);
   });
 });

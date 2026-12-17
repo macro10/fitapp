@@ -1,11 +1,12 @@
 import { keepPlace, placeOf } from '../../../utils/keptPages';
 import { StrictMode } from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import FinishSummaryPage from '../FinishSummaryPage';
-import { getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
+import { getCrewDay, getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
 jest.mock('../../../api', () => ({
+  getCrewDay: jest.fn(),
   getExerciseRecords: jest.fn(),
   getWorkoutDetail: jest.fn(),
   createTemplate: jest.fn(),
@@ -69,6 +70,8 @@ beforeEach(() => {
   getExerciseRecords.mockReset();
   getExerciseRecords.mockImplementation((id) => Promise.resolve(recordsById[id] || records([])));
   getWorkoutDetail.mockReset();
+  getCrewDay.mockReset();
+  getCrewDay.mockResolvedValue(null);
   createTemplate.mockReset();
   setWorkouts([saved, earlier, other, older]);
 });
@@ -359,5 +362,47 @@ describe('a Strength Goal reached by this workout', () => {
     renderReached([]);
     await screen.findAllByTestId('pr-row');
     expect(block()).not.toBeInTheDocument();
+  });
+});
+
+describe('the Crew day', () => {
+  const crewDay = (number, extra = {}) => ({ crew: { name: 'Iron Crew' }, number, target: 12, reached: number === 12, ...extra });
+  const card = () => screen.findByRole('region', { name: 'Crew' });
+  const loggedExercises = () => screen.getByRole('region', { name: 'Logged exercises' });
+  const isBefore = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  test.each([
+    [10, 'Day 10 of 12 for Iron Crew'],
+    [12, 'Iron Crew reached its target'],
+    [13, 'Day 13 for Iron Crew'],
+  ])('day %i reads "%s"', async (number, words) => {
+    getCrewDay.mockResolvedValue(crewDay(number));
+    renderAt();
+    expect((await card()).textContent).toBe(words);
+    expect(getCrewDay).toHaveBeenCalledWith(20, expect.stringMatching(/^\d{4}-\d\d-\d\d$/));
+    expect(isBefore(await card(), loggedExercises())).toBe(true);
+  });
+
+  test('nothing when the day already counted, while loading, or when it fails', async () => {
+    for (const answer of [async () => null, () => new Promise(() => {}), async () => { throw new Error('offline'); }]) {
+      getCrewDay.mockImplementation(answer);
+      const { unmount } = renderAt();
+      await screen.findAllByTestId('pr-row');
+      expect(screen.queryByRole('region', { name: 'Crew' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+      unmount();
+    }
+  });
+
+  test('an answer that comes late goes below the exercises, so they stay where they are', async () => {
+    let answer;
+    getCrewDay.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderAt();
+    await screen.findAllByTestId('pr-row');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 400);
+    await act(async () => answer(crewDay(10)));
+    clock.mockRestore();
+    expect(isBefore(loggedExercises(), await card())).toBe(true);
   });
 });

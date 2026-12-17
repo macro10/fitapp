@@ -16,6 +16,15 @@ test('groups by Workout Day, newest day first, keeping the Feed order within a d
   ]);
 });
 
+test('Crew moments join their day or get their own; with more pages to come, not below the last day loaded', () => {
+  const items = [{ workout_id: 1, workout_day: '2026-12-08' }, { workout_id: 2, workout_day: '2026-12-04' }, { workout_id: 3 }];
+  const moments = ['2026-12-08', '2026-12-05', '2026-11-27'].map((day) => ({ day }));
+  const shown = (more) => groupByDay(items, moments, more).map((g) => [g.day, g.items.length, g.moment?.day]);
+  const loaded = [['2026-12-08', 1, '2026-12-08'], ['2026-12-05', 0, '2026-12-05'], ['2026-12-04', 1, undefined]];
+  expect(shown(true)).toEqual([...loaded, ['', 1, undefined]]);
+  expect(shown(false)).toEqual([...loaded, ['2026-11-27', 0, '2026-11-27'], ['', 1, undefined]]);
+});
+
 test.each([
   ['heaviest', 325, {}, 'lb', '325 lb', 'heaviest yet'],
   ['heaviest', 220.46, {}, 'kg', '100 kg', 'heaviest yet'],
