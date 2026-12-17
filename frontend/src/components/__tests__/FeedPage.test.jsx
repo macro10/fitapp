@@ -452,6 +452,38 @@ describe('Crew moments', () => {
     expect(screen.queryByRole('list', { name: 'Today' })).not.toBeInTheDocument();
   });
 
+  test('a reached challenge is the same quiet card, below the target reached that day', async () => {
+    const challenge = { starts_on: '2026-12-07', crew_name: 'Iron Crew' };
+    getFeed
+      .mockResolvedValueOnce({
+        ...withMoments(page([item(1), item(2, { workout_day: '2026-12-07' })], 2), moment('2026-12-07')),
+        challenge_moments: [
+          { ...challenge, day: '2026-12-07', kind: 'days', amount: 3, muscle_group: null },
+          { ...challenge, day: '2026-11-28', starts_on: '2026-11-23', kind: 'sets', amount: 100, muscle_group: 'legs' },
+        ],
+      })
+      .mockResolvedValueOnce(page([item(3, { workout_day: '2026-11-20' })]));
+    renderPage();
+    const card = await screen.findByRole('link', { name: 'Iron Crew: everyone trained 3 days' });
+    expect(card).toHaveAttribute('href', '/friends/crew');
+    expect(moments()[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(screen.getByRole('list', { name: 'Yesterday' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /leg sets/ })).not.toBeInTheDocument(); // its day isn't loaded yet
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('link', { name: 'Iron Crew did 100 leg sets together' })).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+  });
+
+  test('a reached challenge is shown without any workouts too', async () => {
+    getFeed.mockResolvedValue({
+      ...page([]),
+      challenge_moments: [{ starts_on: '2026-12-07', day: '2026-12-08', crew_name: 'Iron Crew', kind: 'days', amount: 1, muscle_group: null }],
+    });
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Iron Crew: everyone trained 1 day' })).toBeInTheDocument();
+    expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
+  });
+
   test('a Feed kept from before this field still opens', async () => {
     setKept(FEED_KEY, { items: [item(1)], next: null, hasFriends: true, pages: 1 });
     getFeed.mockReturnValue(new Promise(() => {}));

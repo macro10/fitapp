@@ -9,6 +9,7 @@ import MiniBodyMap from "../analytics/charts/MiniBodyMap";
 import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext";
 import { cn } from "../../lib/utils";
 import { CREW_PATH, targetReachedText } from "../../utils/crew";
+import { challengeReachedText } from "../../utils/crewChallenge";
 import { gainText, groupByDay, headlineText, trainedText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
@@ -185,29 +186,39 @@ function Line({ item, linkPeople }) {
   );
 }
 
-/** The day the Crew reached its target. Never by whom: a member may be no friend of the viewer (ADR 0007). */
-function CrewMoment({ moment: { crew_name, trained_days, target } }) {
+/**
+ * What the Crew reached that day: its target, or a challenge (has a `kind`) the viewer is in.
+ * Never by whom: a member may be no friend of the viewer (ADR 0007).
+ */
+function CrewMoment({ moment }) {
+  const { crew_name, kind, trained_days = 1, target = 1 } = moment; // a challenge has no numbers: a full ring
   return (
     <Link to={CREW_PATH} className={cn("flex min-h-[44px] items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm", linkStyle)}>
       <ProgressRing done={trained_days} target={target} className="h-7 w-7 shrink-0" />
       <span className="min-w-0 flex-1">
-        <span className="block break-words font-medium">{targetReachedText(crew_name)}</span>{" "}
-        <span className="block text-xs text-muted-foreground num">{trained_days} of {target} {target === 1 ? "day" : "days"}</span>
+        <span className="block break-words font-medium">{kind ? challengeReachedText(moment) : targetReachedText(crew_name)}</span>{" "}
+        {!kind && (
+          <span className="block text-xs text-muted-foreground num">{trained_days} of {target} {target === 1 ? "day" : "days"}</span>
+        )}
       </span>
     </Link>
   );
 }
 
-function Day({ day, items, moment, isPost, linkPeople }) {
+function Day({ day, items, moments, isPost, linkPeople }) {
   const label = relativeDay(day);
   const id = `feed-day-${day}`;
   const isLine = (item) => item !== undefined && !isPost(item);
   return (
     <section>
       {label && <h2 id={id} className="mb-2 text-sm font-medium tracking-normal text-muted-foreground md:text-sm">{label}</h2>}
-      {moment && <CrewMoment moment={moment} />}
+      {moments.length > 0 && (
+        <div className="space-y-2">
+          {moments.map((moment) => <CrewMoment key={`${moment.kind || "target"}-${moment.starts_on}`} moment={moment} />)}
+        </div>
+      )}
       {items.length > 0 && (
-        <ul aria-labelledby={label ? id : undefined} className={cn(moment && "mt-2")}>
+        <ul aria-labelledby={label ? id : undefined} className={cn(moments.length > 0 && "mt-2")}>
           {items.map((item, i) => {
             const line = isLine(item);
             const joinsPrevious = line && isLine(items[i - 1]);
@@ -241,8 +252,8 @@ export function FeedDays({ items, moments, more, linkPeople = true }) {
 
   return (
     <div className="space-y-5">
-      {groupByDay(items, moments, more).map(({ day, items: dayItems, moment }) => (
-        <Day key={day} day={day} items={dayItems} moment={moment} isPost={(item) => posts.has(item.workout_id)} linkPeople={linkPeople} />
+      {groupByDay(items, moments, more).map(({ day, items: dayItems, moments: dayMoments }) => (
+        <Day key={day} day={day} items={dayItems} moments={dayMoments} isPost={(item) => posts.has(item.workout_id)} linkPeople={linkPeople} />
       ))}
     </div>
   );

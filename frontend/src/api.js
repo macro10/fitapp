@@ -278,7 +278,8 @@ export const cancelFriendRequest = async (requestId) => {
 // Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
 // total_volume (lb), cardio_duration_sec, prs, kudos_count, kudoed_by_me, reactions, my_reaction (as setReaction),
 // comment_count, latest_comment: { user, text, created_at } | null, is_own }], next: page | null, has_friends,
-// only on page 1: crew_moments: [{ starts_on, day, crew_name, trained_days, target }] (weeks the Crew reached its target) }
+// only on page 1: crew_moments: [{ starts_on, day, crew_name, trained_days, target }] (weeks the Crew reached its target),
+// challenge_moments: [{ starts_on, day, crew_name, kind, amount, muscle_group }] (reached challenges the user is in) }
 // prs (also on getFeedWorkout): [{ exercise_id, exercise_name, kind, value | null, unit }]; weights in lb;
 // value null = a friend's bodyweight Est. 1RM (body weight privacy)
 export const getFeed = async (page = 1) => {
@@ -286,7 +287,7 @@ export const getFeed = async (page = 1) => {
   return response.data;
 };
 
-// A friend's workouts only, as getFeed without crew_moments; 404 = not a friend.
+// A friend's workouts only, as getFeed without crew_moments and challenge_moments; 404 = not a friend.
 export const getFriendFeed = async (userId, page = 1) => {
   const response = await api.get(`${API_BASE}/api/feed/`, { params: { user: userId, page } });
   return response.data;
@@ -417,6 +418,8 @@ export const dismissNextStep = async (topic, today) => {
 // Crew. Everything but the dismissal answers the overview: { crew: { id, name, max_members, week_starts_on,
 // members: [{ user, trained_days }] (viewer first), invited: [user] (by the viewer) } | null,
 // invitations: [{ crew: { id, name }, from: user }], suggest_start }. `today`: the user's local date.
+// crew.challenge: { id, kind: 'days'|'sets', amount, muscle_group, starts_on, members (a number), is_in, hidden, can_join,
+// can_leave, can_take_back, progress: { done, of } | null, your_days } | null; crew.can_propose_for: a Monday | null.
 const crewRequest = async (method, path, today, data) => {
   const response = await api.request({ method, url: `${API_BASE}/api/crew/${path}`, params: { today }, data });
   return response.data;
@@ -430,6 +433,13 @@ export const inviteToCrew = (userId, today) => crewRequest("put", `invited/${use
 export const withdrawCrewInvitation = (userId, today) => crewRequest("delete", `invited/${userId}/`, today);
 export const acceptCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/accept/`, today);
 export const declineCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/decline/`, today);
+
+// A Crew Challenge: { kind, amount, muscle_group (null for days) }. 404: it is gone, or the user's Crew is.
+export const proposeChallenge = (challenge, today) => crewRequest("post", "challenges/", today, challenge);
+export const joinChallenge = (id, today) => crewRequest("post", `challenges/${id}/me/`, today);
+export const leaveChallenge = (id, today) => crewRequest("delete", `challenges/${id}/me/`, today);
+export const takeBackChallenge = (id, today) => crewRequest("delete", `challenges/${id}/`, today);
+export const hideChallenge = (id, today) => crewRequest("post", `challenges/${id}/hide/`, today);
 
 // Which of the Crew's days this week the user's workout was: { crew: { name }, number, target, reached (by this one) }
 // | null when it wasn't one (no Crew or target, or its day already counted)

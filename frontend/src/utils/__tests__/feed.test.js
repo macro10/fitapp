@@ -19,10 +19,15 @@ test('groups by Workout Day, newest day first, keeping the Feed order within a d
 test('Crew moments join their day or get their own; with more pages to come, not below the last day loaded', () => {
   const items = [{ workout_id: 1, workout_day: '2026-12-08' }, { workout_id: 2, workout_day: '2026-12-04' }, { workout_id: 3 }];
   const moments = ['2026-12-08', '2026-12-05', '2026-11-27'].map((day) => ({ day }));
-  const shown = (more) => groupByDay(items, moments, more).map((g) => [g.day, g.items.length, g.moment?.day]);
-  const loaded = [['2026-12-08', 1, '2026-12-08'], ['2026-12-05', 0, '2026-12-05'], ['2026-12-04', 1, undefined]];
-  expect(shown(true)).toEqual([...loaded, ['', 1, undefined]]);
-  expect(shown(false)).toEqual([...loaded, ['2026-11-27', 0, '2026-11-27'], ['', 1, undefined]]);
+  const shown = (more) => groupByDay(items, moments, more).map((g) => [g.day, g.items.length, g.moments.map((m) => m.day)]);
+  const loaded = [['2026-12-08', 1, ['2026-12-08']], ['2026-12-05', 0, ['2026-12-05']], ['2026-12-04', 1, []]];
+  expect(shown(true)).toEqual([...loaded, ['', 1, []]]);
+  expect(shown(false)).toEqual([...loaded, ['2026-11-27', 0, ['2026-11-27']], ['', 1, []]]);
+});
+
+test('several moments of one day keep their order', () => {
+  const moments = [{ day: '2026-12-08', id: 1 }, { day: '2026-12-08', id: 2 }];
+  expect(groupByDay([], moments).map((g) => g.moments.map((m) => m.id))).toEqual([[1, 2]]);
 });
 
 test.each([

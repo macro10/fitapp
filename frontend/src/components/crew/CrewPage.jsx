@@ -10,9 +10,11 @@ import { Button } from "../ui/button";
 import { ConfirmSheet } from "../ui/sheet";
 import { Skeleton } from "../ui/skeleton";
 import { TopBar } from "../ui/top-bar";
+import { PageChallenge } from "./Challenge";
 import CrewInvitations from "./CrewInvitations";
 import CrewNameForm from "./CrewNameForm";
 import InviteFriends from "./InviteFriends";
+import ProposeChallenge from "./ProposeChallenge";
 
 const leaveText = (crew) =>
   crew.members.length === 1
@@ -66,7 +68,7 @@ function LeaveCrew({ crew, change }) {
   );
 }
 
-/** The user's Crew: invite friends, rename, leave. Without one: start one, or answer an invitation. */
+/** The user's Crew: its challenge, invite friends, rename, leave. Without one: start one, or answer an invitation. */
 export default function CrewPage() {
   const { toast } = useToast();
   const goBack = useGoBack("/friends");
@@ -106,6 +108,13 @@ export default function CrewPage() {
         <CrewInvitations invitations={data.invitations} change={change} reload={reload} onAnswered={focusMain} />
         {crew ? (
           <>
+            {crew.challenge && (
+              <PageChallenge
+                key={crew.challenge.id} challenge={crew.challenge} weekStartsOn={crew.week_starts_on}
+                change={change} reload={reload} onDone={focusMain}
+              />
+            )}
+            <ProposeChallenge crew={crew} change={change} reload={reload} />
             <InviteFriends crew={crew} change={change} />
             <CrewNameForm key={crew.name} formKey={`crew-${crew.id}`} name={crew.name} submitLabel="Save" onSave={rename} />
             <LeaveCrew crew={crew} change={change} />

@@ -24,11 +24,11 @@ function FriendRow({ user, invited, change }) {
     });
   };
   return (
-    <li className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2">
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3 py-2">
       <UserAvatar user={user} />
-      <span className="min-w-0 flex-1 truncate font-medium">{user.username}</span>
+      <span className="min-w-0 flex-1 basis-20 truncate font-medium">{user.username}</span>
       <Button
-        type="button" variant={invited ? "ghost" : "outline"} className="h-11 min-w-[5.5rem] shrink-0"
+        type="button" variant={invited ? "ghost" : "outline"} className="ml-auto h-11 min-w-[5.5rem] shrink-0"
         aria-pressed={invited} aria-label={`Invite ${user.username}`} onClick={toggle}
       >
         {invited && <Check aria-hidden="true" className="text-primary" />}

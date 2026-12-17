@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
+from .models import CrewChallenge, Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
@@ -654,6 +654,49 @@ class CrewSharedWeekSerializer(serializers.Serializer):
     counts_you = serializers.BooleanField()
 
 
+class ProposeChallengeSerializer(serializers.Serializer):
+    AMOUNTS = {CrewChallenge.DAYS: (1, 7), CrewChallenge.SETS: (10, 1000)}
+
+    kind = serializers.ChoiceField(choices=CrewChallenge.KINDS)
+    amount = serializers.IntegerField()
+    muscle_group = serializers.ChoiceField(choices=Exercise.MUSCLE_GROUPS, required=False, allow_null=True)
+
+    def validate(self, data):
+        least, most = self.AMOUNTS[data['kind']]
+        if not least <= data['amount'] <= most:
+            raise serializers.ValidationError({'amount': f'Choose {least} to {most}.'})
+        if data['kind'] == CrewChallenge.SETS and not data.get('muscle_group'):
+            raise serializers.ValidationError({'muscle_group': 'Choose a muscle group.'})
+        if data['kind'] == CrewChallenge.DAYS and data.get('muscle_group'):
+            raise serializers.ValidationError({'muscle_group': 'Only for a number of sets.'})
+        return data
+
+
+class ChallengeProgressSerializer(serializers.Serializer):
+    done = serializers.IntegerField()
+    of = serializers.IntegerField()
+
+
+class CrewChallengeSerializer(serializers.Serializer):
+    """
+    A Crew Challenge as the viewer may see it: numbers only, nobody named. `progress` and `your_days` are null for
+    whoever isn't in it. Never add who is in it, who proposed it or who hasn't done their part.
+    """
+    id = serializers.IntegerField()
+    kind = serializers.CharField()
+    amount = serializers.IntegerField()
+    muscle_group = serializers.CharField(allow_null=True)
+    starts_on = serializers.DateField()
+    members = serializers.IntegerField()
+    is_in = serializers.BooleanField()
+    hidden = serializers.BooleanField()
+    can_join = serializers.BooleanField()
+    can_leave = serializers.BooleanField()
+    can_take_back = serializers.BooleanField()
+    progress = ChallengeProgressSerializer(allow_null=True)
+    your_days = serializers.IntegerField(allow_null=True)
+
+
 class CrewSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
@@ -662,6 +705,8 @@ class CrewSerializer(serializers.Serializer):
     week = CrewSharedWeekSerializer()
     members = CrewMemberWeekSerializer(many=True)
     invited = PublicUserSerializer(many=True)
+    challenge = CrewChallengeSerializer(allow_null=True)
+    can_propose_for = serializers.DateField(allow_null=True)
 
 
 class IncomingFriendRequestSerializer(serializers.ModelSerializer):

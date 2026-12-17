@@ -391,6 +391,8 @@ class CrewMember(models.Model):
   crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='members')
   user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='crew_membership')
   joined_on = models.DateField()  # the user's own date
+  # "Not now" on a Crew Challenge: the Monday of the week it is hidden for
+  challenge_hidden_for = models.DateField(null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username} in {self.crew.name}"
@@ -415,9 +417,15 @@ class CrewWeek(models.Model):
 
 @receiver(pre_delete, sender=CrewMember)
 def keep_departing_days(instance, **kwargs):
-  """What the Crew did together stays, whether a member leaves or their account is removed."""
-  from .services.crew_service import keep_days_of  # the service imports these models
+  """
+  What the Crew did together stays, whether a member leaves or their account is removed; their place in its
+  challenges goes.
+  """
+  # the services import these models
+  from .services.crew_challenge_service import leave_challenges_of
+  from .services.crew_service import keep_days_of
   keep_days_of(instance)
+  leave_challenges_of(instance)
 
 
 @receiver(post_delete, sender=CrewMember)
@@ -426,6 +434,46 @@ def end_empty_crew(instance, **kwargs):
   crew = Crew.objects.select_for_update().filter(pk=instance.crew_id).first()
   if crew and not crew.members.exists():
     crew.delete()
+
+
+class CrewChallenge(models.Model):
+  """What the members who join it set out to do in one week; one per Crew and week. Its progress is never stored."""
+  DAYS = 'days'  # everyone trains `amount` days
+  SETS = 'sets'  # `amount` sets of `muscle_group` together
+  KINDS = [(DAYS, 'Days each'), (SETS, 'Sets together')]
+
+  crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='challenges')
+  kind = models.CharField(max_length=4, choices=KINDS)
+  amount = models.PositiveSmallIntegerField()
+  muscle_group = models.CharField(max_length=20, null=True, blank=True)  # sets only
+  starts_on = models.DateField()  # a Monday
+  proposed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='proposed_challenges')
+  reached_on = models.DateField(null=True)  # only fixed once someone in it has left the Crew; else derived
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['crew', 'starts_on'], name='unique_challenge_per_crew_week'),
+    ]
+
+  def __str__(self):
+    return f"{self.crew.name}: {self.amount} {self.kind}, week of {self.starts_on}"
+
+
+class ChallengeMember(models.Model):
+  """Who is in a Crew Challenge. Never shown to anyone, only counted."""
+  challenge = models.ForeignKey(CrewChallenge, on_delete=models.CASCADE, related_name='members')
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='challenge_memberships')
+  joined_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['challenge', 'user'], name='unique_member_per_challenge'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username} in {self.challenge}"
 
 
 class CrewInvitation(models.Model):

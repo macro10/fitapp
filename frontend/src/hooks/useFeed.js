@@ -3,13 +3,14 @@ import { getKept } from "../utils/keptPages";
 import { useKeptData } from "./useKeptData";
 
 /** Adds a page to the Feed. A workout saved meanwhile shifts pages: skip items already shown. */
-function addPage(feed, { results, next, has_friends, crew_moments }) {
+function addPage(feed, { results, next, has_friends, crew_moments, challenge_moments }) {
   const seen = new Set(feed.items.map((i) => i.workout_id));
   return {
     items: [...feed.items, ...results.filter((i) => !seen.has(i.workout_id))],
     next,
     hasFriends: has_friends,
-    crewMoments: crew_moments ?? feed.crewMoments ?? [], // only the first page has them
+    crewMoments: crew_moments ?? feed.crewMoments ?? [], // only the first page has these two
+    challengeMoments: challenge_moments ?? feed.challengeMoments ?? [],
     pages: feed.pages + 1,
   };
 }
