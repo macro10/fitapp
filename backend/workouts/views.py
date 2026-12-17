@@ -584,7 +584,8 @@ def unfriend(request, user_id):
 def friend_page(request, user_id):
     """
     A friend's last four weeks, oldest first, the last being the week of `today`:
-    `{user, weeks: [{starts_on, trained_days: [date]}]}`. Anyone but a current friend → 404, as for nobody.
+    `{user, weeks: [{starts_on, trained_days: [date]}], lifts: {items: [{exercise: {id, name}, yours, theirs}], more}}`,
+    yours/theirs = best logged set `{weight, reps, weight_unit, added}`. Anyone but a current friend → 404, as for nobody.
     Their workouts: `/api/feed/?user=`.
     """
     page = FriendPageService.page(request.user, user_id, parse_today(request.query_params, changing=True))

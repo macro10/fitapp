@@ -18,6 +18,7 @@ const item = (id, name, extra = {}) => ({
 });
 const friendPage = {
   user: noah,
+  lifts: { items: [], more: false },
   weeks: [
     { starts_on: '2026-11-16', trained_days: [] },
     { starts_on: '2026-11-23', trained_days: ['2026-11-29'] },
@@ -25,6 +26,9 @@ const friendPage = {
     { starts_on: '2026-12-07', trained_days: [] },
   ],
 };
+const set = (weight, reps, extra = {}) => ({ weight, reps, weight_unit: weight === null ? null : 'lb', added: false, ...extra });
+const lift = (id, name, yours = set(225, 5), theirs = set(245, 3)) => ({ exercise: { id, name }, yours, theirs });
+const withLifts = (items, more = false) => api.getFriendPage.mockResolvedValue({ ...friendPage, lifts: { items, more } });
 const answer = (results, next = null) => ({ results, next, has_friends: true });
 const notFound = () => Object.assign(new Error('404'), { response: { status: 404 } });
 
@@ -154,4 +158,54 @@ test('an unfriend answered after logout changes nothing for the next user', asyn
   setKept(FEED_KEY, { items: [item(1, 'Chest Workout')] });
   await act(async () => done());
   expect(getKept(FEED_KEY).items).toHaveLength(1);
+});
+
+describe('Lifts you both do', () => {
+  const rows = async () => within(await screen.findByRole('list', { name: 'Lifts you both do' })).getAllByRole('link');
+
+  test('hidden when there are none', async () => {
+    open();
+    await screen.findByText('Chest Workout');
+    expect(screen.queryByText('Lifts you both do')).not.toBeInTheDocument();
+  });
+
+  test('a row: both best sets in your unit, one sentence, to your exercise page', async () => {
+    withLifts([
+      lift(7, 'Bench Press', set(225, 5), set(100, 1, { weight_unit: 'kg' })),
+      lift(8, 'Pull-up', set(0, 12, { added: true }), set(25, 5, { added: true })),
+      lift(9, 'Push-up', set(null, 30), set(null, 1)),
+    ]);
+    open();
+    const [bench, pullUp, pushUp] = await rows();
+    expect(bench).toHaveAttribute('href', '/exercises/7');
+    expect(bench).toHaveAccessibleName('Bench Press: you 225 lb for 5 reps, Noah 220.5 lb for 1 rep');
+    expect(within(bench).getByText('225 lb × 5')).toBeInTheDocument();
+    expect(within(bench).getByText('220.5 lb × 1')).toBeInTheDocument();
+    expect(pullUp).toHaveAccessibleName('Pull-up: you body weight for 12 reps, Noah body weight plus 25 lb for 5 reps');
+    expect(within(pullUp).getByText('BW × 12')).toBeInTheDocument();
+    expect(within(pullUp).getByText('BW + 25 lb × 5')).toBeInTheDocument();
+    expect(pushUp).toHaveAccessibleName('Push-up: you 30 reps, Noah 1 rep');
+  });
+
+  test('the first five, then all; still all after coming back', async () => {
+    withLifts(Array.from({ length: 20 }, (_, i) => lift(i + 1, `Lift ${i + 1}`)), true);
+    const { unmount } = open();
+    expect(await rows()).toHaveLength(5);
+    expect(screen.queryByText('The 20 you trained most recently.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(await rows()).toHaveLength(20);
+    expect(screen.getByText('The 20 you trained most recently.')).toBeInTheDocument();
+    unmount();
+    open();
+    expect(await rows()).toHaveLength(20);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(await rows()).toHaveLength(5);
+  });
+
+  test('five need no button', async () => {
+    withLifts(Array.from({ length: 5 }, (_, i) => lift(i + 1, `Lift ${i + 1}`)));
+    open();
+    expect(await rows()).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Show all' })).not.toBeInTheDocument();
+  });
 });

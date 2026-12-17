@@ -615,10 +615,35 @@ class FriendPageWeekSerializer(serializers.Serializer):
     trained_days = serializers.ListField(child=serializers.DateField())
 
 
+class LiftExerciseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
+class LiftSetSerializer(serializers.Serializer):
+    """A best logged set, as entered. `added`: the weight is added weight (0 = none); no weight: most reps."""
+    weight = serializers.FloatField(allow_null=True)
+    reps = serializers.IntegerField()
+    weight_unit = serializers.CharField(allow_null=True)
+    added = serializers.BooleanField()
+
+
+class SharedLiftSerializer(serializers.Serializer):
+    exercise = LiftExerciseSerializer()
+    yours = LiftSetSerializer()
+    theirs = LiftSetSerializer()
+
+
+class SharedLiftsSerializer(serializers.Serializer):
+    items = SharedLiftSerializer(many=True)
+    more = serializers.BooleanField()
+
+
 class FriendPageSerializer(serializers.Serializer):
     """A friend's page. Never body weight, goals, Streak, Breaks or gender."""
     user = PublicUserSerializer()
     weeks = FriendPageWeekSerializer(many=True)
+    lifts = SharedLiftsSerializer()
 
 
 class CrewSharedWeekSerializer(serializers.Serializer):
