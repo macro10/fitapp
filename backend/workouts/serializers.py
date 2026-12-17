@@ -9,6 +9,7 @@ from .models import Kudos, WorkoutComment, Exercise, Workout, PerformedExercise,
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
+from .services.muscle_balance_service import trained_groups
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
 from .services.workout_template_service import WorkoutTemplateService
 from .services.strength_goal_service import StrengthGoalService
@@ -615,6 +616,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
     total_volume = serializers.SerializerMethodField()
     prs = serializers.SerializerMethodField()
     headline = serializers.SerializerMethodField()
+    muscles = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
@@ -626,7 +628,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = Workout
         fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec', 'prs', 'headline', 'kudos_count', 'kudoed_by_me',
+                  'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
                   'reactions', 'my_reaction', 'comment_count', 'latest_comment', 'is_own']
         read_only_fields = fields
 
@@ -639,6 +641,10 @@ class FeedItemSerializer(serializers.ModelSerializer):
 
     def get_headline(self, obj):
         return self.context['records'][obj.id]['headline']
+
+    def get_muscles(self, obj):
+        """The muscle groups trained, as Muscle balance counts them: {main, secondary}."""
+        return trained_groups(obj.performed_exercises.all())
 
     def get_is_own(self, obj):
         return obj.user_id == self.context['request'].user.pk
@@ -693,6 +699,7 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
     is_own = serializers.SerializerMethodField()
     total_volume = serializers.SerializerMethodField()
     prs = serializers.SerializerMethodField()
+    muscles = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
@@ -702,7 +709,7 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs', 'muscles',
                   'kudos_count', 'kudoed_by_me', 'kudos', 'reactions', 'my_reaction', 'reacted_by']
         read_only_fields = fields
 
@@ -712,6 +719,10 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
     def get_prs(self, obj):
         """PR badges from `context['records']` (feed_service.workout_records)."""
         return self.context['records'][obj.id]['prs']
+
+    def get_muscles(self, obj):
+        """The muscle groups trained, as Muscle balance counts them: {main, secondary}."""
+        return trained_groups(obj.performed_exercises.all())
 
     def get_is_own(self, obj):
         return obj.user_id == self.context['request'].user.pk

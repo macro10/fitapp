@@ -13,7 +13,7 @@ function Mirrored({ children }) {
   );
 }
 
-const HEAD_WIDTH = { female: 7.9, male: 8.6 }; // radius
+export const HEAD_WIDTH = { female: 7.9, male: 8.6 }; // radius
 
 const TOUCH_RADIUS = 22; // px: a 44px touch area around the thinnest muscle
 
