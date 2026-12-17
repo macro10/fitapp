@@ -1,11 +1,14 @@
 // The facts for one muscle group, opened from the Muscle balance card: sets per week, exercises, last workout.
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getMuscleGroup } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
+import { useResumableDraft } from "../../../hooks/useResumableDraft";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
+import { latestResumableDraft } from "../../../utils/workoutDrafts";
 import { relativeDay } from "../../../utils/workoutWeeks";
+import { START_WORKOUT_PATH } from "../../ui/BottomNav";
 import { Button } from "../../ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../ui/sheet";
 import { setText } from "./BestLiftsCard";
@@ -148,6 +151,21 @@ function summary({ muscle_group: group, recent_sets, usual_sets, also_worked_by:
   };
 }
 
+/** Opens the selector filtered to the group, for the workout in progress (the resume bar's) if there is one. */
+function StartButton({ group }) {
+  const navigate = useNavigate();
+  const draft = useResumableDraft();
+  const open = () => {
+    const current = latestResumableDraft(); // it may have been finished in another tab just now
+    navigate(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
+  };
+  return (
+    <Button variant="outline" className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2" onClick={open}>
+      {draft ? `Add ${group} exercises` : `Start ${group === "arms" ? "an" : "a"} ${group} workout`}
+    </Button>
+  );
+}
+
 /** Loads one group. Mounted anew for each group, so an answer for another group never lands here. */
 function MuscleGroupFacts({ group }) {
   const [status, setStatus] = useState("loading"); // loading | ready | error
@@ -168,7 +186,7 @@ function MuscleGroupFacts({ group }) {
 
   const { text, note } = status === "ready" ? summary(facts) : {};
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-1"> {/* pb: the scroll area would clip the button's border */}
       <div role="status" className="text-sm leading-5 num">
         {status === "loading" && <span className="sr-only">Loading {group}</span>}
         {text && <p>{text}</p>}
@@ -182,6 +200,8 @@ function MuscleGroupFacts({ group }) {
         </div>
       )}
       {status === "ready" && <Facts facts={facts} />}
+      {/* Not while loading: the facts would push it from under a finger */}
+      {status !== "loading" && <StartButton group={group} />}
     </div>
   );
 }

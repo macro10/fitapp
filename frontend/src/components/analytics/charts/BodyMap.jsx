@@ -1,5 +1,6 @@
 // The user's body figure, front and back, with each muscle group in its own color.
 // Decorative: the list under it says the same in words.
+import { useEffect, useRef } from "react";
 import { BODY_FIGURES } from "./bodyFigures";
 
 // The drawing is the left half; the right half is the same one mirrored. (No <use>: its ids would repeat on the page.)
@@ -57,15 +58,33 @@ export function BodyFigure({ gender, view, fills, outlined, className }) {
   );
 }
 
+const SHEET_TOP = 0.25; // the share of the screen a muscle group's sheet leaves free
+const TOP_MARGIN = 56; // px: clear of the phone's status bar
+
+/** Scrolls so that the outlined muscles show above the sheet, with the figure's head too when both fit. */
+function showOutlined(area) {
+  const bottoms = [...area.querySelectorAll("[data-outline]")].map((path) => path.getBoundingClientRect().bottom);
+  const top = Math.max(
+    area.getBoundingClientRect().top - TOP_MARGIN,
+    Math.max(...bottoms) + 8 - window.innerHeight * SHEET_TOP
+  );
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  document.scrollingElement?.scrollBy?.({ top, behavior: calm ? "auto" : "smooth" });
+}
+
 /** `onPick(group)`: a tap on or near a muscle, for pointers only: the list does the same for everyone. */
 export default function BodyMap({ gender, fills, outlined, onPick }) {
+  const area = useRef(null);
+  useEffect(() => {
+    if (outlined) showOutlined(area.current);
+  }, [outlined]);
   const pick = (e) => {
     const group = groupNear(e.currentTarget, e.clientX, e.clientY);
     if (group) onPick(group);
   };
   const figure = { gender, fills, outlined, className: "min-w-0 max-w-[136px] flex-1" };
   return (
-    <div onClick={pick} className="flex cursor-pointer justify-center gap-2">
+    <div ref={area} onClick={pick} className="flex cursor-pointer justify-center gap-2">
       <BodyFigure view="front" {...figure} />
       <BodyFigure view="back" {...figure} />
     </div>
