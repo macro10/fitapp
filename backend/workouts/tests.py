@@ -2527,7 +2527,7 @@ class ReactionAPITests(APITestCase):
         res = self.react(self.me, "strong")
         self.assertEqual(res.data["reactions"], {"kudos": 0, "strong": 1, "fire": 0})
         self.assertEqual(res.data["reacted_by"],
-                         [{"user": {"id": self.me.id, "username": "lifter"}, "kind": "strong"}])
+                         [{"user": {"id": self.me.id, "username": "lifter"}, "kind": "strong", "is_friend": False}])
         self.assertEqual(self.workout.kudos.count(), 1)
         res = self.client.delete(self.url)
         self.assertEqual((res.data["reactions"], res.data["my_reaction"], res.data["reacted_by"]),
@@ -2575,8 +2575,8 @@ class ReactionAPITests(APITestCase):
             # the Feed only counts; who reacted is on the workout page, as { id, username }
             self.assertNotIn("reacted_by", item)
             self.assertEqual(whole["reacted_by"], [
-                {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong"},
-                {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire"},
+                {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong", "is_friend": viewer == self.noah},
+                {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire", "is_friend": viewer == self.noah},
             ])
 
     def test_own_workout_is_400(self):
@@ -2701,7 +2701,7 @@ class CommentAPITests(APITestCase):
         self.post(self.ana, "Second")
         seen = self.comments(self.ana)
         self.assertEqual([c["text"] for c in seen], ["First", "Second"])  # oldest first
-        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete"})
+        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete", "is_friend"})
         self.assertEqual(seen[0]["user"], {"id": self.me.id, "username": "lifter"})
         self.assertEqual([c["can_delete"] for c in seen], [False, True])
 
@@ -5284,7 +5284,7 @@ class CrewAPITests(CrewTestCase):
                 "max_members": 8,
                 "week_starts_on": self.monday.isoformat(),
                 "week": {"trained_days": 0, "target": None, "streak": 0, "counts_you": False},
-                "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []}],
+                "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": [], "is_friend": False}],
                 "invited": [],
             },
             "invitations": [],
@@ -5451,9 +5451,9 @@ class CrewAPITests(CrewTestCase):
 
         # ann and cat aren't friends. Anything beyond these keys needs a new decision, not a new test value
         self.assertEqual(self.overview(self.ann)["crew"]["members"], [
-            {"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []},
-            {"user": {"id": self.bob.id, "username": "bob"}, "trained_days": []},
-            {"user": {"id": self.cat.id, "username": "cat"},
+            {"user": {"id": self.ann.id, "username": "ann"}, "trained_days": [], "is_friend": False},
+            {"user": {"id": self.bob.id, "username": "bob"}, "trained_days": [], "is_friend": True},
+            {"user": {"id": self.cat.id, "username": "cat"}, "is_friend": False,
              "trained_days": [tuesday.isoformat(), (self.monday + timedelta(days=6)).isoformat()]},
         ])
         self.client.force_authenticate(self.ann)
@@ -5786,7 +5786,7 @@ class CrewWeekAPITests(CrewTestCase):
         self.assertEqual(set(data), {"id", "name", "max_members", "week_starts_on", "week", "members", "invited"})
         self.assertEqual(set(data["week"]), {"trained_days", "target", "streak", "counts_you"})
         for member in data["members"]:
-            self.assertEqual(set(member), {"user", "trained_days"})
+            self.assertEqual(set(member), {"user", "trained_days", "is_friend"})
 
     def test_private_goals_and_breaks_change_nothing(self):
         self.crew_since(3, self.ann, self.bob)
@@ -6196,3 +6196,230 @@ class WorkoutContentsAPITests(APITestCase):
             self.assertEqual(self.replace(saved, *items).status_code, 200)
         writes = [q for q in queries if q['sql'].startswith(('UPDATE', 'INSERT', 'DELETE'))]
         self.assertLessEqual(len(writes), 3)
+
+
+class FriendPageTestCase(APITestCase):
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.today = datetime.now(dt_timezone.utc).date()
+        self.monday = self.today - timedelta(days=self.today.weekday())
+        self.me, self.noah, self.ana, self.stranger = (
+            User.objects.create(username=name) for name in ("lifter", "noah", "ana", "stranger"))
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.make_friends(self.noah, self.ana)  # ana doesn't know lifter
+        self.client.force_authenticate(self.me)
+
+    def train(self, user, day, **fields):
+        return Workout.objects.create(user=user, date=timezone.now(), workout_day=day, **fields)
+
+    def page(self, user_id, today=None):
+        return self.client.get(f"/api/friends/{user_id}/page/", {"today": today or self.today})
+
+    def feed(self, user_id, **params):
+        return self.client.get("/api/feed/", {"user": user_id, **params})
+
+    def crew_of(self, *users):
+        crew = Crew.objects.create(name="Early birds", started_on=self.today)
+        for user in users:
+            CrewMember.objects.create(crew=crew, user=user, joined_on=self.today)
+
+
+class FriendPagePrivacyTests(FriendPageTestCase):
+    """Only a current friend has a page; everyone else answers exactly like a user who doesn't exist."""
+
+    def assert_like_missing(self, user_id):
+        for call in (self.page, self.feed):
+            missing, answer = call(987654), call(user_id)
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual((answer.status_code, answer.content), (404, missing.content), f"{call.__name__} {user_id}")
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.page(self.noah.id).status_code, 401)
+        self.assertEqual(self.feed(self.noah.id).status_code, 401)
+
+    def test_stranger(self):
+        self.train(self.stranger, self.today)
+        self.assert_like_missing(self.stranger.id)
+
+    def test_friend_of_a_friend(self):
+        self.train(self.ana, self.today)
+        self.assert_like_missing(self.ana.id)
+
+    def test_crew_member_who_isnt_a_friend(self):
+        self.crew_of(self.me, self.noah, self.ana)
+        self.train(self.ana, self.today)
+        self.assert_like_missing(self.ana.id)
+
+    def test_pending_request_either_way(self):
+        from .models import FriendRequest
+        FriendRequest.objects.create(from_user=self.me, to_user=self.stranger)
+        FriendRequest.objects.create(from_user=self.ana, to_user=self.me)
+        self.assert_like_missing(self.stranger.id)
+        self.assert_like_missing(self.ana.id)
+
+    def test_yourself(self):
+        self.train(self.me, self.today)
+        self.assert_like_missing(self.me.id)
+
+    def test_inactive_friend(self):
+        User.objects.filter(pk=self.noah.pk).update(is_active=False)
+        self.assert_like_missing(self.noah.id)
+
+    def test_ids_out_of_range(self):
+        for user_id in (0, 2**31, 2**63, 10**40):
+            self.assert_like_missing(user_id)
+
+    def test_feed_user_that_isnt_a_number(self):
+        missing = self.feed(987654)
+        for user in ("", "noah", "-1", "1.5"):
+            answer = self.feed(user)
+            self.assertEqual((answer.status_code, answer.content), (404, missing.content), user)
+
+    def test_after_an_unfriend_for_both(self):
+        self.train(self.noah, self.today)
+        self.assertEqual(self.page(self.noah.id).status_code, 200)
+        self.assertEqual(self.feed(self.noah.id).status_code, 200)
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assert_like_missing(self.noah.id)
+        self.client.force_authenticate(self.noah)
+        self.assert_like_missing(self.me.id)
+
+    def test_holds_only_the_username_and_trained_days(self):
+        self.train(self.noah, self.today)
+        before = self.page(self.noah.id).json()
+        self.assertEqual(set(before), {"user", "weeks"})
+        self.assertEqual(before["user"], {"id": self.noah.id, "username": "noah"})
+        for week in before["weeks"]:
+            self.assertEqual(set(week), {"starts_on", "trained_days"})
+        HabitGoal.objects.create(user=self.noah, days_per_week=3, starts_on=self.monday - timedelta(days=28))
+        Break.objects.create(user=self.noah, starts_on=self.monday - timedelta(days=14), weeks=1)
+        BodyWeightEntry.objects.create(user=self.noah, date=self.today, weight=195, weight_unit="lb")
+        self.assertEqual(self.page(self.noah.id).json(), before)
+
+    def test_feed_items_are_the_feeds_own_without_body_weight(self):
+        pull_up = Exercise.objects.create(name="Pull Up FP", muscle_group="back", body_weight_share=100)
+        workout = self.train(self.noah, self.today, total_volume=2200)
+        PerformedExercise.objects.create(
+            workout=workout, exercise=pull_up, sets=1, reps_per_set=[10], weights_per_set=[25], weight_unit="lb",
+            body_weight_used=195, body_weight_used_unit="lb")
+        item = self.feed(self.noah.id).json()["results"][0]
+        self.assertEqual(item, self.client.get("/api/feed/").json()["results"][0])
+        self.assertEqual(item["total_volume"], 250)  # the added weight only (ADR 0008)
+        self.assertFalse([key for key in item if "body" in key or "goal" in key or "streak" in key or "gender" in key])
+
+
+class FriendPageAPITests(FriendPageTestCase):
+    def test_four_weeks_oldest_first(self):
+        days = [self.monday - timedelta(days=21), self.monday - timedelta(days=2), self.monday]
+        for day in [*days, self.monday, self.monday - timedelta(days=22)]:  # twice on Monday; one day too old
+            self.train(self.noah, day)
+        self.train(self.me, self.monday - timedelta(days=1))
+        self.assertEqual(self.page(self.noah.id).json()["weeks"], [
+            {"starts_on": str(self.monday - timedelta(days=7 * ago)), "trained_days": [str(d) for d in trained]}
+            for ago, trained in ((3, days[:1]), (2, []), (1, days[1:2]), (0, days[2:]))
+        ])
+
+    def test_never_trained(self):
+        self.assertEqual([w["trained_days"] for w in self.page(self.noah.id).json()["weeks"]], [[], [], [], []])
+
+    def test_today_must_be_todays_date(self):
+        for today in (self.today - timedelta(days=30), self.today + timedelta(days=30), "soon"):
+            self.assertEqual(self.page(self.noah.id, today=today).status_code, 400)
+
+    def test_workouts_dont_add_queries(self):
+        self.train(self.noah, self.today)
+        with CaptureQueriesContext(connection) as one:
+            self.page(self.noah.id)
+        for ago in range(1, 20):
+            self.train(self.noah, self.today - timedelta(days=ago))
+        with self.assertNumQueries(len(one)):
+            self.page(self.noah.id)
+
+    def test_feed_of_one_friend_pages(self):
+        self.Friends.make_friends(self.me, self.stranger)
+        for _ in range(21):
+            self.train(self.noah, self.today)
+            self.train(self.stranger, self.today)
+            self.train(self.me, self.today)
+        first, second = self.feed(self.noah.id).json(), self.feed(self.noah.id, page=2).json()
+        self.assertEqual((len(first["results"]), first["next"]), (20, 2))
+        self.assertEqual((len(second["results"]), second["next"]), (1, None))
+        self.assertEqual({item["user"]["username"] for item in first["results"] + second["results"]}, {"noah"})
+        self.assertEqual(self.feed(self.noah.id, page=0).status_code, 400)
+
+    def test_crew_moments_only_in_the_whole_feed(self):
+        self.assertNotIn("crew_moments", self.feed(self.noah.id).json())
+        self.assertIn("crew_moments", self.client.get("/api/feed/").json())
+
+
+class IsFriendTests(FriendPageTestCase):
+    """`is_friend`: whether the viewer can open that person's page."""
+
+    def setUp(self):
+        super().setUp()
+        self.workout = self.train(self.noah, self.today)
+        self.url = f"/api/feed/workouts/{self.workout.id}/"
+
+    def comment(self, user):
+        from .models import WorkoutComment
+        WorkoutComment.objects.create(user=user, workout=self.workout, text="Nice", client_id=uuid.uuid4())
+
+    def by_name(self, rows):
+        return {row["user"]["username"]: row["is_friend"] for row in rows}
+
+    def test_comments(self):
+        for user in (self.me, self.noah, self.ana):
+            self.comment(user)
+        rows = self.client.get(f"{self.url}comments/").json()["comments"]
+        self.assertEqual(self.by_name(rows), {"lifter": False, "noah": True, "ana": False})
+
+    def test_own_new_comment(self):
+        response = self.client.post(
+            f"{self.url}comments/", {"text": "Nice", "client_id": str(uuid.uuid4())}, format="json")
+        self.assertIs(response.json()["is_friend"], False)
+
+    def test_reactions(self):
+        Kudos.objects.create(user=self.ana, workout=self.workout)
+        changed = self.client.put(f"{self.url}kudos/").json()
+        for rows in (changed["reacted_by"], self.client.get(self.url).json()["reacted_by"]):
+            self.assertEqual(self.by_name(rows), {"ana": False, "lifter": False})
+        self.Friends.make_friends(self.me, self.ana)
+        self.assertEqual(
+            self.by_name(self.client.get(self.url).json()["reacted_by"]), {"ana": True, "lifter": False})
+
+    def test_crew_members(self):
+        self.crew_of(self.me, self.noah, self.ana)
+        members = lambda: self.client.get("/api/crew/", {"today": self.today}).json()["crew"]["members"]
+        self.assertEqual(self.by_name(members()), {"lifter": False, "ana": False, "noah": True})
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.by_name(members()), {"lifter": False, "ana": False, "noah": False})
+
+    def test_inactive_friend_has_no_page(self):
+        self.comment(self.noah)
+        User.objects.filter(pk=self.noah.pk).update(is_active=False)
+        rows = self.client.get(f"{self.url}comments/").json()["comments"]
+        self.assertEqual(self.by_name(rows), {"noah": False})
+
+    def test_people_dont_add_queries(self):
+        self.crew_of(self.me, self.noah)
+        urls = (self.url, f"{self.url}comments/", f"/api/crew/?today={self.today}")
+        self.comment(self.noah)
+        Kudos.objects.create(user=self.ana, workout=self.workout)
+        counts = []
+        for url in urls:
+            with CaptureQueriesContext(connection) as queries:
+                self.client.get(url)
+            counts.append(len(queries))
+        crew = Crew.objects.get()
+        for i in range(4):
+            extra = User.objects.create(username=f"extra{i}")
+            self.Friends.make_friends(extra, self.noah)
+            self.Friends.make_friends(extra, self.me)
+            self.comment(extra)
+            Kudos.objects.create(user=extra, workout=self.workout)
+            CrewMember.objects.create(crew=crew, user=extra, joined_on=self.today)
+        for url, count in zip(urls, counts):
+            with self.assertNumQueries(count):
+                self.client.get(url)

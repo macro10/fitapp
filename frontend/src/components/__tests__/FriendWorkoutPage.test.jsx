@@ -82,7 +82,7 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
-  expect(screen.queryAllByRole('link')).toHaveLength(0);
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/friends/people/2']); // only the owner
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
   expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Kudos', 'Strong', 'Fire', null]);
 });
@@ -238,4 +238,26 @@ test('a friend\'s rows show sets only: bodyweight exercise without a body weight
   renderAt();
   expect(await screen.findByText('2 sets')).toBeInTheDocument();
   expect(screen.getByText('3 sets')).toBeInTheDocument();
+});
+
+test('the owner\'s name opens their page; of who reacted, only friends\' names do', async () => {
+  getFeedWorkout.mockResolvedValue({
+    ...workout, kudos_count: 3, kudos: [noah, ana, me], reactions: counts({ kudos: 1, fire: 2 }), my_reaction: 'fire',
+    reacted_by: [
+      { user: noah, kind: 'kudos', is_friend: true }, { user: ana, kind: 'fire', is_friend: false }, { user: me, kind: 'fire', is_friend: false },
+    ],
+  });
+  renderAt();
+  const list = await screen.findByRole('list', { name: 'Reactions from' });
+  expect(within(list).getAllByRole('link')).toHaveLength(1);
+  expect(within(list).getByRole('link', { name: 'noah_b' })).toHaveAttribute('href', '/friends/people/2');
+  expect(within(screen.getByTestId('friend-workout-user')).getByRole('link', { name: 'noah_b' }))
+    .toHaveAttribute('href', '/friends/people/2');
+});
+
+test('your own name on your own workout opens nothing', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, user: me, is_own: true });
+  renderAt();
+  expect(await screen.findByTestId('friend-workout-user')).toHaveTextContent('lifter');
+  expect(screen.queryByRole('link', { name: 'lifter' })).not.toBeInTheDocument();
 });

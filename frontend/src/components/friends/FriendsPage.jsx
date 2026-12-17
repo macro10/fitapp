@@ -9,7 +9,8 @@ import {
   unfriend,
   resetInviteLink,
 } from "../../api";
-import { FRIENDS_KEY } from "../../utils/keptFriends";
+import { FRIENDS_KEY, dropFriendPage, forgetFriend } from "../../utils/keptFriends";
+import { keptSince } from "../../utils/keptPages";
 import CrewLink from "../crew/CrewLink";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -22,6 +23,7 @@ import { useToast } from "../../hooks/use-toast";
 import { useInviteLink } from "../../hooks/useInviteLink";
 import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
+import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
@@ -44,13 +46,15 @@ function Section({ title, count, children }) {
   );
 }
 
-function UserRow({ user, children }) {
+function UserRow({ user, isFriend, children }) {
   return (
     // The actions go below the name when there is no room beside it
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3 py-2">
       <div className="flex min-w-0 flex-[1_1_8rem] items-center gap-3">
         <UserAvatar user={user} />
-        <span className="min-w-0 flex-1 truncate font-medium">{user.username}</span>
+        <span className="min-w-0 flex-1 break-words font-medium">
+          <PersonName user={user} isFriend={isFriend} area="after:-inset-y-3 after:-left-[3.25rem] after:right-0" />
+        </span>
       </div>
       <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">{children}</div>
     </li>
@@ -224,7 +228,14 @@ export default function FriendsPage() {
 
   const doUnfriend = (user) => {
     setConfirmUnfriend(null);
-    act(`friend-${user.id}`, () => unfriend(user.id), `Couldn't unfriend ${user.username}`);
+    const since = keptSince();
+    const run = async () => {
+      await unfriend(user.id);
+      if (since !== keptSince()) return; // logged out meanwhile
+      forgetFriend(user.id);
+      dropFriendPage(user.id);
+    };
+    act(`friend-${user.id}`, run, `Couldn't unfriend ${user.username}`);
   };
 
   const incoming = data?.incoming ?? [];
@@ -251,7 +262,7 @@ export default function FriendsPage() {
           <Section title="Friends" count={friends.length}>
             <ul className="space-y-2">
               {friends.map((u) => (
-                <UserRow key={u.id} user={u}>
+                <UserRow key={u.id} user={u} isFriend>
                   <Button
                     className="h-11 px-3 text-muted-foreground"
                     variant="ghost"

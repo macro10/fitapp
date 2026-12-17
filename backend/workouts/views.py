@@ -26,6 +26,7 @@ from .serializers import (
     NextStepDismissSerializer,
     PublicUserSerializer,
     CrewNameSerializer,
+    FriendPageSerializer,
     CrewSerializer,
     CommentInputSerializer,
     CommentSerializer,
@@ -46,6 +47,7 @@ from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
+from .services.friend_page_service import FriendPageService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
 from .services.comment_service import CommentError, CommentService
 from .services.crew_service import CrewError, CrewService
@@ -574,6 +576,23 @@ def unfriend(request, user_id):
     return Response(status=204)
 
 
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    responses=FriendPageSerializer)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def friend_page(request, user_id):
+    """
+    A friend's last four weeks, oldest first, the last being the week of `today`:
+    `{user, weeks: [{starts_on, trained_days: [date]}]}`. Anyone but a current friend → 404, as for nobody.
+    Their workouts: `/api/feed/?user=`.
+    """
+    page = FriendPageService.page(request.user, user_id, parse_today(request.query_params, changing=True))
+    if page is None:
+        return _not_found()
+    return Response(FriendPageSerializer(page).data)
+
+
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -639,7 +658,15 @@ def feed(request):
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
     `headline` = the one record to lead with | null.
     Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments).
+    `?user=` (id): only that friend's workouts, never `crew_moments`; anyone but a current friend → 404, as for nobody.
     """
+    friend = None
+    if 'user' in request.query_params:
+        user_id = request.query_params['user']
+        if user_id.isdecimal() and len(user_id) < 20:
+            friend = FriendshipService.friend(request.user, int(user_id))
+        if friend is None:
+            return _not_found()
     raw = request.query_params.get('page', '1')
     try:
         page = int(raw)
@@ -647,7 +674,7 @@ def feed(request):
         page = 0
     if not 1 <= page <= FEED_MAX_PAGE:
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
-    workouts, has_next = FeedService.page(request.user, page)
+    workouts, has_next = FeedService.page(request.user, page, friend)
     data = {
         'results': FeedItemSerializer(
             workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
@@ -655,7 +682,7 @@ def feed(request):
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
     }
-    if page == 1:
+    if page == 1 and friend is None:
         data['crew_moments'] = CrewService.moments(request.user)
     return Response(data)
 
@@ -702,7 +729,11 @@ def feed_workout(request, workout_id):
     if workout is None:
         return _not_found()
     return Response(SocialWorkoutSerializer(
-        workout, context={'request': request, 'records': workout_records(request.user, [workout])},
+        workout, context={
+            'request': request,
+            'records': workout_records(request.user, [workout]),
+            'friend_ids': FriendshipService.friend_ids(request.user),
+        },
     ).data)
 
 
@@ -713,7 +744,8 @@ def feed_workout_kudos(request, workout_id):
     """
     PUT `{kind?}` sets the viewer's Reaction (Kudos without a kind; unknown → 400), DELETE takes it back; both
     idempotent. Friend's workout only: own → 400, anyone else's → 404 (ADR 0004).
-    `{kudos_count, kudoed_by_me, kudos: [user], reactions: {kind: count}, my_reaction, reacted_by: [{user, kind}]}`.
+    `{kudos_count, kudoed_by_me, kudos: [user], reactions: {kind: count}, my_reaction,
+    reacted_by: [{user, kind, is_friend}]}`.
     """
     try:
         if request.method == 'PUT':
@@ -733,7 +765,9 @@ def feed_workout_kudos(request, workout_id):
         'kudos': PublicUserSerializer(workout.kudos_givers, many=True).data,
         'reactions': workout.reactions,
         'my_reaction': workout.my_reaction,
-        'reacted_by': ReactionSerializer(workout.reacted_by, many=True).data,
+        'reacted_by': ReactionSerializer(
+            workout.reacted_by, many=True, context={'friend_ids': FriendshipService.friend_ids(request.user)},
+        ).data,
     })
 
 
@@ -743,10 +777,10 @@ def feed_workout_kudos(request, workout_id):
 def feed_workout_comments(request, workout_id):
     """
     Own or a friend's workout only, anyone else's → 404 (ADR 0004).
-    GET `{comments: [{id, user, text, created_at, can_delete}]}`, oldest first. POST `{text, client_id}` (a UUID per
+    GET `{comments: [{id, user, text, created_at, can_delete, is_friend}]}`, oldest first. POST `{text, client_id}` (a UUID per
     comment) answers the comment: 201, or 200 when this `client_id` was already sent; too many in a minute → 429.
     """
-    context = {'request': request}
+    context = {'request': request, 'friend_ids': FriendshipService.friend_ids(request.user)}
     if request.method == 'GET':
         comments = CommentService.list(request.user, workout_id)
         if comments is None:
@@ -841,7 +875,7 @@ def crew(request):
     """
     `?today=` (local date) here and on the invitation endpoints; all answer `{crew: {id, name, max_members,
     week_starts_on, week: {trained_days, target | null (the week it was started), streak, counts_you},
-    members: [{user, trained_days: this week's}] (viewer first), invited: [user] (by the viewer)} | null,
+    members: [{user, trained_days: this week's, is_friend}] (viewer first), invited: [user] (by the viewer)} | null,
     invitations: [{crew: {id, name}, from: user}], suggest_start}`.
     POST `{name}`: start one (201). PATCH `{name}`: rename, any member. DELETE: leave; the last one out ends it.
     """

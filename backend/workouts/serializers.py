@@ -589,10 +589,36 @@ class CrewNameSerializer(serializers.Serializer):
         return name
 
 
+class IsFriendMixin(serializers.Serializer):
+    """
+    For rows with a `user`. `is_friend`: that user is the viewer's own friend, so their page opens (False for the viewer).
+    Needs `context['friend_ids']` (FriendshipService.friend_ids), one query for the whole list.
+    """
+    is_friend = serializers.SerializerMethodField()
+
+    def get_is_friend(self, obj) -> bool:
+        return obj.user_id in self.context['friend_ids']
+
+
 class CrewMemberWeekSerializer(serializers.Serializer):
-    """All a Crew member sees of another (ADR 0007): username and trained days. Never add to it without a new decision."""
+    """
+    All a Crew member sees of another (ADR 0007): username and trained days. Never add to it without a new decision.
+    `is_friend` only says whether they are the viewer's own friend.
+    """
     user = PublicUserSerializer()
     trained_days = serializers.ListField(child=serializers.DateField())
+    is_friend = serializers.BooleanField()
+
+
+class FriendPageWeekSerializer(serializers.Serializer):
+    starts_on = serializers.DateField()
+    trained_days = serializers.ListField(child=serializers.DateField())
+
+
+class FriendPageSerializer(serializers.Serializer):
+    """A friend's page. Never body weight, goals, Streak, Breaks or gender."""
+    user = PublicUserSerializer()
+    weeks = FriendPageWeekSerializer(many=True)
 
 
 class CrewSharedWeekSerializer(serializers.Serializer):
@@ -645,12 +671,12 @@ class LatestCommentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class CommentSerializer(LatestCommentSerializer):
+class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
     """A comment on the workout page. `can_delete`: the viewer wrote it or owns the workout."""
     can_delete = serializers.SerializerMethodField()
 
     class Meta(LatestCommentSerializer.Meta):
-        fields = ['id', 'user', 'text', 'created_at', 'can_delete']
+        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend']
         read_only_fields = fields
 
     def get_can_delete(self, obj):
@@ -745,14 +771,14 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
         return obj.exercise.body_weight_share is not None and obj.body_weight_used is not None
 
 
-class ReactionSerializer(serializers.ModelSerializer):
+class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
     """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
     user = PublicUserSerializer(read_only=True)
     kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
 
     class Meta:
         model = Kudos
-        fields = ['user', 'kind']
+        fields = ['user', 'kind', 'is_friend']
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):

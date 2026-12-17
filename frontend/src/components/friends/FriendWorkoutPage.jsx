@@ -10,9 +10,11 @@ import { getFeedWorkout } from "../../api";
 import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
+import { PersonName } from "./PersonName";
 import PrBadges from "./PrBadges";
 import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
+import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
@@ -50,10 +52,13 @@ function ReactionsSection({ workout }) {
         </p>
       ) : (
         <ul aria-label="Reactions from" className="mt-2 space-y-1.5">
-          {reactedBy.map(({ user, kind }) => (
-            <li key={user.id} className="flex items-center gap-2">
+          {reactedBy.map(({ user, kind, is_friend }) => (
+            <li key={user.id} className={cn("flex items-center gap-2", is_friend && "min-h-[44px]")}>
               <UserAvatar user={user} className="h-7 w-7 text-xs" />
-              <span className="truncate text-sm">{user.username}</span>
+              <PersonName
+                user={user} isFriend={is_friend} area="after:-inset-y-3 after:-left-9 after:right-0"
+                className="min-w-0 break-words text-sm"
+              />
               <ReactionIcon kind={kind} />
             </li>
           ))}
@@ -139,8 +144,8 @@ export default function FriendWorkoutPage() {
           <>
             <div className="flex items-center gap-3">
               <UserAvatar user={workout.user} className="h-9 w-9" />
-              <span className="truncate text-sm font-medium" data-testid="friend-workout-user">
-                {workout.user?.username}
+              <span className="min-w-0 break-words text-sm font-medium" data-testid="friend-workout-user">
+                <PersonName user={workout.user} isFriend={!workout.is_own} area="after:-inset-y-3 after:-left-12 after:right-0" />
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight">{name}</h1>

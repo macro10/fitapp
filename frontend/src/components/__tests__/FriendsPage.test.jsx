@@ -359,3 +359,15 @@ describe('invite link', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Share invite link' })).toBeEnabled());
   });
 });
+
+test('friends\' names open their pages; requests, not yet friends, open nothing', async () => {
+  getFriends.mockResolvedValue({
+    friends: [alex],
+    incoming: [{ id: 10, from: noah, created_at: '2026-12-08T10:00:00Z' }],
+    outgoing: [{ id: 11, to: sam, created_at: '2026-12-08T09:00:00Z' }],
+  });
+  renderPage();
+  expect(await screen.findByRole('link', { name: 'alex_b' })).toHaveAttribute('href', '/friends/people/4');
+  expect(within(section('Requests')).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(section('Sent')).queryByRole('link')).not.toBeInTheDocument();
+});

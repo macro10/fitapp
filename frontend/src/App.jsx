@@ -26,6 +26,7 @@ import CrewPage from "./components/crew/CrewPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
+import FriendPage from "./components/friends/FriendPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
 import ScrollKeeper from "./components/ScrollKeeper";
 import LeaveSummary from "./components/LeaveSummary";
@@ -73,6 +74,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <CrewPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/friends/people/:id"
+                element={
+                  <RequireAuth>
+                    <FriendPage />
                   </RequireAuth>
                 }
               />

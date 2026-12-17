@@ -286,6 +286,19 @@ export const getFeed = async (page = 1) => {
   return response.data;
 };
 
+// A friend's workouts only, as getFeed without crew_moments; 404 = not a friend.
+export const getFriendFeed = async (userId, page = 1) => {
+  const response = await api.get(`${API_BASE}/api/feed/`, { params: { user: userId, page } });
+  return response.data;
+};
+
+// A friend's last four weeks: { user, weeks: [{ starts_on (Monday), trained_days: [date] }] }, oldest first, the last
+// is the week of `today` (the user's local date). 404 = not a friend.
+export const getFriendPage = async (userId, today) => {
+  const response = await api.get(`${API_BASE}/api/friends/${userId}/page/`, { params: { today } });
+  return response.data;
+};
+
 // Invite Link: { token } (created on first call)
 export const getInviteLink = async () => {
   const response = await api.get(`${API_BASE}/api/invite-link/`);
