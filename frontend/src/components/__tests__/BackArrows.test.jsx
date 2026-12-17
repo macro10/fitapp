@@ -5,6 +5,7 @@ import BodyWeightPage from "../BodyWeightPage";
 import WorkoutDetailPage from "../WorkoutDetailPage";
 import WeeklyVolumePage from "../analytics/WeeklyVolumePage";
 import ExerciseDetailPage from "../exercises/ExerciseDetailPage";
+import CrewPage from "../crew/CrewPage";
 import FriendsPage from "../friends/FriendsPage";
 import FriendWorkoutPage from "../friends/FriendWorkoutPage";
 import ReachedGoalsPage from "../goals/ReachedGoalsPage";
@@ -39,6 +40,7 @@ describe.each([
   ["/analytics/volume", WeeklyVolumePage, "/analytics"],
   ["/friends/workouts/7", FriendWorkoutPage, "/friends"],
   ["/friends/manage", FriendsPage, "/friends"],
+  ["/friends/crew", CrewPage, "/friends"],
 ])("%s", (url, Page, fallback) => {
   const route = url.replace(/\d+$/, ":id");
   const open = async (start) => {

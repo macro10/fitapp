@@ -7,7 +7,7 @@ import { clearKept } from '../../utils/keptPages';
 import * as api from '../../api';
 
 jest.mock('../../api', () => ({
-  getFeed: jest.fn(), getFeedWorkout: jest.fn(), setKudos: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
+  getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), getFeedWorkout: jest.fn(), setKudos: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
 }));
 
 const sam = { id: 2, username: 'sam' };

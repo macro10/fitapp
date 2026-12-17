@@ -372,3 +372,25 @@ export const getNextStep = async (today) => {
 export const dismissNextStep = async (topic, today) => {
   await api.post(`${API_BASE}/api/next-step/dismiss/`, { topic, today });
 };
+
+// Crew. Everything but the dismissal answers the overview: { crew: { id, name, max_members, week_starts_on,
+// members: [{ user, trained_days }] (viewer first), invited: [user] (by the viewer) } | null,
+// invitations: [{ crew: { id, name }, from: user }], suggest_start }. `today`: the user's local date.
+const crewRequest = async (method, path, today, data) => {
+  const response = await api.request({ method, url: `${API_BASE}/api/crew/${path}`, params: { today }, data });
+  return response.data;
+};
+
+export const getCrew = (today) => crewRequest("get", "", today);
+export const startCrew = (name, today) => crewRequest("post", "", today, { name });
+export const renameCrew = (name, today) => crewRequest("patch", "", today, { name });
+export const leaveCrew = (today) => crewRequest("delete", "", today);
+export const inviteToCrew = (userId, today) => crewRequest("put", `invited/${userId}/`, today);
+export const withdrawCrewInvitation = (userId, today) => crewRequest("delete", `invited/${userId}/`, today);
+export const acceptCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/accept/`, today);
+export const declineCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/decline/`, today);
+
+// "Not now" on the card to start a Crew: suggest_start stays false. 204.
+export const dismissCrewStart = async () => {
+  await api.post(`${API_BASE}/api/crew/dismiss-start/`);
+};

@@ -9,6 +9,7 @@ import {
 
 jest.mock('../../api', () => ({
   getFriends: jest.fn(),
+  getCrew: jest.fn(),
   sendFriendRequest: jest.fn(),
   acceptFriendRequest: jest.fn(),
   declineFriendRequest: jest.fn(),

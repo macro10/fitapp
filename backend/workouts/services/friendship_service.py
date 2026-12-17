@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from ..models import Friendship, FriendRequest, UserProfile
+from ..models import CrewInvitation, CrewMember, Friendship, FriendRequest, UserProfile
 
 
 def _pair(a_id, b_id):
@@ -36,6 +36,20 @@ def visible_owner_ids(viewer):
     low = Friendship.objects.filter(user_low=viewer).values_list('user_high_id', flat=True)
     high = Friendship.objects.filter(user_high=viewer).values_list('user_low_id', flat=True)
     return {viewer.pk, *low, *high}
+
+
+def crew_member_ids(viewer):
+    """
+    The second cross-user read check (ADR 0007): ids of everyone in `viewer`'s Crew, themselves included; empty
+    without one. It only ever guards usernames and trained days; anything else goes through `is_self_or_friend`.
+    """
+    return set(CrewMember.objects.filter(crew__members__user=viewer).values_list('user_id', flat=True))
+
+
+def lock_friendship(user, other_id):
+    """Are the two friends? If so they stay it until the transaction ends (an unfriend waits)."""
+    low, high = _pair(user.pk, other_id)
+    return Friendship.objects.select_for_update().filter(user_low_id=low, user_high_id=high).first() is not None
 
 
 class FriendRequestError(Exception):
@@ -142,11 +156,15 @@ class FriendshipService:
 
     @staticmethod
     def unfriend(user, friend_id):
-        """End the Friendship for both sides; False if they weren't friends."""
+        """End the Friendship and any pending Crew invitation between the two; False if they weren't friends."""
         if friend_id == user.pk:
             return False
         low, high = _pair(user.pk, friend_id)
-        deleted, _ = Friendship.objects.filter(user_low_id=low, user_high_id=high).delete()
+        with transaction.atomic():
+            deleted, _ = Friendship.objects.filter(user_low_id=low, user_high_id=high).delete()
+            CrewInvitation.objects.filter(
+                Q(from_user=user, to_user_id=friend_id) | Q(from_user_id=friend_id, to_user=user)
+            ).delete()
         return deleted > 0
 
 

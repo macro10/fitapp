@@ -128,7 +128,7 @@ function ConfirmSheet({
                 <Icon className="h-5 w-5" />
               </div>
             )}
-            <AlertDialogPrimitive.Title className="text-lg font-semibold leading-tight tracking-tight">
+            <AlertDialogPrimitive.Title className="max-w-full break-words text-lg font-semibold leading-tight tracking-tight">
               {title}
             </AlertDialogPrimitive.Title>
             {description && (

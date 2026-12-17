@@ -499,6 +499,33 @@ class PublicUserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class CrewNameSerializer(serializers.Serializer):
+    name = serializers.CharField()
+
+    def validate_name(self, value):
+        name = ' '.join(value.split())
+        if not any(char.isprintable() and not char.isspace() for char in name):
+            raise serializers.ValidationError('Give your crew a name.')
+        if len(name) > 30:
+            raise serializers.ValidationError('Use 30 characters or fewer.')
+        return name
+
+
+class CrewMemberWeekSerializer(serializers.Serializer):
+    """All a Crew member sees of another (ADR 0007): username and trained days. Never add to it without a new decision."""
+    user = PublicUserSerializer()
+    trained_days = serializers.ListField(child=serializers.DateField())
+
+
+class CrewSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    max_members = serializers.IntegerField()
+    week_starts_on = serializers.DateField()
+    members = CrewMemberWeekSerializer(many=True)
+    invited = PublicUserSerializer(many=True)
+
+
 class IncomingFriendRequestSerializer(serializers.ModelSerializer):
     # `from` is a keyword, so the field is renamed in to_representation
     from_user = PublicUserSerializer(read_only=True)

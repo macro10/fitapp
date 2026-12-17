@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
 import { getFeed, setKudos } from '../../api';
 
-jest.mock('../../api', () => ({ getFeed: jest.fn(), setKudos: jest.fn() }));
+jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setKudos: jest.fn() }));
 
 let mockUnit = 'lb';
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => mockUnit }));
