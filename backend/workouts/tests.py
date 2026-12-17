@@ -1980,7 +1980,7 @@ class FeedAPITests(APITestCase):
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "headline", "kudos_count", "kudoed_by_me",
-                                     "reactions", "my_reaction", "is_own"})
+                                     "reactions", "my_reaction", "comment_count", "latest_comment", "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2564,6 +2564,235 @@ class ReactionAPITests(APITestCase):
         self.assertEqual(new_kudos(), 1)
 
 
+class CommentAPITests(APITestCase):
+    """Comments (crew-feed 04): written and read by whoever can see the workout, while the writer is the owner or a friend."""
+
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.noah = User.objects.create_user(username="noah", password="pw")  # owns the workout
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.ana = User.objects.create_user(username="ana", password="pw")  # doesn't know lifter
+        self.stranger = User.objects.create_user(username="stranger", password="pw")
+        self.workout = Workout.objects.create(user=self.noah, name="W", total_volume=0)
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.make_friends(self.ana, self.noah)
+        self.url = self.url_of(self.workout)
+
+    def url_of(self, workout):
+        return f"/api/feed/workouts/{workout.id}/comments/"
+
+    def post(self, user, text="Nice work", client_id=None, url=None):
+        import json
+        import uuid
+        self.client.force_authenticate(user)
+        body = json.dumps({"text": text, "client_id": str(client_id or uuid.uuid4())})
+        return self.client.post(url or self.url, body, content_type="application/json")
+
+    def comments(self, user):
+        self.client.force_authenticate(user)
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data["comments"]
+
+    def texts(self, user):
+        return [c["text"] for c in self.comments(user)]
+
+    def delete(self, user, comment_id, url=None):
+        self.client.force_authenticate(user)
+        return self.client.delete(f"{url or self.url}{comment_id}/")
+
+    def feed_item(self, user):
+        self.client.force_authenticate(user)
+        res = self.client.get("/api/feed/")
+        return next(i for i in res.data["results"] if i["workout_id"] == self.workout.id)
+
+    def new_comments(self, user):
+        self.client.force_authenticate(user)
+        return self.client.get("/api/social/badge/").data["new_comments"]
+
+    # privacy
+
+    def test_requires_auth(self):
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.client.post(self.url, {}).status_code, 401)
+        self.assertEqual(self.client.delete(f"{self.url}1/").status_code, 401)
+
+    def test_a_stranger_gets_the_same_404_as_for_a_missing_workout(self):
+        mine = self.post(self.me).data["id"]
+        missing = "/api/feed/workouts/999999/comments/"
+        self.client.force_authenticate(self.stranger)
+        for there, nowhere in [
+            (self.client.get(self.url), self.client.get(missing)),
+            (self.post(self.stranger), self.post(self.stranger, url=missing)),
+            (self.delete(self.stranger, mine), self.delete(self.stranger, mine, url=missing)),
+        ]:
+            self.assertEqual((there.status_code, nowhere.status_code), (404, 404))
+            self.assertEqual(there.data, nowhere.data)
+        self.assertEqual(self.texts(self.noah), ["Nice work"])
+        self.assertNotContains(self.client.get("/api/feed/"), "stranger")
+
+    def test_friends_of_the_owner_who_dont_know_each_other_see_only_id_and_username(self):
+        self.post(self.me, "First")
+        self.post(self.ana, "Second")
+        seen = self.comments(self.ana)
+        self.assertEqual([c["text"] for c in seen], ["First", "Second"])  # oldest first
+        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete"})
+        self.assertEqual(seen[0]["user"], {"id": self.me.id, "username": "lifter"})
+        self.assertEqual([c["can_delete"] for c in seen], [False, True])
+
+    def test_an_unfriended_writer_is_hidden_everywhere_and_back_after_friends_again(self):
+        self.post(self.ana, "From ana")
+        hidden = self.post(self.me, "From lifter").data["id"]
+        self.Friends.unfriend(self.noah, self.me.id)
+        for viewer in (self.noah, self.ana):
+            self.assertEqual(self.texts(viewer), ["From ana"])
+            item = self.feed_item(viewer)
+            self.assertEqual((item["comment_count"], item["latest_comment"]["text"]), (1, "From ana"))
+        self.assertEqual(self.new_comments(self.noah), 1)
+        self.assertEqual(self.delete(self.noah, hidden).status_code, 404)
+        self.Friends.make_friends(self.noah, self.me)
+        self.assertEqual(self.texts(self.noah), ["From ana", "From lifter"])
+        self.assertEqual(self.new_comments(self.noah), 2)
+
+    def test_an_unfriended_reader_gets_404_also_for_their_own_comment(self):
+        mine = self.post(self.me).data["id"]
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.post(self.me).status_code, 404)
+        self.assertEqual(self.delete(self.me, mine).status_code, 404)
+        self.assertNotContains(self.client.get("/api/feed/"), "Nice work")
+
+    def test_delete_your_own_or_any_on_your_own_workout(self):
+        first, second, third = (self.post(u).data["id"] for u in (self.me, self.ana, self.noah))
+        self.assertEqual(self.delete(self.me, second).status_code, 404)
+        self.assertEqual(self.delete(self.me, third).status_code, 404)  # the owner's
+        self.assertEqual(len(self.comments(self.me)), 3)
+        self.assertEqual(self.delete(self.me, first).status_code, 204)
+        self.assertEqual(self.delete(self.me, first).status_code, 404)
+        self.assertEqual(self.delete(self.noah, second).status_code, 204)
+        self.assertEqual([c["id"] for c in self.comments(self.me)], [third])
+
+    def test_a_comment_is_only_found_under_its_own_workout(self):
+        mine = Workout.objects.create(user=self.me, name="Mine", total_volume=0)
+        on_noahs = self.post(self.ana).data["id"]
+        self.assertEqual(self.delete(self.me, on_noahs, url=self.url_of(mine)).status_code, 404)
+        self.assertEqual(len(self.comments(self.noah)), 1)
+
+    def test_a_deleted_workout_takes_its_comments_along(self):
+        from .models import WorkoutComment
+        self.post(self.me)
+        self.workout.delete()
+        self.assertEqual(WorkoutComment.objects.count(), 0)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.post(self.me).status_code, 404)
+        self.assertEqual(self.new_comments(self.noah), 0)
+
+    # posting
+
+    def test_the_owner_can_answer_on_their_own_workout(self):
+        self.post(self.me)
+        self.assertEqual(self.post(self.noah, "Thanks").status_code, 201)
+        self.assertEqual(self.texts(self.me), ["Nice work", "Thanks"])
+
+    def test_text_is_cleaned(self):
+        for raw, clean in [
+            ("  Nice \t\n", "Nice"),
+            ("a\r\nb \n \n\n\n c", "a\nb\n\n c"),
+            ("a\u2028b", "a\nb"),
+            ("\u202eevil\u202c\u2066x\u2069\u200f\u200b\x07\x1b", "evilx"),
+            ("<b>hi</b> &amp;", "<b>hi</b> &amp;"),  # plain text: shown as typed
+            ("\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F468\u200d\U0001F469\u200d\U0001F467"),
+        ]:
+            res = self.post(self.me, raw)
+            self.assertEqual((res.status_code, res.data.get("text")), (201, clean))
+
+    def test_empty_or_invalid_is_400(self):
+        import uuid
+        for text in ["", "  \n ", "\u200b", "\u202e", "\u200d", "\ufe0f", None, ["a"], "\x00", "\ud800"]:
+            self.assertEqual(self.post(self.me, text).status_code, 400, repr(text))
+        for body in [{"text": "a"}, {"text": "a", "client_id": "x"}, {"client_id": str(uuid.uuid4())}, ["a"]]:
+            self.assertEqual(self.client.post(self.url, body, format="json").status_code, 400, body)
+        self.assertEqual(self.comments(self.me), [])
+
+    def test_up_to_200_characters(self):
+        for character in ("a", "\U0001F4AA"):
+            self.assertEqual(self.post(self.me, f"  {character * 200}\n").status_code, 201)
+            self.assertEqual(self.post(self.me, character * 201).status_code, 400)
+
+    def test_sending_again_is_not_a_second_comment(self):
+        import uuid
+        client_id = uuid.uuid4()
+        first = self.post(self.me, client_id=client_id)
+        again = self.post(self.me, client_id=client_id)
+        self.assertEqual((first.status_code, again.status_code), (201, 200))
+        self.assertEqual(first.data, again.data)
+        # unique per user: someone else's id says nothing
+        self.assertEqual(self.post(self.ana, client_id=client_id).status_code, 201)
+        own = Workout.objects.create(user=self.me, name="Mine", total_volume=0)
+        self.assertEqual(self.post(self.me, client_id=client_id, url=self.url_of(own)).status_code, 409)
+        self.assertEqual(len(self.comments(self.me)), 2)
+
+    def test_ten_a_minute_per_user(self):
+        import uuid
+        from .models import WorkoutComment
+        last = uuid.uuid4()
+        own = Workout.objects.create(user=self.me, name="Mine", total_volume=0)
+        for i in range(9):
+            self.assertEqual(self.post(self.me, url=self.url_of(own) if i % 2 else None).status_code, 201)
+        self.assertEqual(self.post(self.me, client_id=last).status_code, 201)
+        res = self.post(self.me)
+        self.assertEqual((res.status_code, res.data["error"]["code"]), (429, "too_many_comments"))
+        self.assertEqual(self.post(self.me, client_id=last).status_code, 200)  # a retry isn't one more
+        self.assertEqual(self.post(self.ana).status_code, 201)
+        WorkoutComment.objects.update(created_at=timezone.now() - timedelta(seconds=61))
+        self.assertEqual(self.post(self.me).status_code, 201)
+
+    # Feed and badge
+
+    def test_feed_item_has_the_count_and_the_latest(self):
+        item = self.feed_item(self.me)
+        self.assertEqual((item["comment_count"], item["latest_comment"]), (0, None))
+        self.post(self.me, "First")
+        self.post(self.ana, "Second")
+        for viewer in (self.noah, self.me):
+            item = self.feed_item(viewer)
+            self.assertEqual(item["comment_count"], 2)
+            self.assertEqual(set(item["latest_comment"]), {"user", "text", "created_at"})
+            self.assertEqual(item["latest_comment"]["user"], {"id": self.ana.id, "username": "ana"})
+            self.assertEqual(item["latest_comment"]["text"], "Second")
+
+    def test_feed_and_list_take_no_query_per_comment_or_workout(self):
+        self.post(self.me)
+        self.client.force_authenticate(self.noah)
+        counts = []
+        for _ in range(2):
+            for url in ("/api/feed/", self.url):
+                with CaptureQueriesContext(connection) as queries:
+                    self.client.get(url)
+                counts.append(len(queries))
+            for _ in range(3):
+                other = Workout.objects.create(user=self.noah, name="W", total_volume=0)
+                self.post(self.ana, url=self.url_of(other))
+                self.post(self.ana)
+            self.client.force_authenticate(self.noah)
+        self.assertEqual(counts[:2], counts[2:])
+
+    def test_badge_counts_others_comments_on_own_workouts_until_seen(self):
+        from .models import WorkoutComment
+        self.post(self.me)
+        self.post(self.ana)
+        self.post(self.noah, "Thanks")
+        self.assertEqual(self.new_comments(self.noah), 2)
+        self.assertEqual(self.new_comments(self.me), 0)  # no news of answers on a friend's workout
+        WorkoutComment.objects.update(created_at=timezone.now() - timedelta(minutes=1))
+        self.client.force_authenticate(self.noah)
+        self.client.post("/api/social/seen/")
+        self.assertEqual(self.new_comments(self.noah), 0)
+        self.post(self.me, "One more")
+        self.assertEqual(self.new_comments(self.noah), 1)
+
+
 class SocialBadgeAPITests(APITestCase):
     """Friends tab badge (social-feed 07): incoming requests + Kudos received since the tab was last opened."""
 
@@ -2601,7 +2830,7 @@ class SocialBadgeAPITests(APITestCase):
         self.assertEqual(self.client.post("/api/social/seen/").status_code, 401)
 
     def test_empty(self):
-        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 0})
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 0, "new_comments": 0})
 
     def test_counts_incoming_requests_and_kudos_received(self):
         self.client.force_authenticate(self.zoe)
@@ -2614,8 +2843,8 @@ class SocialBadgeAPITests(APITestCase):
         self.client.force_authenticate(self.me)
         User.objects.create_user(username="stranger2", password="pw")
         self.client.post("/api/friend-requests/", {"username": "stranger2"}, format="json")
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 2})
-        self.assertEqual(self.badge(self.noah), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 2, "new_comments": 0})
+        self.assertEqual(self.badge(self.noah), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1, "new_comments": 0})
 
     def test_seen_resets_kudos_only(self):
         from datetime import timedelta
@@ -2626,13 +2855,13 @@ class SocialBadgeAPITests(APITestCase):
         self.kudos_from(self.noah)
         Kudos.objects.update(created_at=timezone.now() - timedelta(minutes=1))
         self.seen()
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 0})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 0, "new_comments": 0})
         self.kudos_from(self.ana)
-        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 1, "crew_invitations": 0, "new_kudos": 1, "new_comments": 0})
         # handling the request clears that part
         req = FriendRequest.objects.get(to_user=self.me)
         self.client.post(f"/api/friend-requests/{req.id}/decline/")
-        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1})
+        self.assertEqual(self.badge(), {"incoming_requests": 0, "crew_invitations": 0, "new_kudos": 1, "new_comments": 0})
 
     def test_unfriended_givers_kudos_dont_count(self):
         self.kudos_from(self.noah)

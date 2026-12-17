@@ -29,3 +29,21 @@ test('an answered crew invitation stops counting without leaving the tab', async
   act(() => setKept(CREW_KEY, { invitations: [] }));
   await waitFor(() => expect(result.current).toBe(0));
 });
+
+test('counts new comments, and clears them with the Kudos on the Friends tab', async () => {
+  getSocialBadge.mockResolvedValue({ incoming_requests: 1, new_kudos: 2, new_comments: 3 });
+  const { result, rerender } = renderHook(({ path }) => useSocialBadge(path), { initialProps: { path: '/' } });
+  await waitFor(() => expect(result.current).toBe(6));
+  getSocialBadge.mockReturnValue(new Promise(() => {}));
+  rerender({ path: '/friends' });
+  await waitFor(() => expect(result.current).toBe(1));
+});
+
+test('a failed "seen" keeps Kudos and comments counted', async () => {
+  getSocialBadge.mockResolvedValue({ incoming_requests: 0, new_kudos: 2, new_comments: 3 });
+  const { result, rerender } = renderHook(({ path }) => useSocialBadge(path), { initialProps: { path: '/' } });
+  await waitFor(() => expect(result.current).toBe(5));
+  markSocialSeen.mockRejectedValue(new Error('offline'));
+  await act(async () => rerender({ path: '/friends' }));
+  expect(result.current).toBe(5);
+});

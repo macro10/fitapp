@@ -16,7 +16,7 @@ export function weekStart(date) {
   return d;
 }
 
-const ymd = (d) =>
+export const ymd = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Calendar days from `date` to `now` (local), e.g. 0 = same day, 1 = yesterday. */

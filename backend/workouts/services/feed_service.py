@@ -1,11 +1,12 @@
 from collections import defaultdict
 
 from django.db import IntegrityError
-from django.db.models import Count, Exists, IntegerField, OuterRef, Q, Sum
+from django.db.models import Count, Exists, IntegerField, Q, Sum
 from django.db.models.functions import Coalesce
 
 from ..models import Friendship, Kudos, PerformedExercise, Workout
-from .friendship_service import is_self_or_friend, visible_owner_ids
+from .comment_service import attach_comments
+from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
 from .records_service import compute_records
 
 FEED_PAGE_SIZE = 20
@@ -18,11 +19,7 @@ def visible_kudos():
     an unfriend (spec) but are only returned while the giver could see the workout (ADR 0004).
     Callers must also only ask about workouts the viewer may see.
     """
-    giver_is_friend = Friendship.objects.filter(
-        Q(user_low_id=OuterRef('user_id'), user_high_id=OuterRef('workout__user_id'))
-        | Q(user_low_id=OuterRef('workout__user_id'), user_high_id=OuterRef('user_id'))
-    )
-    return Kudos.objects.filter(Exists(giver_is_friend))
+    return Kudos.objects.filter(Exists(writer_is_friend_of_owner()))
 
 
 class KudosError(Exception):
@@ -59,6 +56,7 @@ class FeedService:
         rows = list(qs[start:start + FEED_PAGE_SIZE + 1])
         workouts = rows[:FEED_PAGE_SIZE]
         FeedService._attach_kudos(viewer, workouts)
+        attach_comments(workouts)
         return workouts, len(rows) > FEED_PAGE_SIZE
 
     @staticmethod

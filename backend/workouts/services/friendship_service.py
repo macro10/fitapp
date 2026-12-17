@@ -2,7 +2,7 @@ import secrets
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q
 from django.db.models.functions import Lower
 
 from ..models import CrewInvitation, CrewMember, Friendship, FriendRequest, UserProfile
@@ -36,6 +36,17 @@ def visible_owner_ids(viewer):
     low = Friendship.objects.filter(user_low=viewer).values_list('user_high_id', flat=True)
     high = Friendship.objects.filter(user_high=viewer).values_list('user_low_id', flat=True)
     return {viewer.pk, *low, *high}
+
+
+def writer_is_friend_of_owner():
+    """
+    Subquery for `Exists` on rows with a `user` and a `workout` (Kudos, comments): is that user currently a friend
+    of the workout's owner?
+    """
+    return Friendship.objects.filter(
+        Q(user_low_id=OuterRef('user_id'), user_high_id=OuterRef('workout__user_id'))
+        | Q(user_low_id=OuterRef('workout__user_id'), user_high_id=OuterRef('user_id'))
+    )
 
 
 def crew_members(viewer):

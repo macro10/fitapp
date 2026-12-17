@@ -1,7 +1,8 @@
-// The Feed's items, day by day. A workout with a record or a reaction is a full post; a routine one is a single line,
+// The Feed's items, day by day. A workout with a record, a reaction or a comment is a full post; a routine one is a single line,
 // and lines in a row share one card. Both open the read-only workout.
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { MessageCircle } from "lucide-react";
 import { UserAvatar } from "../ui/user-avatar";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { cn } from "../../lib/utils";
@@ -9,6 +10,7 @@ import { gainText, groupByDay, headlineText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
 import { relativeDay } from "../../utils/workoutWeeks";
+import { OPEN_COMMENTS, WRITE_COMMENT } from "./Comments";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
@@ -40,6 +42,37 @@ function Headline({ headline }) {
   );
 }
 
+/** The newest comment in at most two lines, and how many there are; opens the workout at its comments. */
+function LatestComment({ item }) {
+  const { user, text } = item.latest_comment;
+  return (
+    <Link
+      to={friendWorkoutPath(item.workout_id)}
+      state={OPEN_COMMENTS}
+      data-testid="latest-comment"
+      className={cn("flex min-h-[44px] flex-col justify-center px-4 py-1.5 text-sm", linkStyle)}
+    >
+      <span className="line-clamp-2 break-words">
+        <bdi className="font-medium">{user.username}</bdi>: <bdi>{text}</bdi>
+      </span>{" "}
+      {item.comment_count > 1 && <span className="text-xs text-muted-foreground num">{item.comment_count} comments</span>}
+    </Link>
+  );
+}
+
+function CommentButton({ item }) {
+  return (
+    <Link
+      to={friendWorkoutPath(item.workout_id)}
+      state={WRITE_COMMENT}
+      aria-label={`Comment on ${item.is_own ? "your" : `${item.user.username}'s`} ${workoutName(item)}`}
+      className={cn("inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground", linkStyle)}
+    >
+      <MessageCircle className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  );
+}
+
 function Post({ item }) {
   const unit = useWeightUnit();
   const reactions = useReactions(item.workout_id, item);
@@ -54,7 +87,7 @@ function Post({ item }) {
 
   return (
     <>
-      <Link to={friendWorkoutPath(item.workout_id)} className={cn("block px-4 pt-4", linkStyle, item.is_own ? "pb-4" : "pb-1")}>
+      <Link to={friendWorkoutPath(item.workout_id)} className={cn("block px-4 pb-1 pt-4", linkStyle)}>
         <div className="flex items-center gap-3">
           <UserAvatar user={item.user} className="h-9 w-9" />
           <div className="min-w-0 flex-1 break-words text-sm">
@@ -68,9 +101,14 @@ function Post({ item }) {
             {stats.join(" · ")}
           </p>
         )}
-        {item.is_own && <ReactionCounts workout={item} className="mt-3" />}
       </Link>
-      {!item.is_own && <ReactionButtons reactions={reactions} className="px-1 pb-1" />}
+      {item.latest_comment && <LatestComment item={item} />}
+      <div className="flex min-h-[12px] flex-wrap items-center px-1 pb-1">
+        {item.is_own
+          ? <ReactionCounts workout={item} className="px-3 py-2" />
+          : <ReactionButtons reactions={reactions} className="contents" />}
+        {item.comment_count !== undefined && <CommentButton item={item} />} {/* else an older server */}
+      </div>
     </>
   );
 }
@@ -129,7 +167,7 @@ function Day({ day, items, isPost }) {
 export function FeedDays({ items }) {
   // once a post, always a post while on screen: taking back a reaction must not shrink it under the finger
   const [posts] = useState(() => new Set());
-  for (const item of items) if (item.headline || item.kudos_count > 0) posts.add(item.workout_id);
+  for (const item of items) if (item.headline || item.kudos_count > 0 || item.comment_count > 0) posts.add(item.workout_id);
 
   return (
     <div className="space-y-5">

@@ -7,7 +7,7 @@ import { clearKept } from '../../utils/keptPages';
 import * as api from '../../api';
 
 jest.mock('../../api', () => ({
-  getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), getFeedWorkout: jest.fn(), setReaction: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
+  getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), getFeedWorkout: jest.fn(), setReaction: jest.fn(), getComments: jest.fn(), postComment: jest.fn(), getFriends: jest.fn(), getInviteLink: jest.fn(),
 }));
 
 const sam = { id: 2, username: 'sam' };
@@ -37,6 +37,7 @@ beforeEach(() => {
     kudos_count: 1, kudoed_by_me: true, kudos: [{ id: 1, username: 'me' }], reactions: { kudos: 0, strong: 0, fire: 1 },
     my_reaction: 'fire', reacted_by: [{ user: { id: 1, username: 'me' }, kind: 'fire' }],
   });
+  api.getComments.mockResolvedValue([]);
   api.getFriends.mockResolvedValue({ friends: [sam], incoming: [], outgoing: [] });
   api.getInviteLink.mockResolvedValue({ token: 'abc' });
 });
@@ -107,4 +108,23 @@ test('Manage friends reopens with the list and the invite link', async () => {
   open('/friends/manage');
   expect(screen.getByRole('button', { name: 'Unfriend sam' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Loading friends')).not.toBeInTheDocument();
+});
+
+test('the comment button opens the workout with the field focused; a sent comment shows on the Feed at once', async () => {
+  window.scrollBy = jest.fn();
+  api.getFeed.mockResolvedValue({ results: [{ ...item(1, 'Chest Workout'), comment_count: 0, latest_comment: null }], next: null, has_friends: true });
+  const { unmount } = open('/friends');
+  fireEvent.click(await screen.findByRole('link', { name: "Comment on sam's Chest Workout" }));
+  const field = await screen.findByRole('textbox', { name: 'Write a comment' });
+  expect(field).toHaveFocus();
+  await act(async () => {});
+  api.postComment.mockResolvedValue({ id: 5, user: { id: 1, username: 'me' }, text: 'Strong', created_at: new Date().toISOString(), can_delete: true });
+  fireEvent.change(field, { target: { value: 'Strong' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('Comment sent');
+  unmount();
+
+  api.getFeed.mockImplementation(never);
+  open('/friends');
+  expect(screen.getByTestId('latest-comment').textContent.trim()).toBe('me: Strong');
 });

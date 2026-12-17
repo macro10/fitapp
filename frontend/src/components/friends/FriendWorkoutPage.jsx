@@ -2,6 +2,7 @@
 // Reuses PerformedExerciseList in its `social` mode: no exercise-detail links, bodyweight sets read
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
 // Reactions: buttons on a friend's workout (none on your own), and everyone who can see it sees who reacted.
+// Comments: everyone who can see it reads and writes them (Comments.jsx).
 // 404 (deleted, or no longer friends) → "not available".
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
@@ -17,6 +18,7 @@ import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
 
 const FEED_PATH = "/friends";
@@ -157,6 +159,7 @@ export default function FriendWorkoutPage() {
               </section>
             )}
             <ReactionsSection key={workout.workout_id} workout={workout} />
+            <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>

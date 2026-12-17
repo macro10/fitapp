@@ -97,7 +97,7 @@ export function ReactionButtons({ reactions, className }) {
           </button>
         ))}
       </div>
-      {error && <span role="alert" className="px-2 text-xs text-muted-foreground">Couldn't update your reaction</span>}
+      {error && <span role="alert" className="order-last px-2 text-xs text-muted-foreground">Couldn't update your reaction</span>}
     </div>
   );
 }
