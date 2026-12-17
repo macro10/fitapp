@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createWorkoutWithExercises } from "../api";
 import { toDateKey } from "../utils/bodyWeight";
 import { useNavigate } from "react-router-dom";
+import { slidePage } from "../utils/pageMotion";
 import { useExercises } from "../contexts/ExerciseContext";
 import { toast } from "./use-toast";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -155,7 +156,7 @@ export const useWorkoutLogger = (draftId) => {
   const [saving, setSaving] = useState(() => savesUnderWay.has(draftId));
   const navigate = useNavigate();
   const mountedRef = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => { // not useEffect: a page that is gone must be known at once
     mountedRef.current = true; // re-set: StrictMode runs cleanup + effect again on mount
     return () => { mountedRef.current = false; };
   }, []);
@@ -167,11 +168,13 @@ export const useWorkoutLogger = (draftId) => {
     try {
       const { path, state } = await savesUnderWay.get(draftId);
       closedRef.current = true;
-      if (mountedRef.current) navigate(path, { replace: true, state }); // else the user has left meanwhile
+      // Checked again when the slide starts: the user may have left meanwhile
+      const open = () => { if (mountedRef.current) navigate(path, { replace: true, state }); };
+      if (mountedRef.current) slidePage("forward", open);
     } catch {
       setError("Couldn’t save your workout. It’s kept as a draft — try again.");
+      setSaving(false);
     }
-    setSaving(false);
   };
   useEffect(() => {
     if (savesUnderWay.has(draftId)) followSave(); // opened again while it is being saved

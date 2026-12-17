@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSocialBadge, markSocialSeen } from "../api";
-
-export const FRIENDS_TAB_PATH = "/friends";
+import { FRIENDS_TAB_PATH } from "../constants/tabs";
 
 /**
  * Friends tab badge count: incoming Friend Requests + Kudos received since the tab was last opened.

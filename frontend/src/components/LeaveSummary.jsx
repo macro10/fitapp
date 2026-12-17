@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { passThrough } from "../utils/pageMotion";
 
 const isSummary = (pathname) => /^\/workouts\/[^/]+\/summary$/.test(pathname);
 
@@ -18,6 +19,7 @@ export default function LeaveSummary() {
     const idx = window.history.state?.idx; // React Router's entry number: lower is back, higher is forward
     lastRef.current = { pathname, idx };
     if (type !== "POP" || !last || !isSummary(last.pathname) || !(idx < last.idx) || pathname === "/") return;
+    passThrough();
     if (state?.fromHome) navigate(-1); // Home is right below that tab
     else navigate("/", { replace: true });
   }, [pathname, state, type, navigate]);

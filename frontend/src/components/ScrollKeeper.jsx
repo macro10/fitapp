@@ -1,7 +1,7 @@
 import { Component } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { keepPlace, placeOf } from "../utils/keptPages";
-import { TAB_PATHS } from "./ui/BottomNav";
+import { TAB_PATHS } from "../constants/tabs";
 
 // A class for getSnapshotBeforeUpdate: the only moment that still has the old page's scroll position.
 class Keeper extends Component {

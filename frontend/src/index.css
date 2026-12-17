@@ -124,3 +124,20 @@
   .shadow-card { box-shadow: var(--card-shadow); }
   .shadow-raised { box-shadow: var(--raised-shadow); }
 }
+
+/*
+ * Page motion (utils/pageMotion.js): the pages are pictures while they slide, the one on top covers the other.
+ * Taps go through them to the page.
+ */
+::view-transition { pointer-events: none; }
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+html[data-slide="forward"]::view-transition-old(root) { animation: page-aside 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+html[data-slide="forward"]::view-transition-new(root) { animation: page-in 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+html[data-slide="back"]::view-transition-old(root) { animation: page-out 200ms cubic-bezier(0.2, 0, 0, 1) both; z-index: 1; }
+html[data-slide="back"]::view-transition-new(root) { animation: page-return 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+@keyframes page-in { from { transform: translateX(100%); } }
+@keyframes page-out { to { transform: translateX(100%); } }
+@keyframes page-aside { to { transform: translateX(-25%); opacity: 0.6; } }
+@keyframes page-return { from { transform: translateX(-25%); opacity: 0.6; } }
