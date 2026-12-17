@@ -30,6 +30,7 @@ from .serializers import (
     CrewNameSerializer,
     FriendPageSerializer,
     CrewSerializer,
+    ProposeChallengeSerializer,
     CommentInputSerializer,
     CommentSerializer,
     ReactionSerializer,
@@ -52,6 +53,7 @@ from .services.friendship_service import FriendshipService, FriendRequestError, 
 from .services.friend_page_service import FriendPageService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
 from .services.comment_service import CommentError, CommentService
+from .services.crew_challenge_service import CrewChallengeService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
 from .services.week_recap_service import WeekRecapService
@@ -661,8 +663,9 @@ def feed(request):
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
     `headline` = the one record to lead with | null.
-    Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments).
-    `?user=` (id): only that friend's workouts, never `crew_moments`; anyone but a current friend → 404, as for nobody.
+    Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments);
+    and `challenge_moments`: the challenges the viewer is in that were reached (see CrewChallengeService.moments).
+    `?user=` (id): only that friend's workouts, never these two; anyone but a current friend → 404, as for nobody.
     """
     friend = None
     if 'user' in request.query_params:
@@ -688,6 +691,7 @@ def feed(request):
     }
     if page == 1 and friend is None:
         data['crew_moments'] = CrewService.moments(request.user)
+        data['challenge_moments'] = CrewChallengeService.moments(request.user)
     return Response(data)
 
 
@@ -843,8 +847,9 @@ def _crew_today(request):
 
 def _crew_response(user, today, status=200):
     overview = CrewService.overview(user, today)
+    crew = overview['crew'] and {**overview['crew'], **CrewChallengeService.overview(user, today)}
     return Response({
-        'crew': overview['crew'] and CrewSerializer(overview['crew']).data,
+        'crew': crew and CrewSerializer(crew).data,
         'invitations': [
             {
                 'crew': {'id': invitation.crew.id, 'name': invitation.crew.name},
@@ -879,7 +884,8 @@ def crew(request):
     """
     `?today=` (local date) here and on the invitation endpoints; all answer `{crew: {id, name, max_members,
     week_starts_on, week: {trained_days, target | null (the week it was started), streak, counts_you},
-    members: [{user, trained_days: this week's, is_friend}] (viewer first), invited: [user] (by the viewer)} | null,
+    members: [{user, trained_days: this week's, is_friend}] (viewer first), invited: [user] (by the viewer),
+    challenge (see CrewChallengeSerializer) | null, can_propose_for: Monday | null} | null,
     invitations: [{crew: {id, name}, from: user}], suggest_start}`.
     POST `{name}`: start one (201). PATCH `{name}`: rename, any member. DELETE: leave; the last one out ends it.
     """
@@ -927,6 +933,49 @@ def accept_crew_invitation(request, crew_id):
 def decline_crew_invitation(request, crew_id):
     """Silent and idempotent; a member may invite the user again."""
     return _change_crew(request, CrewService.decline, crew_id)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=ProposeChallengeSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def crew_challenges(request):
+    """
+    Propose `{kind: days|sets, amount, muscle_group (sets only)}` and be in it (201): Monday to Wednesday for this
+    week, else for the next. 400 `already_one` when that week has one. 404 without a Crew.
+    """
+    serializer = ProposeChallengeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return _change_crew(
+        request, CrewChallengeService.propose, serializer.validated_data, _crew_today(request), status=201)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def crew_challenge(request, challenge_id):
+    """Take back one's own challenge while nobody else is in it, else 400 `cannot_take_back`. 404 as for `me/`."""
+    return _change_crew(request, CrewChallengeService.take_back, challenge_id, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def crew_challenge_me(request, challenge_id):
+    """
+    POST: join, until Thursday of its week (400 `too_late`); idempotent. DELETE: leave; the last one out ends it.
+    404 for any challenge that isn't the viewer's own Crew's, existing or not.
+    """
+    if request.method == 'POST':
+        return _change_crew(request, CrewChallengeService.join, challenge_id, _crew_today(request))
+    return _change_crew(request, CrewChallengeService.leave, challenge_id, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def hide_crew_challenge(request, challenge_id):
+    """"Not now": `hidden` is true for this user, for challenges of that week. Idempotent; 404 as for `me/`."""
+    return _change_crew(request, CrewChallengeService.hide, challenge_id, _crew_today(request))
 
 
 @extend_schema(request=None, responses={204: None})

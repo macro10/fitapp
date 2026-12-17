@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { CREW_PATH, crewWeekDays, crewWeekWords, trainedText } from "../../utils/crew";
+import { isOnCard } from "../../utils/crewChallenge";
 import { Card } from "../ui/card";
 import { ProgressRing } from "../ui/progress-ring";
 import { UserAvatar } from "../ui/user-avatar";
 import { PersonName } from "../friends/PersonName";
+import { CardChallenge } from "./Challenge";
 import { DayDots, DayLetters } from "./DayDots";
 
 function MemberRow({ isYou, member, today }) {
@@ -47,8 +49,11 @@ function SharedWeek({ week }) {
   );
 }
 
-/** The Crew's week: the shared target and which days everyone trained. The whole card opens the crew's page. */
-export default function CrewWeek({ crew, today }) {
+/**
+ * The Crew's week: the shared target, its challenge and which days everyone trained. The whole card opens the crew's
+ * page. `challengeActions`: see useChallengeChange.
+ */
+export default function CrewWeek({ crew, today, challengeActions }) {
   return (
     <Card className="relative flex flex-col gap-4 rounded-2xl p-5 transition-colors hover:bg-muted/40">
       <div className="flex items-center justify-between gap-3">
@@ -63,6 +68,9 @@ export default function CrewWeek({ crew, today }) {
         <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
       </div>
       {crew.week && <SharedWeek week={crew.week} />}
+      {isOnCard(crew.challenge) && (
+        <CardChallenge key={crew.challenge.id} challenge={crew.challenge} weekStartsOn={crew.week_starts_on} {...challengeActions} />
+      )}
       <div className="flex flex-col gap-3">
         <DayLetters days={crewWeekDays([], today)} className="self-end" />
         <ul aria-label="Days trained this week" className="flex flex-col gap-3">

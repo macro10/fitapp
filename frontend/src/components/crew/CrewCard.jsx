@@ -59,7 +59,7 @@ export default function CrewCard({ crew: { data, status, reload, setData, change
     content = (
       <>
         <CrewInvitations invitations={invitations} change={change} reload={reload} onAnswered={focusSection} />
-        {crew && <CrewWeek crew={crew} today={today} />}
+        {crew && <CrewWeek crew={crew} today={today} challengeActions={{ change, reload, onDone: focusSection }} />}
         {!crew && invitations.length === 0 && canStart && suggest_start && (
           <StartCrewCard
             onDismissed={() => {

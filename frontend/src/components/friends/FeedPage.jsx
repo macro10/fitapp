@@ -95,18 +95,19 @@ export default function FeedPage() {
       <FeedSkeleton />
     );
   } else {
-    const { items, next, hasFriends, crewMoments = [] } = feed;
+    const { items, next, hasFriends, crewMoments = [], challengeMoments = [] } = feed;
+    const moments = [...crewMoments, ...challengeMoments];
     body = (
       <>
         {!hasFriends && <NoFriends />}
-        {items.length === 0 && crewMoments.length === 0 ? (
+        {items.length === 0 && moments.length === 0 ? (
           hasFriends && (
             <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
               No workouts yet. Finished workouts from you and your friends show up here.
             </p>
           )
         ) : (
-          <FeedDays items={items} moments={crewMoments} more={!!next} />
+          <FeedDays items={items} moments={moments} more={!!next} />
         )}
         <LoadMore more={more} />
       </>

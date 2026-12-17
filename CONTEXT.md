@@ -103,6 +103,10 @@ _Avoid_: Team, squad, group, friends
 A Crew's trained days from Monday to Sunday, counted together against one shared target that is fixed on Monday from its last four weeks.
 _Avoid_: Challenge, competition, crew goal
 
+**Crew Challenge**:
+What the members of a Crew who join it set out to do in one week: a number of trained days each, or a number of sets of one muscle group together. One per Crew and week; it never says who is in it or who hasn't done their part.
+_Avoid_: Crew Week (that is everyone, every week), competition, crew goal
+
 **Crew Streak**:
 The run of weeks in which a Crew met its target. One missed week in any four is forgiven, as for a Streak.
 _Avoid_: Streak (that is one user's)

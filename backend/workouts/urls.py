@@ -6,6 +6,7 @@ from .views import (
     friend_page, feed, feed_workout, feed_workout_kudos, feed_workout_comments, feed_workout_comment, social_badge, social_seen, habit_goal, plan_break, change_break,
     next_step, dismiss_next_step,
     crew, crew_workout, crew_invited, accept_crew_invitation, decline_crew_invitation, dismiss_crew_start,
+    crew_challenge, crew_challenge_me, crew_challenges, hide_crew_challenge,
 )
 from django.urls import path, include
 from django.utils.dateparse import parse_datetime
@@ -50,6 +51,10 @@ urlpatterns = router.urls + [
     path('crew/invited/<int:user_id>/', crew_invited, name='crew-invited'),
     path('crew/invitations/<int:crew_id>/accept/', accept_crew_invitation, name='crew-invitation-accept'),
     path('crew/invitations/<int:crew_id>/decline/', decline_crew_invitation, name='crew-invitation-decline'),
+    path('crew/challenges/', crew_challenges, name='crew-challenges'),
+    path('crew/challenges/<int:challenge_id>/', crew_challenge, name='crew-challenge'),
+    path('crew/challenges/<int:challenge_id>/me/', crew_challenge_me, name='crew-challenge-me'),
+    path('crew/challenges/<int:challenge_id>/hide/', hide_crew_challenge, name='crew-challenge-hide'),
     path('crew/dismiss-start/', dismiss_crew_start, name='crew-dismiss-start'),
     path('social/badge/', social_badge, name='social-badge'),
     path('social/seen/', social_seen, name='social-seen'),
