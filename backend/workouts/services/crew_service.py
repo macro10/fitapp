@@ -4,16 +4,19 @@ Every change locks the user first, then the Crew, so places and memberships are 
 """
 from collections import defaultdict
 from datetime import timedelta
+from math import ceil
 
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models.functions import Lower
+from django.utils import timezone
 
-from ..models import Crew, CrewInvitation, CrewMember, UserProfile, Workout
-from .friendship_service import crew_member_ids, lock_friendship
-from .habit_goal_service import monday_of
+from ..models import Crew, CrewInvitation, CrewMember, CrewWeek, UserProfile, Workout
+from .friendship_service import crew_members, lock_friendship
+from .habit_goal_service import WEEK, days_by_week, monday_of, streak_over
 
 MAX_MEMBERS = 8
+TARGET_WEEKS = 4  # a target is the average of this many weeks before
 
 
 class CrewError(Exception):
@@ -52,15 +55,94 @@ def _lock_own_crew(user):
     return _lock_crew(crew.pk)
 
 
-def _trained_days(user_ids, monday):
-    """{user id: sorted Workout Days of that week}"""
+def _trained_days(members, start, end):
+    """{user id: {monday: {distinct Workout Days}}} from `start` to `end`"""
     days = defaultdict(list)
     rows = (Workout.objects
-            .filter(user_id__in=user_ids, workout_day__range=(monday, monday + timedelta(days=6)))
-            .order_by('workout_day').values_list('user_id', 'workout_day').distinct())
+            .filter(user_id__in=[member.user_id for member in members], workout_day__range=(start, end))
+            .values_list('user_id', 'workout_day').distinct())
     for user_id, day in rows:
         days[user_id].append(day)
-    return days
+    return {member.user_id: days_by_week(days[member.user_id]) for member in members}
+
+
+# --- Crew Week: a target fixed per week, and one count for everybody ---
+
+def _counting(members, monday):
+    """Members who were in before that Monday; whoever joins during a week counts from the next one."""
+    return [member for member in members if member.joined_on < monday]
+
+
+def _count(members, trained, monday):
+    return sum(len(trained[member.user_id][monday]) for member in members)
+
+
+@transaction.atomic
+def _begin_weeks(crew_id, monday):
+    """Fix the targets of all weeks up to `monday` that have none yet, also ones in which nobody looked."""
+    crew = _lock_crew(crew_id)
+    if crew is None:
+        return
+    latest = crew.weeks.last()
+    first = (latest.starts_on if latest else monday_of(crew.started_on)) + WEEK
+    mondays = [first + i * WEEK for i in range((monday - first) // WEEK + 1)]
+    if not mondays:
+        return
+    members = list(crew.members.all())
+    trained = _trained_days(members, first - TARGET_WEEKS * WEEK, monday - timedelta(days=1))
+    weeks = []
+    for starts_on in mondays:
+        counting = _counting(members, starts_on)
+        days = sum(_count(counting, trained, starts_on - i * WEEK) for i in range(1, TARGET_WEEKS + 1))
+        weeks.append(CrewWeek(crew=crew, starts_on=starts_on, target=max(len(counting), ceil(days / TARGET_WEEKS))))
+    CrewWeek.objects.bulk_create(weeks)
+
+
+def _weeks_until(crew, monday):
+    """The Crew's counted weeks up to `monday`, oldest first; none during the week it was started."""
+    def stored():
+        return list(crew.weeks.filter(starts_on__lte=monday))
+
+    weeks = stored()
+    if monday > (weeks[-1].starts_on if weeks else monday_of(crew.started_on)):
+        _begin_weeks(crew.pk, monday)
+        weeks = stored()
+    return weeks
+
+
+def _shared_week(weeks, members, trained, monday, user):
+    """The numbers everyone in the Crew sees alike; `counts_you` is the viewer's own."""
+    counts = {
+        week.starts_on: _count(_counting(members, week.starts_on), trained, week.starts_on) + week.departed_days
+        for week in weeks
+    }
+    target = weeks[-1].target if weeks else 0
+    weeks_met = [
+        counts[week.starts_on] >= week.target for week in weeks
+        if week.target and (week.starts_on < monday or counts[monday] >= week.target)
+    ]
+    return {
+        'trained_days': counts[monday] if target else _count(members, trained, monday),
+        'target': target or None,
+        'streak': streak_over(weeks_met)['current'],
+        'counts_you': bool(target) and any(member.user_id == user.pk for member in _counting(members, monday)),
+    }
+
+
+@transaction.atomic
+def keep_days_of(member):
+    """Before a membership goes: keep the member's trained days, as a plain number, in the weeks they counted in."""
+    _lock_user(member.user)
+    # Only a week that has begun everywhere: on a Sunday evening in America the UTC date is Monday already,
+    # and a target fixed now would still count this member. `leave` has begun the weeks by the member's own date.
+    _begin_weeks(member.crew_id, monday_of(timezone.now().date() - timedelta(days=1)))
+    weeks = list(CrewWeek.objects.filter(crew_id=member.crew_id, starts_on__gt=member.joined_on))
+    if not weeks:
+        return
+    trained = _trained_days([member], weeks[0].starts_on, weeks[-1].starts_on + timedelta(days=6))
+    for week in weeks:
+        week.departed_days += _count([member], trained, week.starts_on)
+    CrewWeek.objects.bulk_update(weeks, ['departed_days'])
 
 
 def pending_invitations(user):
@@ -87,18 +169,20 @@ class CrewService:
         crew = _crew_of(user)
         if crew is None:
             return None
-        member_ids = crew_member_ids(user)
-        trained = _trained_days(member_ids, monday)
+        weeks = _weeks_until(crew, monday)
         members = sorted(
-            User.objects.filter(id__in=member_ids).order_by(Lower('username'), 'id'),
-            key=lambda member: member.pk != user.pk,  # the viewer first
+            crew_members(user).select_related('user').order_by(Lower('user__username'), 'user_id'),
+            key=lambda member: member.user_id != user.pk,  # the viewer first
         )
+        trained = _trained_days(members, weeks[0].starts_on if weeks else monday, monday + timedelta(days=6))
         return {
             'id': crew.pk,
             'name': crew.name,
             'max_members': MAX_MEMBERS,
             'week_starts_on': monday,
-            'members': [{'user': member, 'trained_days': trained[member.pk]} for member in members],
+            'week': _shared_week(weeks, members, trained, monday, user),
+            'members': [
+                {'user': member.user, 'trained_days': sorted(trained[member.user_id][monday])} for member in members],
             # only the viewer's own: another member's friend is a stranger to them
             'invited': User.objects.filter(
                 received_crew_invitations__crew=crew, received_crew_invitations__from_user=user,
@@ -123,13 +207,14 @@ class CrewService:
 
     @staticmethod
     @transaction.atomic
-    def leave(user):
+    def leave(user, today):
         """Ends the membership and the invitations the user sent; nothing to do without a Crew."""
         try:
             crew = _lock_own_crew(user)
         except CrewError:
             return
         CrewInvitation.objects.filter(crew=crew, from_user=user).delete()
+        _begin_weeks(crew.pk, monday_of(today))
         CrewMember.objects.get(user=user).delete()  # the last one out ends the Crew (see models)
 
     @staticmethod
@@ -166,7 +251,10 @@ class CrewService:
             raise CrewError(400, 'crew_full', f'{crew.name} is full right now')
         if own_crew:
             raise CrewError(400, 'in_another_crew', f'Leave {own_crew.name} first to join {crew.name}')
-        CrewMember.objects.create(crew=crew, user=user, joined_on=today)
+        # a member whose Monday came earlier may have begun the next week: it stays as it is
+        latest = crew.weeks.last()
+        joined_on = max(today, latest.starts_on) if latest else today
+        CrewMember.objects.create(crew=crew, user=user, joined_on=joined_on)
         invitations.delete()
 
     @staticmethod

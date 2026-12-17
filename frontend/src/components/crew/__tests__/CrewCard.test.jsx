@@ -53,6 +53,33 @@ test("shows each member's days, You first, and asks for the local date", async (
   expect(crewSection()).not.toHaveTextContent(/invite friends/i);
 });
 
+const openWeek = async (week) => {
+  api.getCrew.mockResolvedValue(overview({ crew: { ...IRON, week } }));
+  open();
+  await screen.findByRole('link', { name: 'Iron Crew' });
+};
+
+test("the crew's week: the numbers once, the ring only for the eye, the card still one link", async () => {
+  await openWeek({ trained_days: 9, target: 12, streak: 6, counts_you: true });
+  expect(screen.getAllByText(/9 of 12 days/)).toHaveLength(1);
+  expect(screen.getByText('6-week streak')).toBeInTheDocument();
+  expect(screen.getByTestId('crew-ring')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(crewSection()).getAllByRole('link')).toHaveLength(1);
+});
+
+test('the first week has no target, so no ring', async () => {
+  await openWeek({ trained_days: 3, target: null, streak: 0, counts_you: false });
+  expect(screen.getByText('3 days this week')).toBeInTheDocument();
+  expect(screen.getByText('Your first shared week starts Monday')).toBeInTheDocument();
+  expect(screen.queryByTestId('crew-ring')).not.toBeInTheDocument();
+});
+
+test('an answer without a week shows the card as before', async () => {
+  await openWeek(undefined);
+  expect(screen.getByRole('list', { name: 'Days trained this week' })).toBeInTheDocument();
+  expect(crewSection()).not.toHaveTextContent(/this week|of \d+ day/);
+});
+
 test('the card opens the crew page', async () => {
   api.getCrew.mockResolvedValue(overview({ crew: IRON }));
   open();

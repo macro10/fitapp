@@ -17,6 +17,22 @@ export function trainedText(days) {
   return `trained ${names.length ? `${names.join(', ')} and ` : ''}${last}`;
 }
 
+const daysText = (n) => (n === 1 ? 'day' : 'days');
+
+/** The Crew's shared week in words. Short of the target it is only the count. */
+export function crewWeekWords({ trained_days, target, streak, counts_you }) {
+  const facts = [target && trained_days >= target && 'Target met', streak >= 2 && `${streak}-week streak`];
+  const line = facts.filter(Boolean).join(' · ');
+  if (!target) {
+    return { count: `${trained_days} ${daysText(trained_days)} this week`, line, note: 'Your first shared week starts Monday' };
+  }
+  return {
+    count: `${trained_days} of ${target} ${daysText(target)}`,
+    line,
+    note: counts_you ? '' : 'Your days count from Monday',
+  };
+}
+
 /** The server's own words when it has them for the user. */
 export const crewErrorText = (err, fallback) =>
   (err?.response?.status === 400 && err.response.data?.error?.message) || fallback;
