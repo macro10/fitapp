@@ -2,12 +2,13 @@
 
 Every change locks the user first, then the Crew, so places and memberships are counted one at a time.
 """
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from datetime import timedelta
 from math import ceil
 
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Min
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -17,6 +18,7 @@ from .habit_goal_service import WEEK, days_by_week, monday_of, streak_over
 
 MAX_MEMBERS = 8
 TARGET_WEEKS = 4  # a target is the average of this many weeks before
+MAX_MOMENTS = 12
 
 
 class CrewError(Exception):
@@ -75,6 +77,44 @@ def _counting(members, monday):
 
 def _count(members, trained, monday):
     return sum(len(trained[member.user_id][monday]) for member in members)
+
+
+# A member's trained day, and the workout that made it one: their first of that day
+CrewDay = namedtuple('CrewDay', 'user_id day workout_id')
+
+
+def _days_in_order(members, weeks):
+    """
+    {monday: [CrewDay]} of `weeks`, in the order the days were saved. The n-th is the Crew's day n, after the days
+    kept from members who have left (`departed_days`).
+    """
+    in_order = defaultdict(list)
+    if not weeks:
+        return in_order
+    rows = (Workout.objects
+            .filter(user_id__in=[member.user_id for member in members],
+                    workout_day__range=(weeks[0].starts_on, weeks[-1].starts_on + timedelta(days=6)))
+            .values('user_id', 'workout_day').annotate(first_id=Min('id')).order_by('first_id')
+            .values_list('user_id', 'workout_day', 'first_id'))
+    counting = {week.starts_on: {m.user_id for m in _counting(members, week.starts_on)} for week in weeks}
+    for crew_day in map(CrewDay._make, rows):
+        monday = monday_of(crew_day.day)
+        if crew_day.user_id in counting.get(monday, ()):
+            in_order[monday].append(crew_day)
+    return in_order
+
+
+def _reached_on(week, days):
+    """
+    The Workout Day that reached the target; None when short of it. When the days kept from members who have left
+    reach it alone, theirs is unknown: the earliest day of the others then.
+    """
+    if not week.target or not days:
+        return None
+    place = week.target - week.departed_days
+    if place <= 0:
+        return min(crew_day.day for crew_day in days)
+    return days[place - 1].day if place <= len(days) else None
 
 
 @transaction.atomic
@@ -188,6 +228,51 @@ class CrewService:
                 received_crew_invitations__crew=crew, received_crew_invitations__from_user=user,
             ).order_by(Lower('username'), 'id'),
         }
+
+    @staticmethod
+    def day_of(workout, today):
+        """
+        Which day of the Crew's current week this workout was: {crew: {name}, number, target, reached (by this one)}.
+        None when it wasn't one: no Crew or target, another week, or its day already counted.
+        """
+        monday = monday_of(today)
+        crew = _crew_of(workout.user)
+        if crew is None or monday_of(workout.workout_day) != monday:
+            return None
+        week = next((week for week in _weeks_until(crew, monday) if week.starts_on == monday), None)
+        if week is None or not week.target:
+            return None
+        days = _days_in_order(list(crew.members.all()), [week])[monday]
+        place = next((i for i, day in enumerate(days, start=1) if day.workout_id == workout.pk), None)
+        if place is None:
+            return None
+        number = week.departed_days + place
+        return {'crew': {'name': crew.name}, 'number': number, 'target': week.target, 'reached': number == week.target}
+
+    @staticmethod
+    def moments(user):
+        """
+        The weeks in which the user's Crew reached its target, newest first, from the first one the user counts in.
+        `day` is the Workout Day that reached it. Never whose it was: a member may be no friend of the user (ADR 0007).
+        """
+        member = CrewMember.objects.filter(user=user).select_related('crew').first()
+        if member is None:
+            return []
+        weeks = [week for week in member.crew.weeks.all() if _counting([member], week.starts_on)]
+        in_order = _days_in_order(list(member.crew.members.all()), weeks)
+        reached = []
+        for week in reversed(weeks):
+            days = in_order[week.starts_on]
+            day = _reached_on(week, days)
+            if day:
+                reached.append({
+                    'starts_on': week.starts_on,
+                    'day': day,
+                    'crew_name': member.crew.name,
+                    'trained_days': week.departed_days + len(days),
+                    'target': week.target,
+                })
+        return reached[:MAX_MOMENTS]
 
     @staticmethod
     @transaction.atomic

@@ -272,7 +272,8 @@ export const cancelFriendRequest = async (requestId) => {
 
 // Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
 // total_volume (lb), cardio_duration_sec, prs, kudos_count, kudoed_by_me, reactions, my_reaction (as setReaction),
-// comment_count, latest_comment: { user, text, created_at } | null, is_own }], next: page | null, has_friends }
+// comment_count, latest_comment: { user, text, created_at } | null, is_own }], next: page | null, has_friends,
+// only on page 1: crew_moments: [{ starts_on, day, crew_name, trained_days, target }] (weeks the Crew reached its target) }
 // prs (also on getFeedWorkout): [{ exercise_id, exercise_name, kind, value | null, unit }]; weights in lb;
 // value null = a friend's bodyweight Est. 1RM (body weight privacy)
 export const getFeed = async (page = 1) => {
@@ -411,6 +412,10 @@ export const inviteToCrew = (userId, today) => crewRequest("put", `invited/${use
 export const withdrawCrewInvitation = (userId, today) => crewRequest("delete", `invited/${userId}/`, today);
 export const acceptCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/accept/`, today);
 export const declineCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/decline/`, today);
+
+// Which of the Crew's days this week the user's workout was: { crew: { name }, number, target, reached (by this one) }
+// | null when it wasn't one (no Crew or target, or its day already counted)
+export const getCrewDay = (workoutId, today) => crewRequest("get", `workouts/${workoutId}/`, today);
 
 // "Not now" on the card to start a Crew: suggest_start stays false. 204.
 export const dismissCrewStart = async () => {
