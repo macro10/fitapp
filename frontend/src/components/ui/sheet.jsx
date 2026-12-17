@@ -1,5 +1,5 @@
 // Bottom sheet primitives. Every dialog/confirm in the app renders through these:
-// drag down to close (hooks/useSheetDrag), safe-area bottom padding, >=44px close targets.
+// drag down to close (hooks/useSheetDrag), back closes (contexts/LayerContext), safe-area bottom padding, >=44px close targets.
 //   Sheet / SheetContent ...      general sheets (role="dialog"), with an X close button
 //   ConfirmSheet                  confirm prompts (role="alertdialog"): destructive action
 //                                 red on top, safe action bottom-most (most reachable)
@@ -8,6 +8,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 import { X } from "lucide-react"
 
+import { useLayer, withLayer } from "../../contexts/LayerContext"
 import { useSheetDrag } from "../../hooks/useSheetDrag"
 import { cn } from "../../lib/utils"
 import { buttonVariants } from "./button"
@@ -41,7 +42,7 @@ const closeButtonClass =
 
 /* ----------------------------- general sheet ----------------------------- */
 
-const Sheet = DialogPrimitive.Root
+const Sheet = withLayer(DialogPrimitive.Root)
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
@@ -111,6 +112,7 @@ function ConfirmSheet({
 }) {
   const cancelRef = React.useRef(null)
   const overlayRef = React.useRef(null)
+  useLayer(open, () => onOpenChange?.(false)) // back is Cancel
   return (
     <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialogPrimitive.Portal>

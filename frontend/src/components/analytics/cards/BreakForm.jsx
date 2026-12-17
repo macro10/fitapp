@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useFormMemory } from "../../../hooks/useFormMemory";
 import { useSubmit } from "../../../hooks/useSubmit";
 import { breakDatesText, breakErrorText, breakStarts, weekCount } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
@@ -10,8 +11,10 @@ import NumberChoice from "./NumberChoice";
  */
 export default function BreakForm({ today, current, lengths, onSave, onSaving, onBack }) {
   const [starts] = useState(() => breakStarts(today));
-  const [startsOn, setStartsOn] = useState(current?.starts_on ?? starts[1].value); // next week
-  const [weeks, setWeeks] = useState(current?.weeks ?? 1);
+  const [{ startsOn, weeks }, change, { forget }] = useFormMemory(`break:${current?.id ?? `new:${today}`}`, {
+    startsOn: current?.starts_on ?? starts[1].value, // next week
+    weeks: current?.weeks ?? 1,
+  });
   const { saving, error, submit } = useSubmit(onSaving);
   const id = useId();
 
@@ -24,7 +27,7 @@ export default function BreakForm({ today, current, lengths, onSave, onSaving, o
             id={id}
             value={startsOn}
             disabled={saving}
-            onChange={(e) => setStartsOn(e.target.value)}
+            onChange={(e) => change({ startsOn: e.target.value })}
             className="h-12 w-full rounded-xl bg-muted px-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {starts.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
@@ -34,7 +37,7 @@ export default function BreakForm({ today, current, lengths, onSave, onSaving, o
       <div className="flex flex-col gap-1.5">
         <span aria-hidden="true" className="text-sm font-medium">Weeks</span>
         <NumberChoice
-          label="Weeks" options={lengths} value={weeks} onChange={setWeeks} optionLabel={weekCount} disabled={saving}
+          label="Weeks" options={lengths} value={weeks} onChange={(n) => change({ weeks: n })} optionLabel={weekCount} disabled={saving}
           className="grid-cols-4"
         />
       </div>
@@ -45,7 +48,10 @@ export default function BreakForm({ today, current, lengths, onSave, onSaving, o
           type="button"
           className="h-12 w-full rounded-xl text-base font-semibold"
           disabled={saving || weeks === current?.weeks}
-          onClick={() => submit(() => onSave(startsOn, weeks))}
+          onClick={() => submit(async () => {
+            await onSave(startsOn, weeks);
+            forget();
+          })}
         >
           {current ? "Save" : "Plan break"}
         </Button>
