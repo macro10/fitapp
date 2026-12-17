@@ -20,6 +20,7 @@ import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/wei
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
+import { HowToSection } from "./HowTo";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
@@ -138,6 +139,7 @@ export default function ExerciseDetailPage() {
             </div>
           </div>
         )}
+        <HowToSection key={id} exercise={exercise} />
         {(id == null || status === "notFound") && <p className="py-16 text-center text-sm text-muted-foreground">Exercise not found.</p>}
 
         {id != null && status === "loading" && (

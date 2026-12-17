@@ -20,6 +20,8 @@ class ExerciseSerializer(serializers.ModelSerializer):
     """
     Serializer for Exercise objects.
     """
+    has_how_to = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Exercise
         fields = '__all__'
@@ -43,6 +45,14 @@ class ExerciseSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'body_weight_share': 'A cardio exercise cannot be a bodyweight exercise.'})
         return attrs
+
+
+class ExerciseSummarySerializer(ExerciseSerializer):
+    """An exercise in a list or inside a workout: the How to itself comes with the single exercise."""
+    class Meta(ExerciseSerializer.Meta):
+        fields = None
+        exclude = ('instructions', 'images', 'note')
+
 
 def validate_superset_groups(items):
     """
@@ -94,7 +104,7 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
     (+ weights) + weight_unit (lb|kg, ADR 0002), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
     """
     workout = OwnWorkoutField()
-    exercise = ExerciseSerializer(read_only=True)
+    exercise = ExerciseSummarySerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
     )
@@ -370,7 +380,7 @@ class TemplateExerciseSerializer(serializers.ModelSerializer):
     Write: exercise_id + target_sets (order comes from list position).
     target_sets: at least 1 for strength, null for cardio (no target); cardio can't be in a superset.
     """
-    exercise = ExerciseSerializer(read_only=True)
+    exercise = ExerciseSummarySerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
     )
