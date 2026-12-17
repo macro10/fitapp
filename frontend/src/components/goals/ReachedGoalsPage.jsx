@@ -1,10 +1,11 @@
 // Reached Strength Goals (/goals/reached), newest first. Each opens the workout that reached it and can be removed.
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 import { deleteStrengthGoal, getReachedStrengthGoals } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
+import useGoBack from "../../hooks/useGoBack";
 import { REACHED_GOALS_KEY } from "../../utils/keptWorkouts";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatGoalTarget } from "../../utils/strengthGoal";
@@ -53,8 +54,7 @@ function ReachedGoal({ goal, unit, busy, onRemove }) {
 
 export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack("/analytics");
   const { data: goals, status, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
@@ -69,11 +69,6 @@ export default function ReachedGoalsPage() {
       setRemoveFailed(true);
     }
     setBusy(false);
-  };
-
-  const goBack = () => {
-    if (location.key && location.key !== "default") navigate(-1);
-    else navigate("/analytics", { replace: true });
   };
 
   return (

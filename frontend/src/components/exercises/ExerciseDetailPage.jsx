@@ -4,13 +4,14 @@
 // PR list, sessions. Cardio: PR list, distance chart, sessions. Everything in the Weight Unit.
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Trophy } from "lucide-react";
 import { getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
+import useGoBack from "../../hooks/useGoBack";
 import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { Button } from "../ui/button";
@@ -89,8 +90,7 @@ function ProgressChart({ data, label, format }) {
 export default function ExerciseDetailPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : null;
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack("/");
   const unit = useWeightUnit();
   const { exerciseMap, loadExercises } = useExercises();
   const exercise = id != null ? exerciseMap?.[id] : null;
@@ -99,9 +99,6 @@ export default function ExerciseDetailPage() {
   useEffect(() => {
     if (!exercise) loadExercises?.().catch(() => {});
   }, [exercise, loadExercises]);
-
-  // Opened in-app → back to where we came from; deep link → Home.
-  const back = () => (location.key !== "default" ? navigate(-1) : navigate("/"));
 
   const cardio = exercise ? isCardio(exercise) : records?.series_unit === "km";
   const bodyweight = isBodyweight(exercise); // header: small share figure + "70% of body weight"
@@ -129,7 +126,7 @@ export default function ExerciseDetailPage() {
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
-      <TopBar title={exercise?.name || "Exercise"} subtitle={cardio ? "Cardio" : undefined} onBack={back} />
+      <TopBar title={exercise?.name || "Exercise"} subtitle={cardio ? "Cardio" : undefined} onBack={goBack} />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-10 pt-2">
         {bodyweight && (

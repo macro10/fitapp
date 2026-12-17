@@ -11,6 +11,7 @@ import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lu
 import { getExerciseRecords, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
+import useGoBack from "../../hooks/useGoBack";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
@@ -148,7 +149,7 @@ function prText(pr, unit) {
 export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
-  const navigate = useNavigate();
+  const done = useGoBack("/"); // LeaveSummary makes it Home from any page
   const unit = useWeightUnit();
   const location = useLocation();
   const { workouts, loading: workoutsLoading } = useWorkouts();
@@ -167,10 +168,8 @@ export default function FinishSummaryPage() {
   );
   const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
 
-  const done = () => {
-    forgetPlace("/"); // Home opens at the top, with the new workout first
-    navigate("/", { replace: true });
-  };
+  // Home opens at the top, with the new workout first
+  useEffect(() => { forgetPlace("/"); }, []);
 
   const duration = formatDuration(location.state?.durationMs);
   const stats = workout ? workoutStats(workout) : null;
