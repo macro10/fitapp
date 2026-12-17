@@ -297,7 +297,7 @@ export const redeemInviteLink = async (token) => {
   return response.data;
 };
 
-// A whole workout, own or a friend's, read-only: { workout_id, user, date, name, total_volume (lb), is_own,
+// A whole workout, own or a friend's, read-only: { workout_id, user, date, name, total_volume (lb; a friend's counts logged weights only, as in getFeed), is_own,
 // performed_exercises: [{ id, exercise: { id, name, muscle_group, category, body_weight_share }, sets,
 // reps_per_set, weights_per_set, weight_unit, superset_group, duration_sec, distance, distance_unit,
 // uses_body_weight }], prs (as getFeed), and the fields of setReaction }. Never Body Weight Used.
