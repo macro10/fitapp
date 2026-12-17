@@ -216,3 +216,26 @@ test('an answer without `reacted_by` (older server) lists Kudos', async () => {
   renderAt();
   expect(await screen.findByRole('list', { name: 'Reactions from' })).toHaveTextContent('anaKudos');
 });
+
+test('a friend\'s workout without visible volume shows no volume number', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, total_volume: 0, performed_exercises: [strength(11, pullup, [10], [0], { uses_body_weight: true })] });
+  renderAt();
+  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
+  expect(screen.queryByText('Volume')).not.toBeInTheDocument();
+  expect(screen.getByText('Exercises')).toBeInTheDocument();
+});
+
+test('own workout shows its volume, also at 0', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, is_own: true, total_volume: 0 });
+  renderAt();
+  expect(await screen.findByText('Volume')).toBeInTheDocument();
+});
+
+test('a friend\'s rows show sets only: bodyweight exercise without a body weight, and any row at 0', async () => {
+  const legacyPullup = strength(11, pullup, [10, 6], [0, 25]);
+  const emptyBar = strength(12, bench, [10, 10, 10], [0, 0, 0]);
+  getFeedWorkout.mockResolvedValue({ ...workout, performed_exercises: [legacyPullup, emptyBar] });
+  renderAt();
+  expect(await screen.findByText('2 sets')).toBeInTheDocument();
+  expect(screen.getByText('3 sets')).toBeInTheDocument();
+});

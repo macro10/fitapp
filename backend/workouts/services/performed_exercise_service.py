@@ -57,6 +57,21 @@ def volume_lb(pe):
     return sum((reps or 0) * set_load_lb(pe, i) for i, reps in enumerate(pe.reps_per_set or []))
 
 
+def logged_volume_lb(pe):
+    """Volume of a performed exercise from its logged (added) weights only, in lb: nothing of the body weight."""
+    return sum((reps or 0) * to_lb(logged_weight(pe, i), pe.weight_unit) for i, reps in enumerate(pe.reps_per_set or []))
+
+
+def visible_volume_lb(viewer, workout):
+    """
+    The workout's volume as `viewer` may see it, in lb (ADR 0008): the stored total for its owner, logged weights only
+    for anyone else. Reads `performed_exercises`: prefetch them for a list of workouts.
+    """
+    if workout.user_id == viewer.pk:
+        return workout.total_volume
+    return round(sum(logged_volume_lb(pe) for pe in workout.performed_exercises.all()))
+
+
 class PerformedExerciseService:
     @staticmethod
     def get_user_performed_exercises(user: User) -> List[PerformedExercise]:

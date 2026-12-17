@@ -8,7 +8,7 @@ from rest_framework import serializers
 from .models import Kudos, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.exercise_service import ExerciseService
-from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields
+from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
 from .services.workout_template_service import WorkoutTemplateService
 from .services.strength_goal_service import StrengthGoalService
 from django.contrib.auth.models import User
@@ -75,6 +75,13 @@ def is_cardio(exercise):
     return exercise is not None and exercise.category == 'cardio'
 
 
+class OwnWorkoutField(serializers.PrimaryKeyRelatedField):
+    """One of the requesting user's workouts; another user's answers like one that doesn't exist."""
+
+    def get_queryset(self):
+        return Workout.objects.filter(user=self.context['request'].user)
+
+
 class PerformedExerciseSerializer(serializers.ModelSerializer):
     """
     Serializer for PerformedExercise objects, including nested exercise details.
@@ -83,6 +90,7 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
     The valid shape depends on the exercise's Kind (ADR 0001): strength = sets + reps
     (+ weights) + weight_unit (lb|kg, ADR 0002), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
     """
+    workout = OwnWorkoutField()
     exercise = ExerciseSerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
@@ -105,6 +113,9 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
         model = PerformedExercise
         fields = '__all__'
         read_only_fields = ('superset_group', 'body_weight_used', 'body_weight_used_unit')
+
+    def get_fields(self):
+        return _limit_exercises_to_user(self, super().get_fields())
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -163,13 +174,11 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
 
 class WorkoutPerformedExerciseSerializer(PerformedExerciseSerializer):
     """A performed exercise nested in a workout payload (its workout is implied)."""
+    workout = serializers.PrimaryKeyRelatedField(read_only=True)
     superset_group = serializers.IntegerField(min_value=1, allow_null=True, required=False)
 
     class Meta(PerformedExerciseSerializer.Meta):
         read_only_fields = ('workout', 'body_weight_used', 'body_weight_used_unit')
-
-    def get_fields(self):
-        return _limit_exercises_to_user(self, super().get_fields())
 
 
 class WorkoutSerializer(serializers.ModelSerializer):
@@ -551,13 +560,14 @@ class OutgoingFriendRequestSerializer(serializers.ModelSerializer):
 class FeedItemSerializer(serializers.ModelSerializer):
     """
     A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
-    Never carries body weight fields. `total_volume` is in lb; counts are annotated by FeedService.
+    Never carries body weight fields. `total_volume` (lb) is the one the viewer may see (ADR 0008); counts are annotated by FeedService.
     """
     workout_id = serializers.IntegerField(source='id', read_only=True)
     user = PublicUserSerializer(read_only=True)
     exercise_count = serializers.IntegerField(read_only=True)
     total_sets = serializers.IntegerField(read_only=True)
     cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
+    total_volume = serializers.SerializerMethodField()
     prs = serializers.SerializerMethodField()
     headline = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
@@ -572,6 +582,9 @@ class FeedItemSerializer(serializers.ModelSerializer):
                   'cardio_duration_sec', 'prs', 'headline', 'kudos_count', 'kudoed_by_me',
                   'reactions', 'my_reaction', 'is_own']
         read_only_fields = fields
+
+    def get_total_volume(self, obj):
+        return visible_volume_lb(self.context['request'].user, obj)
 
     def get_prs(self, obj):
         """PR badges from `context['records']` (feed_service.workout_records, batched per page)."""
@@ -624,13 +637,14 @@ class ReactionSerializer(serializers.ModelSerializer):
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):
     """
-    A friend's (or own) whole workout, read-only. `total_volume` in lb; no body weight fields.
+    A friend's (or own) whole workout, read-only. No body weight fields; `total_volume` (lb) is the one the viewer may see (ADR 0008).
     Kudos fields come from FeedService.attach_kudos_givers.
     """
     workout_id = serializers.IntegerField(source='id', read_only=True)
     user = PublicUserSerializer(read_only=True)
     performed_exercises = SocialPerformedExerciseSerializer(many=True, read_only=True)
     is_own = serializers.SerializerMethodField()
+    total_volume = serializers.SerializerMethodField()
     prs = serializers.SerializerMethodField()
     kudos_count = serializers.IntegerField(read_only=True)
     kudoed_by_me = serializers.BooleanField(read_only=True)
@@ -644,6 +658,9 @@ class SocialWorkoutSerializer(serializers.ModelSerializer):
         fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'total_volume', 'is_own', 'performed_exercises', 'prs',
                   'kudos_count', 'kudoed_by_me', 'kudos', 'reactions', 'my_reaction', 'reacted_by']
         read_only_fields = fields
+
+    def get_total_volume(self, obj):
+        return visible_volume_lb(self.context['request'].user, obj)
 
     def get_prs(self, obj):
         """PR badges from `context['records']` (feed_service.workout_records)."""

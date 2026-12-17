@@ -46,6 +46,7 @@ class FeedService:
         qs = (
             Workout.objects.filter(user_id__in=visible_owner_ids(viewer))
             .select_related('user')
+            .prefetch_related('performed_exercises')
             .annotate(
                 exercise_count=Count('performed_exercises'),
                 total_sets=Coalesce(Sum('performed_exercises__sets'), 0, output_field=IntegerField()),
@@ -212,17 +213,14 @@ def _prs_by_workout(viewer, workouts):
     """
     {workout_id: [PR event + exercise_id, exercise_name, is_bodyweight, hidden]}: the records
     endpoint's PRs (records_service.compute_records over each owner's whole history of each exercise) whose
-    workout is that one, in workout order. Derived on read, never stored; batched (2 queries per call; only the page's (owner, exercise) pairs' history).
+    workout is that one, in workout order. Derived on read, never stored; batched (1 query per call, given prefetched `performed_exercises`; only the page's (owner, exercise) pairs' history).
     `hidden`: a Bodyweight Exercise's `e1rm` the viewer doesn't own; its numbers reveal body weight and never leave here.
     """
     ids = [w.id for w in workouts]
     if not ids:
         return {}
     owner_of = {w.id: w.user_id for w in workouts}
-    page_rows = list(
-        PerformedExercise.objects.filter(workout_id__in=ids).order_by('workout_id', 'id')
-        .values_list('workout_id', 'exercise_id')
-    )
+    page_rows = [(w.id, pe.exercise_id) for w in workouts for pe in w.performed_exercises.all()]
     pairs = {(owner_of[wid], ex_id) for wid, ex_id in page_rows}
     exercises_of = defaultdict(set)
     for owner_id, ex_id in pairs:

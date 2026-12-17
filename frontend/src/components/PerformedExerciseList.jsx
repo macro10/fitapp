@@ -3,8 +3,8 @@
 // "Superset" label with a bracket, in member order.
 // `social` (a friend's workout, ADR 0004): no exercise-detail links (they'd open the viewer's own
 // records) and set weights with their unit. Feed rows (own or a friend's) carry only `uses_body_weight`,
-// never Body Weight Used, so their Bodyweight rows show no per-exercise volume (it would be wrong, and
-// for a friend reveal their body weight).
+// never Body Weight Used, so rows that read as BW show no per-exercise volume (it would be wrong). A friend's
+// Bodyweight Exercise never shows one, nor does any friend's row at 0.
 import { Link } from "react-router-dom";
 import {
   displayItems,
@@ -15,7 +15,7 @@ import {
 } from "../utils/workoutDetail";
 import { formatCardioLine, isCardioEntry } from "../utils/cardio";
 import { formatVolume, normalizeUnit } from "../utils/weight";
-import { readsAsBodyweight } from "../utils/setLoad";
+import { isBodyweight, readsAsBodyweight } from "../utils/setLoad";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
 // The exercise name, linking to its detail page when the exercise id is known.
@@ -38,7 +38,9 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   const name = info?.name || "Exercise";
   const setsText = `${pe.sets} ${pe.sets === 1 ? "set" : "sets"}`;
   // A row that reads as BW without a Body Weight Used (a feed row, own or a friend's) has no knowable volume.
-  const hideVolume = readsAsBodyweight(info, pe) && pe.body_weight_used == null;
+  const unknownVolume = readsAsBodyweight(info, pe) && pe.body_weight_used == null;
+  const volume = formatVolume(exerciseVolume(pe, exerciseMap), unit);
+  const hideVolume = unknownVolume || (social && (isBodyweight(info) || volume === "0"));
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">
@@ -54,7 +56,7 @@ function ExerciseCard({ pe, exerciseMap, social }) {
       <div className="flex items-baseline justify-between gap-3">
         <ExerciseName pe={pe} name={name} social={social} />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {hideVolume ? setsText : `${setsText} · ${formatVolume(exerciseVolume(pe, exerciseMap), unit)}`}
+          {hideVolume ? setsText : `${setsText} · ${volume}`}
         </span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
