@@ -168,9 +168,10 @@ describe('Uses body weight', () => {
     expect(screen.queryByRole('switch', { name: /uses body weight/i })).not.toBeInTheDocument();
   });
 
-  test('reopening resets the switch to off', () => {
+  test('reopening after Cancel resets the switch to off', () => {
     const { rerender } = renderSheet({ initialName: 'Ring Row' });
     fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     rerender(<CustomExerciseModal open={false} onClose={() => {}} onCreate={() => {}} initialName="Ring Row" />);
     rerender(<CustomExerciseModal open onClose={() => {}} onCreate={() => {}} initialName="Ring Row" />);
     expect(toggle()).toHaveAttribute('aria-checked', 'false');
@@ -232,5 +233,39 @@ describe('Uses a barbell', () => {
     unmount();
     renderSheet({ editing: custom({ category: 'cardio' }) });
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+});
+
+describe('Closed without saving', () => {
+  const ringRow = { id: 7, name: 'Ring Row', muscle_group: 'back', category: 'strength' };
+  const sheet = (props) => <CustomExerciseModal open onClose={() => {}} onCreate={() => {}} {...props} />;
+  const nameField = () => screen.getByLabelText(/exercise name/i);
+
+  test('back keeps what was typed, for that exercise only', () => {
+    const { rerender } = render(sheet({ initialName: 'Ring' }));
+    fireEvent.change(nameField(), { target: { value: 'Ring Dip' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Chest' }));
+    fireEvent.click(screen.getByRole('switch', { name: /uses body weight/i }));
+    rerender(sheet({ initialName: 'Ring', open: false }));
+
+    rerender(sheet({ editing: ringRow }));
+    expect(nameField()).toHaveValue('Ring Row');
+    expect(screen.getByRole('radio', { name: 'Back' })).toHaveAttribute('aria-checked', 'true');
+    rerender(sheet({ editing: ringRow, open: false }));
+
+    rerender(sheet({ initialName: 'Ring' }));
+    expect(nameField()).toHaveValue('Ring Dip');
+    expect(screen.getByRole('radio', { name: 'Chest' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: /uses body weight/i })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('an edit comes back on that exercise, not on another', () => {
+    const { rerender } = render(sheet({ editing: ringRow }));
+    fireEvent.change(nameField(), { target: { value: 'Ring Row Wide' } });
+    rerender(sheet({ editing: ringRow, open: false }));
+    rerender(sheet({ editing: { ...ringRow, id: 8, name: 'Sled Row' } }));
+    expect(nameField()).toHaveValue('Sled Row');
+    rerender(sheet({ editing: ringRow }));
+    expect(nameField()).toHaveValue('Ring Row Wide');
   });
 });

@@ -11,6 +11,7 @@ import {
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { useFormMemory } from "../hooks/useFormMemory";
 import { useToast } from "../hooks/use-toast";
 import { createTemplate } from "../api";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
@@ -31,17 +32,17 @@ function exerciseNames(workout) {
 // will include, stored in order with target_sets = sets logged (cardio: no target).
 export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
   const { toast } = useToast();
-  const [name, setName] = useState("");
+  const [{ name }, change, { restart, forget }] = useFormMemory(`template:${workout?.id}`, { name: workout?.name || "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const inFlight = useRef(false); // blocks a double submit before `saving` re-renders
 
   useEffect(() => {
     if (open) {
-      setName(workout?.name || "");
+      restart();
       setError(null);
     }
-  }, [open, workout?.name]);
+  }, [open, workout?.id, workout?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exercises = templateExercisesFromWorkout(workout);
   const names = exerciseNames(workout);
@@ -57,6 +58,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
     setError(null);
     try {
       await createTemplate({ name: trimmed, exercises });
+      forget();
       toast({
         title: "Template saved",
         description: `“${trimmed}” was saved as a template.`,
@@ -88,7 +90,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             <Input
               id="template-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => change({ name: e.target.value })}
               autoFocus
               aria-invalid={tooLong || undefined}
               aria-describedby="template-name-hint"
@@ -129,7 +131,10 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
               type="button"
               variant="outline"
               className={sheetButtonClass}
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                forget(); // Cancel drops what was typed; any other way of closing keeps it
+                onOpenChange(false);
+              }}
             >
               Cancel
             </Button>

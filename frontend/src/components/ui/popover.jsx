@@ -2,8 +2,9 @@ import * as React from "react"
 import * as PopoverPrimitive from "@radix-ui/react-popover"
 
 import { cn } from "../../lib/utils"
+import { withLayer } from "../../contexts/LayerContext"
 
-const Popover = PopoverPrimitive.Root
+const Popover = withLayer(PopoverPrimitive.Root)
 
 const PopoverTrigger = PopoverPrimitive.Trigger
 
