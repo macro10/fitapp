@@ -8,6 +8,8 @@ export const exerciseKey = (id) => `${EXERCISE_PREFIX}${id}`; // { records, sess
 export const howToKey = (id) => `how-to:${id}`; // the whole exercise, with pictures, steps and note
 export const STRENGTH_GOALS_KEY = "strength-goals";
 export const REACHED_GOALS_KEY = "reached-goals";
+// The Progress cards worked out from sets
+const PROGRESS_KEYS = ["best-lifts", "next-step", "muscle-balance", "weekly-volume"];
 
 /** After a delete: its own page is "not found", the Feed loses it, and what was worked out from it loads afresh. */
 export function forgetWorkout(id) {
@@ -25,4 +27,12 @@ export function keepRenamed(workout) {
   if (getKept(workoutKey(workout.id))) setKept(workoutKey(workout.id), workout);
   keepName(workout.id, workout.name);
   dropKeptStartingWith("muscle-group:"); // names the workout it was last trained in
+}
+
+/** After its contents changed, with the workout as the server answered: all that was worked out from it loads afresh. */
+export function keepReplaced(workout) {
+  setKept(workoutKey(workout.id), workout);
+  dropKeptStartingWith(EXERCISE_PREFIX);
+  dropKeptStartingWith("muscle-group:");
+  [friendWorkoutKey(workout.id), FEED_KEY, STRENGTH_GOALS_KEY, REACHED_GOALS_KEY, ...PROGRESS_KEYS].forEach(dropKept);
 }

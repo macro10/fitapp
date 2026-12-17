@@ -37,7 +37,7 @@ jest.mock("../../../contexts/AuthContext", () => {
   return { useAuth: () => auth };
 });
 jest.mock("../../../contexts/WorkoutContext", () => {
-  const workouts = { workouts: [], upsertWorkout: () => {} };
+  const workouts = { workouts: [], upsertWorkout: () => {}, wasDeleted: () => false };
   return { useWorkouts: () => workouts };
 });
 jest.mock("../../../contexts/ExerciseContext", () => {

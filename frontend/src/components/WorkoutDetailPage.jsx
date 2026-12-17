@@ -1,22 +1,25 @@
 // Full-screen detail page for a saved workout (/workouts/:id).
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
-// GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Rename and Delete (⋯ menu).
+// GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Edit, Rename and Delete (⋯ menu).
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { slidePage } from "../utils/pageMotion";
-import { ArrowLeft, BookmarkPlus, MoreHorizontal, Pencil, RotateCcw, Trash2Icon } from "lucide-react";
+import { ArrowLeft, BookmarkPlus, MoreHorizontal, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
 import useGoBack from "../hooks/useGoBack";
 import { useWorkouts } from "../contexts/WorkoutContext";
+import { useAuth } from "../contexts/AuthContext";
 import { useExercises } from "../contexts/ExerciseContext";
 import { useToast } from "../hooks/use-toast";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { ConfirmSheet } from "./ui/sheet";
 import SaveTemplateDialog from "./SaveTemplateDialog";
+import { CancelWorkoutDialog } from "./workoutLogger/CancelWorkoutDialog";
 import RenameWorkoutDialog from "./RenameWorkoutDialog";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
-import { draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
+import { deleteDraft, draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
+import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/workoutEdit";
 import { forgetPlace } from "../utils/keptPages";
 import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
@@ -53,7 +56,8 @@ export default function WorkoutDetailPage() {
   const navigate = useNavigate();
   const goBack = useGoBack("/");
   const { toast } = useToast();
-  const { deleteWorkout, renameWorkout } = useWorkouts();
+  const { user } = useAuth();
+  const { deleteWorkout, wasDeleted, renameWorkout } = useWorkouts();
   const { exerciseMap } = useExercises();
   const [deleting, setDeleting] = useState(false);
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
@@ -62,6 +66,20 @@ export default function WorkoutDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const editDraft = getEditDraft(id, user);
+  const isEdited = !!editDraft && hasEditChanges(editDraft);
+  useEffect(() => {
+    const left = getEditDraft(id, user);
+    if (left && !hasEditChanges(left)) deleteDraft(left.id); // opened and left as it was
+  }, [id, user]);
+  const handleEdit = () => {
+    setMenuOpen(false);
+    if (!isEdited) startEdit(workout, user);
+    slidePage("forward", () => navigate(`/log/${editDraftId(id)}`));
+  };
+
   const repeatingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -101,6 +119,9 @@ export default function WorkoutDetailPage() {
   const canRepeat = !!repeatTemplate && repeatTemplate.exercises.length > 0;
   const stats = workout ? workoutStats(workout) : null;
 
+  // Back to the page of a workout deleted from its editor; the delete here goes Home by itself
+  if (!deleting && wasDeleted(id)) return <Navigate to="/" replace />;
+
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -119,12 +140,26 @@ export default function WorkoutDetailPage() {
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 p-1">
+                <Button variant="ghost" className="h-11 w-full justify-start" onClick={handleEdit}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  {isEdited ? "Continue editing" : "Edit workout"}
+                </Button>
+                {isEdited && (
+                  <Button
+                    variant="ghost"
+                    className="h-11 w-full justify-start"
+                    onClick={() => { setMenuOpen(false); setConfirmDiscard(true); }}
+                  >
+                    <X className="mr-2 h-4 w-4" />
+                    Discard changes
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   className="h-11 w-full justify-start"
                   onClick={() => { setMenuOpen(false); setRenameOpen(true); }}
                 >
-                  <Pencil className="mr-2 h-4 w-4" />
+                  <TextCursorInput className="mr-2 h-4 w-4" />
                   Rename
                 </Button>
                 <Button
@@ -217,6 +252,12 @@ export default function WorkoutDetailPage() {
         confirmLabel="Delete"
         cancelLabel="Cancel"
         onConfirm={handleDelete}
+      />
+      <CancelWorkoutDialog
+        editing
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        onConfirm={() => { deleteDraft(editDraftId(id)); setConfirmDiscard(false); }}
       />
       {workout && (
         <SaveTemplateDialog open={templateOpen} onOpenChange={setTemplateOpen} workout={workout} />
