@@ -61,6 +61,9 @@ module.exports = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      maxWidth: {
+        lg: "min(32rem, var(--column-width))", // sheets and dialogs stay within the landscape column (index.css)
+      },
       spacing: {
         'safe': 'env(safe-area-inset-top)',
         'safe-bottom': 'env(safe-area-inset-bottom)',
