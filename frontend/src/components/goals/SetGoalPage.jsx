@@ -8,6 +8,7 @@ import {
   createStrengthGoal, deleteStrengthGoal, getStrengthGoal, getStrengthGoalBest, updateStrengthGoal,
 } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
+import { useFormMemory } from "../../hooks/useFormMemory";
 import { toDateKey } from "../../utils/bodyWeight";
 import { defaultStep, maxWeight } from "../../utils/setEntry";
 import { isBodyweight } from "../../utils/setLoad";
@@ -99,9 +100,10 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
       : suggestTarget(lifted, exercise, unit);
     return { weight: String(target.weight), reps: String(target.reps) };
   });
-  const [weight, setWeight] = useState(initial.weight);
-  const [reps, setReps] = useState(initial.reps);
-  const [deadline, setDeadline] = useState(goal?.deadline || "");
+  // The unit is part of the key: typed numbers mean nothing in the other one
+  const [{ weight, reps, deadline }, change, { forget }] = useFormMemory(
+    `goal:${goal ? goal.id : `new:${exercise.id}`}:${unit}`, { ...initial, deadline: goal?.deadline || "" }
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const today = toDateKey();
@@ -117,6 +119,7 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
     setError(null);
     try {
       await action();
+      forget();
       onDone();
     } catch (err) {
       setError(failure(err));
@@ -170,8 +173,8 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
 
         <div className="grid grid-cols-2 gap-3">
           <NumberStepper label={bodyweight ? "Added weight" : "Weight"} unit={unit} decimal
-            value={weight} step={step} min={bodyweight ? 0 : step} max={maxWeight(unit)} onChange={setWeight} />
-          <NumberStepper label="Reps" unit="reps" value={reps} step={1} min={1} max={MAX_GOAL_REPS} onChange={setReps} />
+            value={weight} step={step} min={bodyweight ? 0 : step} max={maxWeight(unit)} onChange={(v) => change({ weight: v })} />
+          <NumberStepper label="Reps" unit="reps" value={reps} step={1} min={1} max={MAX_GOAL_REPS} onChange={(v) => change({ reps: v })} />
         </div>
 
         <div className="space-y-1 rounded-2xl border bg-card px-5 py-4">
@@ -187,11 +190,11 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
           </label>
           <span className="ml-auto flex items-center gap-1">
             <input id="goal-deadline" type="date" min={today} value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
+              onChange={(e) => change({ deadline: e.target.value })}
               className="h-11 rounded-md bg-transparent text-right font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]" />
             {deadline && (
               <Button type="button" variant="ghost" className="h-11 px-2 text-muted-foreground"
-                aria-label="Clear deadline" onClick={() => setDeadline("")}>
+                aria-label="Clear deadline" onClick={() => change({ deadline: "" })}>
                 Clear
               </Button>
             )}

@@ -196,6 +196,20 @@ describe('Setting a goal', () => {
     });
   });
 
+  test('a target typed but not set is there on coming back, and gone once set', async () => {
+    const first = renderNew();
+    fireEvent.change(await screen.findByLabelText('Weight'), { target: { value: '240' } });
+    first.unmount();
+    const second = renderNew();
+    expect(await screen.findByLabelText('Weight')).toHaveValue(240);
+    createStrengthGoal.mockResolvedValue(goal());
+    click('Set goal');
+    await waitFor(() => expect(screen.queryByLabelText('Weight')).not.toBeInTheDocument());
+    second.unmount();
+    renderNew();
+    expect(await screen.findByLabelText('Weight')).toHaveValue(210);
+  });
+
   test('a target under the best says so', async () => {
     renderNew();
     fireEvent.change(await screen.findByLabelText('Weight'), { target: { value: '200' } });

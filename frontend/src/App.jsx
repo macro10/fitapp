@@ -14,6 +14,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
 import { ExerciseProvider } from "./contexts/ExerciseContext";
+import { LayerProvider } from "./contexts/LayerContext";
 import ExerciseSelectorPage from "./components/workoutLogger/ExerciseSelectorPage";
 import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import BodyWeightPage from "./components/BodyWeightPage";
@@ -43,6 +44,7 @@ function App() {
       <WorkoutProvider>
         <ExerciseProvider>
           <Router>
+           <LayerProvider>
             <Routes>
               <Route
                 path="/"
@@ -160,6 +162,7 @@ function App() {
               />
             </Routes>
             <ScrollKeeper />
+           </LayerProvider>
           </Router>
           <Toaster />
         </ExerciseProvider>

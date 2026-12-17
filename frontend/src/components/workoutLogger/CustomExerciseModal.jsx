@@ -21,6 +21,7 @@ import {
   SheetTitle,
   sheetButtonClass,
 } from "../ui/sheet";
+import { useFormMemory } from "../../hooks/useFormMemory";
 import { cn } from "../../lib/utils";
 import { isCardio } from "../../utils/cardio";
 import { SHARE_DEFAULT, SHARE_MAX, SHARE_MIN, SHARE_STEP, shareCaption } from "../../utils/bodyShare";
@@ -40,29 +41,30 @@ const chipClass = (selected) =>
 
 // `editing` = an existing custom exercise: the sheet prefills it and becomes "Edit custom exercise".
 export default function CustomExerciseModal({ open, onClose, onCreate, initialName, editing, strengthOnly }) {
-  const [name, setName] = useState("");
-  const [group, setGroup] = useState(null);
-  const [kind, setKind] = useState("strength");
-  const [usesBodyWeight, setUsesBodyWeight] = useState(false);
-  const [share, setShare] = useState(SHARE_DEFAULT);
-  const [usesBarbell, setUsesBarbell] = useState(false);
+  const startName = ((editing ? editing.name : initialName) || "").trim();
+  // What was typed comes back for the same exercise, or for a new one from the same search
+  const [values, change, { restart, forget }] = useFormMemory(editing ? `exercise:${editing.id}` : `exercise:new:${startName}`, {
+    name: startName,
+    group: editing?.muscle_group || null,
+    kind: isCardio(editing) ? "cardio" : "strength",
+    usesBodyWeight: false,
+    share: SHARE_DEFAULT,
+    usesBarbell: editing?.equipment === "barbell",
+  });
+  const { name, group, usesBodyWeight, share, usesBarbell } = values;
+  const kind = strengthOnly ? "strength" : values.kind;
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false); // sync guard: two taps in one tick both see saving=false
   const shareCardRef = useRef(null);
 
-  // Prefill with whatever the user searched for when opening
+  // Prefill with whatever the user searched for when opening, or what they had typed before
   useEffect(() => {
     if (open) {
-      setName(((editing ? editing.name : initialName) || "").trim());
-      setGroup(editing?.muscle_group || null);
-      setKind(isCardio(editing) ? "cardio" : "strength");
-      setUsesBodyWeight(false);
-      setShare(SHARE_DEFAULT);
-      setUsesBarbell(editing?.equipment === "barbell");
+      restart();
       setSaving(false);
       savingRef.current = false;
     }
-  }, [open, initialName, editing]);
+  }, [open, initialName, editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cardio = kind === "cardio";
 
@@ -79,7 +81,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
   const barbellChanged = showBarbell && usesBarbell !== (editing?.equipment === "barbell");
   const canSave = useMemo(() => name.trim().length >= 2 && (cardio || !!group), [name, group, cardio]);
 
-  // Fields reset on open (above), not here, so the form doesn't blank during the slide-out.
+  // Fields are set on open (above), not here, so the form doesn't blank during the slide-out.
   const handleClose = () => onClose?.();
 
   // Waits for onCreate; it returns false on failure, which keeps the form open with its input.
@@ -105,7 +107,9 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
     });
     savingRef.current = false;
     setSaving(false);
-    if (ok !== false) handleClose();
+    if (ok === false) return;
+    forget();
+    handleClose();
   };
 
   return (
@@ -134,7 +138,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                 id="custom-exercise-name"
                 autoFocus
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => change({ name: e.target.value })}
                 placeholder="e.g., Romanian Deadlift"
                 className="h-11"
               />
@@ -152,7 +156,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                       type="button"
                       role="radio"
                       aria-checked={kind === value}
-                      onClick={() => setKind(value)}
+                      onClick={() => change({ kind: value })}
                       className={chipClass(kind === value)}
                     >
                       {text}
@@ -176,7 +180,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        onClick={() => setGroup(g)}
+                        onClick={() => change({ group: g })}
                         className={chipClass(selected)}
                       >
                         {label(g)}
@@ -201,8 +205,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                   id="custom-exercise-barbell"
                   checked={usesBarbell}
                   onCheckedChange={(on) => {
-                    setUsesBarbell(on);
-                    if (on) setUsesBodyWeight(false);
+                    change(on ? { usesBarbell: true, usesBodyWeight: false } : { usesBarbell: false });
                   }}
                   aria-describedby="custom-exercise-barbell-help"
                 />
@@ -224,8 +227,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                     id="custom-exercise-bodyweight"
                     checked={usesBodyWeight}
                     onCheckedChange={(on) => {
-                      setUsesBodyWeight(on);
-                      if (on) setUsesBarbell(false);
+                      change(on ? { usesBodyWeight: true, usesBarbell: false } : { usesBodyWeight: false });
                     }}
                     aria-describedby="custom-exercise-bodyweight-help"
                   />
@@ -265,7 +267,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                         max={SHARE_MAX}
                         step={SHARE_STEP}
                         value={share}
-                        onChange={(e) => setShare(Number(e.target.value))}
+                        onChange={(e) => change({ share: Number(e.target.value) })}
                         aria-label="Body weight share"
                         aria-valuetext={`${share}% of body weight`}
                         className="mb-1 mt-3 block h-11 w-full cursor-pointer accent-primary"
@@ -296,7 +298,10 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
             <Button type="submit" className={sheetButtonClass} disabled={!canSave || saving}>
               {saving ? "Saving…" : editing ? "Save" : "Create"}
             </Button>
-            <Button type="button" variant="outline" className={sheetButtonClass} onClick={handleClose}>
+            <Button type="button" variant="outline" className={sheetButtonClass} onClick={() => {
+                forget(); // Cancel drops what was typed; any other way of closing keeps it
+                handleClose();
+              }}>
               Cancel
             </Button>
           </SheetFooter>

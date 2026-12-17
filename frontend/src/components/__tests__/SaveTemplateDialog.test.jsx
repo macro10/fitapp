@@ -105,3 +105,22 @@ test('a cardio-only workout can be saved as a template', async () => {
     name: 'Cardio Workout', exercises: [{ exercise_id: 8, target_sets: null }],
   }));
 });
+
+test('back and Escape keep the typed name for that workout only; Cancel drops it', () => {
+  const dialog = (props) => <SaveTemplateDialog open onOpenChange={() => {}} workout={workout} {...props} />;
+  const input = () => screen.getByLabelText(/template name/i);
+  const { rerender } = render(dialog());
+  fireEvent.change(input(), { target: { value: 'Push Pull' } });
+  fireEvent.keyDown(input(), { key: 'Escape' });
+  rerender(dialog({ open: false }));
+  rerender(dialog({ workout: { ...workout, id: 2, name: 'Leg Workout' } }));
+  expect(input()).toHaveValue('Leg Workout');
+  rerender(dialog({ open: false }));
+  rerender(dialog());
+  expect(input()).toHaveValue('Push Pull');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  rerender(dialog({ open: false }));
+  rerender(dialog());
+  expect(input()).toHaveValue('Chest and Back Workout');
+});

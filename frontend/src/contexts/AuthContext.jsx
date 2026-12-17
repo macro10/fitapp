@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import api from "../apiClient";
+import { clearFormMemory } from "../hooks/useFormMemory";
 import { clearPendingInvite } from "../utils/inviteLink";
 import { clearKept } from "../utils/keptPages";
 
@@ -51,6 +52,7 @@ export function AuthProvider({ children }) {
   const logout = () => {
     clearPendingInvite(); // a later login on this tab must not redeem it
     clearKept();
+    clearFormMemory();
     setUser(null);
   };
 
