@@ -3,7 +3,6 @@
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
 // Kudos: toggle on a friend's workout (none on your own), and everyone who can see it sees who gave Kudos.
 // 404 (deleted, or no longer friends) → "not available".
-import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { getFeedWorkout } from "../../api";
@@ -11,6 +10,8 @@ import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
 import PrBadges from "./PrBadges";
+import { useKeptData } from "../../hooks/useKeptData";
+import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
 import { formatVolume } from "../../utils/weight";
@@ -30,8 +31,8 @@ function Stat({ label, value }) {
 
 /** Kudos toggle (friend's workout only) and who gave Kudos, in the public user shape. */
 function KudosSection({ workout }) {
-  const [givers, setGivers] = useState(workout.kudos || []);
-  const kudos = useKudos(workout.workout_id, workout, (data) => setGivers(data.kudos || []));
+  const givers = workout.kudos || [];
+  const kudos = useKudos(workout.workout_id, workout);
   const count = workout.is_own ? givers.length : kudos.count;
 
   return (
@@ -73,38 +74,24 @@ function DetailSkeleton() {
   );
 }
 
+/** The workout, or null when it isn't there (any more) for the viewer. */
+async function loadWorkout(id) {
+  if (Number.isNaN(id)) return null;
+  try {
+    return await getFeedWorkout(id);
+  } catch (err) {
+    if (err?.response?.status === 404) return null;
+    throw err;
+  }
+}
+
 export default function FriendWorkoutPage() {
   const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
   const location = useLocation();
-  const [workout, setWorkout] = useState(null);
-  const [status, setStatus] = useState("loading"); // loading | ready | notAvailable | error
-  const loadId = useRef(0);
-
-  const load = useCallback(async () => {
-    const reqId = ++loadId.current;
-    if (Number.isNaN(id)) {
-      setStatus("notAvailable");
-      return;
-    }
-    setStatus("loading");
-    try {
-      const data = await getFeedWorkout(id);
-      if (reqId !== loadId.current) return;
-      setWorkout(data);
-      setStatus("ready");
-    } catch (err) {
-      if (reqId !== loadId.current) return;
-      setStatus(err?.response?.status === 404 ? "notAvailable" : "error");
-    }
-  }, [id]);
-
-  useEffect(() => {
-    load();
-    return () => { loadId.current++; }; // ignore a response after leaving / changing id
-  }, [load]);
+  const { data: workout, status, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
 
   // Back: pop history when we came from inside the app (the Feed), else go to the Feed.
   const goBack = () => {
@@ -112,7 +99,7 @@ export default function FriendWorkoutPage() {
     else navigate(FEED_PATH);
   };
 
-  const ready = status === "ready" && workout;
+  const ready = Boolean(workout);
   const name = (workout?.name || "").trim() || "Untitled Workout";
   const stats = ready ? workoutStats(workout) : null;
 
@@ -130,7 +117,7 @@ export default function FriendWorkoutPage() {
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
         {status === "loading" && <DetailSkeleton />}
 
-        {status === "notAvailable" && (
+        {workout === null && (
           <div className="py-16 text-center">
             <h1 className="text-lg font-semibold">Workout not available</h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -146,7 +133,7 @@ export default function FriendWorkoutPage() {
           <div className="py-16 text-center">
             <h1 className="text-lg font-semibold">Couldn’t load this workout</h1>
             <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={load}>Retry</Button>
+            <Button className="mt-6 h-11 rounded-xl" onClick={reload}>Retry</Button>
           </div>
         )}
 

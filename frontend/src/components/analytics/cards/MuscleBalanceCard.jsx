@@ -1,7 +1,8 @@
 // "Muscle balance" on Progress: each muscle group's sets of the last 7 days against the user's own usual week.
 // The list says everything in words; the body map and dots only repeat it in color.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { getMuscleBalance } from "../../../api";
+import { useKeptData } from "../../../hooks/useKeptData";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatShortDate } from "../../../utils/formatDate";
@@ -129,33 +130,9 @@ function Balance({ groups }) {
 }
 
 export default function MuscleBalanceCard() {
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [groups, setGroups] = useState([]);
-
-  const latest = useRef(0); // an older answer must not replace a newer one
-
-  // `quiet`: a refresh keeps the list on screen, also when it fails
-  const load = useCallback(async ({ quiet = false } = {}) => {
-    const call = ++latest.current;
-    if (!quiet) setStatus("loading");
-    try {
-      const balance = await getMuscleBalance(toDateKey());
-      if (call !== latest.current) return;
-      setGroups(balance.groups);
-      setStatus("ready");
-    } catch {
-      if (call === latest.current) setStatus((s) => (quiet && s === "ready" ? s : "error"));
-    }
-  }, []);
-  useEffect(() => {
-    load();
-    // Like the Consistency card: a page reopened on another day must show that day's week
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load({ quiet: true });
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load]);
+  const { data: groups = [], status, reload } = useKeptData("muscle-balance", async () => (
+    (await getMuscleBalance(toDateKey())).groups
+  ), { refreshOnVisible: true }); // a page reopened on another day must show that day's week
 
   if (status === "loading") {
     // As tall as the card will be: the map scales with the width, the rest doesn't
@@ -178,7 +155,7 @@ export default function MuscleBalanceCard() {
       {status === "error" && (
         <div role="alert" className="space-y-2 text-sm">
           <p>Couldn't load your muscle balance.</p>
-          <Button variant="outline" className="h-11" onClick={() => load()}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       )}
       {status === "ready" && !trained && (

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ThumbsUp } from "lucide-react";
 import { setKudos } from "../../api";
 import { cn } from "../../lib/utils";
+import { keepKudos } from "../../utils/keptFriends";
+import { keptSince } from "../../utils/keptPages";
 
 export const kudosLabel = (n) => `${n} Kudos`;
 
@@ -9,9 +11,9 @@ export const kudosLabel = (n) => `${n} Kudos`;
  * Kudos state for one workout `{ kudos_count, kudoed_by_me, kudos? }`: optimistic toggle, the server's answer wins.
  * When all taps have settled it shows the last state the server confirmed (never an optimistic guess), so
  * failures roll back correctly whatever order the answers arrive in.
- * `onChange(data)` gets every server answer (incl. the `kudos` who-gave list).
+ * Every server answer (incl. the `kudos` who-gave list) also goes to the kept Feed and workout page.
  */
-export function useKudos(workoutId, initial, onChange) {
+export function useKudos(workoutId, initial) {
   const fromProps = { count: initial.kudos_count || 0, mine: !!initial.kudoed_by_me };
   const [state, setState] = useState(fromProps);
   const [error, setError] = useState(false);
@@ -22,7 +24,7 @@ export function useKudos(workoutId, initial, onChange) {
   useEffect(() => {
     const next = { count: initial.kudos_count || 0, mine: !!initial.kudoed_by_me };
     confirmed.current = next;
-    setState(next);
+    if (inFlight.current === 0) setState(next); // else the tap under way stays on screen
   }, [workoutId, initial.kudos_count, initial.kudoed_by_me]);
 
   const toggle = async () => {
@@ -31,11 +33,12 @@ export function useKudos(workoutId, initial, onChange) {
     inFlight.current += 1;
     setError(false);
     setState({ count: Math.max(0, state.count + (give ? 1 : -1)), mine: give });
+    const since = keptSince();
     let failed = false;
     try {
       const data = await setKudos(workoutId, give);
       confirmed.current = { count: data.kudos_count, mine: data.kudoed_by_me };
-      onChange?.(data);
+      if (since === keptSince()) keepKudos(workoutId, data); // else logged out meanwhile
     } catch {
       failed = true;
     }

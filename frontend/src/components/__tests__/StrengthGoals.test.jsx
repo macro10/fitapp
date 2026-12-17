@@ -7,6 +7,7 @@ import ExerciseSelectorPage from '../workoutLogger/ExerciseSelectorPage';
 import {
   createStrengthGoal, deleteStrengthGoal, getStrengthGoalBest, getStrengthGoal, getStrengthGoals, updateStrengthGoal, getReachedStrengthGoals,
 } from '../../api';
+import { clearKept } from '../../utils/keptPages';
 
 jest.mock('../../api', () => ({
   createStrengthGoal: jest.fn(), deleteStrengthGoal: jest.fn(), getStrengthGoalBest: jest.fn(),
@@ -327,6 +328,7 @@ describe('reached goals', () => {
     expect(await screen.findByRole('link', { name: 'Reached strength goals' })).toBeInTheDocument();
     expect(screen.getByText('Add a strength goal')).toBeInTheDocument();
     unmount();
+    clearKept(); // as in a newly opened app
     renderCard();
     expect(await screen.findByText('Add a strength goal')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Reached strength goals' })).not.toBeInTheDocument();

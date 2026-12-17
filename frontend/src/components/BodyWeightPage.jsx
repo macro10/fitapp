@@ -2,7 +2,7 @@
 // Quick add (wheels for whole + tenths or a typed number, prefilled from the last entry, date pill that
 // opens the native picker; one entry per day, so a date that already has one is replaced), "change vs 30 days ago", an all-time chart, and the list with delete + Undo.
 // Entries are stored in the unit entered (ADR 0002) and shown in the user's Weight Unit.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
@@ -12,18 +12,17 @@ import { BodyWeightWheels, toReadout } from "./BodyWeightWheels";
 import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
 import { deleteBodyWeightEntry, getBodyWeightEntries, saveBodyWeightEntry } from "../api";
+import { useKeptData } from "../hooks/useKeptData";
+import { getKept } from "../utils/keptPages";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 import { convertWeight, formatWeight, formatWeightNumber, roundWeight } from "../utils/weight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  WHEEL_RANGE, changeVs30DaysAgo, entryWeight, formatDayLabel, prefillWeight, sortNewestFirst, toDateKey,
+  BODY_WEIGHT_KEY, WHEEL_RANGE, changeVs30DaysAgo, entryWeight, formatDayLabel, prefillWeight, sortNewestFirst, toDateKey, upsertEntry,
 } from "../utils/bodyWeight";
 
+const NO_ENTRIES = [];
 const MAX_WEIGHT = 9999.9; // backend: 5 digits, 1 decimal
-
-/** Entries with `entry` put in (replacing any on its date), newest first. */
-const upsert = (entries, entry) =>
-  sortNewestFirst([...entries.filter((e) => e.date !== entry.date && e.id !== entry.id), entry]);
 
 function ChangeVs30Days({ change, unit }) {
   if (change == null) return null;
@@ -56,7 +55,7 @@ function BodyWeightChart({ entries, unit }) {
           <XAxis dataKey="label" tickLine={false} tick={{ fontSize: 12 }} minTickGap={24} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v) => formatWeightNumber(v, unit)} tickLine={false} tick={{ fontSize: 12 }} width={48} />
           <Tooltip formatter={(v) => [formatWeight(v, unit), "Body weight"]} />
-          <Line type="monotone" dataKey="weight" stroke="hsl(var(--primary))" strokeWidth={2} dot={data.length <= 31} />
+          <Line isAnimationActive={false} type="monotone" dataKey="weight" stroke="hsl(var(--primary))" strokeWidth={2} dot={data.length <= 31} />
         </LineChart>
       </ResponsiveContainer>
     </section>
@@ -67,15 +66,14 @@ export default function BodyWeightPage() {
   const unit = useWeightUnit();
   const navigate = useNavigate();
   const location = useLocation();
-  const [entries, setEntries] = useState([]);
-  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const { data: entries = NO_ENTRIES, status, reload: load, setData: setEntries } = useKeptData(
+    BODY_WEIGHT_KEY, async () => sortNewestFirst(await getBodyWeightEntries())
+  );
   const [weight, setWeight] = useState("");
   const [pickedDate, setPickedDate] = useState(null); // null = today (stays current if left open); '' = cleared
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
   const prefilled = useRef(false);
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
 
   // The input is always in the current unit: re-convert it if the preference changes (e.g. arrives late)
   // `exactWeight` keeps the unrounded converted value so switching back and forth doesn't drift.
@@ -97,17 +95,6 @@ export default function BodyWeightPage() {
     setWeight(value);
     setFormError(null);
   };
-
-  const load = useCallback(async () => {
-    setStatus("loading");
-    try {
-      setEntries(sortNewestFirst(await getBodyWeightEntries()));
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
 
   // Prefill once, from the last entry in the user's unit
   useEffect(() => {
@@ -140,7 +127,7 @@ export default function BodyWeightPage() {
     setSaving(true);
     try {
       const saved = await saveBodyWeightEntry({ date, weight: n, weight_unit: unit });
-      setEntries((prev) => upsert(prev, saved));
+      setEntries((prev) => upsertEntry(prev, saved));
       typeWeight(toReadout(n));
     } catch {
       toast({ title: "Couldn't save body weight", variant: "destructive" });
@@ -150,12 +137,14 @@ export default function BodyWeightPage() {
   };
 
   const remove = async (entry) => {
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    const takeOut = () => setEntries((prev) => prev?.filter((e) => e.id !== entry.id));
+    takeOut();
     try {
       await deleteBodyWeightEntry(entry.id);
+      takeOut(); // the page may have been reopened and refreshed while this was under way
     } catch {
       // put it back unless a newer entry for that date was saved meanwhile
-      setEntries((prev) => (prev.some((e) => e.date === entry.date) ? prev : upsert(prev, entry)));
+      setEntries((prev) => (prev.some((e) => e.date === entry.date) ? prev : upsertEntry(prev, entry)));
       toast({ title: "Couldn't delete entry", variant: "destructive" });
       return;
     }
@@ -163,7 +152,7 @@ export default function BodyWeightPage() {
       title: `${formatShortDate(entry.date)} entry deleted`,
       onUndo: async () => {
         // Restoring would replace an entry saved for that date since the delete: keep the newer one
-        if (entriesRef.current.some((e) => e.date === entry.date)) {
+        if (getKept(BODY_WEIGHT_KEY)?.some((e) => e.date === entry.date)) {
           toast({ title: `Kept your newer ${formatShortDate(entry.date)} entry` });
           return;
         }
@@ -171,7 +160,7 @@ export default function BodyWeightPage() {
           const restored = await saveBodyWeightEntry({
             date: entry.date, weight: entry.weight, weight_unit: entry.weight_unit,
           });
-          setEntries((prev) => upsert(prev, restored));
+          setEntries((prev) => upsertEntry(prev, restored));
         } catch {
           toast({ title: "Couldn't restore entry", variant: "destructive" });
         }

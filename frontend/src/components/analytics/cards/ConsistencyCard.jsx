@@ -1,9 +1,9 @@
 // "Consistency" on Progress: days trained per week over 3 or 6 months, empty weeks included.
 // Days, not workouts, so a bar and the Habit Goal always agree.
 // The average covers full weeks only; `goal` (days a week, optional) adds the dashed goal line.
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getWeeklyFrequencyAnalytics } from "../../../api";
+import { useKeptData, useKeptState } from "../../../hooks/useKeptData";
 import { cn } from "../../../lib/utils";
 import { daysBefore, toDateKey } from "../../../utils/bodyWeight";
 import { weekStart } from "../../../utils/workoutWeeks";
@@ -54,35 +54,11 @@ function Average({ weeks }) {
 }
 
 export default function ConsistencyCard({ goal = null }) {
-  const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [allWeeks, setAllWeeks] = useState([]);
-  const [range, setRange] = useState(MAX_WEEKS);
-
-  const latest = useRef(0); // an older answer must not replace a newer one
-
-  // `quiet`: a refresh keeps the chart on screen, also when it fails
-  const load = useCallback(async ({ quiet = false } = {}) => {
-    const call = ++latest.current;
-    if (!quiet) setStatus("loading");
-    try {
-      const start = daysBefore(toDateKey(weekStart(new Date())), (MAX_WEEKS - 1) * 7);
-      const { weekly_frequency } = await getWeeklyFrequencyAnalytics(start, toDateKey());
-      if (call !== latest.current) return;
-      setAllWeeks(weekly_frequency);
-      setStatus("ready");
-    } catch {
-      if (call === latest.current) setStatus((s) => (quiet && s === "ready" ? s : "error"));
-    }
-  }, []);
-  useEffect(() => {
-    load();
-    // Like the Habit Goal card: a page reopened on another day must show that day's week
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load({ quiet: true });
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load]);
+  const { data: allWeeks = [], status, reload } = useKeptData("consistency", async () => {
+    const start = daysBefore(toDateKey(weekStart(new Date())), (MAX_WEEKS - 1) * 7);
+    return (await getWeeklyFrequencyAnalytics(start, toDateKey())).weekly_frequency;
+  }, { refreshOnVisible: true }); // a page reopened on another day must show that day's week
+  const [range, setRange] = useKeptState("consistency-range", MAX_WEEKS);
 
   if (status === "loading") {
     return <div role="status" aria-label="Loading consistency" className="h-72 animate-pulse rounded-2xl bg-muted" />;
@@ -100,7 +76,7 @@ export default function ConsistencyCard({ goal = null }) {
       {status === "error" && (
         <div role="alert" className="space-y-2 text-sm">
           <p>Couldn't load your weeks.</p>
-          <Button variant="outline" className="h-11" onClick={() => load()}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       )}
       {status === "ready" && !hasWeeks && (

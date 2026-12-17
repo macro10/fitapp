@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { cancelBreak, changeBreak, getHabitGoal, planBreak, removeHabitGoal, setHabitGoal } from "../../../api";
 import { useAuth } from "../../../contexts/AuthContext";
+import { useKeptData } from "../../../hooks/useKeptData";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { GOAL_QUESTION, isSetupHidden, pendingText, rememberSetupHidden, setupText } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
@@ -15,40 +16,21 @@ import HabitGoalWeek from "./HabitGoalWeek";
  * `onAsking(bool)` while the setup card shows; `onReady()` once it has an answer or failed. */
 export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   const { username } = useAuth();
-  const [loaded, setLoaded] = useState(null); // { goal, today }: the answer and the local date it is for
-  const [failed, setFailed] = useState(false);
+  // { goal, today }: the answer and the local date it is for
+  const { data: loaded, status, reload, setData: setLoaded } = useKeptData("habit-goal", async () => {
+    const today = toDateKey();
+    return { goal: await getHabitGoal(today), today };
+  }, { refreshOnVisible: true });
   const [editing, setEditing] = useState(false);
   const [setupHidden, setSetupHidden] = useState(() => isSetupHidden(username));
-  const latest = useRef(0); // an older answer must not replace a newer one
   const section = useRef(null);
   const moveFocus = useRef(false);
   const opener = useRef(null); // the button that opened the dialog: focus goes back to it
   const openEditor = (e) => {
     opener.current = e.currentTarget;
-    if (loaded.today !== toDateKey()) load(); // left open past midnight: the dialog offers dates
+    if (loaded.today !== toDateKey()) reload(); // left open past midnight: the dialog offers dates
     setEditing(true);
   };
-
-  const load = useCallback(async () => {
-    const call = ++latest.current;
-    const today = toDateKey();
-    setFailed(false);
-    try {
-      const goal = await getHabitGoal(today);
-      if (call === latest.current) setLoaded({ goal, today });
-    } catch {
-      if (call === latest.current) setFailed(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load]);
 
   const target = loaded ? loaded.goal.days_per_week : undefined;
   useEffect(() => {
@@ -58,8 +40,7 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   const asking = Boolean(loaded) && target === null && !setupHidden && !loaded.goal.pending;
   useEffect(() => { onAsking?.(asking); }, [asking, onAsking]);
 
-  const answered = Boolean(loaded) || failed;
-  useEffect(() => { if (answered) onReady?.(); }, [answered, onReady]);
+  useEffect(() => { if (status !== "loading") onReady?.(); }, [status, onReady]);
 
   // The button that was pressed is gone once a goal appears or goes away
   useEffect(() => {
@@ -77,7 +58,6 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   const change = async (request) => {
     const today = toDateKey();
     const goal = await request(today);
-    latest.current += 1;
     moveFocus.current = (goal.days_per_week === null) !== (loaded.goal.days_per_week === null);
     setLoaded({ goal, today });
     setEditing(false);
@@ -94,10 +74,10 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
 
   let content;
   if (!goal) {
-    content = failed ? (
+    content = status === "error" ? (
       <Card role="alert" className="flex flex-col items-center gap-3 rounded-2xl px-6 py-8 text-center">
         <p className="text-sm leading-5 text-muted-foreground">Couldn't load your weekly goal.</p>
-        <Button type="button" variant="outline" className="h-11" onClick={load}>
+        <Button type="button" variant="outline" className="h-11" onClick={reload}>
           <RotateCcw aria-hidden="true" /> Retry
         </Button>
       </Card>

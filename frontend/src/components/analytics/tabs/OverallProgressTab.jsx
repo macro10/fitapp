@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useKeptState } from "../../../hooks/useKeptData";
 import HabitGoalCard from "../cards/HabitGoalCard";
 import NextStepCard from "../cards/NextStepCard";
 import StrengthGoalsCard from "../cards/StrengthGoalsCard";
@@ -11,22 +12,29 @@ const MAX_WAIT = 800; // ms
 /**
  * The top cards have no fixed height (a suggestion may not be there at all), so everything under the first one
  * stays hidden, but loading, until they have their answers: the page appears once instead of jumping.
+ * Once it has appeared, a return shows it at once.
  */
 function useSettled(count) {
   const [ready, setReady] = useState(() => new Set());
-  const [waited, setWaited] = useState(false);
+  const [shown, setShown] = useKeptState("progress-shown", false);
+  const settled = shown || ready.size >= count;
   useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), MAX_WAIT);
+    if (settled) {
+      setShown(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShown(true), MAX_WAIT);
     return () => clearTimeout(timer);
-  }, []);
+  }, [settled, setShown]);
   const settle = useCallback((name) => setReady((r) => (r.has(name) ? r : new Set(r).add(name))), []);
-  return [waited || ready.size >= count, settle];
+  return [settled, settle];
 }
 
 export default function OverallProgressTab() {
-  const [daysPerWeek, setDaysPerWeek] = useState(null); // the Habit Goal, for the line in Consistency
+  // Both kept: the first frame of a return must have the height the page was left with
+  const [daysPerWeek, setDaysPerWeek] = useKeptState("progress-goal", null); // the Habit Goal, for the line in Consistency
   const [habitChanges, setHabitChanges] = useState(0); // a new goal or Break can change the Next Step
-  const [asking, setAsking] = useState(false); // the Habit Goal setup is open: one request at a time is enough
+  const [asking, setAsking] = useKeptState("progress-asking", false); // the Habit Goal setup is open: one request at a time is enough
   const [settled, settle] = useSettled(3);
 
   return (

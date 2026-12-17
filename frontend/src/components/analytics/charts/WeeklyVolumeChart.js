@@ -1,4 +1,3 @@
-import { useCallback, useState, useEffect } from 'react';
 import {
   ComposedChart,
   Area,
@@ -14,6 +13,7 @@ import { getWeeklyVolumeAnalytics } from '../../../api';
 import { toDateKey } from '../../../utils/bodyWeight';
 import { convertWeight, formatVolume } from '../../../utils/weight';
 import { useWeightUnit } from '../../../contexts/PreferencesContext';
+import { useKeptData } from '../../../hooks/useKeptData';
 import { formatWeekRange, formatWeekStart } from '../../../utils/isoWeek';
 import { Button } from '../../ui/button';
 
@@ -35,20 +35,10 @@ const inUnit = (rows, unit) =>
 
 const WeeklyVolumeChart = () => {
   const unit = useWeightUnit();
-  const [data, setData] = useState([]);
-  const [status, setStatus] = useState('loading'); // loading | ready | error
-
-  const load = useCallback(async () => {
-    setStatus('loading');
-    try {
-      const { weekly_volumes } = await getWeeklyVolumeAnalytics(toDateKey(subMonths(new Date(), 6)), toDateKey());
-      setData(weekly_volumes.slice(0, -1)); // the last week is the current one, still in progress
-      setStatus('ready');
-    } catch {
-      setStatus('error');
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  const { data, status, reload } = useKeptData("weekly-volume", async () => {
+    const { weekly_volumes } = await getWeeklyVolumeAnalytics(toDateKey(subMonths(new Date(), 6)), toDateKey());
+    return weekly_volumes.slice(0, -1); // the last week is the current one, still in progress
+  });
 
   if (status === 'loading') {
     return <div role="status" aria-label="Loading weekly volume" className="h-80 animate-pulse rounded-2xl bg-muted" />;
@@ -58,7 +48,7 @@ const WeeklyVolumeChart = () => {
     return (
       <div role="alert" className="space-y-2 text-sm">
         <p>Couldn't load your volume.</p>
-        <Button variant="outline" className="h-11" onClick={load}>Retry</Button>
+        <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
       </div>
     );
   }
@@ -131,6 +121,7 @@ const WeeklyVolumeChart = () => {
 
           {/* Total as filled area (primary), Average as secondary line */}
           <Area
+            isAnimationActive={false}
             type="monotone"
             dataKey="totalVolume"
             name="Total"
@@ -142,6 +133,7 @@ const WeeklyVolumeChart = () => {
           />
 
           <Line
+            isAnimationActive={false}
             type="monotone"
             dataKey="avgVolumePerWorkout"
             name="Average"

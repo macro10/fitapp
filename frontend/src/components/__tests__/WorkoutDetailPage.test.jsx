@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutDetailPage from '../WorkoutDetailPage';
 import WorkoutListPage from '../WorkoutListPage';
+import ScrollKeeper from '../ScrollKeeper';
 import { getWorkoutDetail, createTemplate } from '../../api';
 import { getDraft } from '../../utils/workoutDrafts';
 
@@ -62,6 +63,7 @@ const renderAt = (entries, index = entries.length - 1, home = <Probe label="home
         <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
         <Route path="/log/:draftId" element={<Probe label="logger" />} />
       </Routes>
+      <ScrollKeeper />
     </MemoryRouter>
     </StrictMode>
   );
