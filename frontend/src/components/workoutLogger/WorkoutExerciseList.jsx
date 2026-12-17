@@ -115,10 +115,10 @@ function Row({ row }) {
             <span className={`text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
               {row.detail}
             </span>
-        </span>
-          {row.volume && (
-            <span className="text-xs text-muted-foreground num">{row.volume}</span>
-          )}
+            {row.volume && (
+              <span className="text-xs text-muted-foreground num">{row.volume}</span>
+            )}
+          </span>
         </span>
         {row.state !== "done" && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </button>

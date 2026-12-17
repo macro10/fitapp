@@ -14,9 +14,10 @@ const HALVES = [
 ];
 const FILLS = { rest: "fill-muted-foreground/25", secondary: "fill-primary/50", main: "fill-primary" };
 
-/** `gender`: whose figure, always the viewer's own; `muscles`: { main: [muscle group], secondary: [muscle group] } */
+/** `gender`: whose figure, always the viewer's own, nothing without one; `muscles`: { main: [muscle group], secondary: [muscle group] } */
 function MiniBodyMap({ gender, muscles, className }) {
   const figure = BODY_FIGURES[gender];
+  if (!figure) return null;
   const levelOf = (group) => ["main", "secondary"].find((level) => muscles[level].includes(group)) ?? "rest";
   const drawing = (view, level) =>
     Object.entries(figure[view]).filter(([group]) => levelOf(group) === level).flatMap(([, paths]) => paths).join(" ");

@@ -175,11 +175,31 @@ def _headline_set(pr):
             'uses_body_weight': best['body_weight_used'] is not None}
 
 
+def _without_repeats(prs):
+    """An estimate next to a real best of the same exercise is the same news twice."""
+    with_real_best = {pr['exercise_id'] for pr in prs if pr['kind'] != 'e1rm'}
+    return [pr for pr in prs if pr['kind'] != 'e1rm' or pr['exercise_id'] not in with_real_best]
+
+
+def own_records(user, workouts):
+    """
+    The records the user set in these workouts of theirs (prefetched `performed_exercises`), the headline first:
+    [{exercise_id, exercise_name, kind, value, previous_best, unit, set, workout_id, workout_day}].
+    Of one exercise beaten twice in the same way, only the last.
+    """
+    ordered = sorted(workouts, key=lambda w: (w.date, w.id))
+    prs_of = _prs_by_workout(user, ordered)
+    last = {(pr['exercise_id'], pr['kind']): pr for w in ordered for pr in prs_of[w.id]}
+    return [
+        {**_public_pr(pr), 'previous_best': pr['previous_best'], 'set': _headline_set(pr),
+         'workout_id': pr['workout_id'], 'workout_day': pr['workout_day']}
+        for pr in sorted(_without_repeats(last.values()), key=_headline_rank)
+    ]
+
+
 def _headline(prs):
     """The one record a workout leads with, and how many more it has; None without a record."""
-    with_real_best = {pr['exercise_id'] for pr in prs if pr['kind'] != 'e1rm'}
-    # an estimate next to a real best of the same exercise is the same news twice
-    records = [pr for pr in prs if pr['kind'] != 'e1rm' or pr['exercise_id'] not in with_real_best]
+    records = _without_repeats(prs)
     if not records:
         return None
     lead = min(records, key=_headline_rank)  # equal ranks: the exercise done first in the workout

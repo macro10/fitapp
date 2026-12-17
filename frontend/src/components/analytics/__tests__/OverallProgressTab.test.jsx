@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import OverallProgressTab from '../tabs/OverallProgressTab';
 
@@ -23,25 +24,25 @@ beforeEach(() => { mockReady = {}; });
 afterEach(() => jest.useRealTimers());
 
 test('the Habit Goal comes first, and no card can widen the page', () => {
-  const { container } = render(<OverallProgressTab />);
-  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmuscleslifts$/);
+  const { container } = render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
+  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmuscleslifts ?Earlier weeks$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
 });
 
 test('Consistency gets the Habit Goal for its line', () => {
-  render(<OverallProgressTab />);
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
   fireEvent.click(screen.getByText('habit'));
   expect(screen.getByText('consistency 3')).toBeInTheDocument();
 });
 
 test('a changed Habit Goal or Break loads the Next Step again', () => {
-  render(<OverallProgressTab />);
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
   fireEvent.click(screen.getByText('habit'));
   expect(screen.getByText('next 1')).toBeInTheDocument();
 });
 
 test('the cards under the first one appear together, once the top ones have their answers', () => {
-  render(<OverallProgressTab />);
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
   act(() => { mockReady.next(); mockReady.goals(); mockReady.goals(); });
   expect(screen.getByText('strength').parentElement).toHaveClass('hidden');
   act(() => mockReady.habit());
@@ -50,7 +51,7 @@ test('the cards under the first one appear together, once the top ones have thei
 
 test('a slow answer does not hold the page back', () => {
   jest.useFakeTimers();
-  render(<OverallProgressTab />);
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
   act(() => jest.advanceTimersByTime(799));
   expect(screen.getByText('strength').parentElement).toHaveClass('hidden');
   act(() => jest.advanceTimersByTime(1));
@@ -58,7 +59,12 @@ test('a slow answer does not hold the page back', () => {
 });
 
 test('no suggestion while the Habit Goal setup is asking', () => {
-  render(<OverallProgressTab />);
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
   act(() => mockReady.asking(true));
   expect(screen.getByText('quiet 0')).toBeInTheDocument();
+});
+
+test('"Earlier weeks" opens the list of recaps', () => {
+  render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
+  expect(screen.getByText('Earlier weeks').closest('a')).toHaveAttribute('href', '/recap');
 });

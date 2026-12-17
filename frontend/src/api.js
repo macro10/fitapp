@@ -439,3 +439,27 @@ export const getCrewDay = (workoutId, today) => crewRequest("get", `workouts/${w
 export const dismissCrewStart = async () => {
   await api.post(`${API_BASE}/api/crew/dismiss-start/`);
 };
+
+// Sunday recaps. Weeks are named by their Monday; `today`: the user's local date.
+// Weeks with a workout, newest first: [{ starts_on, finished, trained_days, workouts }]
+export const getRecaps = async (today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/`, { params: { today } });
+  return response.data.recaps;
+};
+
+// One week's recap; 404 when there is none for it
+export const getRecap = async (monday, today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/${monday}/`, { params: { today } });
+  return response.data;
+};
+
+// The card for Home: { starts_on, finished, lead, trained_days } | null
+export const getRecapCard = async (today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/card/`, { params: { today } });
+  return response.data;
+};
+
+// "Not now" on that card, for that week. 204.
+export const dismissRecap = async (monday, today) => {
+  await api.post(`${API_BASE}/api/recaps/${monday}/dismiss/`, null, { params: { today } });
+};

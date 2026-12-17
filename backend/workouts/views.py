@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.db import transaction
 from django.db.models import Sum
 from django.http import Http404, JsonResponse
@@ -52,6 +54,7 @@ from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, worko
 from .services.comment_service import CommentError, CommentService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
+from .services.week_recap_service import WeekRecapService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -932,4 +935,59 @@ def decline_crew_invitation(request, crew_id):
 def dismiss_crew_start(request):
     """"Not now" on the card to start a Crew: `suggest_start` stays false for this user. 204."""
     CrewService.dismiss_start(request.user)
+    return Response(status=204)
+
+
+# --- Week recap ("Your week"): private, computed on read ---
+
+def _recap_monday(raw):
+    """The Monday in the path that names a week; anything else names none."""
+    try:
+        monday = date.fromisoformat(raw)
+    except ValueError:
+        raise Http404
+    if monday.weekday() != 0:
+        raise Http404
+    return monday
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recaps(request):
+    """`{recaps: [{starts_on, finished, trained_days, workouts}]}`: the newest 26 weeks with a workout."""
+    today = parse_today(request.query_params, changing=True)
+    return Response({'recaps': WeekRecapService.recent(request.user, today)})
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recap(request, monday):
+    """One week (see WeekRecapService.recap). 404 for a week without a workout or one that hasn't begun."""
+    today = parse_today(request.query_params, changing=True)
+    recap = WeekRecapService.recap(request.user, _recap_monday(monday), today)
+    if recap is None:
+        raise Http404
+    return Response(recap)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recap_card(request):
+    """Home's card, `{starts_on, finished, lead, trained_days}`, or null when there is none to show."""
+    today = parse_today(request.query_params, changing=True)
+    # a Response would send None as an empty body
+    return JsonResponse(WeekRecapService.card(request.user, today), safe=False)
+
+
+@extend_schema(request=None, parameters=[TODAY_PARAMETER], responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dismiss_week_recap(request, monday):
+    """Put Home's card for that week away, on every device. 204; 404 for a week that hasn't begun."""
+    today = parse_today(request.query_params, changing=True)
+    if not WeekRecapService.dismiss(request.user, _recap_monday(monday), today):
+        raise Http404
     return Response(status=204)

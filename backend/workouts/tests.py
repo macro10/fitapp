@@ -6546,3 +6546,285 @@ class IsFriendTests(FriendPageTestCase):
         for url, count in zip(urls, counts):
             with self.assertNumQueries(count):
                 self.client.get(url)
+
+
+class WeekRecapCrewTests(CrewTestCase):
+    """The Crew's week in a recap: its count, target and Crew Streak, never who trained (ADR 0007)."""
+
+    def recap_crew(self, user, weeks_ago=0):
+        self.client.force_authenticate(user)
+        monday = self.monday - timedelta(days=7 * weeks_ago)
+        response = self.client.get(f"/api/recaps/{monday}/?today={self.today}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["crew"]
+
+    def queries(self, user, weeks_ago=0):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.recap_crew(user, weeks_ago)  # the first look at a week writes its target
+        with CaptureQueriesContext(connection) as captured:
+            self.recap_crew(user, weeks_ago)
+        return len(captured)
+
+    def test_the_running_week_equals_the_crew_card(self):
+        self.crew_since(1, self.ann, self.bob)
+        self.train(self.ann, 1, 0, 2)
+        self.train(self.ann, 0, 0)
+        week = self.overview(self.ann)["crew"]["week"]
+        self.assertEqual(self.recap_crew(self.ann), {
+            "name": "Early birds", "trained_days": week["trained_days"], "target": week["target"],
+            "streak": week["streak"], "reached": False})
+        self.assertEqual((week["trained_days"], week["target"], week["streak"]), (1, 2, 1))
+
+    def test_past_weeks_are_told_as_they_were(self):
+        self.crew_since(2, self.ann, self.bob)
+        self.train(self.ann, 2, 0, 1)
+        self.train(self.bob, 2, 3)
+        self.train(self.ann, 1, 4)
+        self.assertEqual(self.recap_crew(self.ann, 2), {
+            "name": "Early birds", "trained_days": 3, "target": 2, "streak": 1, "reached": True})
+        self.assertEqual(self.recap_crew(self.ann, 1), {
+            "name": "Early birds", "trained_days": 1, "target": 2, "streak": 0, "reached": False})
+
+    def test_none_without_a_crew(self):
+        self.crew_since(1, self.bob)
+        self.train(self.ann, 0, 0)
+        self.assertIsNone(self.recap_crew(self.ann))
+
+    def test_none_in_a_week_the_user_did_not_count_in(self):
+        crew = self.crew_since(2, self.ann)
+        self.join(self.ann, self.bob, crew.id)
+        self.train(self.bob, 1, 0)
+        self.train(self.bob, 0, 0)
+        self.assertIsNone(self.recap_crew(self.bob))
+        self.assertIsNone(self.recap_crew(self.bob, 1))
+
+    def test_none_in_a_week_before_the_crew(self):
+        self.crew_since(1, self.ann)
+        self.train(self.ann, 3, 0)
+        self.assertIsNone(self.recap_crew(self.ann, 3))
+
+    def test_queries_do_not_grow_with_members_or_weeks(self):
+        self.crew_since(1, self.ann)
+        self.crew_since(6, self.bob, self.cat, self.user("dan"))
+        for user in (self.ann, self.bob, self.cat):
+            self.train(user, 1, 0, 1)
+            self.train(user, 0, 0)
+        self.assertEqual(self.queries(self.ann), self.queries(self.bob))
+
+
+class WeekRecapAPITests(HabitGoalTestCase):
+    """"Now" is Sunday Dec 20, 2026; its week starts on Monday Dec 14."""
+
+    def setUp(self):
+        super().setUp()
+        self.now('2026-12-20')
+        self.bench = Exercise.objects.create(name='Recap Bench', muscle_group='chest', secondaryMuscles=['triceps'])
+        self.run = Exercise.objects.create(name='Recap Run', muscle_group='legs', category='cardio')
+
+    def log(self, day, *sets, exercise=None, minutes=None):
+        """A workout on `day` with (reps, weight) sets of one exercise and, if given, a run."""
+        rows = []
+        if sets:
+            rows.append({'exercise_id': (exercise or self.bench).id, 'sets': len(sets), 'weight_unit': 'lb',
+                         'reps_per_set': [r for r, _ in sets], 'weights_per_set': [w for _, w in sets]})
+        if minutes:
+            rows.append({'exercise_id': self.run.id, 'sets': 0, 'reps_per_set': [], 'weights_per_set': [],
+                         'duration_sec': minutes * 60})
+        res = self.client.post('/api/workouts/', {
+            'date': f'{day}T12:00:00Z', 'workout_day': day, 'performed_exercises': rows}, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()['id']
+
+    def fetch(self, path='', today=None, status=200):
+        res = self.client.get(f'/api/recaps/{path}?today={today or self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def recap(self, monday='2026-12-14', **kwargs):
+        return self.fetch(f'{monday}/', **kwargs)
+
+    def dismiss(self, monday, status=204):
+        res = self.client.post(f'/api/recaps/{monday}/dismiss/?today={self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+
+    def test_numbers_equal_progress(self):
+        self.log('2026-11-30', (10, 100), (10, 100))
+        self.log('2026-12-08', (5, 105.5), minutes=20)
+        self.log('2026-12-14', (8, 102.5), (8, 102.5), minutes=30)
+        self.log('2026-12-14', (6, 110))
+        self.log('2026-12-20', (7, 101.3), minutes=12)
+        days = '?start_date=2026-11-30&end_date=2026-12-20'
+        volume, = self.client.get(f'/api/analytics/weekly-volume/{days}').json().values()
+        frequency, = self.client.get(f'/api/analytics/weekly-frequency/{days}').json().values()
+        self.assertEqual(len(volume), 3)
+        for i, monday in enumerate(['2026-11-30', '2026-12-07', '2026-12-14']):
+            recap = self.recap(monday)
+            self.assertEqual(recap['volume']['value'], volume[i]['totalVolume'])
+            self.assertEqual(recap['workouts']['value'], volume[i]['workoutCount'])
+            self.assertEqual(recap['trained_days']['value'], frequency[i]['dayCount'])
+        self.assertEqual(recap['sets']['value'], 4)
+        self.assertEqual(recap['cardio_seconds']['value'], 42 * 60)
+        self.assertEqual(recap['workout_days'], ['2026-12-14', '2026-12-20'])
+        self.assertEqual(recap['trained_groups'], {'main': ['chest'], 'secondary': ['arms']})
+
+    def test_usual_week_is_the_average_of_the_weeks_before_with_empty_ones(self):
+        self.log('2026-11-23', (10, 100), (10, 100), (10, 100))
+        self.log('2026-12-08', (10, 100), (10, 100), (10, 100))
+        self.log('2026-12-15', (10, 100), (10, 100))
+        recap = self.recap()
+        self.assertEqual(recap['sets'], {'value': 2, 'usual': 2.0})
+        self.assertEqual(recap['volume'], {'value': 2000, 'usual': 2000.0})
+        self.assertEqual(recap['trained_days'], {'value': 1, 'usual': 0.7})
+
+    def test_usual_looks_back_eight_weeks(self):
+        self.log('2026-10-12', *[(10, 100)] * 80)
+        self.log('2026-10-19', *[(10, 100)] * 8)
+        self.log('2026-12-15', (10, 100))
+        self.assertEqual(self.recap()['sets'], {'value': 1, 'usual': 1.0})
+
+    def test_no_usual_without_a_whole_week_of_history_or_when_this_week_is_smaller(self):
+        self.log('2026-12-09', (10, 100), (10, 100))
+        self.log('2026-12-15', (10, 100))
+        self.assertIsNone(self.recap()['sets']['usual'])
+        self.log('2026-12-07', (10, 100), (10, 100))
+        recap = self.recap()
+        self.assertEqual(recap['sets'], {'value': 1, 'usual': None})
+        self.assertIsNone(recap['volume']['usual'])
+
+    def test_records_leave_out_an_estimate_next_to_a_real_best(self):
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-14', (5, 105))
+        last = self.log('2026-12-16', (5, 110))
+        recap = self.recap()
+        self.assertEqual([(r['kind'], r['value'], r['workout_id']) for r in recap['records']],
+                         [('heaviest', 110, last)])
+        self.assertEqual(recap['lead'], {'kind': 'record', 'record': recap['records'][0]})
+
+    def test_an_estimate_is_a_record_when_it_is_the_only_one(self):
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-14', (8, 100))
+        record, = self.recap()['records']
+        self.assertEqual(record['kind'], 'e1rm')
+        self.assertEqual((record['set']['weight'], record['set']['reps']), (100, 8))
+
+    def test_first_five_records_and_how_many_more(self):
+        for i in range(7):
+            exercise = Exercise.objects.create(name=f'Recap Lift {i}', muscle_group='back')
+            self.log('2026-12-07', (5, 100), exercise=exercise)
+            self.log('2026-12-15', (5, 110), exercise=exercise)
+        recap = self.recap()
+        self.assertEqual((len(recap['records']), recap['more_records']), (5, 2))
+
+    def test_habit_goal_and_streak_only_when_met(self):
+        self.had_goal(2)
+        self.train('2026-12-01', '2026-12-02', '2026-12-08', '2026-12-14', '2026-12-15')
+        recap = self.recap()
+        self.assertEqual(recap['habit_goal'], {'days_per_week': 2})
+        self.assertEqual(recap['streak'], {'current': self.get()['streak']['current']})
+        self.assertEqual(recap['lead'], {'kind': 'habit_goal', 'days_per_week': 2, 'streak': 2})
+        smaller = self.recap('2026-12-07')
+        self.assertIsNone(smaller['habit_goal'])
+        self.assertIsNone(smaller['streak'])
+        self.assertEqual(smaller['lead'], {'kind': 'days', 'trained_days': 1})
+
+    def test_a_break_week_says_nothing_of_the_goal(self):
+        self.had_goal(1)
+        Break.objects.create(user=self.user, starts_on=date(2026, 12, 14), weeks=1)
+        self.train('2026-12-15')
+        recap = self.recap()
+        self.assertEqual((recap['habit_goal'], recap['streak']), (None, None))
+
+    def test_strength_goal_reached_that_week(self):
+        workout = Workout.objects.get(pk=self.log('2026-12-15', (5, 100)))
+        for reached_on in (date(2026, 12, 15), date(2026, 12, 13)):
+            StrengthGoal.objects.create(user=self.user, exercise=self.bench, weight=100, weight_unit='lb', reps=5,
+                                        reached_workout=workout, reached_on=reached_on)
+        recap = self.recap()
+        goal, = recap['goals_reached']
+        self.assertEqual((goal['exercise_name'], goal['weight'], goal['reached_on']),
+                         ('Recap Bench', 100, '2026-12-15'))
+        self.assertEqual(recap['lead'], {'kind': 'goal_reached', 'goal': goal})
+
+    def test_edits_and_deletes_count(self):
+        self.log('2026-12-14', (5, 100))
+        second = self.log('2026-12-15', (5, 100))
+        self.assertEqual(self.recap()['workouts']['value'], 2)
+        self.client.delete(f'/api/workouts/{second}/')
+        self.assertEqual(self.recap()['workouts']['value'], 1)
+
+    def test_weeks_without_a_recap_are_404(self):
+        self.train('2026-12-15', '2026-12-21')
+        for monday in ('2026-12-07', '2026-12-21', '2026-12-15', 'nonsense'):
+            self.recap(monday, status=404)
+
+    def test_list_is_newest_first_without_empty_weeks(self):
+        self.train('2026-11-30', '2026-12-14', '2026-12-14', '2026-12-16')
+        self.assertEqual(self.fetch()['recaps'], [
+            {'starts_on': '2026-12-14', 'finished': False, 'trained_days': 2, 'workouts': 3},
+            {'starts_on': '2026-11-30', 'finished': True, 'trained_days': 1, 'workouts': 1},
+        ])
+
+    def test_list_stops_at_26(self):
+        for i in range(30):
+            Workout.objects.create(user=self.user, workout_day=date(2026, 12, 14) - timedelta(weeks=i))
+        recaps = self.fetch()['recaps']
+        self.assertEqual((len(recaps), recaps[-1]['starts_on']), (26, '2026-06-22'))
+
+    def test_card_on_sunday_and_monday_only(self):
+        self.train('2026-12-15')
+        days = {'kind': 'days', 'trained_days': 1}
+        self.assertEqual(self.fetch('card/'), {
+            'starts_on': '2026-12-14', 'finished': False, 'lead': days, 'trained_days': 1})
+        self.assertIsNone(self.fetch('card/', today='2026-12-19'))
+        self.now('2026-12-21')
+        self.assertEqual(self.fetch('card/'), {
+            'starts_on': '2026-12-14', 'finished': True, 'lead': days, 'trained_days': 1})
+        self.assertIsNone(self.fetch('card/', today='2026-12-22'))
+
+    def test_no_card_without_a_workout_that_week(self):
+        self.train('2026-12-13')
+        self.assertIsNone(self.fetch('card/'))
+
+    def test_card_stays_away_once_dismissed_until_the_next_week(self):
+        self.train('2026-12-15', '2026-12-22')
+        self.dismiss('2026-12-14')
+        self.dismiss('2026-12-07')  # an older one doesn't bring it back
+        self.assertIsNone(self.fetch('card/'))
+        self.now('2026-12-21')
+        self.assertIsNone(self.fetch('card/'))
+        self.now('2026-12-27')
+        self.assertEqual(self.fetch('card/')['starts_on'], '2026-12-21')
+
+    def test_only_a_week_that_has_begun_can_be_dismissed(self):
+        self.dismiss('2026-12-21', status=404)
+        self.dismiss('2026-12-16', status=404)
+
+    def test_today_must_be_near_the_servers_date(self):
+        for path in ('', 'card/', '2026-12-14/'):
+            self.fetch(path, today='2026-12-23', status=400)
+
+    def test_another_users_workouts_never_count(self):
+        other = User.objects.create_user(username='other', password='password123')
+        Workout.objects.create(user=other, workout_day=date(2026, 12, 15))
+        self.assertEqual(self.fetch()['recaps'], [])
+        self.recap(status=404)
+        self.client.force_authenticate(None)
+        self.fetch(status=401)
+
+    def test_queries_do_not_grow_with_history(self):
+        def count(path):
+            with CaptureQueriesContext(connection) as queries:
+                self.fetch(path)
+            return len(queries)
+
+        self.had_goal(1)
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-15', (5, 105), minutes=10)
+        paths = ('', 'card/', '2026-12-14/')
+        before = [count(path) for path in paths]
+        for i in range(12):
+            exercise = Exercise.objects.create(name=f'Recap More {i}', muscle_group='legs')
+            for day in ('2026-10-05', '2026-11-11', '2026-12-09', '2026-12-16'):
+                self.log(day, (5, 100 + i), exercise=exercise)
+        self.assertEqual([count(path) for path in paths], before)

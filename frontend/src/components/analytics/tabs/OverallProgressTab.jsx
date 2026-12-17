@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import { useKeptState } from "../../../hooks/useKeptData";
 import HabitGoalCard from "../cards/HabitGoalCard";
 import NextStepCard from "../cards/NextStepCard";
@@ -51,6 +53,13 @@ export default function OverallProgressTab() {
         <ConsistencyCard goal={daysPerWeek} />
         <MuscleBalanceCard />
         <BestLiftsCard />
+        <Link
+          to="/recap"
+          className="flex min-h-[44px] items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-3 text-sm font-medium transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Earlier weeks
+          <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
+        </Link>
       </div>
     </div>
   );
