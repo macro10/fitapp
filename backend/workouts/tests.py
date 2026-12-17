@@ -4562,3 +4562,11 @@ class NextStepAPITests(HabitGoalTestCase):
         self.not_now('habit')
         with self.assertNumQueries(1):  # a quiet day needs nothing else
             self.step()
+
+
+class NoUserListTests(APITestCase):
+    def test_users_cannot_be_listed(self):
+        user = User.objects.create_user(username='curious', password='password123')
+        self.client.force_authenticate(user)
+        for url in ('/api/users/', f'/api/users/{user.pk}/'):
+            self.assertEqual(self.client.get(url).status_code, 404)
