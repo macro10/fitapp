@@ -93,6 +93,26 @@ describe("when the step back doesn't happen", () => {
   });
 });
 
+test("the wait starts with the step, not with the tap: a slide may hold the step up", async () => {
+  openFromStart();
+  let takePicture;
+  document.startViewTransition = (update) => {
+    takePicture = update;
+    return { ready: Promise.resolve(), finished: new Promise(() => {}), skipTransition: () => {} };
+  };
+  const timers = jest.spyOn(window, "setTimeout");
+  const waits = () => timers.mock.calls.filter(([, ms]) => ms === 500).length;
+  tapBack();
+  expect(waits()).toBe(0);
+  act(() => { takePicture(); });
+  expect(waits()).toBe(1);
+  timers.mockRestore();
+  delete document.startViewTransition;
+  await wait(60); // act() holds back the new page's render while it waits
+  await wait(LONGER_THAN_THE_WAIT);
+  expect(path()).toBe("/start");
+});
+
 test("does nothing once the page is gone (a save that ends late)", async () => {
   openFromStart();
   fireEvent.click(screen.getByText("Other"));

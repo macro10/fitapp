@@ -5,12 +5,10 @@ import { Button } from "./button";
 import { useRef } from "react";
 import useGoBack from "../../hooks/useGoBack";
 import { useToastOffset } from "../../hooks/useToastOffset";
-import { useSocialBadge, FRIENDS_TAB_PATH } from "../../hooks/useSocialBadge";
+import { useSocialBadge } from "../../hooks/useSocialBadge";
+import { HOME_PATH, PROGRESS_PATH, FRIENDS_TAB_PATH } from "../../constants/tabs";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
-const HOME_PATH = "/";
-const PROGRESS_PATH = "/analytics";
-export const TAB_PATHS = [HOME_PATH, PROGRESS_PATH, FRIENDS_TAB_PATH];
 
 const scrollToTop = () => {
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -25,7 +23,7 @@ const scrollToTop = () => {
 export function BottomNav({ top = null }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const goBackHome = useGoBack(HOME_PATH);
+  const goBackHome = useGoBack(HOME_PATH, { slide: false });
   const ref = useRef(null);
   useToastOffset(ref);
   const friendsCount = useSocialBadge(location.pathname);

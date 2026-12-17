@@ -16,6 +16,7 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
+import { keepOrder, opensForward, pageShown, slidePage } from "../utils/pageMotion";
 
 const LayerContext = createContext(null);
 const GO_TIMEOUT = 1000; // history.go() past either end never answers
@@ -50,6 +51,7 @@ function createLayerHistory(rerender) {
   };
 
   const enqueue = (navigation) => {
+    keepOrder();
     queue.push(navigation);
     runQueue();
   };
@@ -146,7 +148,11 @@ function createLayerHistory(rerender) {
       waiting = null;
     },
     navigator: {
-      push: (...args) => enqueue(() => push(...args)),
+      push: (to, ...rest) => {
+        const open = () => enqueue(() => push(to, ...rest));
+        if (opensForward(location.pathname, to.pathname)) slidePage("forward", open);
+        else open();
+      },
       replace: (...args) => enqueue(() => replace(...args)),
       go: (delta) => enqueue(() => goBy(delta)),
     },
@@ -177,7 +183,10 @@ export function LayerProvider({ children }) {
     const stays = last && (depthOf(location) ? sameUrl(last.location, location) : last.location.key === location.key);
     return stays ? last : { location: withoutLayer(location), navigationType: type };
   }, [location, type]);
-  useLayoutEffect(() => { pageRef.current = page; }, [page]);
+  useLayoutEffect(() => {
+    pageRef.current = page;
+    pageShown(page.navigationType); // after the effects of everything inside, ScrollKeeper's too
+  }, [page]);
 
   const pageNavigation = useMemo(
     () => ({

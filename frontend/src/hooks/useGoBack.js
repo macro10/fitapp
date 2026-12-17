@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { slidePage } from "../utils/pageMotion";
 
 const STEP_TIMEOUT = 500; // a step back that happens takes far less
 
@@ -14,11 +15,12 @@ const hasPageBelow = (key) => {
  * A page's back arrow: the same step as a swipe, or `fallback` if the page was opened with nothing below it.
  * Also `fallback` if the step doesn't happen: iOS can restore the app without its history, but with `idx`.
  */
-export default function useGoBack(fallback = "/") {
+export default function useGoBack(fallback = "/", { slide = true } = {}) {
   const navigate = useNavigate();
+  const leave = (go) => (slide ? slidePage("back", go) : go()); // `slide: false` between tabs, which are siblings
   const { key } = useLocation();
   const onPageRef = useRef(false);
-  const waitingRef = useRef(null); // timer, from the step back until this page is left
+  const waitingRef = useRef(null); // from the tap until this page is left: true, then the timer of the step back
 
   useEffect(() => {
     onPageRef.current = true;
@@ -31,12 +33,15 @@ export default function useGoBack(fallback = "/") {
 
   return () => {
     if (!onPageRef.current || waitingRef.current) return; // left already, or a second tap
-    const goToFallback = () => navigate(fallback, { replace: true });
+    const goToFallback = () => leave(() => navigate(fallback, { replace: true }));
     if (!hasPageBelow(key)) {
       goToFallback();
       return;
     }
-    waitingRef.current = setTimeout(goToFallback, STEP_TIMEOUT);
-    navigate(-1);
+    waitingRef.current = true;
+    leave(() => {
+      waitingRef.current = setTimeout(goToFallback, STEP_TIMEOUT); // from the step itself: a slide may hold it up
+      navigate(-1);
+    });
   };
 }

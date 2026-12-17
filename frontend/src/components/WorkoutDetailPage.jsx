@@ -3,6 +3,7 @@
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Delete (⋯ menu).
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { slidePage } from "../utils/pageMotion";
 import { ArrowLeft, BookmarkPlus, MoreHorizontal, RotateCcw, Trash2Icon } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
 import useGoBack from "../hooks/useGoBack";
@@ -91,7 +92,7 @@ export default function WorkoutDetailPage() {
     repeatingRef.current = true;
     forgetPlace("/"); // leaving Home's context for the logger
     const draft = saveDraft(draftFromTemplate(repeatTemplate));
-    navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true }); // back goes to where this page was opened
+    slidePage("forward", () => navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true })); // back goes to where this page was opened
   };
 
   const canSaveTemplate = !!workout && templateExercisesFromWorkout(workout).length > 0;

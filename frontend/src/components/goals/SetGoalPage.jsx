@@ -3,6 +3,7 @@
 // Weights are entered in the user's Weight Unit; an untouched weight is saved back as it was entered.
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { slidePage } from "../../utils/pageMotion";
 import { Minus, Plus } from "lucide-react";
 import {
   createStrengthGoal, deleteStrengthGoal, getStrengthGoal, getStrengthGoalBest, updateStrengthGoal,
@@ -166,7 +167,7 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
           </div>
           {!goal && (
             <Button type="button" variant="ghost" className="h-11 shrink-0 font-semibold text-primary"
-              onClick={() => navigate(PICK_LIFT, { replace: true })}>
+              onClick={() => slidePage("forward", () => navigate(PICK_LIFT, { replace: true }))}>
               Change
             </Button>
           )}
