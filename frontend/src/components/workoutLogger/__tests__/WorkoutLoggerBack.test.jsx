@@ -27,6 +27,7 @@ jest.mock("../../../api", () => ({
   getBodyWeightEntries: () => Promise.resolve([]),
   createWorkoutWithExercises: (...args) => mockCreate(...args),
   getWorkoutDetail: () => Promise.resolve(mockWorkout),
+  getCrewDay: () => Promise.resolve(null),
   getExerciseRecords: () => Promise.resolve({ best_e1rm: null, prs: [], series: [], series_unit: "lb" }),
   getTemplates: () => Promise.resolve([mockTemplate]),
 }));

@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import Sum
-from django.http import Http404
-from django.shortcuts import render
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, render
 from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
@@ -585,6 +585,7 @@ def feed(request):
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
     `headline` = the one record to lead with | null.
+    Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments).
     """
     raw = request.query_params.get('page', '1')
     try:
@@ -594,13 +595,16 @@ def feed(request):
     if not 1 <= page <= FEED_MAX_PAGE:
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
     workouts, has_next = FeedService.page(request.user, page)
-    return Response({
+    data = {
         'results': FeedItemSerializer(
             workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
         ).data,
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
-    })
+    }
+    if page == 1:
+        data['crew_moments'] = CrewService.moments(request.user)
+    return Response(data)
 
 
 # --- Invite Link ---
@@ -795,6 +799,18 @@ def crew(request):
     if request.method == 'DELETE':
         return _change_crew(request, CrewService.leave, _crew_today(request))
     return _crew_response(request.user, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def crew_workout(request, workout_id):
+    """
+    Which day of the Crew's current week the user's own workout was (else 404): `{crew: {name}, number, target,
+    reached}`, `reached` only for the day that reached the target. `null` when it wasn't one (see CrewService.day_of).
+    """
+    workout = get_object_or_404(Workout.objects.select_related('user'), pk=workout_id, user=request.user)
+    return JsonResponse(CrewService.day_of(workout, _crew_today(request)), safe=False)  # Response(None) has no body
 
 
 @extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)

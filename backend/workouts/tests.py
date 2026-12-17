@@ -5184,6 +5184,22 @@ class CrewTestCase(APITestCase):
         self.client.force_authenticate(user)
         return self.client.get("/api/social/badge/").data["crew_invitations"]
 
+    def crew_since(self, weeks, *users):
+        """A Crew whose first full week was `weeks` weeks ago; it was started the Friday before."""
+        started_on = self.monday - timedelta(days=7 * weeks + 3)
+        crew = Crew.objects.create(name="Early birds", started_on=started_on)
+        for user in users:
+            CrewMember.objects.create(crew=crew, user=user, joined_on=started_on)
+        return crew
+
+    def train(self, user, weeks_ago, *weekdays):
+        """One workout per weekday (0 = Monday), saved in that order."""
+        return [
+            Workout.objects.create(
+                user=user, date=timezone.now(), workout_day=self.monday + timedelta(days=weekday - 7 * weeks_ago))
+            for weekday in weekdays
+        ]
+
 
 class CrewAPITests(CrewTestCase):
     """A Crew: start, invite, join, leave, and the trained days its members see of each other (ADR 0007)."""
@@ -5549,19 +5565,6 @@ class PrivateBodyWeightTests(APITestCase):
 class CrewWeekAPITests(CrewTestCase):
     """The Crew Week: one shared count against a target fixed on Monday, and the Crew Streak."""
 
-    def crew_since(self, weeks, *users):
-        """A Crew whose first full week was `weeks` weeks ago; it was started the Friday before."""
-        started_on = self.monday - timedelta(days=7 * weeks + 3)
-        crew = Crew.objects.create(name="Early birds", started_on=started_on)
-        for user in users:
-            CrewMember.objects.create(crew=crew, user=user, joined_on=started_on)
-        return crew
-
-    def train(self, user, weeks_ago, *weekdays):
-        for weekday in weekdays:
-            Workout.objects.create(
-                user=user, date=timezone.now(), workout_day=self.monday + timedelta(days=weekday - 7 * weeks_ago))
-
     def week(self, user):
         return self.overview(user)["crew"]["week"]
 
@@ -5748,3 +5751,155 @@ class CrewWeekAPITests(CrewTestCase):
         for extra in extras:
             self.train(extra, 2, 0, 1)
         self.assertEqual(queries(self.ann), small)
+
+
+class CrewMomentAPITests(CrewTestCase):
+    """Which of the Crew's days a workout was, and the weeks that reached their target: derived, and never who (ADR 0007)."""
+
+    def target(self, crew, target, weeks_ago=0):
+        return CrewWeek.objects.create(crew=crew, starts_on=self.monday - timedelta(days=7 * weeks_ago), target=target)
+
+    def crew_day(self, user, workout):
+        response = self.call(user, "get", f"workouts/{workout.id}/")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def numbers(self, *workouts):
+        days = [self.crew_day(workout.user, workout) for workout in workouts]
+        return [day and (day["number"], day["reached"]) for day in days]
+
+    def feed(self, user, page=1):
+        self.client.force_authenticate(user)
+        return self.client.get("/api/feed/", {"page": page})
+
+    def moments(self, user):
+        return self.feed(user).json()["crew_moments"]
+
+    def test_a_workout_is_the_crews_next_day_once_per_member_and_day(self):
+        self.target(self.crew_since(0, self.ann, self.bob), 3)
+        first, again = self.train(self.ann, 0, 0, 0)
+        second, = self.train(self.bob, 0, 0)
+        third, = self.train(self.ann, 0, 1)
+        fourth, = self.train(self.bob, 0, 2)
+
+        self.assertEqual(
+            self.crew_day(self.ann, first),
+            {"crew": {"name": "Early birds"}, "number": 1, "target": 3, "reached": False})
+        self.assertEqual(
+            self.numbers(first, again, second, third, fourth),
+            [(1, False), None, (2, False), (3, True), (4, False)])
+        self.assertEqual(self.overview(self.ann)["crew"]["week"]["trained_days"], 4)
+
+        first.delete()
+        self.assertEqual(self.numbers(again, third), [(1, False), (3, True)])
+        again.delete()
+        self.assertEqual(self.numbers(third, fourth), [(2, False), (3, True)])
+
+    def test_days_of_a_member_who_left_still_count(self):
+        self.target(self.crew_since(0, self.ann, self.bob, self.cat), 3)
+        self.train(self.cat, 0, 0)
+        self.train(self.bob, 0, 0)
+        third, = self.train(self.ann, 0, 0)
+        self.call(self.cat, "delete")
+        self.assertEqual(self.numbers(third), [(3, True)])
+
+    def test_no_number_when_the_workout_is_no_day_of_the_crews_week(self):
+        alone, = self.train(self.cat, 0, 0)
+        self.assertIsNone(self.crew_day(self.cat, alone))  # no crew
+
+        crew = self.crew_since(1, self.ann)
+        CrewMember.objects.create(crew=crew, user=self.bob, joined_on=self.monday)
+        last_week, = self.train(self.ann, 1, 0)
+        joined_midweek, = self.train(self.bob, 0, 0)
+        self.assertEqual(self.numbers(last_week, joined_midweek), [None, None])
+
+        self.start(self.cat)
+        self.assertIsNone(self.crew_day(self.cat, alone))  # the week it was started has no target
+
+    def test_number_only_for_the_users_own_workout(self):
+        self.target(self.crew_since(0, self.ann, self.bob), 3)
+        workout, = self.train(self.ann, 0, 0)
+        for user, workout_id in ((self.bob, workout.id), (self.cat, workout.id), (self.ann, workout.id + 1)):
+            self.assertEqual(self.call(user, "get", f"workouts/{workout_id}/").status_code, 404)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(f"/api/crew/workouts/{workout.id}/").status_code, 401)
+
+    def test_a_reached_target_is_a_moment_on_the_day_that_reached_it(self):
+        self.target(self.crew_since(1, self.ann, self.bob), 3, weeks_ago=1)
+        self.train(self.ann, 1, 0)
+        self.train(self.bob, 1, 0)
+        reaching, = self.train(self.ann, 1, 3)
+        self.train(self.bob, 1, 4)
+        last_monday = self.monday - timedelta(days=7)
+        moment = {"starts_on": last_monday.isoformat(), "day": (last_monday + timedelta(days=3)).isoformat(),
+                  "crew_name": "Early birds", "trained_days": 4, "target": 3}
+        self.assertEqual(self.moments(self.ann), [moment])
+        self.assertEqual(self.moments(self.bob), [moment])
+
+        reaching.delete()
+        self.assertEqual(self.moments(self.ann), [{**moment, "day": (last_monday + timedelta(days=4)).isoformat(), "trained_days": 3}])
+        Workout.objects.filter(user=self.bob).first().delete()
+        self.assertEqual(self.moments(self.ann), [])  # short of it: nothing at all
+
+    def test_a_member_who_is_no_friend_sees_the_moment_but_not_who(self):
+        self.target(self.crew_since(0, self.ann, self.cat), 1)
+        self.train(self.ann, 0, 2)
+        response = self.feed(self.cat)
+        moment, = response.json()["crew_moments"]
+        self.assertEqual(set(moment), {"starts_on", "day", "crew_name", "trained_days", "target"})
+        self.assertEqual(response.json()["results"], [])
+        self.assertNotIn('"ann"', response.content.decode())
+
+    def test_moments_are_for_members_from_their_first_counted_week(self):
+        crew = self.crew_since(1, self.ann)
+        CrewMember.objects.create(crew=crew, user=self.bob, joined_on=self.monday - timedelta(days=5))
+        for weeks_ago in (1, 0):
+            self.target(crew, 1, weeks_ago)
+            self.train(self.ann, weeks_ago, 0)
+        this_monday, last_monday = self.monday.isoformat(), (self.monday - timedelta(days=7)).isoformat()
+        self.assertEqual([m["starts_on"] for m in self.moments(self.ann)], [this_monday, last_monday])
+        self.assertEqual([m["starts_on"] for m in self.moments(self.bob)], [this_monday])
+        self.assertEqual(self.moments(self.cat), [])  # bob's friend, not in the crew
+
+        self.call(self.bob, "delete")
+        self.assertEqual(self.moments(self.bob), [])
+        self.assertEqual(len(self.moments(self.ann)), 2)
+
+    def test_a_moment_stays_when_the_member_whose_day_reached_it_leaves(self):
+        self.target(self.crew_since(0, self.ann, self.bob, self.cat), 2)
+        self.train(self.bob, 0, 0, 1)
+        self.train(self.ann, 0, 4)
+        self.train(self.cat, 0, 3)
+        self.call(self.bob, "delete")  # only the count of his days is kept: the earliest day left takes the moment
+        moment, = self.moments(self.ann)
+        self.assertEqual(moment["day"], (self.monday + timedelta(days=3)).isoformat())
+        self.assertEqual(moment["trained_days"], 4)
+
+    def test_no_moment_without_a_target_or_a_day_to_put_it_on(self):
+        crew = self.crew_since(1, self.ann, self.bob)
+        self.target(crew, 0, weeks_ago=1)
+        self.target(crew, 1)
+        self.train(self.ann, 1, 0)
+        self.train(self.bob, 0, 0)
+        self.call(self.bob, "delete")  # nobody who is left has trained
+        self.assertEqual(self.moments(self.ann), [])
+
+    def test_at_most_twelve_moments_on_the_first_page_only(self):
+        crew = self.crew_since(13, self.ann)
+        for weeks_ago in range(13, -1, -1):
+            self.target(crew, 1, weeks_ago)
+            self.train(self.ann, weeks_ago, 0)
+        days = [m["day"] for m in self.moments(self.ann)]
+        self.assertEqual(days, [(self.monday - timedelta(days=7 * i)).isoformat() for i in range(12)])
+        self.assertNotIn("crew_moments", self.feed(self.ann, page=2).json())
+
+    def test_moments_cost_a_fixed_number_of_queries(self):
+        from .services.crew_service import CrewService
+        with self.assertNumQueries(1):
+            CrewService.moments(self.cat)
+        crew = self.crew_since(3, self.ann, self.bob, self.cat)
+        for weeks_ago in (3, 2, 1, 0):
+            self.target(crew, 1, weeks_ago)
+            self.train(self.ann, weeks_ago, 0, 1)
+        with self.assertNumQueries(4):
+            CrewService.moments(self.cat)

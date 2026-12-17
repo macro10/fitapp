@@ -4,19 +4,23 @@
 // is judged only against earlier workouts); the comparison uses the most recent
 // earlier workout with the same name from WorkoutContext. Two cardio-only workouts compare
 // total duration (+ distance) instead of volume; that needs the previous workout's details.
+// Which of the Crew's days this was is asked for on its own: while loading or on failure there is just no card.
 // Strength Goals reached by this workout also come in the navigation state and are shown once.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lucide-react";
-import { getExerciseRecords, getWorkoutDetail } from "../../api";
+import { getCrewDay, getExerciseRecords, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useGoBack from "../../hooks/useGoBack";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
+import { ProgressRing } from "../ui/progress-ring";
 import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
+import { toDateKey } from "../../utils/bodyWeight";
+import { crewDayText } from "../../utils/crew";
 import { forgetPlace } from "../../utils/keptPages";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
@@ -87,6 +91,39 @@ function useWorkoutDetails(id, workouts) {
   if (listed) return { workout: listed, status: "ready" };
   if (state.id !== id) return { workout: null, status: "loading" };
   return state.error ? { workout: null, status: "error" } : { workout: state.workout, status: "ready" };
+}
+
+const CREW_LATE_MS = 300;
+
+// { day, late } once there is something to show, else null. `late`: the summary has been on screen for a moment, so the
+// user may be reaching for something on it by now.
+function useCrewDay(id, ready) {
+  const [answer, setAnswer] = useState(null);
+  const readyAt = useRef(null);
+  useEffect(() => { readyAt.current = ready ? Date.now() : null; }, [id, ready]);
+  useEffect(() => {
+    let alive = true;
+    getCrewDay(id, toDateKey())
+      .then((day) => {
+        if (!alive || !day) return;
+        setAnswer({ id, day, late: readyAt.current !== null && Date.now() - readyAt.current > CREW_LATE_MS });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
+  return answer?.id === id ? answer : null;
+}
+
+function CrewDay({ day }) {
+  return (
+    <section
+      aria-label="Crew"
+      className="mt-6 flex items-center gap-3 rounded-xl border bg-card px-4 py-3 motion-safe:animate-in motion-safe:fade-in-0"
+    >
+      <ProgressRing done={day.number} target={day.target} className="h-7 w-7 shrink-0" />
+      <p className="min-w-0 flex-1 break-words font-semibold tabular-nums">{crewDayText(day)}</p>
+    </section>
+  );
 }
 
 function Stat({ label, value }) {
@@ -167,6 +204,8 @@ export default function FinishSummaryPage() {
     [performed]
   );
   const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
+
+  const crewDay = useCrewDay(id, status === "ready" && !!workout);
 
   // Home opens at the top, with the new workout first
   useEffect(() => { forgetPlace("/"); }, []);
@@ -299,12 +338,16 @@ export default function FinishSummaryPage() {
               )}
             </section>
 
+            {crewDay && !crewDay.late && <CrewDay day={crewDay.day} />}
+
             {stats.exerciseCount > 0 && (
               <section className="mt-6" aria-labelledby="logged-exercises">
                 <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground" id="logged-exercises">Logged exercises</h2>
                 <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} />
               </section>
             )}
+
+            {crewDay?.late && <CrewDay day={crewDay.day} />}
           </>
         )}
       </main>

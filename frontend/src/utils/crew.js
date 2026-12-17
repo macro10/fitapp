@@ -33,6 +33,14 @@ export function crewWeekWords({ trained_days, target, streak, counts_you }) {
   };
 }
 
+export const targetReachedText = (crewName) => `${crewName} reached its target`;
+
+/** A workout as one of the Crew's days this week: "Day 10 of 12 for Iron Crew"; past the target without it. */
+export function crewDayText({ crew, number, target }) {
+  if (number === target) return targetReachedText(crew.name);
+  return `Day ${number}${number < target ? ` of ${target}` : ''} for ${crew.name}`;
+}
+
 /** The server's own words when it has them for the user. */
 export const crewErrorText = (err, fallback) =>
   (err?.response?.status === 400 && err.response.data?.error?.message) || fallback;

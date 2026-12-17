@@ -3,10 +3,12 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
+import { ProgressRing } from "../ui/progress-ring";
 import { UserAvatar } from "../ui/user-avatar";
 import MiniBodyMap from "../analytics/charts/MiniBodyMap";
 import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext";
 import { cn } from "../../lib/utils";
+import { CREW_PATH, targetReachedText } from "../../utils/crew";
 import { gainText, groupByDay, headlineText, trainedText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
@@ -153,47 +155,64 @@ function Line({ item }) {
   );
 }
 
-function Day({ day, items, isPost }) {
+/** The day the Crew reached its target. Never by whom: a member may be no friend of the viewer (ADR 0007). */
+function CrewMoment({ moment: { crew_name, trained_days, target } }) {
+  return (
+    <Link to={CREW_PATH} className={cn("flex min-h-[44px] items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm", linkStyle)}>
+      <ProgressRing done={trained_days} target={target} className="h-7 w-7 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block break-words font-medium">{targetReachedText(crew_name)}</span>{" "}
+        <span className="block text-xs text-muted-foreground num">{trained_days} of {target} {target === 1 ? "day" : "days"}</span>
+      </span>
+    </Link>
+  );
+}
+
+function Day({ day, items, moment, isPost }) {
   const label = relativeDay(day);
   const id = `feed-day-${day}`;
   const isLine = (item) => item !== undefined && !isPost(item);
   return (
     <section>
       {label && <h2 id={id} className="mb-2 text-sm font-medium tracking-normal text-muted-foreground md:text-sm">{label}</h2>}
-      <ul aria-labelledby={label ? id : undefined}>
-        {items.map((item, i) => {
-          const line = isLine(item);
-          const joinsPrevious = line && isLine(items[i - 1]);
-          const joinsNext = line && isLine(items[i + 1]);
-          return (
-            <li
-              key={item.workout_id}
-              data-testid="feed-item"
-              className={cn(
-                "overflow-hidden border bg-card",
-                joinsPrevious ? "border-t-0" : "rounded-t-2xl",
-                !joinsPrevious && i > 0 && "mt-2",
-                !joinsNext && "rounded-b-2xl"
-              )}
-            >
-              {line ? <Line item={item} /> : <Post item={item} />}
-            </li>
-          );
-        })}
-      </ul>
+      {moment && <CrewMoment moment={moment} />}
+      {items.length > 0 && (
+        <ul aria-labelledby={label ? id : undefined} className={cn(moment && "mt-2")}>
+          {items.map((item, i) => {
+            const line = isLine(item);
+            const joinsPrevious = line && isLine(items[i - 1]);
+            const joinsNext = line && isLine(items[i + 1]);
+            return (
+              <li
+                key={item.workout_id}
+                data-testid="feed-item"
+                className={cn(
+                  "overflow-hidden border bg-card",
+                  joinsPrevious ? "border-t-0" : "rounded-t-2xl",
+                  !joinsPrevious && i > 0 && "mt-2",
+                  !joinsNext && "rounded-b-2xl"
+                )}
+              >
+                {line ? <Line item={item} /> : <Post item={item} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }
 
-export function FeedDays({ items }) {
+/** `moments`, `more`: see groupByDay. */
+export function FeedDays({ items, moments, more }) {
   // once a post, always a post while on screen: taking back a reaction must not shrink it under the finger
   const [posts] = useState(() => new Set());
   for (const item of items) if (item.headline || item.kudos_count > 0 || item.comment_count > 0) posts.add(item.workout_id);
 
   return (
     <div className="space-y-5">
-      {groupByDay(items).map(({ day, items: dayItems }) => (
-        <Day key={day} day={day} items={dayItems} isPost={(item) => posts.has(item.workout_id)} />
+      {groupByDay(items, moments, more).map(({ day, items: dayItems, moment }) => (
+        <Day key={day} day={day} items={dayItems} moment={moment} isPost={(item) => posts.has(item.workout_id)} />
       ))}
     </div>
   );
