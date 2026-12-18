@@ -1,5 +1,5 @@
 // Pure helpers for the in-progress workout screen (set summaries, elapsed time).
-import { formatWeightNumber } from './weight';
+import { formatWeightNumber, normalizeUnit } from './weight';
 import { loggedWeight, rowFromSets, rowVolume } from './setLoad';
 
 /**
@@ -7,15 +7,20 @@ import { loggedWeight, rowFromSets, rowVolume } from './setLoad';
  * "3 sets" when no weight was used, "" with no sets.
  */
 // `bodyweight`: a Bodyweight Exercise row with a body weight → "3 × BW" / "3 × BW + 25" / "3 × BW + 20–25".
-export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb', from = 'lb', { bodyweight = false } = {}) {
-  const fmtWeight = (w) => formatWeightNumber(w, unit, from);
+// `other`: sets entered in the other unit read entered first, `unit` in parens: "3 × 100 kg (220.5 lb)".
+export function formatSetSummary(repsPerSet = [], weightsPerSet = [], sets = repsPerSet?.length ?? 0, unit = 'lb', from = 'lb', { bodyweight = false, other = false } = {}) {
   const n = Math.max(0, sets || 0);
   if (n === 0) return '';
   const row = { weights_per_set: weightsPerSet || [] };
   const weights = Array.from({ length: n }, (_, i) => loggedWeight(row, i) || 0);
   const min = Math.min(...weights);
   const max = Math.max(...weights);
-  const range = min === max ? fmtWeight(max) : `${fmtWeight(min)}–${fmtWeight(max)}`;
+  const rangeIn = (to) => {
+    const f = (w) => formatWeightNumber(w, to, from);
+    return min === max ? f(max) : `${f(min)}–${f(max)}`;
+  };
+  const [to, entered] = [normalizeUnit(unit), normalizeUnit(from)];
+  const range = other && entered !== to ? `${rangeIn(entered)} ${entered} (${rangeIn(to)} ${to})` : rangeIn(to);
   if (bodyweight) return max === 0 ? `${n} × BW` : `${n} × BW + ${range}`;
   if (max === 0) return `${n} ${n === 1 ? 'set' : 'sets'}`;
   return `${n} × ${range}`;

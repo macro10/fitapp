@@ -92,3 +92,15 @@ export function snapToStep(value, step, { min = 0, max = Infinity } = {}) {
   // trim float noise (e.g. 1.25 × 49 = 61.25000000000001)
   return Math.min(Math.max(Math.round(snapped * 1000) / 1000, min), max);
 }
+
+/** The other Weight Unit: lb ↔ kg. */
+export function otherUnit(unit = DEFAULT_WEIGHT_UNIT) {
+  return normalizeUnit(unit) === 'kg' ? 'lb' : 'kg';
+}
+
+/** `value` (in `unit`) in the other unit, as a hint: 100 kg → "≈ 220.5 lb"; '' for no or zero weight. */
+export function formatOtherUnitHint(value, unit = DEFAULT_WEIGHT_UNIT) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `≈ ${formatWeight(n, otherUnit(unit), normalizeUnit(unit))}`;
+}

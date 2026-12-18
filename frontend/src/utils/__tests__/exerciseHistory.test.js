@@ -103,6 +103,6 @@ describe('kg sessions', () => {
 
   it('formatHistoryRow shows a kg session in kg and in lb', () => {
     expect(formatHistoryRow(kg, new Date('2026-06-01'), 'kg')).toMatchObject({ sets: '1 × 10 @ 100 kg', topSet: '100', volume: '1,000 kg' });
-    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'lb')).toMatchObject({ sets: '1 × 10 @ 220.5 lb', topSet: '220.5' });
+    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'lb')).toMatchObject({ sets: '1 × 10 @ 100 kg (220.5 lb)', topSet: '220.5' });
   });
 });

@@ -8,6 +8,7 @@ import {
   snapToStep,
   weightFieldLabel,
 } from '../weight';
+import { otherUnit, formatOtherUnitHint } from '../weight';
 import { snapWeight } from '../setEntry';
 
 describe('convertWeight', () => {
@@ -125,5 +126,25 @@ describe('snapToStep', () => {
     expect(snapWeight(null)).toBe(0);
     expect(snapWeight('')).toBeNull();
     expect(snapToStep('x', 2.5)).toBeNull();
+  });
+});
+
+describe('other unit hint', () => {
+  it('otherUnit swaps lb and kg', () => {
+    expect(otherUnit('kg')).toBe('lb');
+    expect(otherUnit('lb')).toBe('kg');
+    expect(otherUnit()).toBe('kg');
+  });
+
+  it('formats the other unit with ≈, one decimal at most', () => {
+    expect(formatOtherUnitHint(100, 'kg')).toBe('≈ 220.5 lb');
+    expect(formatOtherUnitHint(135, 'lb')).toBe('≈ 61.2 kg');
+    expect(formatOtherUnitHint(10, 'kg')).toBe('≈ 22 lb');
+  });
+
+  it('is empty for no or zero weight', () => {
+    expect(formatOtherUnitHint(0, 'kg')).toBe('');
+    expect(formatOtherUnitHint(null, 'lb')).toBe('');
+    expect(formatOtherUnitHint(undefined, 'lb')).toBe('');
   });
 });

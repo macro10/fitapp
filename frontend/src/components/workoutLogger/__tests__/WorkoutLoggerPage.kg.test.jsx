@@ -72,15 +72,37 @@ beforeEach(() => {
   getExerciseHistory.mockResolvedValue([]);
 });
 
-test('kg: wheel starts at 20 kg with steps 1.25 | 2.5 (2.5 selected)', async () => {
+test('kg: wheel starts at 20 kg with steps 0.5 | 1.25 | 2.5 (2.5 selected)', async () => {
   startExercise(mockExercises[0]);
   await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
   expect(weightValue()).toBe('20');
   expect(screen.getByText('Weight (kg)')).toBeInTheDocument();
   expect(stepRadios().map((r) => [r.textContent, r.getAttribute('aria-checked')]))
-    .toEqual([['1.25', 'false'], ['2.5', 'true']]);
+    .toEqual([['0.5', 'false'], ['1.25', 'false'], ['2.5', 'true']]);
   fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
   expect(weightValue()).toBe('22.5');
+});
+
+test('kg: the other unit shows under the dial and is announced once the weight settles', async () => {
+  startExercise(mockExercises[0]);
+  await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+  const hint = () => screen.getByTestId('other-unit-hint').textContent;
+  const announced = () => screen.getByTestId('other-unit-announce').textContent;
+  expect(hint()).toBe('≈ 44.1 lb');
+  expect(screen.getByTestId('other-unit-hint')).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.getByRole('status', { hidden: true })).toHaveAttribute('aria-live', 'polite');
+  fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
+  expect(hint()).toBe('≈ 49.6 lb');
+  expect(announced()).toBe('≈ 44.1 lb');
+  await waitFor(() => expect(announced()).toBe('≈ 49.6 lb'), { timeout: 2000 });
+});
+
+test('kg: the 0.5 step moves the weight by 0.5', async () => {
+  startExercise(mockExercises[0]);
+  await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+  fireEvent.click(stepRadios()[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 0.5' }));
+  expect(weightValue()).toBe('20.5');
 });
 
 test('kg: an lb last session prefills converted and snapped (135 lb → 60 kg)', async () => {
@@ -96,7 +118,8 @@ test('kg: the saved payload carries weight_unit "kg" and volume in lb', async ()
   await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
   expect(loggedSets()).toEqual(['10 × 20 kg']);
-  expect(screen.queryByText(/\blb\b/)).toBeNull();
+  // only the other-unit hint under the dial reads lb
+  expect(screen.queryAllByText(/\blb\b/).filter((el) => !el.dataset.testid?.startsWith('other-unit'))).toEqual([]);
   const [, saved, , volume] = await finish();
   expect(saved).toEqual([expect.objectContaining({
     exercise: 1, reps_per_set: [10], weights_per_set: [20], weight_unit: 'kg',
