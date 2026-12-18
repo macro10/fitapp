@@ -49,17 +49,17 @@ export function TopBar({
             className="-mx-1 min-h-[44px] w-full truncate rounded-md bg-transparent px-1 text-lg font-semibold leading-tight hover:bg-accent/40 focus:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         ) : onTitleClick ? (
-          <h1 className="truncate text-lg font-semibold leading-tight">
+          <h1 className="line-clamp-2 break-words text-lg font-semibold leading-tight">
             <button
               type="button"
               onClick={onTitleClick}
-              className="-mx-1 max-w-full truncate rounded-md px-1 text-left underline decoration-muted-foreground/40 underline-offset-4 hover:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-mx-1 max-w-full break-words rounded-md px-1 text-left underline decoration-muted-foreground/40 underline-offset-4 hover:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {title}
             </button>
           </h1>
         ) : (
-          <h1 className="truncate text-lg font-semibold leading-tight">{title}</h1>
+          <h1 className="line-clamp-2 break-words text-lg font-semibold leading-tight">{title}</h1>
         )}
         {subtitle && (
           <p className="truncate text-sm text-muted-foreground num">{subtitle}</p>

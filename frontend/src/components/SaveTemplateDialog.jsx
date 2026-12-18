@@ -10,11 +10,11 @@ import {
 } from "./ui/sheet";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Label } from "./ui/label";
 import { useFormMemory } from "../hooks/useFormMemory";
 import { useToast } from "../hooks/use-toast";
 import { createTemplate } from "../api";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
+import { SectionLabel } from "./ui/section-label";
 
 export const TEMPLATE_NAME_MAX = 100; // WorkoutTemplate.name max_length
 
@@ -86,7 +86,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </SheetDescription>
           </SheetHeader>
           <div className="space-y-2">
-            <Label htmlFor="template-name" className="block px-1 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Template name</Label>
+            <SectionLabel as="label" htmlFor="template-name" className="block px-1">Template name</SectionLabel>
             <Input
               id="template-name"
               value={name}
@@ -107,7 +107,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
           </div>
           {exercises.length > 0 && (
             <>
-              <p aria-hidden="true" className="mt-4 px-1 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Exercises</p>
+              <SectionLabel as="p" aria-hidden="true" className="mt-4 px-1">Exercises</SectionLabel>
               <ol
                 aria-label="Exercises in this template"
                 className="min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"

@@ -26,6 +26,7 @@ import useGoBack from "../../hooks/useGoBack";
 import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
 import { LoadError } from "../ui/load-error";
+import { SectionLabel } from "../ui/section-label";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -38,10 +39,10 @@ const sentMessage = ({ status, user, request }) => {
 function Section({ title, count, children }) {
   return (
     <section aria-label={title} className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">
+      <SectionLabel>
         {title}
         {count > 0 && <span className="ml-1">({count})</span>}
-      </h2>
+      </SectionLabel>
       {children}
     </section>
   );
@@ -90,9 +91,9 @@ function AddFriendForm({ onSent, listChanged }) {
 
   return (
     <form onSubmit={submit} className="mb-6">
-      <label htmlFor="friend-username" className="mb-2 block text-sm font-semibold text-muted-foreground">
+      <SectionLabel as="label" htmlFor="friend-username" className="block">
         Add by username
-      </label>
+      </SectionLabel>
       <div className="flex flex-wrap gap-2">
         <Input
           id="friend-username"

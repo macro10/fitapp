@@ -14,6 +14,7 @@ import { PersonName } from "./PersonName";
 import PrBadges from "./PrBadges";
 import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
+import { SectionLabel } from "../ui/section-label";
 import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
@@ -40,6 +41,8 @@ function ReactionsSection({ workout }) {
   const reactions = useReactions(workout.workout_id, workout);
   // an older server only lists who gave Kudos
   const reactedBy = workout.reacted_by || (workout.kudos || []).map((user) => ({ user, kind: "kudos" }));
+  // nothing to show on your own workout until someone reacts (ui-conventions #7)
+  if (workout.is_own && reactedBy.length === 0) return null;
 
   return (
     <section aria-label="Reactions" className="mt-4 rounded-xl border bg-card px-3 py-2.5">
@@ -49,7 +52,7 @@ function ReactionsSection({ workout }) {
       </div>
       {reactedBy.length === 0 ? (
         <p className="mt-1 text-sm text-muted-foreground">
-          {workout.is_own ? "No reactions yet." : "Be the first to react."}
+          Be the first to react.
         </p>
       ) : (
         <ul aria-label="Reactions from" className="mt-2 space-y-1.5">
@@ -114,7 +117,11 @@ export default function FriendWorkoutPage() {
           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={goBack} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <span className="flex-1 truncate text-base font-semibold">{ready ? name : "Workout"}</span>
+          {ready ? (
+            <h1 className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold leading-5">{name}</h1>
+          ) : (
+            <span className="flex-1 truncate text-base font-semibold">Workout</span>
+          )}
         </div>
       </header>
 
@@ -145,8 +152,7 @@ export default function FriendWorkoutPage() {
                 <PersonName user={workout.user} isFriend={!workout.is_own} area="after:-inset-y-3 after:-left-12 after:right-0" />
               </span>
             </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight">{name}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
+            <p className="mt-3 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
 
             <dl className={`mt-4 grid gap-2 ${showVolume ? "grid-cols-3" : "grid-cols-2"}`}>
               {showVolume && <Stat label="Volume" value={formatVolume(stats.volume, unit)} />}
@@ -156,18 +162,18 @@ export default function FriendWorkoutPage() {
 
             {workout.prs?.length > 0 && (
               <section className="mt-4" aria-label="Personal records">
-                <h2 className="mb-2 text-sm font-semibold">Personal records</h2>
+                <SectionLabel>Personal records</SectionLabel>
                 <PrBadges prs={workout.prs} />
               </section>
             )}
-            <ReactionsSection key={workout.workout_id} workout={workout} />
-            <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
               <PerformedExerciseList workout={workout} social={!workout.is_own} className="mt-4" />
             )}
+            <ReactionsSection key={workout.workout_id} workout={workout} />
+            <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />
           </>
         )}
       </main>

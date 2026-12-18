@@ -32,7 +32,7 @@ function TemplateRow({ template, onPick, onDelete }) {
   const preview = exerciseNames(template);
   return (
     <li data-testid="template-row">
-      <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`} >
+      <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`}>
         <div className="flex items-center bg-card pr-1">
           <button
             type="button"
