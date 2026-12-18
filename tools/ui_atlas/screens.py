@@ -112,6 +112,8 @@ SCREENS = [
     S("Exercise detail - custom with note", "/exercises/:id", "/exercises/{custom}"),
     S("Exercise detail - bodyweight", "/exercises/:id", "/exercises/{pull}"),
     S("Exercise detail - cardio", "/exercises/:id", "/exercises/{run}"),
+    S("Exercise detail - never done", "/exercises/:id", "/exercises/{never}"),
+    S("Exercise detail - API error", "/exercises/:id", "/exercises/{bench}", mock=[("**/api/exercises/*/records/**", 500)]),
     S("Exercise detail - how to section", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to$")]),
     S("Body weight", "/body-weight", themes=BOTH),
     # Goals and recap

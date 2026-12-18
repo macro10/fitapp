@@ -53,6 +53,8 @@ def resolve_ids(base, tok):
         "custom": lambda: by["Landmine Press"],
         "pull": lambda: next(e["id"] for e in ex if e.get("body_weight_share") and "ull" in e["name"]),
         "run": lambda: next(e["id"] for e in ex if e["category"] == "cardio"),
+        "never": lambda: next(e["id"] for e in sorted(ex, key=lambda e: e["name"])
+                              if not e.get("is_custom") and not listify(get(f"exercises/{e['id']}/history/?limit=1"))),
     })
     for k, f in tries.items():
         try:
