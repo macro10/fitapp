@@ -93,6 +93,7 @@ function CommentRow({ workoutId, comment, now, onDeleted }) {
         open={asking}
         onOpenChange={setAsking}
         title="Delete this comment?"
+        description="It's removed for everyone who can see this workout."
         icon={Trash2}
         confirmLabel="Delete"
         onConfirm={remove}

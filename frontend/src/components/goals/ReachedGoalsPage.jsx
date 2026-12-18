@@ -1,7 +1,7 @@
 // Reached Strength Goals (/goals/reached), newest first. Each opens the workout that reached it and can be removed.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { deleteStrengthGoal, getReachedStrengthGoals } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
@@ -10,13 +10,12 @@ import { REACHED_GOALS_KEY } from "../../utils/keptWorkouts";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatGoalTarget } from "../../utils/strengthGoal";
 import { Button } from "../ui/button";
+import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "../ui/alert-dialog";
+import { LoadError } from "../ui/load-error";
 
 function ReachedGoal({ goal, unit, busy, onRemove }) {
+  const [asking, setAsking] = useState(false);
   const target = `${goal.exercise.name} ${formatGoalTarget(goal, unit)}`;
   return (
     <li className="flex items-center gap-2">
@@ -30,24 +29,20 @@ function ReachedGoal({ goal, unit, busy, onRemove }) {
         </span>
         <span className="block text-sm text-muted-foreground num">Reached {formatShortDate(goal.reached_on)}</span>
       </Link>
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0 text-muted-foreground" disabled={busy}
-            aria-label={`Remove ${target}`}>
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove this goal?</AlertDialogTitle>
-            <AlertDialogDescription>{target} leaves this list. Your workouts stay as they are.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-11">Keep</AlertDialogCancel>
-            <AlertDialogAction className="h-11" onClick={onRemove}>Remove</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0 text-muted-foreground" disabled={busy}
+        aria-label={`Remove ${target}`} onClick={() => setAsking(true)}>
+        <X className="h-4 w-4" aria-hidden="true" />
+      </Button>
+      <ConfirmSheet
+        open={asking}
+        onOpenChange={setAsking}
+        title="Remove this goal?"
+        description={`${target} leaves this list. Your workouts stay as they are.`}
+        icon={Trash2}
+        confirmLabel="Remove"
+        cancelLabel="Keep goal"
+        onConfirm={onRemove}
+      />
     </li>
   );
 }
@@ -55,7 +50,7 @@ function ReachedGoal({ goal, unit, busy, onRemove }) {
 export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
   const goBack = useGoBack("/analytics");
-  const { data: goals, status, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
+  const { data: goals, status, error, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
 
@@ -79,10 +74,7 @@ export default function ReachedGoalsPage() {
           <div role="status" aria-label="Loading reached goals" className="h-40 animate-pulse rounded-2xl bg-muted" />
         )}
         {status === "error" && (
-          <div role="alert" className="space-y-2 rounded-2xl border bg-card p-4 text-sm">
-            <p>Couldn't load your reached goals.</p>
-            <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load your reached goals" error={error} onRetry={reload} />
         )}
         {status === "ready" && goals.length === 0 && (
           <p className="py-10 text-center text-muted-foreground">Goals you reach are kept here.</p>

@@ -8,6 +8,7 @@ import { crewErrorText } from "../../utils/crew";
 import { Button, buttonVariants } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { UserAvatar } from "../ui/user-avatar";
+import { SectionLabel } from "../ui/section-label";
 
 function FriendRow({ user, invited, change }) {
   const { toast } = useToast();
@@ -73,7 +74,7 @@ export default function InviteFriends({ crew, change }) {
   }
   return (
     <section aria-label="Invite friends">
-      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Invite friends</h2>
+      <SectionLabel>Invite friends</SectionLabel>
       {body}
     </section>
   );

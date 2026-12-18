@@ -1,5 +1,7 @@
 // frontend/src/components/workoutLogger/ExerciseHistoryDialog.jsx
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Button } from "../ui/button";
+import { LoadError } from "../ui/load-error";
 import { History } from "lucide-react";
 import {
   Sheet,
@@ -15,16 +17,26 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
  * Table of the user's past sessions of one exercise (newest first, last 20). Cardio sessions
  * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
  */
-export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], loading = false, error = false }) => {
+/** Sessions shown before "Show all". */
+const SHOWN_FIRST = 7;
+
+export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], loading = false, error = false, onRetry }) => {
   const unit = useWeightUnit();
   const rows = useMemo(() => formatHistoryRows(sessions, new Date(), unit, exercise), [sessions, unit, exercise]);
   const cardio = rows.length > 0 && rows.every((r) => r.cardio);
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? rows : rows.slice(0, SHOWN_FIRST);
+  // Closing folds the list again, so the next exercise opens with the first sessions only.
+  const handleOpenChange = (next) => {
+    if (!next) setShowAll(false);
+    onOpenChange?.(next);
+  };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent className="max-h-[85dvh]">
         <SheetHeader>
-          <SheetTitle className="truncate">{exerciseName ? `${exerciseName} history` : "Exercise history"}</SheetTitle>
+          <SheetTitle className="[overflow-wrap:anywhere]">{exerciseName ? `${exerciseName} history` : "Exercise history"}</SheetTitle>
           <SheetDescription>
             Past sessions, newest first (up to {HISTORY_ROW_LIMIT}).
           </SheetDescription>
@@ -34,9 +46,9 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
             Loading history…
           </p>
         ) : error ? (
-          <p className="py-8 text-center text-sm text-destructive" data-testid="history-error">
-            Couldn't load history. Try again later.
-          </p>
+          <div data-testid="history-error">
+            <LoadError title="Couldn't load history" onRetry={onRetry} className="py-8" />
+          </div>
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center" data-testid="history-empty">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -68,7 +80,7 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
                 )}
               </thead>
               <tbody>
-                {cardio && rows.map((row, i) => (
+                {cardio && shown.map((row, i) => (
                   <tr key={row.id ?? i} className="border-b last:border-0 align-top">
                     <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
                     <td className="py-2 pr-2 text-right tabular-nums">{row.duration}</td>
@@ -76,7 +88,7 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
                     <td className="py-2 text-right tabular-nums whitespace-nowrap">{row.pace}</td>
                   </tr>
                 ))}
-                {!cardio && rows.map((row, i) => (
+                {!cardio && shown.map((row, i) => (
                   <tr key={row.id ?? i} className="border-b last:border-0 align-top">
                     <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
                     <td className="py-2 pr-2">{row.sets}</td>
@@ -86,6 +98,11 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
                 ))}
               </tbody>
             </table>
+            {!showAll && rows.length > SHOWN_FIRST && (
+              <Button variant="ghost" className="mt-2 h-11 w-full" onClick={() => setShowAll(true)}>
+                Show all {rows.length} sessions
+              </Button>
+            )}
           </div>
         )}
       </SheetContent>

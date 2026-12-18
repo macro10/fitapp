@@ -36,7 +36,7 @@ function GoalRow({ goal, unit, today }) {
           </span>
           <span className="flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground num">
             <span className="whitespace-nowrap">{best ? `Best ${best}` : "No best yet"}</span>
-            <span className="whitespace-nowrap">{goal.deadline ? `goal by ${formatShortDate(goal.deadline)}` : "goal"}</span>
+            <span className="min-w-0 break-words">{goal.deadline ? `goal by ${formatShortDate(goal.deadline)}` : "goal"}</span>
           </span>
         </span>
         {/* the line shares the bar's row, so it never takes width from a long name */}

@@ -3,18 +3,18 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
+  SheetPinnedFooter,
   SheetHeader,
   SheetTitle,
   sheetButtonClass,
 } from "./ui/sheet";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Label } from "./ui/label";
 import { useFormMemory } from "../hooks/useFormMemory";
 import { useToast } from "../hooks/use-toast";
 import { createTemplate } from "../api";
 import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
+import { SectionLabel } from "./ui/section-label";
 
 export const TEMPLATE_NAME_MAX = 100; // WorkoutTemplate.name max_length
 
@@ -86,7 +86,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </SheetDescription>
           </SheetHeader>
           <div className="space-y-2">
-            <Label htmlFor="template-name">Template name</Label>
+            <SectionLabel as="label" htmlFor="template-name" className="block px-1">Template name</SectionLabel>
             <Input
               id="template-name"
               value={name}
@@ -106,24 +106,27 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </p>
           </div>
           {exercises.length > 0 && (
-            <ol
-              aria-label="Exercises in this template"
-              className="mt-3 min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"
-            >
-              {exercises.map((ex, i) => (
-                <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
-                  <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {ex.target_sets == null
-                      ? "Cardio"
-                      : `${ex.target_sets} ${ex.target_sets === 1 ? "set" : "sets"}`}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <>
+              <SectionLabel as="p" aria-hidden="true" className="mt-4 px-1">Exercises</SectionLabel>
+              <ol
+                aria-label="Exercises in this template"
+                className="min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"
+              >
+                {exercises.map((ex, i) => (
+                  <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                    <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">
+                      {ex.target_sets == null
+                        ? "Cardio"
+                        : `${ex.target_sets} ${ex.target_sets === 1 ? "set" : "sets"}`}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </>
           )}
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-          <SheetFooter>
+          <SheetPinnedFooter>
             <Button type="submit" className={sheetButtonClass} disabled={!canSave}>
               {saving ? "Saving…" : "Save template"}
             </Button>
@@ -138,7 +141,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             >
               Cancel
             </Button>
-          </SheetFooter>
+          </SheetPinnedFooter>
         </form>
       </SheetContent>
     </Sheet>

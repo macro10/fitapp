@@ -51,6 +51,7 @@ test('shows owner, name, stats, sets in the viewer unit, superset and cardio', a
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
   expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(screen.getAllByText('Chest and Back Workout')).toHaveLength(1); // top bar title only (A35)
   expect(getFeedWorkout).toHaveBeenCalledWith(9);
   expect(screen.getByTestId('friend-workout-user')).toHaveTextContent('noah_b');
   // 60 kg shown in lb
@@ -198,10 +199,20 @@ test('own workout: who reacted and the counts, but no reaction buttons', async (
   expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
 });
 
-test('own workout without reactions says so', async () => {
+test('own workout without reactions shows no Reactions section', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, user: me, is_own: true });
   renderAt();
-  expect(await screen.findByText('No reactions yet.')).toBeInTheDocument();
+  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
+  expect(screen.queryByRole('region', { name: 'Reactions' })).not.toBeInTheDocument();
+  expect(screen.queryByText('No reactions yet.')).not.toBeInTheDocument();
+});
+
+test('exercises come before reactions and comments', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  const exercise = await screen.findByText('Bench Press');
+  const reactions = screen.getByRole('region', { name: 'Reactions' });
+  expect(exercise.compareDocumentPosition(reactions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test('no reaction yet on a friend\'s workout invites the first one', async () => {

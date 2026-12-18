@@ -25,6 +25,8 @@ import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
 import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
+import { LoadError } from "../ui/load-error";
+import { SectionLabel } from "../ui/section-label";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -37,10 +39,10 @@ const sentMessage = ({ status, user, request }) => {
 function Section({ title, count, children }) {
   return (
     <section aria-label={title} className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">
+      <SectionLabel>
         {title}
         {count > 0 && <span className="ml-1">({count})</span>}
-      </h2>
+      </SectionLabel>
       {children}
     </section>
   );
@@ -89,9 +91,9 @@ function AddFriendForm({ onSent, listChanged }) {
 
   return (
     <form onSubmit={submit} className="mb-6">
-      <label htmlFor="friend-username" className="mb-2 block text-sm font-semibold text-muted-foreground">
+      <SectionLabel as="label" htmlFor="friend-username" className="block">
         Add by username
-      </label>
+      </SectionLabel>
       <div className="flex flex-wrap gap-2">
         <Input
           id="friend-username"
@@ -195,7 +197,7 @@ function InviteCard() {
 export default function FriendsPage() {
   const { toast } = useToast();
   const goBack = useGoBack("/friends");
-  const { data, status, reload } = useKeptData(FRIENDS_KEY, getFriends);
+  const { data, status, error, reload } = useKeptData(FRIENDS_KEY, getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);
   const [actions, setActions] = useState(0);
@@ -242,10 +244,7 @@ export default function FriendsPage() {
   let body;
   if (status === "error") {
     body = (
-      <div className="py-10 text-center">
-        <p className="mb-3 text-muted-foreground">Couldn't load your friends.</p>
-        <Button variant="outline" onClick={reload}>Retry</Button>
-      </div>
+      <LoadError title="Couldn't load your friends" error={error} onRetry={reload} />
     );
   } else if (!data) {
     body = (

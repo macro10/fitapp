@@ -101,7 +101,21 @@ def seed_main(a, ex, custom):
     a("post", "templates/", {"name": "Push Day", "exercises": [
         {"exercise_id": ex["bench"]["id"], "order": 0, "target_sets": 3},
         {"exercise_id": custom["id"], "order": 1, "target_sets": 3}]})
+    seed_reached_goal(a, ex)
     return best
+
+
+def seed_reached_goal(a, ex):
+    """A Strength Goal reached today (Goals reached page and its remove confirm); idempotent."""
+    if listify(a("get", "strength-goals/reached/")):
+        return
+    a("post", "strength-goals/", {"exercise_id": ex["row"]["id"], "weight": 180, "weight_unit": "lb", "reps": 8,
+                                  "deadline": (TODAY + dt.timedelta(days=60)).isoformat(), "today": TODAY.isoformat()})
+    workout(a, 0, [(ex["row"], [(185, 8)] * 3)])
+
+
+def listify(x):
+    return x.get("results", x) if isinstance(x, dict) else x
 
 
 def main():
@@ -109,10 +123,11 @@ def main():
     ap.add_argument("--url", default="http://127.0.0.1:8071")
     base = ap.parse_args().url
     a = Api(base, MAIN)
-    if a("get", "workouts/", summary=1):
-        print("atlas already seeded; nothing to do (use a fresh database to rebuild)")
-        return
     ex = exercises(a)
+    if a("get", "workouts/", summary=1):
+        seed_reached_goal(a, ex)  # added later: an older seeded world gets it too
+        print("atlas already seeded; only a missing reached goal added (use a fresh database to rebuild)")
+        return
     custom = a("post", "exercises/", {"name": "Landmine Press", "muscle_group": "shoulders",
                                       "category": "strength", "equipment": "barbell"})
     a("patch", f"exercises/{custom['id']}/", {"note": "Stand square, brace, press up and slightly forward."})

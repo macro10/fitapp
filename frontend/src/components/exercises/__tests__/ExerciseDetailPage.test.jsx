@@ -181,7 +181,7 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
   expect(prs[0]).toHaveTextContent('9:20/mi · prev 9:40/mi');
   expect(prs[1]).toHaveTextContent('Longest distance');
   expect(prs[1]).toHaveTextContent('3.5 mi · prev 3.1 mi');
-  expect(screen.getByText('Distance per workout')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Distance per workout (mi)' })).toBeInTheDocument();
   expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[0]).toHaveTextContent('28:00');
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
@@ -213,7 +213,7 @@ test('error state with Retry', async () => {
   getExerciseRecords.mockRejectedValueOnce(new Error('down')).mockResolvedValue(benchRecords);
   getExerciseHistory.mockResolvedValue(benchSessions);
   renderAt('/exercises/1');
-  expect(await screen.findByText('Couldn’t load this exercise')).toBeInTheDocument();
+  expect(await screen.findByText("Couldn't load this exercise")).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
 });
@@ -287,4 +287,99 @@ test('the How to section is there before the first session, and only with conten
   renderAt('/exercises/1');
   await screen.findByTestId('empty-state');
   expect(screen.queryByRole('button', { name: 'How to' })).not.toBeInTheDocument();
+});
+
+describe('layout (ui-polish 05)', () => {
+  const before = (a, b) => expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  test('How to waits for the data: not shown while loading', () => {
+    getExerciseRecords.mockReturnValue(new Promise(() => {}));
+    getExerciseHistory.mockReturnValue(new Promise(() => {}));
+    renderAt('/exercises/8');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(screen.queryByRole('button', { name: 'How to' })).not.toBeInTheDocument();
+  });
+
+  test('never done: How to sits above the empty state', async () => {
+    mockApi({ exercise_id: 8, best_e1rm: null, prs: [], series: [], series_unit: 'lb' }, []);
+    renderAt('/exercises/8');
+    const empty = await screen.findByTestId('empty-state');
+    before(screen.getByRole('button', { name: 'How to' }), empty);
+  });
+
+  test('error: How to sits above the error block', async () => {
+    getExerciseRecords.mockRejectedValue(new Error('down'));
+    getExerciseHistory.mockResolvedValue([]);
+    renderAt('/exercises/8');
+    const heading = await screen.findByText("Couldn't load this exercise");
+    before(screen.getByRole('button', { name: 'How to' }), heading);
+  });
+
+  const pr = (i, kind, value) => ({
+    workout_id: 100 + i, date: `2026-10-${String(i + 1).padStart(2, '0')}T18:00:00Z`,
+    workout_day: `2026-10-${String(i + 1).padStart(2, '0')}`, kind, value, previous_best: value - 5, unit: 'lb',
+  });
+
+  test('current best per record kind comes first, above How to, as stats with the label under the number', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    const bests = await screen.findByRole('region', { name: 'Current bests' });
+    const stats = within(bests).getAllByTestId('current-best');
+    expect(stats.map((s) => s.textContent)).toEqual([
+      expect.stringMatching(/^247 lbEst\. 1RM/),
+      expect.stringMatching(/^185 lbHeaviest/),
+    ]);
+    expect(within(bests).getByTestId('best-e1rm')).toHaveTextContent('247 lb');
+  });
+
+  test('records are one newest-first timeline: 5 shown, Show all reveals the rest', async () => {
+    const prs = [0, 1, 2, 3, 4, 5, 6].map((i) => pr(i, i % 2 ? 'heaviest' : 'e1rm', 200 + i));
+    mockApi({ ...benchRecords, prs }, benchSessions);
+    renderAt('/exercises/1');
+    const list = await screen.findByRole('list', { name: 'Personal records' });
+    expect(within(list).getAllByTestId('pr-row')).toHaveLength(5);
+    expect(within(list).getAllByTestId('pr-row')[0]).toHaveTextContent('206 lb');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
+    expect(within(list).getAllByTestId('pr-row')).toHaveLength(7);
+    // current bests: latest PR of each kind
+    const stats = screen.getAllByTestId('current-best');
+    expect(stats[1]).toHaveTextContent('205 lb');
+  });
+
+  test('sessions are grouped by date: one date label for sessions of the same day', async () => {
+    const sameDay = { ...benchSessions[1], id: 201, workout_id: 21, workout_day: '2026-11-28' };
+    mockApi(benchRecords, [benchSessions[0], sameDay, benchSessions[1]]);
+    renderAt('/exercises/1');
+    const list = await screen.findByRole('list', { name: 'Recent sessions' });
+    const days = within(list).getAllByTestId('session-day');
+    expect(days).toHaveLength(2);
+    expect(within(days[0]).getAllByTestId('session-row')).toHaveLength(2);
+    expect(within(days[0]).getByText('Nov 28')).toBeInTheDocument();
+  });
+
+  test('percentages are a grid of cells, the chart label names its unit', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    await screen.findByTestId('best-e1rm');
+    expect(screen.getByTestId('percent-grid')).toHaveClass('grid');
+    expect(screen.getByRole('heading', { name: 'Est. 1RM per workout (lb)' })).toBeInTheDocument();
+  });
+
+  test('cardio: current bests are distance and pace, chart label in the distance unit', async () => {
+    const records = {
+      best_e1rm: null, series_unit: 'km',
+      series: [{ workout_id: 1, date: '2026-11-10T18:00:00Z', workout_day: '2026-11-10', value: 5 }],
+      prs: [
+        { workout_id: 2, date: '2026-11-12T18:00:00Z', workout_day: '2026-11-12', kind: 'distance', value: 6, previous_best: 5, unit: 'km' },
+        { workout_id: 3, date: '2026-11-14T18:00:00Z', workout_day: '2026-11-14', kind: 'pace', value: 300, previous_best: 320, unit: 'km' },
+      ],
+    };
+    mockApi(records, [{ id: 1, workout_id: 3, workout_day: '2026-11-14', sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1800, distance: 6, distance_unit: 'km' }]);
+    renderAt('/exercises/7');
+    const stats = await screen.findAllByTestId('current-best');
+    expect(stats.map((s) => s.textContent)).toEqual([
+      expect.stringMatching(/Fastest pace/), expect.stringMatching(/Longest distance/),
+    ]);
+    expect(screen.getByRole('heading', { name: 'Distance per workout (km)' })).toBeInTheDocument();
+  });
 });

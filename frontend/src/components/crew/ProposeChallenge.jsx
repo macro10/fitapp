@@ -6,6 +6,7 @@ import { crewErrorText } from "../../utils/crew";
 import { CHALLENGE_GROUPS, challengeUnit, nextAmount, weekName, weekText } from "../../utils/crewChallenge";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, sheetButtonClass } from "../ui/sheet";
+import { SectionLabel } from "../ui/section-label";
 
 const KINDS = [
   { kind: "days", name: "Days for everyone", about: "Each person in it trains this many days." },
@@ -106,7 +107,7 @@ export default function ProposeChallenge({ crew, change, reload }) {
           </SheetHeader>
           <form onSubmit={submit} className="flex flex-col gap-4 px-0.5">
             <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend className="sr-only">Kind of challenge</legend>
+              <SectionLabel as="legend">Kind of challenge</SectionLabel>
               {KINDS.map((option) => (
                 <Option
                   key={option.kind} name="challenge-kind" checked={kind === option.kind}
@@ -119,7 +120,7 @@ export default function ProposeChallenge({ crew, change, reload }) {
             </fieldset>
             {kind === "sets" && (
               <fieldset className="flex min-w-0 flex-wrap gap-2">
-                <legend className="sr-only">Muscle group</legend>
+                <SectionLabel as="legend">Muscle group</SectionLabel>
                 {CHALLENGE_GROUPS.map((group) => (
                   <Option
                     key={group} name="challenge-group" checked={muscleGroup === group}
@@ -130,10 +131,13 @@ export default function ProposeChallenge({ crew, change, reload }) {
                 ))}
               </fieldset>
             )}
-            <AmountStepper
-              kind={kind} amount={amounts[kind]} muscleGroup={muscleGroup}
-              onChange={(amount) => setAmounts((all) => ({ ...all, [kind]: amount }))}
-            />
+            <div>
+              <SectionLabel as="p" aria-hidden="true">Target</SectionLabel>
+              <AmountStepper
+                kind={kind} amount={amounts[kind]} muscleGroup={muscleGroup}
+                onChange={(amount) => setAmounts((all) => ({ ...all, [kind]: amount }))}
+              />
+            </div>
             <SheetFooter className="pt-0">
               {error && <p role="alert" className="text-sm">{error}</p>}
               <Button type="submit" className={`${sheetButtonClass} aria-disabled:opacity-50`} aria-disabled={busy}>Propose</Button>

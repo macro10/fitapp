@@ -2,17 +2,29 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutListPage from '../WorkoutListPage';
 import Layout from '../Layout';
+import { newDraft, saveDraft } from '../../utils/workoutDrafts';
+import { clearKept } from '../../utils/keptPages';
 
 const mockToast = jest.fn();
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
-jest.mock('../../api', () => ({ ...jest.requireActual('../../api'), getRecapCard: jest.fn(async () => null) }));
+jest.mock('../../api', () => ({
+  ...jest.requireActual('../../api'),
+  getRecapCard: jest.fn(async () => null),
+  getBodyWeightEntries: jest.fn(async () => []),
+}));
+const { getBodyWeightEntries } = jest.requireMock('../../api');
 
 let mockWorkoutCtx;
 const mockDeleteWorkout = jest.fn();
 const mockLoadWorkouts = jest.fn();
 const mockLogout = jest.fn();
 let mockUsername = 'noah';
+let mockGender = null;
+jest.mock('../../contexts/PreferencesContext', () => {
+  const actual = jest.requireActual('../../contexts/PreferencesContext');
+  return { ...actual, usePreferences: () => ({ ...actual.usePreferences(), gender: mockGender }) };
+});
 jest.mock('../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorkoutCtx }));
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: 'tok', username: mockUsername, logout: mockLogout }),
@@ -22,9 +34,13 @@ jest.mock('../../contexts/AuthContext', () => ({
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const day = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const workouts = [
-  { id: 2, name: 'Arm Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 1900 },
-  { id: 1, name: 'Chest and Arms with a really long name that should truncate', date: at(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 14000 },
-  { id: 3, name: 'Leg Workout', date: at(2026, 11, 30, 7), workout_day: day(2026, 11, 30), total_volume: 6200 },
+  { id: 2, name: 'Arm Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 1900,
+    exercise_count: 3, total_sets: 12, muscle_groups: { main: ['arms'], secondary: [] }, pr_count: 2 },
+  { id: 1, name: 'Chest and Arms with a really long name that should truncate', date: at(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 14000,
+    exercise_count: 5, total_sets: 20, muscle_groups: { main: ['chest'], secondary: ['arms'] }, pr_count: 1 },
+  { id: 3, name: 'Leg Workout', date: at(2026, 11, 30, 7), workout_day: day(2026, 11, 30), total_volume: 6200,
+    exercise_count: 4, total_sets: 16, muscle_groups: { main: ['legs'], secondary: [] }, pr_count: 0 },
+  // old cached summary without the card fields
   { id: 4, name: 'Back Workout', date: at(2026, 11, 26), workout_day: day(2026, 11, 26), total_volume: 5000 },
 ];
 
@@ -44,8 +60,7 @@ function Probe({ label }) {
   return <div>{label}{id ? `:${id}` : ''}</div>;
 }
 
-const renderAt = (path = '/') =>
-  render(
+const tree = (path = '/') => (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/" element={<Layout />}>
@@ -55,33 +70,38 @@ const renderAt = (path = '/') =>
         <Route path="/workouts/:id" element={<Probe label="detail" />} />
         <Route path="/workout/exercise-selector" element={<Probe label="selector" />} />
         <Route path="/auth" element={<Probe label="auth" />} />
+        <Route path="/body-weight" element={<Probe label="body-weight" />} />
       </Routes>
     </MemoryRouter>
-  );
+);
+const renderAt = (path = '/') => render(tree(path));
 
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 5, 12));
   localStorage.clear();
   jest.clearAllMocks();
+  clearKept();
+  getBodyWeightEntries.mockResolvedValue([]);
   // CRA resets mock implementations between tests
   mockDeleteWorkout.mockResolvedValue();
   mockLoadWorkouts.mockResolvedValue();
   mockUsername = 'noah';
+  mockGender = null;
   setCtx();
 });
 afterEach(() => jest.useRealTimers());
 
-test('workouts are grouped under week headers with count and volume', () => {
+test('workouts are grouped under week headers; the current week has no total (the hero says it)', () => {
   renderAt();
   const thisWeek = screen.getByRole('region', { name: 'This week' });
-  expect(within(thisWeek).getByRole('heading')).toHaveTextContent('This week · 3 workouts · 22.1k');
+  expect(within(thisWeek).getByRole('heading').textContent).toBe('This week');
   expect(within(thisWeek).getAllByTestId('workout-row').map((r) => r.textContent)).toEqual([
     expect.stringContaining('Arm Workout'),
     expect.stringContaining('Chest and Arms'),
     expect.stringContaining('Leg Workout'),
   ]);
   const lastWeek = screen.getByRole('region', { name: 'Last week' });
-  expect(within(lastWeek).getByRole('heading')).toHaveTextContent('Last week · 1 workout · 5.0k');
+  expect(within(lastWeek).getByRole('heading')).toHaveTextContent('Last week · 1 workout · 5.0k lb');
 });
 
 test('header greets the user; hero shows this week vs last week and the days trained', () => {
@@ -104,13 +124,55 @@ test('no hero in the empty state', () => {
   expect(screen.queryByTestId('week-hero')).not.toBeInTheDocument();
 });
 
-test('rows show name, relative day and volume; end-of-list marker', () => {
+test('each week is one grouped list of rows', () => {
+  renderAt();
+  const thisWeek = screen.getByRole('region', { name: 'This week' });
+  const lists = within(thisWeek).getAllByRole('list');
+  expect(lists).toHaveLength(1);
+  expect(within(lists[0]).getAllByTestId('workout-row')).toHaveLength(3);
+});
+
+test('rows show a day column and "N exercises · N sets · volume"; end-of-list marker', () => {
   renderAt();
   const rows = screen.getAllByTestId('workout-row');
-  expect(within(rows[0]).getByText('Today · 1.9k')).toBeInTheDocument();
-  expect(within(rows[1]).getByText('Thu · 14.0k')).toBeInTheDocument();
-  expect(within(rows[3]).getByText('Nov 26 · 5.0k')).toBeInTheDocument();
+  expect(within(rows[0]).getByTestId('workout-day')).toHaveTextContent('SAT5');
+  expect(within(rows[0]).getByTestId('workout-row-stats')).toHaveTextContent('3 exercises · 12 sets · 1.9k lb');
+  expect(within(rows[1]).getByTestId('workout-day')).toHaveTextContent('THU3');
+  // old cached data without counts: volume only
+  expect(within(rows[3]).getByTestId('workout-row-stats').textContent).toBe('5.0k lb');
+  expect(within(rows[3]).getByTestId('workout-day')).toHaveTextContent('THU26');
+  const open = screen.getByRole('button', { name: 'Open Arm Workout' });
+  expect(open).toHaveAccessibleDescription('Today 3 exercises · 12 sets · 1.9k lb 2 PRs');
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
+});
+
+test('PR badge shows the count, none at 0', () => {
+  renderAt();
+  const rows = screen.getAllByTestId('workout-row');
+  expect(within(rows[0]).getByTestId('pr-badge')).toHaveTextContent('2 PRs');
+  expect(within(rows[1]).getByTestId('pr-badge')).toHaveTextContent('1 PR');
+  expect(within(rows[2]).queryByTestId('pr-badge')).not.toBeInTheDocument();
+  expect(within(rows[3]).queryByTestId('pr-badge')).not.toBeInTheDocument();
+});
+
+test('mini body map when a gender is set and the workout has main muscles', () => {
+  mockGender = 'male';
+  const { unmount } = renderAt();
+  const rows = screen.getAllByTestId('workout-row');
+  expect(within(rows[0]).getByTestId('workout-body-map')).toBeInTheDocument();
+  expect(within(rows[3]).queryByTestId('workout-body-map')).not.toBeInTheDocument();
+  unmount();
+  mockGender = null;
+  renderAt();
+  expect(screen.queryByTestId('workout-body-map')).not.toBeInTheDocument();
+});
+
+test('one Resume entry on Home: the draft list, no bottom resume bar', () => {
+  saveDraft({ ...newDraft('d1', new Date(Date.now() - 60000)), name: 'Leg Day', isCustomName: true,
+    exercises: [{ id: 'x', exercise: 1, sets: 1, reps_per_set: [10], weights_per_set: [100] }] });
+  renderAt();
+  expect(screen.queryByTestId('resume-bar')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Resume Leg Day' })).toHaveLength(1);
 });
 
 test('tapping a row opens the workout detail page; no inline accordion', () => {
@@ -135,12 +197,13 @@ test('⋯ → Delete workout asks for confirmation, then deletes', async () => {
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Workout deleted' })));
 });
 
-test('profile button opens a sheet with username, theme toggle and Logout', () => {
+test('profile button opens a sheet with username, theme toggle and Log out', () => {
   renderAt();
   expect(screen.queryByRole('button', { name: /settings/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
-  const sheet = screen.getByRole('dialog');
+  const sheet = screen.getByRole('dialog', { name: 'Profile' });
   expect(within(sheet).getByText('noah')).toBeInTheDocument();
+  expect(within(sheet).queryByText('Signed in as')).not.toBeInTheDocument();
 
   const toggle = within(sheet).getByRole('switch', { name: 'Dark mode' });
   const wasDark = toggle.getAttribute('aria-checked') === 'true';
@@ -148,9 +211,49 @@ test('profile button opens a sheet with username, theme toggle and Logout', () =
   expect(document.documentElement.classList.contains('dark')).toBe(!wasDark);
   expect(localStorage.getItem('theme')).toBe(wasDark ? 'light' : 'dark');
 
-  fireEvent.click(within(sheet).getByRole('button', { name: /logout/i }));
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Log out' }));
   expect(mockLogout).toHaveBeenCalled();
   expect(screen.getByText('auth')).toBeInTheDocument();
+});
+
+test('profile settings sit in named groups', () => {
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  const sheet = screen.getByRole('dialog', { name: 'Profile' });
+  for (const name of ['Appearance', 'Units', 'Body', 'Account']) {
+    expect(within(sheet).getByRole('region', { name })).toBeInTheDocument();
+  }
+  const units = within(sheet).getByRole('region', { name: 'Units' });
+  expect(within(units).getByRole('radiogroup', { name: 'Weight unit' })).toBeInTheDocument();
+  const body = within(sheet).getByRole('region', { name: 'Body' });
+  expect(within(body).getByRole('radiogroup', { name: 'Gender' })).toBeInTheDocument();
+});
+
+test('the body weight row shows the latest weigh-in and opens the body weight page', async () => {
+  getBodyWeightEntries.mockResolvedValue([
+    { id: 1, date: '2026-11-20', weight: '196.0', weight_unit: 'lb' },
+    { id: 2, date: '2026-12-01', weight: '195.4', weight_unit: 'lb' },
+  ]);
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  const row = await screen.findByRole('button', { name: 'Body weight, 195.4 lb · Dec 1' });
+  fireEvent.click(row);
+  expect(screen.getByText('body-weight')).toBeInTheDocument();
+});
+
+test('the body weight row offers Add with no weigh-ins', async () => {
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  expect(await screen.findByRole('button', { name: 'Body weight, Add' })).toBeInTheDocument();
+});
+
+test('the body weight row still opens the page when the weigh-ins fail to load', async () => {
+  getBodyWeightEntries.mockRejectedValue(new Error('offline'));
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  await waitFor(() => expect(getBodyWeightEntries).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: 'Body weight' }));
+  expect(screen.getByText('body-weight')).toBeInTheDocument();
 });
 
 test('"Start workout" sits in the bottom chrome (Home and Progress); no floating +', () => {
@@ -178,11 +281,19 @@ test('empty state points at Start workout', () => {
   expect(screen.queryByTestId('end-of-list')).not.toBeInTheDocument();
 });
 
+test('error state says the server when it answered with an error', () => {
+  setCtx({ workouts: [], error: 'Server', errorCause: { response: { status: 500 } } });
+  renderAt();
+  expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on our side.');
+});
+
 test('error state retries with a forced reload', () => {
-  setCtx({ workouts: [], error: 'Network error' });
+  setCtx({ workouts: [], error: 'Network error', errorCause: new Error('Network Error') });
   renderAt();
   const alert = screen.getByRole('alert');
-  expect(alert).toHaveTextContent('Couldn’t load workouts');
+  expect(alert).toHaveTextContent("Couldn't load your workouts");
+  expect(alert).toHaveTextContent('Check your connection and try again.');
+  expect(alert.querySelector('[class*="destructive"]')).toBeNull();
   mockLoadWorkouts.mockClear();
   fireEvent.click(within(alert).getByRole('button', { name: /retry/i }));
   expect(mockLoadWorkouts).toHaveBeenCalledWith({ force: true });
@@ -194,6 +305,7 @@ test('a failed background refresh keeps the list and offers Retry', () => {
   expect(screen.getAllByTestId('workout-row')).toHaveLength(4);
   const alert = screen.getByRole('alert');
   expect(alert).toHaveTextContent('Couldn’t refresh workouts');
+  expect(alert.className).not.toMatch(/destructive/);
   mockLoadWorkouts.mockClear();
   fireEvent.click(within(alert).getByRole('button', { name: /retry/i }));
   expect(mockLoadWorkouts).toHaveBeenCalledWith({ force: true });
@@ -210,7 +322,7 @@ test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () =>
   setCtx({
     workouts: [
       // summary list shape (GET /api/workouts/?summary=1)
-      { id: 10, name: 'Cardio Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 0, cardio_duration_sec: 1830 },
+      { id: 10, name: 'Cardio Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 0, cardio_duration_sec: 1830, exercise_count: 1, total_sets: 0 },
       { id: 11, name: 'Chest Workout', date: at(2026, 12, 4), workout_day: day(2026, 12, 4), total_volume: 1900, cardio_duration_sec: 600 },
       { id: 12, name: 'Leg Workout', date: at(2026, 12, 3), workout_day: day(2026, 12, 3), total_volume: 6200, cardio_duration_sec: 0 },
     ],
@@ -218,9 +330,34 @@ test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () =>
   renderAt();
   const [cardioOnly, mixed, strength] = screen.getAllByTestId('workout-row');
   expect(within(cardioOnly).getByTestId('cardio-chip')).toHaveTextContent('Cardio');
-  expect(within(cardioOnly).getByTestId('workout-row-stats')).toHaveTextContent('Today · 31 min cardio');
+  expect(within(cardioOnly).getByTestId('workout-row-stats')).toHaveTextContent('1 exercise · 31 min cardio');
   expect(within(mixed).getByTestId('cardio-chip')).toBeInTheDocument();
-  expect(within(mixed).getByTestId('workout-row-stats')).toHaveTextContent('Yesterday · 1.9k + 10 min cardio');
+  expect(within(mixed).getByTestId('workout-row-stats')).toHaveTextContent('1.9k lb · 10 min cardio');
   expect(within(strength).queryByTestId('cardio-chip')).not.toBeInTheDocument();
   expect(within(strength).getByTestId('workout-row-stats').textContent).not.toMatch(/cardio/);
+});
+
+test.each([
+  [2, /^Open Chest and Arms/], // next row
+  [4, /^Open Leg Workout/], // last row: the previous one
+])('after deleting workout %s, focus goes to the row beside it', async (id, target) => {
+  const view = renderAt();
+  const row = screen.getAllByTestId('workout-row').find((r) => r.querySelector(`[data-open-workout="${id}"]`));
+  fireEvent.click(within(row).getByRole('button', { name: /more actions/i }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /delete workout/i }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  setCtx({ workouts: workouts.filter((w) => w.id !== id) });
+  view.rerender(tree());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: target })));
+});
+
+test('deleting the only workout focuses the page title', async () => {
+  setCtx({ workouts: [workouts[0]] });
+  const view = renderAt();
+  fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /delete workout/i }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  setCtx({ workouts: [] });
+  view.rerender(tree());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
 });

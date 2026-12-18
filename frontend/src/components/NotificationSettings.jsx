@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import { isIOS } from "../utils/push";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
+import { RowGroup } from "./ui/grouped-rows";
 
 const KINDS = [
   { kind: "comments", label: "Comments" },
@@ -28,7 +29,7 @@ function hintText(status, step) {
 }
 
 /** "Notifications" in the profile sheet: the switch for this device and, when on, what to be told about. */
-export default function NotificationSettings() {
+export default function NotificationSettings({ grouped = false }) {
   const { status, step, isBusy, settings, toggle, changeSetting, retry } = usePush();
   const { toast } = useToast();
   const [retried, setRetried] = useState(false); // then the row and its button stay while it loads again
@@ -43,8 +44,8 @@ export default function NotificationSettings() {
     if (!ok) toast({ title: `Couldn't save ${label.toLowerCase()}`, variant: "destructive" });
   };
 
-  return (
-    <div className="border-t py-2">
+  const body = (
+    <div className={grouped ? "px-4 py-2" : "border-t py-2"}>
       <div className="flex min-h-[2rem] flex-wrap items-center justify-between gap-x-3">
         <label htmlFor="notifications-switch" className="flex min-w-0 max-w-full items-center gap-3 text-sm [overflow-wrap:anywhere]">
           <Bell className="h-4 w-4 text-muted-foreground" />
@@ -83,4 +84,5 @@ export default function NotificationSettings() {
       )}
     </div>
   );
+  return grouped ? <RowGroup label="Notifications">{body}</RowGroup> : body;
 }

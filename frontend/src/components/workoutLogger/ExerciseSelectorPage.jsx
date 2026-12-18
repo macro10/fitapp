@@ -8,6 +8,7 @@ import { Pencil, Plus, Search, X } from "lucide-react";
 import { draftFromTemplate, getDraft, makeId, parkOpenExercise, saveDraft, savePick } from "../../utils/workoutDrafts";
 import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
 import { isCardio } from "../../utils/cardio";
+import { LoadError } from "../ui/load-error";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useToast } from "../../hooks/use-toast";
 import useExerciseRecency from "../../hooks/useExerciseRecency";
@@ -101,7 +102,7 @@ function MuscleChips({ groups, active, onToggle, onAll }) {
 function ExerciseRow({ exercise, subtitle, onSelect, onEdit }) {
   return (
     <li>
-      <div className="flex items-center rounded-xl border bg-card pr-1">
+      <div className="flex items-center pr-1">
         <button
           type="button"
           onClick={() => onSelect(exercise)}
@@ -159,7 +160,7 @@ export default function ExerciseSelectorPage() {
   // ?group=<muscle group>: opened from that group's sheet on Progress, with its chip selected
   const groupParam = searchParams.get("group");
   const fromGroup = GROUP_ORDER.includes(groupParam) ? groupParam : null;
-  const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
+  const { exercises: allExercises = [], loading, error: loadError, loadExercises, setExercises } = useExercises();
   const exercises = useMemo(() => {
     // Superset partners and Strength Goals are Strength only
     if (!forSuperset && !forGoal) return allExercises;
@@ -313,7 +314,7 @@ export default function ExerciseSelectorPage() {
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
         <TopBar
-          title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : "Add exercise"}
+          title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : onExercisesTab ? "Add exercise" : "Start from a template"}
           onBack={goBack}
           className="static border-b-0 bg-transparent backdrop-blur-none"
         />
@@ -374,6 +375,11 @@ export default function ExerciseSelectorPage() {
           >
             {loading && all.length === 0 ? (
               <p className="p-4 text-center text-muted-foreground">Loading exercises…</p>
+            ) : loadError && allExercises.length === 0 ? (
+              <LoadError
+                title="Couldn't load exercises" error={loadError}
+                onRetry={() => loadExercises({ force: true }).catch(() => {})}
+              />
             ) : all.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <p className="font-medium">
@@ -409,7 +415,7 @@ export default function ExerciseSelectorPage() {
                 {recent.length > 0 && (
                   <section aria-labelledby="selector-recent">
                     <SectionHeading><span id="selector-recent">Recent</span></SectionHeading>
-                    <ul className="space-y-2">
+                    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                       {recent.map((e) => (
                         <ExerciseRow
                           key={e.id}
@@ -424,7 +430,7 @@ export default function ExerciseSelectorPage() {
                 )}
                 <section aria-labelledby="selector-all">
                   <SectionHeading><span id="selector-all">All A–Z</span></SectionHeading>
-                  <ul className="space-y-2">
+                  <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                     {visible.map((e) => (
                       <ExerciseRow
                         key={e.id}

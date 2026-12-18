@@ -67,7 +67,7 @@ function Row({ row }) {
             <span className="flex flex-col gap-0.5 border-l-2 border-primary/40 pl-2.5">
               {row.members.map((m) => (
                 <span key={m.key} className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid="superset-member">
-                  <span className="min-w-0 flex-1 basis-24 truncate font-medium">
+                  <span className="min-w-0 flex-1 basis-24 break-words font-medium">
                     {m.name ?? <Skeleton className="h-5 w-32" />}
                   </span>
                   <span className={`shrink-0 text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
@@ -108,7 +108,7 @@ function Row({ row }) {
         <span className="sr-only">{stateLabel}:</span>
         {/* A long detail goes below the name */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
-          <span className="min-w-0 flex-1 basis-24 truncate font-medium">
+          <span className="min-w-0 flex-1 basis-24 break-words font-medium">
             {row.name ?? <Skeleton className="h-5 w-32" />}
           </span>
           <span className="ml-auto flex flex-col items-end text-right leading-tight">

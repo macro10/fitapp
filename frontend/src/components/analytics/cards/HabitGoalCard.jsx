@@ -26,6 +26,7 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   const section = useRef(null);
   const moveFocus = useRef(false);
   const opener = useRef(null); // the button that opened the dialog: focus goes back to it
+  const setupLink = useRef(null); // after "Remove goal" the opener is gone: this link replaces it
   const openEditor = (e) => {
     opener.current = e.currentTarget;
     if (loaded.today !== toDateKey()) reload(); // left open past midnight: the dialog offers dates
@@ -91,7 +92,7 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   } else if (setupHidden || goal.pending) {
     content = (
       <div className="flex flex-wrap items-center gap-x-3">
-        <Button type="button" variant="link" className="-ml-1 h-11 px-1 text-sm" onClick={openEditor}>
+        <Button ref={setupLink} type="button" variant="link" className="-ml-1 h-11 px-1 text-sm" onClick={openEditor}>
           Set a weekly goal
         </Button>
         {goal.pending && <span className="text-[13px] text-muted-foreground">{pendingText(goal.pending)}</span>}
@@ -118,7 +119,7 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
         <HabitGoalDialog
           open={editing}
           onOpenChange={setEditing}
-          returnFocus={() => (opener.current?.isConnected ? opener.current : section.current)?.focus()}
+          returnFocus={() => [opener.current, setupLink.current, section.current].find((el) => el?.isConnected)?.focus()}
           goal={goal}
           today={loaded.today}
           onSave={save}

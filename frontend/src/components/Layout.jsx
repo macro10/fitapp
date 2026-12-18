@@ -1,11 +1,13 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { BottomNav } from "./ui/BottomNav";
 import { ResumeBar } from "./ResumeBar";
 import { useResumableDraft } from "../hooks/useResumableDraft";
 import { cn } from "../lib/utils";
 
 export default function Layout() {
-  const draft = useResumableDraft();
+  const resumable = useResumableDraft();
+  // Home lists drafts itself (DraftWorkoutList), so it shows no second Resume entry
+  const draft = useLocation().pathname === "/" ? null : resumable;
   return (
     // bottom chrome = [resume bar (3.25rem)] + start bar (3.75rem, 3.5rem under the bar) + nav (4rem) + breathing room
     <div

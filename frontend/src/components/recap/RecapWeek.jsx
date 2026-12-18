@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { crewWeekWords } from "../../utils/crew";
 import { gainText, headlineText, trainedText } from "../../utils/feed";
@@ -71,9 +72,12 @@ function CrewLine({ crew }) {
   );
 }
 
+const SHOWN_RECORDS = 5;
+
 /** One week's recap under the page's title. Parts with nothing in them don't show. */
 export default function RecapWeek({ recap, unit, gender }) {
   const { records, goals } = besidesLead(recap);
+  const [allRecords, setAllRecords] = useState(false);
   const stats = recapStats(recap, unit);
   const muscles = trainedText(recap.trained_groups);
   return (
@@ -99,7 +103,7 @@ export default function RecapWeek({ recap, unit, gender }) {
       {records.length > 0 && (
         <Part title="More records">
           <ul>
-            {records.map((record) => {
+            {(allRecords ? records : records.slice(0, SHOWN_RECORDS)).map((record) => {
               const { value, what } = headlineText(record, unit);
               return (
                 <ExerciseRow
@@ -113,7 +117,17 @@ export default function RecapWeek({ recap, unit, gender }) {
               );
             })}
           </ul>
-          {recap.more_records > 0 && <p className="mt-2 text-sm text-muted-foreground">and {recap.more_records} more</p>}
+          {records.length > SHOWN_RECORDS && (
+            // Same button as ui/show-all-list (that one wraps items in its own <li>s)
+            <button
+              type="button"
+              aria-expanded={allRecords}
+              onClick={() => setAllRecords((v) => !v)}
+              className="mt-1 flex min-h-[44px] w-full items-center justify-center rounded-xl text-sm font-medium text-primary hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {allRecords ? "Show fewer" : `Show all ${records.length}`}
+            </button>
+          )}
         </Part>
       )}
       {goals.length > 0 && (

@@ -178,6 +178,17 @@ function ReachedGoals({ goals, unit }) {
 
 const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt(0));
 
+// One entry per exercise, its PRs in workoutPRs order (A40: the exercise name once, kinds under it).
+function groupByExercise(prs) {
+  const groups = [];
+  prs.forEach((pr) => {
+    const last = groups[groups.length - 1];
+    if (last && last.exerciseId === pr.exerciseId) last.items.push(pr);
+    else groups.push({ exerciseId: pr.exerciseId, items: [pr] });
+  });
+  return groups;
+}
+
 // PR value and previous best as display text, by kind. Weight PRs come in lb; shown in `unit`.
 function prText(pr, unit) {
   return [formatPrValue(pr, pr.value, unit), formatPrValue(pr, pr.previous_best, unit)];
@@ -278,20 +289,22 @@ export default function FinishSummaryPage() {
                   {prs.length === 1 ? "New PR" : `${prs.length} new PRs`}
                 </h2>
                 <ul className="space-y-2">
-                  {prs.map((pr) => (
+                  {groupByExercise(prs).map(({ exerciseId, items }) => (
                     <li
-                      key={`${pr.exerciseId}-${pr.kind}`}
+                      key={exerciseId}
                       data-testid="pr-row"
-                      className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
+                      className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
                     >
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold">{nameOf(pr.exerciseId)}</span>
-                        <span className="block text-xs text-muted-foreground">{PR_LABEL[pr.kind]}</span>
-                      </span>
-                      <span className="shrink-0 text-sm tabular-nums">
-                        <span className="font-semibold">{prText(pr, unit)[0]}</span>
-                        <span className="text-muted-foreground"> · prev {prText(pr, unit)[1]}</span>
-                      </span>
+                      <span className="block break-words font-semibold">{nameOf(exerciseId)}</span>
+                      {items.map((pr) => (
+                        <span key={pr.kind} className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                          <span className="text-muted-foreground">{PR_LABEL[pr.kind]}</span>
+                          <span className="ml-auto text-right tabular-nums">
+                            <span className="whitespace-nowrap font-semibold">{prText(pr, unit)[0]}</span>{" "}
+                            <span className="whitespace-nowrap text-muted-foreground">· prev {prText(pr, unit)[1]}</span>
+                          </span>
+                        </span>
+                      ))}
                     </li>
                   ))}
                 </ul>

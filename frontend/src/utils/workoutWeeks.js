@@ -31,10 +31,10 @@ export function weekLabel(start, now = new Date()) {
   return `Week of ${formatShortDate(ymd(start), now)}`;
 }
 
-/** "This week · 3 workouts · 22.1k" */
+/** "This week · 3 workouts · 22.1k lb" */
 export function weekHeaderText(group, unit = 'lb') {
   const n = group.count;
-  return `${group.label} · ${n} ${n === 1 ? 'workout' : 'workouts'} · ${formatVolume(group.volume, unit)}`;
+  return `${group.label} · ${n} ${n === 1 ? 'workout' : 'workouts'} · ${formatVolume(group.volume, unit, { label: true })}`;
 }
 
 /**

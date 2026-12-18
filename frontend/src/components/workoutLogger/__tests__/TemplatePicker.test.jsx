@@ -115,3 +115,11 @@ test('a template with cardio (no target) lists and picks like any other', async 
   fireEvent.click(row);
   expect(onPick).toHaveBeenCalledWith(runDay);
 });
+
+test('templates sit in one group under "Your templates" with a hint on adding more', async () => {
+  getTemplates.mockResolvedValue([t(1, 'Push Day', 3), t(2, 'Legs', 1)]);
+  render(<TemplatePicker onPick={() => {}} />);
+  const group = await screen.findByRole('region', { name: 'Your templates' });
+  expect(within(group).getAllByTestId('template-row')).toHaveLength(2);
+  expect(screen.getByText('Save a finished workout as a template to add it here.')).toBeInTheDocument();
+});

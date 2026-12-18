@@ -16,7 +16,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
+  SheetPinnedFooter,
   SheetHeader,
   SheetTitle,
   sheetButtonClass,
@@ -25,11 +25,11 @@ import { useFormMemory } from "../../hooks/useFormMemory";
 import { cn } from "../../lib/utils";
 import { isCardio } from "../../utils/cardio";
 import { SHARE_DEFAULT, SHARE_MAX, SHARE_MIN, SHARE_STEP, shareCaption } from "../../utils/bodyShare";
+import { SectionLabel } from "../ui/section-label";
 
 const GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
 const KINDS = [["strength", "Strength"], ["cardio", "Cardio"]];
 const SHARE_TICKS = Array.from({ length: (SHARE_MAX - SHARE_MIN) / SHARE_STEP + 1 }, (_, i) => SHARE_MIN + i * SHARE_STEP);
-const sectionLabelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 const label = (g) => g.charAt(0).toUpperCase() + g.slice(1);
 const chipClass = (selected) =>
   cn(
@@ -133,7 +133,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
           <div className="flex-1 space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="custom-exercise-name" className={sectionLabelClass}>Exercise name</Label>
+              <SectionLabel as="label" htmlFor="custom-exercise-name" className="mb-0">Exercise name</SectionLabel>
               <Input
                 id="custom-exercise-name"
                 autoFocus
@@ -146,9 +146,9 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
             {!editing && !strengthOnly && (
               <div className="space-y-2">
-                <span id="custom-exercise-kind" className={sectionLabelClass}>
+                <SectionLabel as="span" id="custom-exercise-kind" className="mb-0">
                   Kind
-                </span>
+                </SectionLabel>
                 <div role="radiogroup" aria-labelledby="custom-exercise-kind" className="grid grid-cols-2 gap-2">
                   {KINDS.map(([value, text]) => (
                     <button
@@ -168,9 +168,9 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
 
             {!cardio && (
               <div className="space-y-2">
-                <span id="custom-exercise-group" className={sectionLabelClass}>
+                <SectionLabel as="span" id="custom-exercise-group" className="mb-0">
                   Muscle group
-                </span>
+                </SectionLabel>
                 <div role="radiogroup" aria-labelledby="custom-exercise-group" className="grid grid-cols-3 gap-2">
                   {GROUPS.map((g) => {
                     const selected = group === g;
@@ -252,7 +252,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                       <div className="flex items-center gap-5">
                         <BodyShareFigure share={share} height={96} />
                         <div className="min-w-0">
-                          <p className={sectionLabelClass}>Share of body weight</p>
+                          <SectionLabel as="p" className="mb-0">Share of body weight</SectionLabel>
                           <p className="mt-1 text-4xl font-bold leading-none tabular-nums" data-testid="share-value">
                             {share}%
                           </p>
@@ -294,7 +294,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
             )}
           </div>
 
-          <SheetFooter className="sticky bottom-0 -mx-5 bg-raised px-5">
+          <SheetPinnedFooter className="gap-3">
             <Button type="submit" className={sheetButtonClass} disabled={!canSave || saving}>
               {saving ? "Saving…" : editing ? "Save" : "Create"}
             </Button>
@@ -304,7 +304,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
               }}>
               Cancel
             </Button>
-          </SheetFooter>
+          </SheetPinnedFooter>
         </form>
       </SheetContent>
     </Sheet>

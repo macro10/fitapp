@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfirmSheet, Sheet, SheetContent, SheetDescription, SheetTitle } from '../sheet';
 
 const HEIGHT = 300;
@@ -233,4 +233,54 @@ test('dragging a confirmation down cancels it', () => {
   letGo(text);
   expect(onOpenChange).toHaveBeenCalledWith(false);
   expect(onConfirm).not.toHaveBeenCalled();
+});
+
+describe('standard layout', () => {
+  function Layout({ subtitle }) {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open</button>
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent title="Weekly goal" subtitle={subtitle} footer={<button type="button">Save</button>}>
+            <p>Pick a number</p>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
+  const open = (props) => {
+    render(<Layout {...props} />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    opener.focus();
+    fireEvent.click(opener);
+    return screen.getByRole('dialog', { name: 'Weekly goal' });
+  };
+
+  test('a long header scrolls by itself so it never pushes the content and pinned action off a short screen', () => {
+    const sheet = open({ subtitle: 'Pick something you can keep.' });
+    const header = sheet.querySelector('h2').parentElement;
+    expect(header).toHaveClass('max-h-[35dvh]', 'overflow-y-auto', 'shrink-0');
+  });
+
+  test('title, subtitle, close, content, and the main action in the pinned footer', () => {
+    const sheet = open({ subtitle: 'Pick something you can keep.' });
+    expect(sheet).toHaveAccessibleDescription('Pick something you can keep.');
+    expect(within(sheet).getByRole('heading', { name: 'Weekly goal' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(sheet).getByText('Pick a number')).toBeInTheDocument();
+    expect(within(within(sheet).getByTestId('sheet-footer')).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  test('the subtitle is optional', () => {
+    const sheet = open({});
+    expect(sheet).not.toHaveAttribute('aria-describedby');
+  });
+
+  test('Close gives the focus back to what opened it', async () => {
+    const sheet = open({});
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
+  });
 });

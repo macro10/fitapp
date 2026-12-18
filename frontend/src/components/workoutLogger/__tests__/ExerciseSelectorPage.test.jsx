@@ -295,3 +295,36 @@ describe('with a cardio exercise', () => {
     expect(chips()).not.toContain('Cardio');
   });
 });
+
+test('a failed load shows what failed and Retry, never "No exercises found"', () => {
+  const loadExercises = jest.fn(() => Promise.resolve());
+  const saved = { ...mockExerciseCtx };
+  Object.assign(mockExerciseCtx, { exercises: [], error: { message: 'Network Error' }, loadExercises });
+  try {
+    renderAt();
+    expect(screen.getByRole('heading', { name: "Couldn't load exercises" })).toBeInTheDocument();
+    expect(screen.queryByText('No exercises found')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(loadExercises).toHaveBeenLastCalledWith({ force: true });
+  } finally {
+    Object.assign(mockExerciseCtx, saved, { error: undefined });
+  }
+});
+
+test('the title follows the tab: "Start from a template" on Templates', async () => {
+  renderAt();
+  fireEvent.click(screen.getByRole('tab', { name: 'Templates' }));
+  expect(screen.getByRole('heading', { name: 'Start from a template' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Exercises' }));
+  expect(screen.getByRole('heading', { name: 'Add exercise' })).toBeInTheDocument();
+  await waitFor(() => expect(getTemplates).toHaveBeenCalled());
+});
+
+test('Recent and All A–Z rows each sit in one rounded group', () => {
+  renderAt();
+  for (const name of ['Recent', 'All A–Z']) {
+    const section = screen.getByRole('region', { name });
+    expect(within(section).getAllByRole('list')).toHaveLength(1);
+    expect(within(section).getByRole('list')).toHaveClass('divide-y', 'rounded-xl');
+  }
+});

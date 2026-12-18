@@ -62,7 +62,7 @@ beforeEach(() => {
   clearKept();
   clearFormMemory();
   jest.useFakeTimers();
-  jest.setSystemTime(new Date('2026-12-16T17:00:00Z')); // a Wednesday
+  jest.setSystemTime(new Date(2026, 11, 16, 12, 0)); // a Wednesday, local time
   api.getFeed.mockResolvedValue({ results: [], next: null, has_friends: true });
   api.getFriends.mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
 });

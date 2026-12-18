@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { slidePage } from "../utils/pageMotion";
-import { ArrowLeft, BookmarkPlus, MoreHorizontal, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
+import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
 import useGoBack from "../hooks/useGoBack";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -12,7 +12,8 @@ import { useAuth } from "../contexts/AuthContext";
 import { useExercises } from "../contexts/ExerciseContext";
 import { useToast } from "../hooks/use-toast";
 import { Button } from "./ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { ActionMenu } from "./ui/action-menu";
+import { LoadError } from "./ui/load-error";
 import { ConfirmSheet } from "./ui/sheet";
 import SaveTemplateDialog from "./SaveTemplateDialog";
 import { CancelWorkoutDialog } from "./workoutLogger/CancelWorkoutDialog";
@@ -62,7 +63,6 @@ export default function WorkoutDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
 
-  const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -75,7 +75,6 @@ export default function WorkoutDetailPage() {
     if (left && !hasEditChanges(left)) deleteDraft(left.id); // opened and left as it was
   }, [id, user]);
   const handleEdit = () => {
-    setMenuOpen(false);
     if (!isEdited) startEdit(workout, user);
     slidePage("forward", () => navigate(`/log/${editDraftId(id)}`));
   };
@@ -129,49 +128,22 @@ export default function WorkoutDetailPage() {
           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={goBack} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <span className="flex-1 truncate text-base font-semibold">
-            {status === "ready" ? workout?.name || "Untitled Workout" : "Workout"}
-          </span>
+          {status === "ready" ? (
+            <h1 className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold leading-5">
+              {workout?.name || "Untitled Workout"}
+            </h1>
+          ) : (
+            <h1 className="min-w-0 flex-1 truncate text-base font-semibold leading-5">Workout</h1>
+          )}
           {status === "ready" && !deleting && (
-            <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-              <PopoverTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="More actions">
-                  <MoreHorizontal className="h-5 w-5" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-56 p-1">
-                <Button variant="ghost" className="h-11 w-full justify-start" onClick={handleEdit}>
-                  <Pencil className="mr-2 h-4 w-4" />
-                  {isEdited ? "Continue editing" : "Edit workout"}
-                </Button>
-                {isEdited && (
-                  <Button
-                    variant="ghost"
-                    className="h-11 w-full justify-start"
-                    onClick={() => { setMenuOpen(false); setConfirmDiscard(true); }}
-                  >
-                    <X className="mr-2 h-4 w-4" />
-                    Discard changes
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  className="h-11 w-full justify-start"
-                  onClick={() => { setMenuOpen(false); setRenameOpen(true); }}
-                >
-                  <TextCursorInput className="mr-2 h-4 w-4" />
-                  Rename
-                </Button>
-                <Button
-                  variant="ghostDestructive"
-                  className="h-11 w-full justify-start"
-                  onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}
-                >
-                  <Trash2Icon className="mr-2 h-4 w-4" />
-                  Delete workout
-                </Button>
-              </PopoverContent>
-            </Popover>
+            <ActionMenu
+              items={[
+                { label: isEdited ? "Continue editing" : "Edit workout", icon: Pencil, onSelect: handleEdit },
+                ...(isEdited ? [{ label: "Discard changes", icon: X, onSelect: () => setConfirmDiscard(true) }] : []),
+                { label: "Rename", icon: TextCursorInput, onSelect: () => setRenameOpen(true) },
+                { label: "Delete workout", icon: Trash2Icon, destructive: true, onSelect: () => setConfirmDelete(true) },
+              ]}
+            />
           )}
         </div>
       </header>
@@ -181,7 +153,7 @@ export default function WorkoutDetailPage() {
 
         {status === "notFound" && (
           <div className="py-16 text-center">
-            <h1 className="text-lg font-semibold">Workout not found</h1>
+            <h2 className="text-lg font-semibold">Workout not found</h2>
             <p className="mt-1 text-sm text-muted-foreground">It may have been deleted.</p>
             <Button className="mt-6 h-11 rounded-xl" onClick={() => navigate("/", { replace: true })}>
               Back to Home
@@ -190,17 +162,12 @@ export default function WorkoutDetailPage() {
         )}
 
         {status === "error" && (
-          <div className="py-16 text-center">
-            <h1 className="text-lg font-semibold">Couldn’t load this workout</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={retry}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load this workout" className="py-16" onRetry={retry} />
         )}
 
         {status === "ready" && workout && (
           <>
-            <h1 className="break-words text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {formatWorkoutDateTime(workout)}
             </p>
 

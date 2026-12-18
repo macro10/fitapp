@@ -9,13 +9,18 @@ pip install -r tools/ui_atlas/requirements.txt && playwright install chromium
 python tools/ui_atlas/seed.py --url http://127.0.0.1:8071      # user atlas + friends, API only
 python tools/ui_atlas/atlas.py --url http://127.0.0.1:8071      # -> ui-atlas/ (git-ignored)
 python tools/ui_atlas/atlas.py --only "feed,workout" --themes light --width 430
-pytest tools/ui_atlas                                           # fails when App.jsx has a route screens.py lacks
+pytest tools/ui_atlas                                           # fails when a route or a sheet/dialog title has no state
 ```
-Output: `ui-atlas/index.md`, `ui-atlas/sheets/NN.png` (6 states per sheet, labelled), `ui-atlas/shots/*.png` (full page).
-A failing state is listed as FAILED in index.md; the run goes on.
+Output: `ui-atlas/index.md`, `ui-atlas/sheets/NN.png` (6 states per sheet, labelled), `ui-atlas/shots/*.png` (full page;
+the viewport when a sheet, dialog or menu is open, as the page behind is scroll-locked). A contact-sheet tile shows the
+top of the page, or the open sheet/dialog/menu. A full run (no `--only`) clears `shots/` and `sheets/` first.
+A failing state (a step fails, or its `expect` isn't visible) is listed as FAILED in index.md; the run goes on.
 
 ## Adding a state
-Add an entry to `screens.py` (name, route, path with `{ids}`, steps such as `("click", "more actions")`). New route in App.jsx → `test_coverage.py` fails until it is named.
+Add an entry to `screens.py` (name, route, path with `{ids}`, steps such as `("click", "more actions")`). A sheet, dialog
+or menu state also needs `expect="dialog:rename workout"` (role:name regex; menu, alertdialog, tabpanel; no role = heading),
+so a wrong click fails instead of capturing the page behind. `test_coverage.py` fails on a new App.jsx route, or a new
+literal `SheetTitle`/`DialogTitle`/`AlertDialogTitle` text, that no state covers (`SKIP_TITLES` for justified exceptions).
 
 ## For a Claude session
 1. Read `ui-atlas/index.md` first: path, how each state is reached, an accessibility outline, console errors, sideways scroll.
