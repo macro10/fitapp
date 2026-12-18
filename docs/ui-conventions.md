@@ -11,7 +11,7 @@ Handle, title, optional one-line subtitle, close button, content, main action
 pinned at the bottom. Every sheet and dialog uses it; no centered popups.
 Confirmations keep the confirm layout: icon, question, consequence line, red
 action, quiet Cancel (outlined), anchored to the bottom.
-- Use: `ui/sheet-layout` (ticket 03) for sheets, `ConfirmSheet` for confirms.
+- Use: `ui/sheet.jsx`: `<SheetContent title subtitle footer>` for sheets (`SheetPinnedFooter` pins actions rendered deep in content, `sheetButtonClass` for their buttons), `ConfirmSheet` for confirms.
 - Best example: "Workout - delete confirm"; "Propose a challenge" sheet.
 
 ## 2. Three heading levels

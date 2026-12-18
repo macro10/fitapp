@@ -213,6 +213,17 @@ test('a goal removed at once leaves the small link, not the setup card', async (
   expect(screen.queryByText(/How many days/)).not.toBeInTheDocument();
 });
 
+test('removing the goal in the sheet puts the focus on "Set a weekly goal"', async () => {
+  await show(goalOf());
+  const opener = button('Edit weekly goal');
+  opener.focus();
+  fireEvent.click(opener);
+  removeHabitGoal.mockResolvedValue(noGoal());
+  fireEvent.click(button('Remove goal'));
+  const link = await screen.findByRole('button', { name: 'Set a weekly goal' });
+  await waitFor(() => expect(link).toHaveFocus());
+});
+
 describe('focus after the dialog closes', () => {
   const edit = async (goal) => {
     await show(goal);
@@ -221,6 +232,17 @@ describe('focus after the dialog closes', () => {
     fireEvent.click(opener);
     await screen.findByRole('dialog');
   };
+
+  test('it is a bottom sheet: subtitle, Close, and the main action pinned at the bottom', async () => {
+    await edit(goalOf());
+    const sheet = screen.getByRole('dialog', { name: /How many days/ });
+    expect(sheet).toHaveAccessibleDescription('Pick something you can keep.');
+    const footer = within(sheet).getByTestId('sheet-footer');
+    expect(within(footer).getByRole('button', { name: /^Aim for \d a week$/ })).toBeInTheDocument();
+    expect(within(footer).getByRole('button', { name: 'Remove goal' })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(button('Edit weekly goal')).toHaveFocus());
+  });
 
   test('Escape returns it to the button that opened the dialog', async () => {
     await edit(goalOf());

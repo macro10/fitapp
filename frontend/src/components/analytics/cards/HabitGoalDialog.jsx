@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSubmit } from "../../../hooks/useSubmit";
 import { GOAL_QUESTION, breakErrorText, breakLengths, breakText, setupText, weeksPassed } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../ui/dialog";
+import { Sheet, SheetContent, SheetPinnedFooter } from "../../ui/sheet";
 import BreakForm from "./BreakForm";
 import HabitGoalPicker from "./HabitGoalPicker";
 
@@ -32,8 +32,8 @@ function CurrentBreak({ current, today, disabled, onChangeLength, onCancel, onSa
   );
 }
 
-/** Mounted only while the dialog is open, so it always starts with the goal. */
-function DialogBody({ goal, today, onSave, onRemove, onPlanBreak, onChangeBreak, onCancelBreak, saving, onSaving }) {
+/** Mounted anew each time the sheet opens, so it always starts with the goal. */
+function GoalSheetContent({ goal, today, onSave, onRemove, onPlanBreak, onChangeBreak, onCancelBreak, saving, onSaving, returnFocus }) {
   const [view, setView] = useState("goal"); // 'goal' | 'plan' | 'length'
   const title = useRef(null);
   const moveFocus = useRef(false);
@@ -61,11 +61,15 @@ function DialogBody({ goal, today, onSave, onRemove, onPlanBreak, onChangeBreak,
   }
 
   return (
-    <>
-      <DialogHeader className="pr-6 text-left">
-        <DialogTitle ref={title} tabIndex={-1} className="text-[22px] leading-7 focus:outline-none md:text-[22px]">{heading}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
+    <SheetContent
+      title={heading}
+      subtitle={description}
+      titleRef={title}
+      onCloseAutoFocus={(e) => {
+        e.preventDefault();
+        returnFocus();
+      }}
+    >
       {planning || changing ? (
         <BreakForm
           today={today}
@@ -76,13 +80,14 @@ function DialogBody({ goal, today, onSave, onRemove, onPlanBreak, onChangeBreak,
           onBack={() => go("goal")}
         />
       ) : (
-        <>
+        <div className="flex flex-col gap-3">
           <HabitGoalPicker
             initial={goal.pending?.days_per_week ?? goal.days_per_week ?? goal.suggested_days_per_week}
             onSave={onSave}
             onRemove={hasGoal && !ending ? onRemove : undefined}
             onSaving={onSaving}
             disabled={saving}
+            Actions={SheetPinnedFooter}
           />
           {current && (
             <CurrentBreak
@@ -98,27 +103,23 @@ function DialogBody({ goal, today, onSave, onRemove, onPlanBreak, onChangeBreak,
               Taking time off?
             </Button>
           )}
-        </>
+        </div>
       )}
-    </>
+    </SheetContent>
   );
 }
 
-/** Change the Habit Goal, or plan, change and end a Break. `returnFocus()` runs once it has closed. */
+/** Change the Habit Goal, or plan, change and end a Break, in a bottom sheet. `returnFocus()` runs once it has closed. */
 export default function HabitGoalDialog({ open, onOpenChange, returnFocus, ...body }) {
   const [saving, setSaving] = useState(false);
+  const [opened, setOpened] = useState({ open, times: 0 }); // a new key on each opening starts on the goal again
+  if (open !== opened.open) setOpened({ open, times: opened.times + (open ? 1 : 0) });
   return (
     // Stays open while saving, so a failed save is always seen
-    <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl"
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          returnFocus();
-        }}
-      >
-        <DialogBody {...body} saving={saving} onSaving={setSaving} />
-      </DialogContent>
-    </Dialog>
+    <Sheet open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+      {body.goal && (
+        <GoalSheetContent key={opened.times} {...body} returnFocus={returnFocus} saving={saving} onSaving={setSaving} />
+      )}
+    </Sheet>
   );
 }

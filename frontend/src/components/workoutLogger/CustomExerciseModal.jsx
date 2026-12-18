@@ -16,7 +16,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
+  SheetPinnedFooter,
   SheetHeader,
   SheetTitle,
   sheetButtonClass,
@@ -294,7 +294,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
             )}
           </div>
 
-          <SheetFooter className="sticky bottom-0 -mx-5 bg-raised px-5">
+          <SheetPinnedFooter className="gap-3">
             <Button type="submit" className={sheetButtonClass} disabled={!canSave || saving}>
               {saving ? "Saving…" : editing ? "Save" : "Create"}
             </Button>
@@ -304,7 +304,7 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
               }}>
               Cancel
             </Button>
-          </SheetFooter>
+          </SheetPinnedFooter>
         </form>
       </SheetContent>
     </Sheet>

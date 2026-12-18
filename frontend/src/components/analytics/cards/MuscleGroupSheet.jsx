@@ -11,7 +11,7 @@ import { latestResumableDraft } from "../../../utils/workoutDrafts";
 import { relativeDay } from "../../../utils/workoutWeeks";
 import { START_WORKOUT_PATH } from "../../ui/BottomNav";
 import { Button } from "../../ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../ui/sheet";
+import { Sheet, SheetContent, SheetPinnedFooter } from "../../ui/sheet";
 import { setText } from "./BestLiftsCard";
 
 const FIRST_EXERCISES = 5;
@@ -161,7 +161,7 @@ function StartButton({ group }) {
     navigate(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
   };
   return (
-    <Button variant="outline" className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2" onClick={open}>
+    <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2 text-base font-semibold" onClick={open}>
       {draft ? `Add ${group} exercises` : `Start ${group === "arms" ? "an" : "a"} ${group} workout`}
     </Button>
   );
@@ -173,7 +173,7 @@ function MuscleGroupFacts({ group }) {
 
   const { text, note } = status === "ready" ? summary(facts) : {};
   return (
-    <div className="space-y-5 pb-1"> {/* pb: the scroll area would clip the button's border */}
+    <div className="space-y-5">
       <div role="status" className="text-sm leading-5 num">
         {status === "loading" && <span className="sr-only">Loading {group}</span>}
         {text && <p>{text}</p>}
@@ -188,7 +188,7 @@ function MuscleGroupFacts({ group }) {
       )}
       {status === "ready" && <Facts facts={facts} />}
       {/* Not while loading: the facts would push it from under a finger */}
-      {status !== "loading" && <StartButton group={group} />}
+      {status !== "loading" && <SheetPinnedFooter><StartButton group={group} /></SheetPinnedFooter>}
     </div>
   );
 }
@@ -199,14 +199,11 @@ export default function MuscleGroupSheet({ group, open, onOpenChange, onCloseAut
     <Sheet open={open} onOpenChange={onOpenChange}>
       {/* Lower and over a lighter backdrop than other sheets, so the group stays visible on the map */}
       <SheetContent
-        aria-describedby={undefined}
+        title={<span className="capitalize">{group}</span>}
         className="max-h-[75dvh]"
         overlayClassName="bg-black/30 backdrop-blur-none"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <SheetHeader>
-          <SheetTitle className="capitalize">{group}</SheetTitle>
-        </SheetHeader>
         <MuscleGroupFacts key={group} group={group} />
       </SheetContent>
     </Sheet>

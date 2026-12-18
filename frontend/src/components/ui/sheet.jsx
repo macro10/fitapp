@@ -1,6 +1,8 @@
 // Bottom sheet primitives. Every dialog/confirm in the app renders through these:
 // drag down to close (hooks/useSheetDrag), back closes (contexts/LayerContext), safe-area bottom padding, >=44px close targets.
-//   Sheet / SheetContent ...      general sheets (role="dialog"), with an X close button
+//   Sheet / SheetContent ...      general sheets (role="dialog"), with an X close button. Standard layout:
+//                                 <SheetContent title subtitle footer>: handle, title, optional one-line
+//                                 subtitle, close, content, main action pinned at the bottom (SheetPinnedFooter)
 //   ConfirmSheet                  confirm prompts (role="alertdialog"): destructive action
 //                                 red on top, safe action bottom-most (most reachable)
 import * as React from "react"
@@ -37,8 +39,11 @@ function SheetHandle({ overlayRef, closeRef }) {
   )
 }
 
+// One close style everywhere: a small gray circle inside a 44px target (looks the same hovered or not)
 const closeButtonClass =
-  "absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  "group absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const closeCircleClass =
+  "inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors group-hover:text-foreground"
 
 /* ----------------------------- general sheet ----------------------------- */
 
@@ -67,7 +72,21 @@ function RememberOpener({ openerRef }) {
   return null
 }
 
-const SheetContent = React.forwardRef(({ className, overlayClassName, children, ...props }, ref) => {
+/** Main action(s) kept in view at the bottom of a sheet while its content scrolls. */
+const SheetPinnedFooter = ({ className, ...props }) => (
+  <div
+    data-testid="sheet-footer"
+    className={cn("sticky bottom-0 z-10 -mx-5 flex flex-col gap-2 bg-raised px-5 pt-4", className)}
+    {...props}
+  />
+)
+SheetPinnedFooter.displayName = "SheetPinnedFooter"
+
+/**
+ * `title` (+ optional `subtitle`, `titleRef` to move the focus to it) gives the standard header;
+ * `footer`: the main action, pinned at the bottom. Without them, callers lay out the children themselves.
+ */
+const SheetContent = React.forwardRef(({ className, overlayClassName, title, subtitle, titleRef, footer, children, ...props }, ref) => {
   const openerRef = React.useRef(null)
   const closeRef = React.useRef(null)
   const overlayRef = React.useRef(null)
@@ -78,16 +97,27 @@ const SheetContent = React.forwardRef(({ className, overlayClassName, children, 
         ref={ref}
         className={cn(contentClass, className)}
         onCloseAutoFocus={(event) => focusOpener(event, openerRef.current)}
+        {...(title !== undefined && !subtitle ? { "aria-describedby": undefined } : {})}
         {...props}
       >
         <RememberOpener openerRef={openerRef} />
         <SheetHandle overlayRef={overlayRef} closeRef={closeRef} />
         <DialogPrimitive.Close ref={closeRef} className={closeButtonClass}>
-          <X className="h-5 w-5" />
+          <span className={closeCircleClass}><X className="h-4 w-4" /></span>
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
+        {/* header: at most a third of a short screen (large text), past that it scrolls, so content and actions keep their room */}
+        {title !== undefined && (
+          <SheetHeader className="max-h-[35dvh] shrink-0 overflow-y-auto">
+            <SheetTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="focus:outline-none">{title}</SheetTitle>
+            {subtitle && <SheetDescription>{subtitle}</SheetDescription>}
+          </SheetHeader>
+        )}
         {/* body scrolls so actions stay reachable on short screens / with the keyboard up */}
-        <div className="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-none px-5">{children}</div>
+        <div className="-mx-5 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-none px-5">
+          {children}
+          {footer && <SheetPinnedFooter>{footer}</SheetPinnedFooter>}
+        </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )
@@ -192,6 +222,7 @@ export {
   SheetContent,
   SheetHeader,
   SheetFooter,
+  SheetPinnedFooter,
   SheetTitle,
   SheetDescription,
   ConfirmSheet,
