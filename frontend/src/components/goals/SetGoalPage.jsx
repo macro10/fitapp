@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { slidePage } from "../../utils/pageMotion";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import {
   createStrengthGoal, deleteStrengthGoal, getStrengthGoal, getStrengthGoalBest, updateStrengthGoal,
 } from "../../api";
@@ -18,11 +18,8 @@ import { compareWithBest, formatBest, MAX_GOAL_REPS, suggestTarget } from "../..
 import { formatWeightNumber } from "../../utils/weight";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
+import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "../ui/alert-dialog";
 
 const PICK_LIFT = "/workout/exercise-selector?for=goal";
 
@@ -72,24 +69,24 @@ function NumberStepper({ label, unit, value, step, min, max, decimal = false, on
 }
 
 function RemoveGoal({ onRemove, disabled }) {
+  const [asking, setAsking] = useState(false);
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" className="h-11 w-full text-muted-foreground" disabled={disabled}>
-          Remove goal
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove this goal?</AlertDialogTitle>
-          <AlertDialogDescription>Your workouts stay as they are.</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel className="h-11">Keep goal</AlertDialogCancel>
-          <AlertDialogAction className="h-11" onClick={onRemove}>Remove</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <Button type="button" variant="ghost" className="h-11 w-full text-muted-foreground" disabled={disabled}
+        onClick={() => setAsking(true)}>
+        Remove goal
+      </Button>
+      <ConfirmSheet
+        open={asking}
+        onOpenChange={setAsking}
+        title="Remove this goal?"
+        description="Your workouts stay as they are."
+        icon={Trash2}
+        confirmLabel="Remove"
+        cancelLabel="Keep goal"
+        onConfirm={onRemove}
+      />
+    </>
   );
 }
 

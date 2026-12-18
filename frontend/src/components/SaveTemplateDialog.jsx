@@ -3,7 +3,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
+  SheetPinnedFooter,
   SheetHeader,
   SheetTitle,
   sheetButtonClass,
@@ -123,7 +123,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </ol>
           )}
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-          <SheetFooter>
+          <SheetPinnedFooter>
             <Button type="submit" className={sheetButtonClass} disabled={!canSave}>
               {saving ? "Saving…" : "Save template"}
             </Button>
@@ -138,7 +138,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             >
               Cancel
             </Button>
-          </SheetFooter>
+          </SheetPinnedFooter>
         </form>
       </SheetContent>
     </Sheet>

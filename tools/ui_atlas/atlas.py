@@ -193,6 +193,8 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
     except Exception as e:
         info["error"] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
     try:
+        page.mouse.move(0, 0)  # no hover state left on the last clicked control
+        page.wait_for_timeout(300)  # let transition-colors (150 ms) finish fading the hover tint out
         # an open overlay scroll-locks the page: the viewport is what the user sees
         page.screenshot(path=str(png), full_page=not info.get("box"))
     except Exception as e:
@@ -235,6 +237,7 @@ def main():
     ap.add_argument("--out", default="ui-atlas")
     ap.add_argument("--only", help="comma list; states whose name contains one of them (case-insensitive)")
     ap.add_argument("--themes", default="light,dark")
+    ap.add_argument("--any-theme", action="store_true", help="shoot every --themes theme for each state, even ones listed light-only")
     ap.add_argument("--width", type=int, default=390)
     a = ap.parse_args()
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
@@ -253,7 +256,7 @@ def main():
         browser = p.chromium.launch()
         k = 0
         for s in states:
-            for theme in [t for t in s["themes"] if t in themes]:
+            for theme in (themes if a.any_theme else [t for t in s["themes"] if t in themes]):
                 k += 1
                 slug = re.sub(r"[^a-z0-9]+", "-", s["name"].lower()).strip("-")
                 png = out / "shots" / f"{k:02d}-{slug}-{theme}.png"
