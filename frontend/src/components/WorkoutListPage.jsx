@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { Button } from "./ui/button";
+import { LoadError } from "./ui/load-error";
 import { Switch } from "./ui/switch";
 import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
@@ -14,7 +15,7 @@ import { getBodyWeightEntries } from "../api";
 import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, AlertTriangle, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, RotateCcw, Trash2Icon, Trophy, User,
+  Activity, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, Trophy, User,
 } from "lucide-react";
 import { Stat } from "./ui/stat";
 import { SectionLabel } from "./ui/section-label";
@@ -230,24 +231,6 @@ function LoadingState() {
   );
 }
 
-function ErrorState({ error, onRetry }) {
-  return (
-    <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-6 py-10 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <AlertTriangle className="h-5 w-5" />
-      </span>
-      <div>
-        <p className="font-semibold">Couldn’t load your workouts</p>
-        <p className="mt-1 text-sm text-muted-foreground">{error}</p>
-      </div>
-      <Button variant="outline" className="h-11 min-w-[8rem]" onClick={onRetry}>
-        <RotateCcw className="mr-2 h-4 w-4" />
-        Retry
-      </Button>
-    </div>
-  );
-}
-
 function EmptyState() {
   return (
     <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-12 text-center">
@@ -444,7 +427,7 @@ export default function WorkoutListPage() {
   const renderContent = () => {
     if (loading && workouts.length === 0) return <LoadingState />;
     if (error && workouts.length === 0) {
-      return <ErrorState error={error} onRetry={retry} />;
+      return <LoadError title="Couldn't load your workouts" error={error} onRetry={retry} className="rounded-2xl border bg-card" />;
     }
     if (workouts.length === 0) return <EmptyState />;
     if (waiting) return <LoadingState />;

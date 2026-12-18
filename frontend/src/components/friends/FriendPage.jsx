@@ -16,6 +16,7 @@ import { keptSince } from "../../utils/keptPages";
 import { DayDots, DayLetters } from "../crew/DayDots";
 import { ActionMenu } from "../ui/action-menu";
 import { Button } from "../ui/button";
+import { LoadError } from "../ui/load-error";
 import { Card } from "../ui/card";
 import { ConfirmSheet } from "../ui/sheet";
 import { Skeleton } from "../ui/skeleton";
@@ -145,10 +146,7 @@ function Friend({ id }) {
       if (feedStatus === "error") reloadFeed();
     };
     body = (
-      <Message
-        role="alert" title="Couldn't load this page" text="Check your connection and try again."
-        action="Retry" onAction={retry}
-      />
+      <LoadError title="Couldn't load this page" error={page.error} onRetry={retry} className="py-16" />
     );
   } else if (!page.data || !feed) {
     body = (

@@ -285,8 +285,8 @@ test('error state retries with a forced reload', () => {
   setCtx({ workouts: [], error: 'Network error' });
   renderAt();
   const alert = screen.getByRole('alert');
-  expect(alert).toHaveTextContent('Couldn’t load your workouts');
-  expect(alert).toHaveTextContent('Network error');
+  expect(alert).toHaveTextContent("Couldn't load your workouts");
+  expect(alert).toHaveTextContent('Check your connection and try again.');
   expect(alert.querySelector('[class*="destructive"]')).toBeNull();
   mockLoadWorkouts.mockClear();
   fireEvent.click(within(alert).getByRole('button', { name: /retry/i }));

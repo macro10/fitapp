@@ -7,6 +7,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
 import { TopBar } from "./ui/top-bar";
 import { Button } from "./ui/button";
+import { LoadError } from "./ui/load-error";
 import { BodyWeightWheels, toReadout } from "./BodyWeightWheels";
 import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
@@ -65,7 +66,7 @@ function BodyWeightChart({ entries, unit }) {
 export default function BodyWeightPage() {
   const unit = useWeightUnit();
   const goBack = useGoBack("/");
-  const { data: entries = NO_ENTRIES, status, reload: load, setData: setEntries } = useKeptData(
+  const { data: entries = NO_ENTRIES, status, error: loadError, reload: load, setData: setEntries } = useKeptData(
     BODY_WEIGHT_KEY, async () => sortNewestFirst(await getBodyWeightEntries())
   );
   const [weight, setWeight] = useState("");
@@ -169,10 +170,10 @@ export default function BodyWeightPage() {
       <TopBar title="Body weight" onBack={goBack} />
       <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
         <form onSubmit={submit} aria-label="Add body weight" className="space-y-4 rounded-xl border bg-card p-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Log weight</h2>
             {/* The native date input sits invisibly over the pill, so a tap opens the system picker */}
-            <label className="relative inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm font-medium focus-within:ring-2 focus-within:ring-ring">
+            <label className="relative inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full border bg-background px-3 text-sm font-medium focus-within:ring-2 focus-within:ring-ring">
               <CalendarDays className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <span data-testid="bw-date-label">{date ? formatDayLabel(date, today) : "Pick a date"}</span>
               <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
@@ -193,9 +194,9 @@ export default function BodyWeightPage() {
               max={MAX_WEIGHT}
               value={weight}
               onChange={(e) => typeWeight(e.target.value)}
-              className="w-36 rounded-md bg-transparent text-right text-4xl font-bold tabular-nums outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className="w-36 min-w-0 rounded-md bg-transparent text-right text-4xl font-bold tabular-nums outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
-            <span className="w-8 text-lg font-medium text-muted-foreground">{unit}</span>
+            <span className="w-8 shrink-0 text-lg font-medium text-muted-foreground">{unit}</span>
           </div>
 
           <BodyWeightWheels weight={weight} unit={unit} onChange={(n) => typeWeight(toReadout(n))} />
@@ -210,10 +211,7 @@ export default function BodyWeightPage() {
           <div role="status" aria-label="Loading body weight" className="h-32 animate-pulse rounded-xl bg-muted" />
         )}
         {status === "error" && (
-          <div role="alert" className="space-y-2 rounded-xl border p-4 text-sm">
-            <p>Couldn't load your body weight.</p>
-            <Button variant="outline" onClick={load}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load your body weight" error={loadError} onRetry={load} />
         )}
         {status === "ready" && entries.length === 0 && (
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-6 text-center">

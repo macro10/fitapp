@@ -17,7 +17,6 @@ import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
 import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
-import { Button } from "../ui/button";
 import { formatShortDate } from "../../utils/formatDate";
 import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/weight";
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
@@ -27,11 +26,12 @@ import { HowToSection } from "./HowTo";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { LoadError } from "../ui/load-error";
 
 
 // Records + recent sessions of exercise `id`; `reload` refetches both.
 function useExerciseDetail(id) {
-  const { data, status, reload } = useKeptData(exerciseKey(id), async () => {
+  const { data, status, error, reload } = useKeptData(exerciseKey(id), async () => {
     if (id == null) return null;
     try {
       const [records, sessions] = await Promise.all([getExerciseRecords(id), getExerciseHistory(id)]);
@@ -41,7 +41,7 @@ function useExerciseDetail(id) {
       throw err;
     }
   });
-  return { ...data, status: data === null ? "notFound" : status, reload };
+  return { ...data, status: data === null ? "notFound" : status, error, reload };
 }
 
 function Section({ title, children, ...rest }) {
@@ -124,7 +124,7 @@ export default function ExerciseDetailPage() {
   const unit = useWeightUnit();
   const { exerciseMap, loadExercises } = useExercises();
   const exercise = id != null ? exerciseMap?.[id] : null;
-  const { status, records, sessions = [], reload } = useExerciseDetail(id);
+  const { status, error, records, sessions = [], reload } = useExerciseDetail(id);
 
   useEffect(() => {
     if (!exercise) loadExercises?.().catch(() => {});
@@ -180,11 +180,7 @@ export default function ExerciseDetailPage() {
         )}
 
         {status === "error" && (
-          <div className="py-16 text-center">
-            <h2 className="text-lg font-semibold">Couldn’t load this exercise</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load this exercise" error={error} onRetry={reload} className="py-16" />
         )}
 
         {empty && (

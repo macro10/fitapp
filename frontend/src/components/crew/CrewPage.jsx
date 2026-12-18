@@ -15,6 +15,7 @@ import CrewInvitations from "./CrewInvitations";
 import CrewNameForm from "./CrewNameForm";
 import InviteFriends from "./InviteFriends";
 import ProposeChallenge from "./ProposeChallenge";
+import { LoadError } from "../ui/load-error";
 
 const leaveText = (crew) =>
   crew.members.length === 1
@@ -90,10 +91,7 @@ export default function CrewPage() {
   let body;
   if (status === "error") {
     body = (
-      <div role="alert" className="py-10 text-center">
-        <p className="mb-3 text-muted-foreground">Couldn't load your crew.</p>
-        <Button type="button" variant="outline" className="h-11" onClick={reload}>Retry</Button>
-      </div>
+      <LoadError title="Couldn't load your crew" onRetry={reload} />
     );
   } else if (!data) {
     body = (

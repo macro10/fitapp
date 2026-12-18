@@ -75,7 +75,7 @@ const serve = (saved) => {
 const edit = async () => {
   open("/", "/feed", "/workouts/5");
   await press("More actions");
-  await press("Edit workout");
+  await press("Edit workout", "menuitem");
   await screen.findByRole("button", { name: "Save changes" });
 };
 
@@ -147,12 +147,12 @@ test("an edit that was left can be continued or discarded on the workout's page"
   await removeBench();
   await press("Back");
   await press("More actions");
-  expect(screen.getByRole("button", { name: "Continue editing" })).toBeInTheDocument();
-  await press("Discard changes");
+  expect(screen.getByRole("menuitem", { name: "Continue editing" })).toBeInTheDocument();
+  await press("Discard changes", "menuitem");
   await act(async () => { fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard changes" })); });
   expect(getDraft("edit-5")).toBeNull();
   await press("More actions");
-  expect(screen.getByRole("button", { name: "Edit workout" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Edit workout" })).toBeInTheDocument();
 });
 
 test("another user never sees it", async () => {
@@ -199,12 +199,12 @@ test("a rename during an edit: the edit goes on from the renamed version", async
   await removeBench();
   await press("Back");
   await press("More actions");
-  await press("Rename");
+  await press("Rename", "menuitem");
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Renamed" } });
   await act(async () => { fireEvent.submit(within(dialog).getByRole("textbox").closest("form")); });
   await press("More actions");
-  await press("Continue editing");
+  await press("Continue editing", "menuitem");
   await press("Save changes");
   const [, contents] = api.replaceWorkoutContents.mock.calls[0];
   expect(contents).toMatchObject({ name: "Renamed", version: "v2" });

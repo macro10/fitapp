@@ -12,6 +12,7 @@ import { formatGoalTarget } from "../../utils/strengthGoal";
 import { Button } from "../ui/button";
 import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
+import { LoadError } from "../ui/load-error";
 
 function ReachedGoal({ goal, unit, busy, onRemove }) {
   const [asking, setAsking] = useState(false);
@@ -49,7 +50,7 @@ function ReachedGoal({ goal, unit, busy, onRemove }) {
 export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
   const goBack = useGoBack("/analytics");
-  const { data: goals, status, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
+  const { data: goals, status, error, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
 
@@ -73,10 +74,7 @@ export default function ReachedGoalsPage() {
           <div role="status" aria-label="Loading reached goals" className="h-40 animate-pulse rounded-2xl bg-muted" />
         )}
         {status === "error" && (
-          <div role="alert" className="space-y-2 rounded-2xl border bg-card p-4 text-sm">
-            <p>Couldn't load your reached goals.</p>
-            <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load your reached goals" error={error} onRetry={reload} />
         )}
         {status === "ready" && goals.length === 0 && (
           <p className="py-10 text-center text-muted-foreground">Goals you reach are kept here.</p>

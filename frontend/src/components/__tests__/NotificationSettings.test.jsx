@@ -68,7 +68,7 @@ test("the prompt comes only from the tap; then the device is registered and the 
   expect(options.userVisibleOnly).toBe(true);
   expect([...options.applicationServerKey]).toEqual(KEY_BYTES);
   expect(addPushSubscription).toHaveBeenCalledWith({
-    endpoint: "https://push.example/new", keys: { p256dh: "p", auth: "a" }, time_zone: "America/New_York",
+    endpoint: "https://push.example/new", keys: { p256dh: "p", auth: "a" }, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   expect(mainSwitch()).toBeChecked();
   expect(kindSwitch("Comments")).toBeChecked();

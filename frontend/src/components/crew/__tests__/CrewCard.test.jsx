@@ -34,7 +34,7 @@ const feedShows = () => screen.findByText(/No workouts yet/);
 beforeEach(() => {
   clearKept();
   jest.useFakeTimers();
-  jest.setSystemTime(new Date('2026-12-17T02:00:00Z')); // still Wednesday the 16th in New York
+  jest.setSystemTime(new Date(2026, 11, 16, 21, 0)); // late Wednesday the 16th, local time (UTC is the 17th west of UTC-3)
   api.getFeed.mockResolvedValue({ results: [], next: null, has_friends: true });
   api.getCrew.mockResolvedValue(overview());
 });

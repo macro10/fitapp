@@ -38,20 +38,20 @@ describe('sessionVolume', () => {
 });
 
 describe('formatHistoryRow', () => {
-  it('formats date, per-set reps@weight, top set and volume', () => {
+  it('formats date, grouped sets × reps @ weight, top set and volume', () => {
     const row = formatHistoryRow(
       { id: 3, date: '2026-11-28T10:00:00Z', workout_day: '2026-11-28', reps_per_set: [10, 8, 8], weights_per_set: [135, 145, 145] },
       NOW
     );
-    expect(row).toEqual({ id: 3, date: 'Nov 28', sets: '10@135, 8@145, 8@145', topSet: '145', volume: '3,670' });
+    expect(row).toEqual({ id: 3, date: 'Nov 28', sets: '1 × 10 @ 135 lb, 2 × 8 @ 145 lb', topSet: '145', volume: '3,670 lb' });
   });
 
   it('adds the year for older sessions and shows bare reps without weight', () => {
     const row = formatHistoryRow({ id: 1, date: '2025-01-02', workout_day: '2025-01-02', reps_per_set: [12, 12], weights_per_set: [] }, NOW);
     expect(row.date).toBe('Jan 2, 2025');
-    expect(row.sets).toBe('12, 12');
+    expect(row.sets).toBe('2 × 12');
     expect(row.topSet).toBe('—');
-    expect(row.volume).toBe('0');
+    expect(row.volume).toBe('0 lb');
   });
 });
 
@@ -102,7 +102,7 @@ describe('kg sessions', () => {
   });
 
   it('formatHistoryRow shows a kg session in kg and in lb', () => {
-    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'kg')).toMatchObject({ sets: '10@100', topSet: '100', volume: '1,000' });
-    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'lb')).toMatchObject({ sets: '10@220.5', topSet: '220.5' });
+    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'kg')).toMatchObject({ sets: '1 × 10 @ 100 kg', topSet: '100', volume: '1,000 kg' });
+    expect(formatHistoryRow(kg, new Date('2026-06-01'), 'lb')).toMatchObject({ sets: '1 × 10 @ 220.5 lb', topSet: '220.5' });
   });
 });
