@@ -1,0 +1,260 @@
+"""UI atlas: a full-page screenshot of every screen state in screens.py, an index.md and contact sheets.
+
+python tools/ui_atlas/atlas.py --url http://127.0.0.1:8071 [--out ui-atlas] [--only feed,workout]
+       [--themes light,dark] [--width 390]
+Needs the seeded world (seed.py). A state that fails is recorded in index.md, never fatal.
+"""
+import argparse
+import datetime as dt
+import json
+import pathlib
+import re
+import sys
+import time
+
+import requests
+from PIL import Image, ImageDraw, ImageFont
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from screens import DRAFT_ID, SCREENS  # noqa: E402
+
+PASSWORD = "demo-Pass-123"
+OUTLINE_WORDS = 250
+ROLES = ("button", "menuitem", "link", "tab", "switch", "radio")
+
+
+def login(base, user):
+    r = requests.post(base + "/api/login/", json={"username": user, "password": PASSWORD})
+    r.raise_for_status()
+    return r.json()
+
+
+def listify(x):
+    return x.get("results", x) if isinstance(x, dict) else x
+
+
+def resolve_ids(base, tok):
+    get = lambda p: requests.get(base + "/api/" + p, headers={"Authorization": "Bearer " + tok["access"]}).json()
+    ids = {}
+    tries = {
+        "workout": lambda: max(listify(get("workouts/?summary=1")), key=lambda w: (w["date"], w["id"]))["id"],
+        "friend_workout": lambda: next(i["workout_id"] for i in get("feed/")["results"] if not i["is_own"]),
+        "friend": lambda: next(f["id"] for f in get("friends/")["friends"] if f["username"] == "Noah"),
+        "invite": lambda: get("invite-link/")["token"],
+        "goal": lambda: listify(get("strength-goals/"))[0]["id"],
+    }
+    ex = listify(get("exercises/"))
+    by = {e["name"]: e["id"] for e in ex}
+    tries.update({
+        "bench": lambda: by["Barbell Bench Press - Medium Grip"],
+        "custom": lambda: by["Landmine Press"],
+        "pull": lambda: next(e["id"] for e in ex if e.get("body_weight_share") and "ull" in e["name"]),
+        "run": lambda: next(e["id"] for e in ex if e["category"] == "cardio"),
+    })
+    for k, f in tries.items():
+        try:
+            ids[k] = f()
+        except Exception as e:  # recorded: states needing it fail with a KeyError
+            print(f"  ! id {k}: {e!r}")
+    today = dt.date.today()
+    ids["monday"] = (today - dt.timedelta(days=today.weekday() + 7)).isoformat()
+    return ids
+
+
+def draft_json(ids):
+    """A workout in progress with one exercise done, as the app keeps it: an empty one is pruned on Home."""
+    started = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)
+    bench = {"id": ids["bench"]}
+    done = {"exercise": bench["id"], "sets": 3, "reps_per_set": [8, 8, 8],
+            "weights_per_set": [135, 135, 135], "weight_unit": "lb"}
+    return json.dumps({DRAFT_ID: {"id": DRAFT_ID, "createdAt": started.isoformat(), "name": "",
+                                  "isCustomName": False, "exercises": [done], "current": None, "queue": []}})
+
+
+def fail_with(status):
+    """A mock: a number fails the call with that status; a dict answers for real with those fields
+    replaced (dotted paths into the JSON, e.g. {"crew.challenge": None})."""
+    if isinstance(status, dict):
+        def patch(route):
+            resp = route.fetch()
+            body = resp.json()
+            for path, value in status.items():
+                *parents, last = path.split(".")
+                node = body
+                for k in parents:
+                    node = node[k]
+                node[last] = value
+            route.fulfill(response=resp, body=json.dumps(body), content_type="application/json")
+        return patch
+    def handler(route):
+        route.fulfill(status=status, content_type="application/json", body='{"error":{"message":"atlas mock"}}')
+    return handler
+
+
+def locate(page, label):
+    rx = re.compile(label, re.I)
+    for role in ROLES:
+        loc = page.get_by_role(role, name=rx)
+        if loc.count():
+            return loc.first
+    return page.get_by_text(rx).first
+
+
+def run_steps(page, steps):
+    for step in steps:
+        kind = step[0]
+        if kind == "click":
+            locate(page, step[1]).click(timeout=4000)
+            page.wait_for_timeout(500)
+        elif kind == "fill":
+            page.get_by_label(re.compile(step[1], re.I)).first.fill(step[2])
+        elif kind == "search":
+            page.locator("input[type=search], input[placeholder*=earch i]").first.fill(step[1])
+        elif kind == "press":
+            page.keyboard.press(step[1])
+        elif kind == "wait":
+            page.wait_for_timeout(step[1])
+
+
+def outline(page):
+    try:
+        text = page.locator("body").aria_snapshot()
+    except Exception:
+        text = json.dumps(page.accessibility.snapshot())
+    words = text.split()
+    cut = " ".join(words[:OUTLINE_WORDS])
+    lines, n = [], 0
+    for line in text.splitlines():  # keep line structure until the word budget is spent
+        n += len(line.split())
+        if n > OUTLINE_WORDS:
+            lines.append("  ... (cut)")
+            break
+        lines.append(line)
+    return "\n".join(lines) if lines else cut
+
+
+def capture(browser, base, state, theme, width, tokens, ids, png):
+    ctx = browser.new_context(base_url=base, viewport={"width": width, "height": 844}, device_scale_factor=2,
+                              timezone_id="America/New_York")
+    init = f"localStorage.setItem('theme','{theme}');"
+    user = state.get("user", "atlas")
+    if user:
+        t = tokens[user]
+        init += (f"localStorage.setItem('token','{t['access']}');localStorage.setItem('refresh','{t['refresh']}');"
+                 f"localStorage.setItem('username','{user}');")
+    if state.get("draft"):
+        init += f"localStorage.setItem('workoutDrafts', {json.dumps(draft_json(ids))});"
+    ctx.add_init_script(init)
+    page = ctx.new_page()
+    errors = []
+    page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append("PAGEERROR " + str(e)[:200]))
+    for glob, status in state.get("mock", []):
+        page.route(glob, fail_with(status))
+    info = {"errors": errors, "error": None}
+    try:
+        path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
+        info["path"] = path
+        page.goto(path, wait_until="load", timeout=20000)
+        try:
+            page.wait_for_load_state("networkidle", timeout=6000)
+        except Exception:
+            pass  # polling or retrying pages never go idle
+        page.wait_for_timeout(700)
+        run_steps(page, state["steps"])
+        page.wait_for_timeout(600)
+        info["final_url"] = page.url.replace(base, "")
+        info["sideways"] = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        info["outline"] = outline(page)
+    except Exception as e:
+        info["error"] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
+    try:
+        page.screenshot(path=str(png), full_page=True)
+    except Exception as e:
+        info["error"] = info["error"] or f"screenshot: {e}"
+    ctx.close()
+    return info
+
+
+def contact_sheets(shots, out):
+    (out / "sheets").mkdir(exist_ok=True)
+    cw, ch, band, cols = 520, 1000, 34, 3
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 18)
+    except OSError:
+        font = ImageFont.load_default()
+    for n in range(0, len(shots), 6):
+        group = shots[n:n + 6]
+        rows = (len(group) + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * cw + (cols + 1) * 10, rows * (ch + band) + (rows + 1) * 10), "#d9d9d9")
+        draw = ImageDraw.Draw(sheet)
+        for i, (label, png) in enumerate(group):
+            x, y = 10 + (i % cols) * (cw + 10), 10 + (i // cols) * (ch + band + 10)
+            draw.text((x + 4, y + 6), label[:48], fill="black", font=font)
+            if png.exists():
+                im = Image.open(png).convert("RGB")
+                im = im.resize((cw, int(im.height * cw / im.width)))
+                sheet.paste(im.crop((0, 0, cw, min(ch, im.height))), (x, y + band))
+        sheet.save(out / "sheets" / f"{n // 6 + 1:02d}.png")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", default="http://127.0.0.1:8071")
+    ap.add_argument("--out", default="ui-atlas")
+    ap.add_argument("--only", help="comma list; states whose name contains one of them (case-insensitive)")
+    ap.add_argument("--themes", default="light,dark")
+    ap.add_argument("--width", type=int, default=390)
+    a = ap.parse_args()
+    base, out = a.url.rstrip("/"), pathlib.Path(a.out)
+    (out / "shots").mkdir(parents=True, exist_ok=True)
+    themes = a.themes.split(",")
+    only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
+    states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
+    users = {s.get("user", "atlas") for s in states} - {None}
+    tokens = {u: login(base, u) for u in users | {"atlas"}}
+    ids = resolve_ids(base, tokens["atlas"])
+    start, md, shots, failed = time.time(), [], [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        k = 0
+        for s in states:
+            for theme in [t for t in s["themes"] if t in themes]:
+                k += 1
+                slug = re.sub(r"[^a-z0-9]+", "-", s["name"].lower()).strip("-")
+                png = out / "shots" / f"{k:02d}-{slug}-{theme}.png"
+                info = capture(browser, base, s, theme, a.width, tokens, ids, png)
+                print(f"{k:02d} {s['name']} [{theme}] {'FAIL ' + info['error'] if info['error'] else 'ok'}")
+                label = f"{k:02d} {s['name']}" + (" (dark)" if theme == "dark" else "")
+                shots.append((label, png))
+                how = " -> ".join(f"{st[0]} '{st[1]}'" for st in s["steps"]) or "open the path"
+                extra = ", ".join(x for x in (s.get("draft") and "draft in browser",
+                                              s.get("user", "atlas") is None and "logged out",
+                                              s.get("mock") and f"mocked {s['mock']}") if x)
+                md.append(f"## {k:02d} {s['name']} ({theme})\n")
+                md.append(f"- path: `{info.get('path', s['path'])}` (route `{s['route']}`)"
+                          f"{' -> ended at `' + info['final_url'] + '`' if info.get('final_url', info.get('path')) != info.get('path') else ''}")
+                md.append(f"- reached: {how}{'; ' + extra if extra else ''}")
+                md.append(f"- png: `shots/{png.name}`, sheet {(k - 1) // 6 + 1:02d}")
+                if info["error"]:
+                    failed.append(label)
+                    md.append(f"- FAILED: {info['error']}")
+                md.append(f"- console errors: {'; '.join(info['errors'][:5]) or 'none'}")
+                if info.get("sideways", 0) > 0:
+                    md.append(f"- SIDEWAYS SCROLL: {info['sideways']} px wider than the viewport")
+                if theme == s["themes"][0] and info.get("outline"):
+                    md.append("\n```\n" + info["outline"] + "\n```")
+                md.append("")
+        browser.close()
+    contact_sheets(shots, out)
+    took = time.time() - start
+    head = [f"# UI atlas\n", f"{dt.datetime.now():%Y-%m-%d %H:%M}, {a.url}, width {a.width}, {len(shots)} states, "
+            f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot).\n",
+            f"Failed: {', '.join(failed) or 'none'}\n"]
+    (out / "index.md").write_text("\n".join(head + md))
+    print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s -> {out}/index.md")
+
+
+if __name__ == "__main__":
+    main()
