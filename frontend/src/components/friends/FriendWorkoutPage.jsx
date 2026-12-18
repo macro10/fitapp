@@ -170,7 +170,7 @@ export default function FriendWorkoutPage() {
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <PerformedExerciseList workout={workout} social={!workout.is_own} className="mt-4" />
+              <PerformedExerciseList workout={workout} social={!workout.is_own} prs={workout.prs || []} className="mt-4" />
             )}
             <ReactionsSection key={workout.workout_id} workout={workout} />
             <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />

@@ -272,3 +272,25 @@ test('your own name on your own workout opens nothing', async () => {
   expect(await screen.findByTestId('friend-workout-user')).toHaveTextContent('lifter');
   expect(screen.queryByRole('link', { name: 'lifter' })).not.toBeInTheDocument();
 });
+
+test('marks a set only where a PR names its row and set_index', async () => {
+  const prs = [
+    { exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 132.28, unit: 'lb', performed_exercise_id: 10, set_index: 1 },
+    { exercise_id: 3, exercise_name: 'Pull Up', kind: 'e1rm', value: null, unit: 'lb', performed_exercise_id: null, set_index: null },
+    { exercise_id: 4, exercise_name: 'Run', kind: 'distance', value: 5, unit: 'km', performed_exercise_id: 12, set_index: null },
+  ];
+  getFeedWorkout.mockResolvedValue({ ...workout, prs });
+  renderAt();
+  await screen.findByRole('region', { name: 'Personal records' });
+  const marks = screen.getAllByText(', PR set');
+  expect(marks).toHaveLength(1);
+  expect(within(screen.getByRole('list', { name: 'Bench Press sets' })).getAllByRole('listitem')[1]).toContainElement(marks[0]);
+  expect(within(screen.getByRole('list', { name: 'Pull Up sets' })).queryByText(', PR set')).not.toBeInTheDocument();
+});
+
+test('an older answer without set_index marks no set', async () => {
+  getFeedWorkout.mockResolvedValue({ ...workout, prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 132.28, unit: 'lb' }] });
+  renderAt();
+  await screen.findByRole('region', { name: 'Personal records' });
+  expect(screen.queryByText(', PR set')).not.toBeInTheDocument();
+});

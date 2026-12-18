@@ -5,6 +5,7 @@
 // records) and set weights with their unit. Feed rows (own or a friend's) carry only `uses_body_weight`,
 // never Body Weight Used, so rows that read as BW show no per-exercise volume (it would be wrong). A friend's
 // Bodyweight Exercise never shows one, nor does any friend's row at 0.
+import PrMark from "./ui/pr-mark";
 import { Link } from "react-router-dom";
 import {
   displayItems,
@@ -32,7 +33,14 @@ function ExerciseName({ pe, name, social }) {
   );
 }
 
-function ExerciseCard({ pe, exerciseMap, social }) {
+// The set groups of `pe` holding a record set (PR Mark): `prs` entries with this row's id and a set_index.
+function markedGroups(pe, prs) {
+  const sets = prs.filter((pr) => pr.performed_exercise_id != null && pr.performed_exercise_id === pe.id && pr.set_index != null);
+  return (g) => sets.some((pr) => pr.set_index >= g.index && pr.set_index < g.index + g.count);
+}
+
+function ExerciseCard({ pe, exerciseMap, social, prs }) {
+  const isMarked = markedGroups(pe, prs);
   const unit = useWeightUnit();
   const info = performedExerciseInfo(pe, exerciseMap);
   const name = info?.name || "Exercise";
@@ -62,8 +70,10 @@ function ExerciseCard({ pe, exerciseMap, social }) {
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
-          <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
+          <li key={i} className="inline-flex items-center gap-1 rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
+            {isMarked(g) && <PrMark />}
             {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social, other: !social })}
+            {isMarked(g) && <span className="sr-only">, PR set</span>}
           </li>
         ))}
       </ul>
@@ -71,7 +81,7 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   );
 }
 
-export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false }) {
+export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false, prs = [] }) {
   return (
     <ul className={`space-y-2 ${className}`} aria-label="Exercises">
       {displayItems(workout).map((item) =>
@@ -81,14 +91,14 @@ export default function PerformedExerciseList({ workout, exerciseMap, className 
             <ul className="mt-2 space-y-3 border-l-2 border-primary/40 pl-3" aria-label={`Superset: ${item.members.map((pe) => performedExerciseInfo(pe, exerciseMap)?.name || "Exercise").join(", ")}`}>
               {item.members.map((pe, i) => (
                 <li key={pe.id ?? i} data-testid="superset-member">
-                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} social={social} />
+                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} social={social} prs={prs} />
                 </li>
               ))}
             </ul>
           </li>
         ) : (
           <li key={item.key} className="rounded-xl border bg-card px-4 py-3">
-            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} social={social} />
+            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} social={social} prs={prs} />
           </li>
         )
       )}
