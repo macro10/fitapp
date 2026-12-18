@@ -1,7 +1,8 @@
 from datetime import date
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, IntegerField, Prefetch, Sum
+from django.db.models.functions import Coalesce
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework import viewsets, generics, mixins
@@ -177,7 +178,14 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = WorkoutService.get_user_workouts(self.request.user)
         if self._is_summary_list():
-            qs = qs.prefetch_related(None).annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+            qs = qs.prefetch_related(None).prefetch_related('performed_exercises', Prefetch(
+                'performed_exercises__exercise',  # muscle groups and PRs, as the feed reads them
+                queryset=Exercise.objects.defer('instructions', 'images', 'primaryMuscles'),
+            )).annotate(
+                cardio_total_sec=Sum('performed_exercises__duration_sec'),
+                exercise_count=Count('performed_exercises'),
+                total_sets=Coalesce(Sum('performed_exercises__sets'), 0, output_field=IntegerField()),
+            )
         if self.request.method not in SAFE_METHODS:
             qs = WorkoutService.locked(qs)  # so every change below is one transaction
         return qs
@@ -187,6 +195,13 @@ class WorkoutViewSet(viewsets.ModelViewSet):
         if self._is_summary_list():
             return WorkoutSummarySerializer
         return WorkoutSerializer
+
+    def list(self, request, *args, **kwargs):
+        if not self._is_summary_list():
+            return super().list(request, *args, **kwargs)
+        workouts = list(self.filter_queryset(self.get_queryset()))
+        context = {**self.get_serializer_context(), 'records': workout_records(request.user, workouts)}
+        return Response(WorkoutSummarySerializer(workouts, many=True, context=context).data)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

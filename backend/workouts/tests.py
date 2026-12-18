@@ -636,7 +636,10 @@ class CardioWorkoutAPITests(APITestCase):
         rows = self.client.get(f"{self.url}?summary=1").json()
         by_id = sorted(rows, key=lambda r: r["id"])
         self.assertEqual([r["cardio_duration_sec"] for r in by_id], [2430, 600, 0])
-        self.assertEqual(set(by_id[0]), {"id", "date", "workout_day", "name", "total_volume", "cardio_duration_sec"})
+        self.assertEqual(set(by_id[0]), {
+            "id", "date", "workout_day", "name", "total_volume", "cardio_duration_sec",
+            "exercise_count", "total_sets", "muscle_groups", "pr_count",
+        })
 
     def test_legacy_set_based_cardio_row_stays_patchable(self):
         workout = Workout.objects.create(user=self.user, name="Old")
@@ -7282,3 +7285,59 @@ class WeekRecapAPITests(HabitGoalTestCase):
             for day in ('2026-10-05', '2026-11-11', '2026-12-09', '2026-12-16'):
                 self.log(day, (5, 100 + i), exercise=exercise)
         self.assertEqual([count(path) for path in paths], before)
+
+
+class WorkoutSummaryCardTests(APITestCase):
+    """GET /api/workouts/?summary=1: what a Home workout card shows (counts, muscle groups, PR count)."""
+    url = "/api/workouts/?summary=1"
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="carder", password="pw")
+        self.other = User.objects.create_user(username="stranger", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.row = Exercise.objects.create(name="Row", muscle_group="back")
+        self.run = Exercise.objects.create(name="Run", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.user)
+
+    def _workout(self, user, rows):
+        workout = Workout.objects.create(user=user, name="W")
+        for exercise, weight in rows:
+            if exercise.category == "cardio":
+                PerformedExercise.objects.create(workout=workout, exercise=exercise, sets=0, reps_per_set=[],
+                                                 weights_per_set=[], duration_sec=600)
+            else:
+                PerformedExercise.objects.create(workout=workout, exercise=exercise, sets=2, reps_per_set=[5, 5],
+                                                 weights_per_set=[weight, weight], weight_unit="lb")
+        return workout
+
+    def _rows(self):
+        return {r["id"]: r for r in self.client.get(self.url).json()}
+
+    def test_card_counts_muscle_groups_and_pr_count(self):
+        first = self._workout(self.user, [(self.bench, 100), (self.row, 100), (self.run, 0)])
+        second = self._workout(self.user, [(self.bench, 120), (self.row, 90)])
+
+        rows = self._rows()
+        self.assertEqual((rows[first.id]["exercise_count"], rows[first.id]["total_sets"]), (3, 4))
+        self.assertEqual(rows[first.id]["pr_count"], 0)  # a first workout never sets a PR
+        self.assertEqual(rows[second.id]["pr_count"], 2)  # bench: heaviest + est. 1RM
+        self.assertEqual(rows[first.id]["muscle_groups"]["main"], ["chest", "back"])
+
+    def test_other_users_history_never_counts(self):
+        self._workout(self.other, [(self.bench, 300)])
+        self._workout(self.user, [(self.bench, 100)])
+        mine = self._workout(self.user, [(self.bench, 120)])
+
+        rows = self._rows()
+        self.assertEqual(set(rows), {mine.id, mine.id - 1})
+        self.assertEqual(rows[mine.id]["pr_count"], 2)
+
+    def test_query_count_does_not_grow_with_workouts(self):
+        self._workout(self.user, [(self.bench, 100)])
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(self.url)
+        for weight in (110, 120, 130, 140):
+            self._workout(self.user, [(self.bench, weight), (self.row, weight), (self.run, 0)])
+        with CaptureQueriesContext(connection) as many:
+            self.client.get(self.url)
+        self.assertEqual(len(many), len(few))

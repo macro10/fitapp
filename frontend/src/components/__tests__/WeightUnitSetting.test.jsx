@@ -35,7 +35,11 @@ const openUnitControl = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
   return within(screen.getByRole('dialog')).getByRole('radiogroup', { name: 'Weight unit' });
 };
-const thisWeekHeader = () => within(screen.getByRole('region', { name: 'This week', hidden: true })).getByRole('heading', { hidden: true });
+// Home shows volume in the hero (this week) and on each workout row.
+const expectVolumes = (text) => {
+  expect(screen.getByTestId('hero-volume')).toHaveTextContent(text);
+  expect(screen.getByTestId('workout-row-stats')).toHaveTextContent(text);
+};
 
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 5, 12));
@@ -50,7 +54,7 @@ test('tapping kg PATCHes the profile and Home re-renders volumes in kg', async (
   updateProfile.mockResolvedValue({ weight_unit: 'kg' });
   renderHome();
   await waitFor(() => expect(getProfile).toHaveBeenCalled());
-  expect(thisWeekHeader()).toHaveTextContent('10.0k');
+  expectVolumes('10.0k');
 
   const group = openUnitControl();
   expect(within(group).getByRole('radio', { name: 'lb' })).toHaveAttribute('aria-checked', 'true');
@@ -58,7 +62,7 @@ test('tapping kg PATCHes the profile and Home re-renders volumes in kg', async (
 
   expect(updateProfile).toHaveBeenCalledWith({ weight_unit: 'kg' });
   await waitFor(() => expect(within(group).getByRole('radio', { name: 'kg' })).toHaveAttribute('aria-checked', 'true'));
-  expect(thisWeekHeader()).toHaveTextContent('4.5k'); // 10,000 lb → 4,535.9 kg
+  expectVolumes('4.5k'); // 10,000 lb → 4,535.9 kg
   expect(localStorage.getItem('weightUnit')).toBe('kg');
   expect(mockToast).not.toHaveBeenCalled();
 });
@@ -73,14 +77,14 @@ test('a failed PATCH reverts to lb with a toast', async () => {
 
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
   expect(within(group).getByRole('radio', { name: 'lb' })).toHaveAttribute('aria-checked', 'true');
-  expect(thisWeekHeader()).toHaveTextContent('10.0k');
+  expectVolumes('10.0k');
   expect(localStorage.getItem('weightUnit')).toBe('lb');
 });
 
 test('the saved preference is loaded after login', async () => {
   getProfile.mockResolvedValue({ weight_unit: 'kg' });
   renderHome();
-  await waitFor(() => expect(thisWeekHeader()).toHaveTextContent('4.5k'));
+  await waitFor(() => expectVolumes('4.5k'));
 });
 
 test('a slow profile GET does not overwrite a toggle made meanwhile', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, memo, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -9,9 +9,12 @@ import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
 import {
-  Activity, AlertTriangle, Check, ChevronRight, ChevronsUp, Dumbbell, Footprints, Layers, LogOutIcon, Moon, Scale,
-  MoveVertical, PersonStanding, RotateCcw, Shield, Target, Trash2Icon, User,
+  Activity, AlertTriangle, Check, ChevronRight, Dumbbell, LogOutIcon, Moon, Scale,
+  PersonStanding, RotateCcw, Trash2Icon, Trophy, User,
 } from "lucide-react";
+import { Stat } from "./ui/stat";
+import { SectionLabel } from "./ui/section-label";
+import MiniBodyMap from "./analytics/charts/MiniBodyMap";
 import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
@@ -23,7 +26,7 @@ import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
 import { GENDERS } from "../utils/gender";
 import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
 import {
-  groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, muscleGroupsFromName, workoutHasCardio,
+  groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, workoutHasCardio,
 } from "../utils/workoutWeeks";
 import { cardioCardText } from "../utils/workoutSummary";
 
@@ -41,15 +44,6 @@ function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
       onConfirm={onConfirm}
     />
   );
-}
-
-const GROUP_ICONS = { chest: Shield, back: MoveVertical, shoulders: ChevronsUp, arms: Dumbbell, legs: Footprints, core: Target };
-
-/** Icon for a workout from the muscle groups in its name: one group → its icon, several → layers. */
-function workoutIcon(name) {
-  const groups = muscleGroupsFromName(name);
-  if (groups.length === 0) return Activity;
-  return groups.length === 1 ? GROUP_ICONS[groups[0]] : Layers;
 }
 
 function weekDeltaText({ count, lastCount }) {
@@ -70,16 +64,20 @@ function WeekHero({ workouts, today }) {
       className="mb-6 rounded-2xl border bg-card p-5 shadow-card"
     >
       <div>
-        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This week</div>
-        <div className="mt-2 flex flex-wrap items-end gap-x-7 gap-y-3">
-          <div>
-            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
-            <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
-          </div>
-          <div>
-            <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-volume">{formatVolume(activity.volume, unit)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">volume</div>
-          </div>
+        <SectionLabel as="div">This week</SectionLabel>
+        <div className="flex flex-wrap items-end gap-x-7 gap-y-3">
+          <Stat
+            size="lg"
+            value={activity.count}
+            label={activity.count === 1 ? "workout" : "workouts"}
+            valueProps={{ "data-testid": "hero-count" }}
+          />
+          <Stat
+            size="lg"
+            value={formatVolume(activity.volume, unit)}
+            label={`volume (${unit})`}
+            valueProps={{ "data-testid": "hero-volume" }}
+          />
         </div>
         <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
         <ol className="mt-4 grid grid-cols-7 gap-1" aria-label="Days trained this week">
@@ -114,54 +112,94 @@ function WeekHero({ workouts, today }) {
   );
 }
 
-/** "1.9k + 30 min cardio"; a cardio-only workout (no volume) reads "30 min cardio". */
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** "3 exercises · 12 sets · 1.9k lb · 10 min cardio"; old cached data without counts shows volume (+ cardio) only. */
 function rowStatsText(workout, unit) {
-  const cardio = cardioCardText(workout);
+  const cardio = cardioCardText(workout).replace(/^\+ /, "");
   const volume = Number(workout.total_volume) || 0;
-  if (!cardio) return formatVolume(volume, unit);
-  return volume > 0 ? `${formatVolume(volume, unit)} ${cardio}` : cardio.replace(/^\+ /, "");
+  const parts = [];
+  if (workout.exercise_count > 0) parts.push(plural(workout.exercise_count, "exercise"));
+  if (workout.total_sets > 0) parts.push(plural(workout.total_sets, "set"));
+  if (volume > 0 || !cardio) parts.push(formatVolume(volume, unit, { label: true }));
+  if (cardio) parts.push(cardio);
+  return parts.join(" · ");
+}
+
+/** "SAT" / "5" from the workout's local day ("2026-12-05"). */
+function dayColumn(workoutDay) {
+  const [y, m, d] = String(workoutDay).split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  return { weekday: date.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase(), day: d };
 }
 
 /**
- * Two-line row: muscle-group icon tile, name (truncated) + Cardio chip, relative day · volume
- * (+ N min cardio) ›. Swipe or ⋯ → delete.
+ * Row in a week's grouped list: day column, name + Cardio chip + PR badge, stats line, mini body map, ⋯.
+ * Swipe or ⋯ → delete.
  */
 const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
-  const Icon = workoutIcon(name);
   const hasCardio = workoutHasCardio(workout);
   const unit = useWeightUnit();
+  const { gender } = usePreferences();
+  const id = useId();
+  const { weekday, day } = dayColumn(workout.workout_day);
+  const prs = workout.pr_count || 0;
+  const muscles = workout.muscle_groups;
+  const showMap = Boolean(gender && muscles?.main?.length);
 
   return (
     <li data-testid="workout-row">
-      <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-xl">
-        <div className="flex items-center rounded-xl border bg-card pr-1 shadow-card">
+      <SwipeableRow onDelete={() => setConfirmOpen(true)}>
+        <div className="flex items-center bg-card pr-1">
           <button
             type="button"
-            className="flex min-h-[4rem] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left"
+            className="flex min-h-[4.5rem] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => onOpen(workout.id)}
+            data-open-workout={workout.id}
             aria-label={`Open ${name}`}
+            aria-describedby={[`${id}-day`, `${id}-stats`, hasCardio && `${id}-cardio`, prs > 0 && `${id}-prs`].filter(Boolean).join(" ")}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden>
-              <Icon className="h-[1.125rem] w-[1.125rem]" />
+            <span className="flex w-10 shrink-0 flex-col items-center leading-none" data-testid="workout-day" aria-hidden>
+              <span className="text-[0.6875rem] font-medium text-muted-foreground">{weekday}</span>
+              <span className="mt-1 text-xl font-semibold tabular-nums">{day}</span>
             </span>
+            <span id={`${id}-day`} className="sr-only">{relativeDay(workout.workout_day, now)}</span>
             <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-sm font-medium">{name}</span>
-                {hasCardio && (
-                  <span
-                    data-testid="cardio-chip"
-                    className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
-                  >
-                    Cardio
-                  </span>
-                )}
+              <span className="line-clamp-2 break-words text-sm font-medium" data-testid="workout-name">{name}</span>
+              <span id={`${id}-stats`} className="mt-0.5 block text-xs text-muted-foreground tabular-nums" data-testid="workout-row-stats">
+                {rowStatsText(workout, unit)}
               </span>
-              <span className="mt-0.5 block text-xs text-muted-foreground num" data-testid="workout-row-stats">
-                {relativeDay(workout.workout_day, now)} · {rowStatsText(workout, unit)}
-              </span>
+              {(hasCardio || prs > 0) && (
+                <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                  {hasCardio && (
+                    <span
+                      id={`${id}-cardio`}
+                      data-testid="cardio-chip"
+                      className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground"
+                    >
+                      Cardio
+                    </span>
+                  )}
+                  {prs > 0 && (
+                    <span
+                      id={`${id}-prs`}
+                      data-testid="pr-badge"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
+                    >
+                      <Trophy className="h-3 w-3" aria-hidden />
+                      {prs === 1 ? "1 PR" : `${prs} PRs`}
+                    </span>
+                  )}
+                </span>
+              )}
             </span>
+            {showMap && (
+              <span className="shrink-0" data-testid="workout-body-map" aria-hidden>
+                <MiniBodyMap gender={gender} muscles={muscles} className="h-11 w-9" />
+              </span>
+            )}
           </button>
           <ActionMenu
             label={`More actions for ${name}`}
@@ -183,9 +221,7 @@ function LoadingState() {
   return (
     <div className="space-y-2" aria-label="Loading workouts" role="status">
       <Skeleton className="mb-3 h-4 w-48" />
-      {[1, 2, 3, 4].map((i) => (
-        <Skeleton key={i} className="h-[4rem] w-full rounded-xl" />
-      ))}
+      <Skeleton className="h-[18rem] w-full rounded-2xl" />
     </div>
   );
 }
@@ -193,11 +229,11 @@ function LoadingState() {
 function ErrorState({ error, onRetry }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-6 py-10 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <AlertTriangle className="h-5 w-5" />
       </span>
       <div>
-        <p className="font-semibold">Couldn’t load workouts</p>
+        <p className="font-semibold">Couldn’t load your workouts</p>
         <p className="mt-1 text-sm text-muted-foreground">{error}</p>
       </div>
       <Button variant="outline" className="h-11 min-w-[8rem]" onClick={onRetry}>
@@ -362,11 +398,30 @@ export default function WorkoutListPage() {
   const shownCount = groups.reduce((n, g) => n + g.count, 0);
   const retry = () => loadWorkouts({ force: true }).catch(() => {});
 
+  // After a delete, focus goes to the next row, else the previous one, else the page title.
+  const orderRef = useRef([]);
+  orderRef.current = groups.flatMap((g) => g.workouts.map((w) => w.id));
+  const focusAfterDelete = useRef(null);
+  useEffect(() => {
+    const pending = focusAfterDelete.current;
+    if (!pending || workouts.some((w) => w.id === pending.deleted)) return;
+    focusAfterDelete.current = null;
+    setTimeout(() => { // after the closing sheet hands focus back to its removed trigger
+      const next = pending.targets
+        .map((id) => document.querySelector(`[data-open-workout="${id}"]`))
+        .find(Boolean);
+      (next || titleRef.current)?.focus();
+    }, 0);
+  }, [workouts]);
+
   const openWorkout = useCallback((workoutId) => {
     navigate(`/workouts/${workoutId}`);
   }, [navigate]);
 
   const handleDeleteWorkout = useCallback(async (workoutId) => {
+    const order = orderRef.current;
+    const i = order.indexOf(workoutId);
+    focusAfterDelete.current = { deleted: workoutId, targets: [order[i + 1], order[i - 1]].filter((id) => id != null) };
     try {
       await deleteWorkoutFromContext(workoutId);
       toast({ title: "Workout deleted", variant: "success", duration: 2000 });
@@ -404,7 +459,7 @@ export default function WorkoutListPage() {
     return (
       <>
         {error && (
-          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 py-1 pl-4 pr-1 text-sm">
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border bg-muted/50 py-1 pl-4 pr-1 text-sm">
             <span className="min-w-0 truncate">Couldn’t refresh workouts</span>
             <Button variant="ghost" className="h-11 shrink-0" onClick={retry}>Retry</Button>
           </div>
@@ -413,10 +468,10 @@ export default function WorkoutListPage() {
         <WeekHero workouts={workouts} today={today} />
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
-            <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground num">
-              {weekHeaderText(g, weightUnit)}
-            </h2>
-            <ul className="space-y-2">
+            <SectionLabel className="px-1 tabular-nums">
+              {g.label === "This week" ? g.label : weekHeaderText(g, weightUnit)}
+            </SectionLabel>
+            <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-card">
               {g.workouts.map((w) => (
                 <WorkoutRow key={w.id} workout={w} now={now} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
               ))}
