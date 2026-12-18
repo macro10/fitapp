@@ -87,7 +87,12 @@ export function ExerciseProvider({ children }) {
       }
     }
 
-    await doFetch(true);
+    try {
+      await doFetch(true);
+    } catch (err) {
+      setError(err);
+      throw err;
+    }
   }, [readCache, isFresh, doFetch]);
 
   useEffect(() => {

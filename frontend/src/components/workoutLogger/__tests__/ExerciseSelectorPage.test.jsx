@@ -295,3 +295,18 @@ describe('with a cardio exercise', () => {
     expect(chips()).not.toContain('Cardio');
   });
 });
+
+test('a failed load shows what failed and Retry, never "No exercises found"', () => {
+  const loadExercises = jest.fn(() => Promise.resolve());
+  const saved = { ...mockExerciseCtx };
+  Object.assign(mockExerciseCtx, { exercises: [], error: { message: 'Network Error' }, loadExercises });
+  try {
+    renderAt();
+    expect(screen.getByRole('heading', { name: "Couldn't load exercises" })).toBeInTheDocument();
+    expect(screen.queryByText('No exercises found')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(loadExercises).toHaveBeenLastCalledWith({ force: true });
+  } finally {
+    Object.assign(mockExerciseCtx, saved, { error: undefined });
+  }
+});

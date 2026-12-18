@@ -8,6 +8,7 @@ import { Pencil, Plus, Search, X } from "lucide-react";
 import { draftFromTemplate, getDraft, makeId, parkOpenExercise, saveDraft, savePick } from "../../utils/workoutDrafts";
 import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
 import { isCardio } from "../../utils/cardio";
+import { LoadError } from "../ui/load-error";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useToast } from "../../hooks/use-toast";
 import useExerciseRecency from "../../hooks/useExerciseRecency";
@@ -159,7 +160,7 @@ export default function ExerciseSelectorPage() {
   // ?group=<muscle group>: opened from that group's sheet on Progress, with its chip selected
   const groupParam = searchParams.get("group");
   const fromGroup = GROUP_ORDER.includes(groupParam) ? groupParam : null;
-  const { exercises: allExercises = [], loading, loadExercises, setExercises } = useExercises();
+  const { exercises: allExercises = [], loading, error: loadError, loadExercises, setExercises } = useExercises();
   const exercises = useMemo(() => {
     // Superset partners and Strength Goals are Strength only
     if (!forSuperset && !forGoal) return allExercises;
@@ -374,6 +375,11 @@ export default function ExerciseSelectorPage() {
           >
             {loading && all.length === 0 ? (
               <p className="p-4 text-center text-muted-foreground">Loading exercises…</p>
+            ) : loadError && allExercises.length === 0 ? (
+              <LoadError
+                title="Couldn't load exercises" error={loadError}
+                onRetry={() => loadExercises({ force: true }).catch(() => {})}
+              />
             ) : all.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <p className="font-medium">
