@@ -8,7 +8,8 @@
 // Strength Goals reached by this workout also come in the navigation state and are shown once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { BookmarkPlus, CheckCircle2, Trophy, TrendingDown, TrendingUp } from "lucide-react";
+import { BookmarkPlus, CheckCircle2, TrendingDown, TrendingUp } from "lucide-react";
+import PrMark from "../ui/pr-mark";
 import { getCrewDay, getExerciseRecords, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
@@ -284,8 +285,8 @@ export default function FinishSummaryPage() {
 
             {prs.length > 0 && (
               <section className="mt-6" aria-label="Personal records">
-                <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-primary">
-                  <Trophy className="h-4 w-4" aria-hidden="true" />
+                <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-foreground">
+                  <PrMark iconClassName="h-4 w-4" />
                   {prs.length === 1 ? "New PR" : `${prs.length} new PRs`}
                 </h2>
                 <ul className="space-y-2">
@@ -293,7 +294,7 @@ export default function FinishSummaryPage() {
                     <li
                       key={exerciseId}
                       data-testid="pr-row"
-                      className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
+                      className="rounded-xl border bg-card px-4 py-3"
                     >
                       <span className="block break-words font-semibold">{nameOf(exerciseId)}</span>
                       {items.map((pr) => (
