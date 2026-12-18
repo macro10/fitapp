@@ -3,7 +3,16 @@
 import { CheckCircle2, ChevronRight, Circle, CircleDot, MinusCircle, SkipForward } from "lucide-react";
 import { ActionMenu } from "../ui/action-menu";
 import { Skeleton } from "../ui/skeleton";
+import PrMark from "../ui/pr-mark";
+
 import { SwipeableRow } from "../ui/swipeable-row";
+
+// Live PR mark of a done row or member
+const LivePr = () => (
+  <span role="img" aria-label="Personal record" className="inline-flex items-center align-middle" data-testid="live-pr">
+    <PrMark label="PR" className="text-xs" />
+  </span>
+);
 
 const STATE = {
   done: { icon: CheckCircle2, iconClass: "text-primary", label: "Done", open: "Edit" },
@@ -69,6 +78,7 @@ function Row({ row }) {
                 <span key={m.key} className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid="superset-member">
                   <span className="min-w-0 flex-1 basis-24 break-words font-medium">
                     {m.name ?? <Skeleton className="h-5 w-32" />}
+                    {m.pr && <> <LivePr /></>}
                   </span>
                   <span className={`shrink-0 text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>
                     {m.detail}
@@ -110,6 +120,7 @@ function Row({ row }) {
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
           <span className="min-w-0 flex-1 basis-24 break-words font-medium">
             {row.name ?? <Skeleton className="h-5 w-32" />}
+            {row.pr && <> <LivePr /></>}
           </span>
           <span className="ml-auto flex flex-col items-end text-right leading-tight">
             <span className={`text-sm num ${row.state === "done" ? "" : "text-muted-foreground"}`}>

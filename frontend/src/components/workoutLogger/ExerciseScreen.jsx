@@ -26,6 +26,8 @@ import {
 } from "../../utils/setEntry";
 import { formatSet, isBodyweight, rowFromSets } from "../../utils/setLoad";
 import { toDateKey } from "../../utils/bodyWeight";
+import { setPrKinds } from "../../utils/livePr";
+import PrMark from "../ui/pr-mark";
 import { HowToButton } from "../exercises/HowTo";
 import { WeighInCard } from "./WeighInCard";
 import { WEIGHT_UNITS, formatOtherUnitHint, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
@@ -334,6 +336,8 @@ export function ExerciseScreen({
   lastSessionLine = null,
   lastSession = null,
   historySessions = [],
+  // Live PR bests of this exercise (utils/livePr.js), null = no marks
+  liveBests = null,
   historyLoading = false,
   historyError = false,
   onRetryHistory,
@@ -499,6 +503,11 @@ export function ExerciseScreen({
                         <span className="font-medium num" data-testid="logged-set">
                           {formatSet(exercise, asRow(set), 0, unit)}
                         </span>
+                        {setPrKinds(exercise, asRow(set), 0, liveBests).length > 0 && (
+                          <span role="img" aria-label="Personal record" className="inline-flex shrink-0 items-center" data-testid="live-pr">
+                            <PrMark label="PR" className="text-xs" />
+                          </span>
+                        )}
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">
                             ({last})

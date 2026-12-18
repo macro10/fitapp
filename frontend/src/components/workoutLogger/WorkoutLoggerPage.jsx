@@ -15,6 +15,8 @@ import { useExercises } from "../../contexts/ExerciseContext";
 import { useLayer } from "../../contexts/LayerContext";
 import useGoBack from '../../hooks/useGoBack';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
+import useLiveBests from '../../hooks/useLiveBests';
+import { rowPrKinds } from '../../utils/livePr';
 import useExerciseSessionHistory, { formatLastSession } from '../../hooks/useExerciseSessionHistory';
 import { defaultWeight as unitDefaultWeight, prefillSet, sessionInUnit, snapWeight } from '../../utils/setEntry';
 import { useWeightUnit } from '../../contexts/PreferencesContext';
@@ -183,6 +185,8 @@ function WorkoutLogger({ draftId, backTo }) {
   } = useCancelWorkout(hasUnsavedWork, handleCancelConfirm);
 
   const { getExerciseDefaults } = useExerciseHistory();
+  // Live PR (no marks in edit mode): bests of the current exercise and every done one
+  const liveBestsById = useLiveBests([currentExercise, ...workoutExercises.map((e) => exerciseMap?.[e.exercise])], !editing);
   const { sessions: historySessions, loading: historyLoading, error: historyError, reload: reloadHistory } = useExerciseSessionHistory(currentExercise?.id);
 
   useEffect(() => {
@@ -549,6 +553,7 @@ function WorkoutLogger({ draftId, backTo }) {
         lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
         lastSession={historySessions[0]}
+        liveBests={currentExercise ? liveBestsById[currentExercise.id] ?? null : null}
         unit={memberUnit}
         historyLoading={historyLoading}
         historyError={historyError}
@@ -574,6 +579,7 @@ function WorkoutLogger({ draftId, backTo }) {
       exercisesReady={exercises?.length > 0}
       namesResolved={exercises?.length > 0 || !!exercisesError}
       exerciseMap={exerciseMap}
+      liveBests={liveBestsById}
       workoutExercises={workoutExercises}
       inProgress={inProgress}
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
@@ -622,6 +628,7 @@ function WorkoutScreen({
   exercisesReady,
   namesResolved,
   exerciseMap,
+  liveBests = {},
   workoutExercises,
   inProgress,
   inProgressName,
@@ -708,6 +715,7 @@ function WorkoutScreen({
     return used ? { ...e, body_weight_used: used.weight, body_weight_used_unit: used.weight_unit } : e;
   };
   const rowVolumeOf = (e) => exerciseVolume(withBodyWeight(e), exerciseMap);
+  const isPr = (e) => rowPrKinds(exerciseMap?.[e.exercise], withBodyWeight(e), liveBests[e.exercise]).length > 0;
   const summaryOf = (e) => formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit),
     { bodyweight: withBodyWeight(e) !== e, other: true });
   const doneRows = [];
@@ -727,6 +735,7 @@ function WorkoutScreen({
         : isCardioEntry(entry)
           ? formatCardioLine(entry)
           : summaryOf(entry),
+      pr: !isGroup && isPr(entry),
       volume: !isGroup && isCardioEntry(entry)
         ? undefined
         : formatVolume(entries.reduce((v, e) => v + rowVolumeOf(e), 0), unit, { label: true }),
@@ -735,6 +744,7 @@ function WorkoutScreen({
             key: e.id ?? `m-${i}`,
             name: names[i],
             detail: summaryOf(e),
+            pr: isPr(e),
           }))
         : undefined,
       onOpen: entries.every((e) => exerciseMap?.[e.exercise]) ? () => onOpenCompleted(index) : undefined,
