@@ -3,6 +3,7 @@ import { useSubmit } from "../../hooks/useSubmit";
 import { crewErrorText } from "../../utils/crew";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { SectionLabel } from "../ui/section-label";
 
 const MAX_NAME_LENGTH = 30;
 
@@ -23,7 +24,7 @@ export default function CrewNameForm({ formKey, name = "", submitLabel, onSave }
 
   return (
     <form onSubmit={save}>
-      <label htmlFor="crew-name" className="mb-2 block text-sm font-semibold text-muted-foreground">Crew name</label>
+      <SectionLabel as="label" htmlFor="crew-name" className="block">Crew name</SectionLabel>
       <div className="flex gap-2">
         <Input
           id="crew-name"

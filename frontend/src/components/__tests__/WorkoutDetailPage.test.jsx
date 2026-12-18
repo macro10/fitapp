@@ -81,6 +81,7 @@ beforeEach(() => {
 test('renders the workout from context: header, stats and grouped sets in logged order', () => {
   renderAt(['/workouts/7']);
   expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  expect(screen.getAllByText('Chest and Back Workout')).toHaveLength(1); // top bar title only (A35)
   expect(screen.getByText(/Dec 3, 2026/)).toBeInTheDocument();
   expect(screen.getByText('Volume').nextSibling).toHaveTextContent('5.0k');
   expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('2');

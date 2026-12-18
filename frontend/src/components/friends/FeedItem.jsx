@@ -17,6 +17,7 @@ import { relativeDay } from "../../utils/workoutWeeks";
 import { OPEN_COMMENTS, WRITE_COMMENT } from "./Comments";
 import { AvatarLink, PersonName } from "./PersonName";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
+import { SectionLabel } from "../ui/section-label";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
@@ -211,7 +212,7 @@ function Day({ day, items, moments, isPost, linkPeople }) {
   const isLine = (item) => item !== undefined && !isPost(item);
   return (
     <section>
-      {label && <h2 id={id} className="mb-2 text-sm font-medium tracking-normal text-muted-foreground md:text-sm">{label}</h2>}
+      {label && <SectionLabel id={id}>{label}</SectionLabel>}
       {moments.length > 0 && (
         <div className="space-y-2">
           {moments.map((moment) => <CrewMoment key={`${moment.kind || "target"}-${moment.starts_on}`} moment={moment} />)}

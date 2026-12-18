@@ -128,9 +128,13 @@ export default function WorkoutDetailPage() {
           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={goBack} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <span className="flex-1 truncate text-base font-semibold">
-            {status === "ready" ? workout?.name || "Untitled Workout" : "Workout"}
-          </span>
+          {status === "ready" ? (
+            <h1 className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold leading-5">
+              {workout?.name || "Untitled Workout"}
+            </h1>
+          ) : (
+            <span className="flex-1 truncate text-base font-semibold">Workout</span>
+          )}
           {status === "ready" && !deleting && (
             <ActionMenu
               items={[
@@ -163,8 +167,7 @@ export default function WorkoutDetailPage() {
 
         {status === "ready" && workout && (
           <>
-            <h1 className="break-words text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {formatWorkoutDateTime(workout)}
             </p>
 

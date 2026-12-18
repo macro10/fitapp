@@ -1,7 +1,7 @@
 // "How to" of an exercise: pictures, steps, muscles and equipment, or the owner's note on a custom exercise.
 // HowToSection opens in place on the exercise page (the note is edited there); HowToButton opens a sheet
 // while logging. Both load only once open, and the list's `has_how_to` says whether there is anything.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, HelpCircle } from "lucide-react";
 import { getExercise, updateExerciseNote } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
@@ -178,6 +178,7 @@ function NoteEditor({ exercise, note, onSaved }) {
 
 function HowToContent({ exercise, onPage = false }) {
   const { data, status, reload, setData } = useKeptData(howToKey(exercise.id), () => getExercise(exercise.id));
+  const stepsId = useId();
   const { setExercises } = useExercises();
 
   const problem = status === "error" && (
@@ -216,8 +217,8 @@ function HowToContent({ exercise, onPage = false }) {
       {problem}
       {data && <Pictures pictures={howToPictures(data)} name={exercise.name} />}
       {steps.length > 0 && (
-        <section aria-labelledby="how-to-steps">
-          <SectionLabel as="h3" id="how-to-steps" className="px-1">Steps</SectionLabel>
+        <section aria-labelledby={stepsId}>
+          <SectionLabel as="h3" id={stepsId} className="px-1">Steps</SectionLabel>
           <ol className="list-decimal space-y-2 pl-5 text-sm marker:text-muted-foreground">
             {steps.map((step, i) => <li key={i} className="break-words pl-1">{step}</li>)}
           </ol>
