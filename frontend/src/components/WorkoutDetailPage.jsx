@@ -25,14 +25,14 @@ import { forgetPlace } from "../utils/keptPages";
 import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
 import { repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
-import { formatVolume } from "../utils/weight";
+import { formatVolumeFull } from "../utils/weight";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
 function Stat({ label, value }) {
   return (
-    <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -172,7 +172,7 @@ export default function WorkoutDetailPage() {
             </p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolume(stats.volume, unit)} />
+              <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>

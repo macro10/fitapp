@@ -19,7 +19,7 @@ import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
-import { formatVolume } from "../../utils/weight";
+import { convertWeight, formatVolumeFull } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
@@ -29,9 +29,9 @@ const FEED_PATH = "/friends";
 
 function Stat({ label, value }) {
   return (
-    <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -108,7 +108,7 @@ export default function FriendWorkoutPage() {
   const name = (workout?.name || "").trim() || "Untitled Workout";
   const stats = ready ? workoutStats(workout) : null;
   // A friend's volume counts logged weights only (ADR 0008): nothing to show when there are none
-  const showVolume = ready && (workout.is_own || formatVolume(stats.volume, unit) !== "0");
+  const showVolume = ready && (workout.is_own || Math.round(convertWeight(stats.volume, "lb", unit)) > 0);
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
@@ -155,7 +155,7 @@ export default function FriendWorkoutPage() {
             <p className="mt-3 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
 
             <dl className={`mt-4 grid gap-2 ${showVolume ? "grid-cols-3" : "grid-cols-2"}`}>
-              {showVolume && <Stat label="Volume" value={formatVolume(stats.volume, unit)} />}
+              {showVolume && <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />}
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>

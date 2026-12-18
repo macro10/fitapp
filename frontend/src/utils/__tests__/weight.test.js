@@ -1,6 +1,7 @@
 import {
   convertWeight,
   formatVolume,
+  formatVolumeFull,
   formatWeight,
   formatWeightNumber,
   normalizeUnit,
@@ -86,6 +87,21 @@ describe('formatVolume', () => {
     expect(formatVolume(2204.62, 'kg', { label: true })).toBe('1000 kg');
     expect(formatVolume(4409.25, 'kg', { label: true })).toBe('2.0k kg');
     expect(formatVolume(1000, 'kg', { from: 'kg' })).toBe('1.0k');
+  });
+});
+
+describe('formatVolumeFull', () => {
+  test('whole number with thousands separator and the unit', () => {
+    expect(formatVolumeFull(11240)).toBe('11,240 lb');
+    expect(formatVolumeFull(11239.6)).toBe('11,240 lb');
+    expect(formatVolumeFull(950)).toBe('950 lb');
+    expect(formatVolumeFull(1234567)).toBe('1,234,567 lb');
+    expect(formatVolumeFull(null)).toBe('0 lb');
+  });
+
+  test('converts from lb into the shown unit', () => {
+    expect(formatVolumeFull(22046.2, 'kg')).toBe('10,000 kg');
+    expect(formatVolumeFull(5000, 'kg', { from: 'kg' })).toBe('5,000 kg');
   });
 });
 
