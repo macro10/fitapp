@@ -63,7 +63,7 @@ function ExerciseCard({ pe, exerciseMap, social }) {
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
           <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social })}
+            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social, other: !social })}
           </li>
         ))}
       </ul>

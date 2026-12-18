@@ -709,7 +709,7 @@ function WorkoutScreen({
   };
   const rowVolumeOf = (e) => exerciseVolume(withBodyWeight(e), exerciseMap);
   const summaryOf = (e) => formatSetSummary(e.reps_per_set, e.weights_per_set, e.sets, unit, normalizeUnit(e.weight_unit),
-    { bodyweight: withBodyWeight(e) !== e });
+    { bodyweight: withBodyWeight(e) !== e, other: true });
   const doneRows = [];
   workoutExercises.forEach((entry, index) => {
     const group = supersetIndices(workoutExercises, index);
@@ -752,7 +752,7 @@ function WorkoutScreen({
       key: `m-${i}`,
       name: m.name,
       detail: m.sets.length
-        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit, { bodyweight: m.bodyweight })
+        ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit, { bodyweight: m.bodyweight, other: true })
         : "0 sets",
     })),
     onOpen: onResume,

@@ -58,7 +58,7 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb', exercis
   return {
     id: session?.id,
     date: formatShortDate(session?.workout_day, now),
-    sets: formatSessionSets({ ...session, sets: session.sets ?? session.reps_per_set?.length ?? 0 }, unit, exercise),
+    sets: formatSessionSets({ ...session, sets: session.sets ?? session.reps_per_set?.length ?? 0 }, unit, exercise, { other: true }),
     topSet: bw
       ? formatSetWeight(exercise, session, sets[topIndex].index, unit, { label: false })
       : top === null ? '—' : formatWeightNumber(top, unit, from),

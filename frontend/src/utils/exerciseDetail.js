@@ -24,10 +24,10 @@ export function percentTable(e1rmLb, unit = 'lb') {
  * A strength session as "3 × 8 @ 135 lb, 1 × 6 @ 145 lb" (sets × reps @ weight; consecutive equal
  * sets grouped; weight 0 → just "3 × 10"), in `unit`.
  */
-export function formatSessionSets(session, unit = 'lb', exercise = null) {
+export function formatSessionSets(session, unit = 'lb', exercise = null, options = {}) {
   return groupSets(session)
     .map(({ reps, count, index }) => {
-      const shown = formatSetWeight(exercise, session, index, unit);
+      const shown = formatSetWeight(exercise, session, index, unit, options);
       // weight 0 reads "3 × 10" (a bodyweight row still reads "@ BW")
       const w = shown && (loggedWeight(session, index) || shown.startsWith('BW')) ? ` @ ${shown}` : '';
       return `${count} × ${reps}${w}`;

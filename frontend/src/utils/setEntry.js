@@ -6,17 +6,17 @@ export const MAX_WEIGHT = 1000;
 export const MAX_REPS = 30;
 export const WEIGHT_STEPS = [2.5, 5];
 
-// Per Weight Unit: wheel steps (smallest first; the larger is the default), max and default weight.
+// Per Weight Unit: wheel steps (smallest first; the largest is the default), max and default weight.
 const UNIT_WHEEL = {
-  lb: { steps: [2.5, 5], max: MAX_WEIGHT, defaultWeight: 45 },
-  kg: { steps: [1.25, 2.5], max: 500, defaultWeight: 20 },
+  lb: { steps: [0.5, 2.5, 5], max: MAX_WEIGHT, defaultWeight: 45 },
+  kg: { steps: [0.5, 1.25, 2.5], max: 500, defaultWeight: 20 },
 };
 const wheel = (unit) => UNIT_WHEEL[normalizeUnit(unit)];
 
-/** The weight step choices for `unit`: lb [2.5, 5], kg [1.25, 2.5]. */
+/** The weight step choices for `unit`: lb [0.5, 2.5, 5], kg [0.5, 1.25, 2.5]. */
 export const weightSteps = (unit = 'lb') => wheel(unit).steps;
-/** The default (larger) step: lb 5, kg 2.5. */
-export const defaultStep = (unit = 'lb') => wheel(unit).steps[1];
+/** The default (largest) step: lb 5, kg 2.5. */
+export const defaultStep = (unit = 'lb') => wheel(unit).steps.at(-1);
 /** The wheel's max weight: lb 1000, kg 500. */
 export const maxWeight = (unit = 'lb') => wheel(unit).max;
 /** Starting weight with no history: lb 45, kg 20. */
@@ -39,9 +39,14 @@ export function clampReps(reps) {
   return clamp(Math.round(n), 1, MAX_REPS);
 }
 
-/** The step a weight can be shown with: keeps `preferred` if the weight is on its grid, else the unit's smallest. */
+/**
+ * The step a weight can be shown with: keeps `preferred` if the weight is on its grid,
+ * else the unit's largest step whose grid it is on (the smallest if none).
+ */
 export function stepFor(weight, preferred = defaultStep('lb'), unit = 'lb') {
-  return weight % preferred === 0 ? preferred : weightSteps(unit)[0];
+  if (weight % preferred === 0) return preferred;
+  const steps = weightSteps(unit);
+  return [...steps].reverse().find((s) => weight % s === 0) ?? steps[0];
 }
 
 /** Weight moved by `delta` (±step), clamped to 0–max for `unit`. */

@@ -70,3 +70,10 @@ test('formatSetSummary shows kg-entered sets in lb and lb sets in kg', () => {
   expect(formatSetSummary([5, 5], [100, 100], 2, 'lb', 'kg')).toBe('2 × 220.5');
   expect(formatSetSummary([5, 5], [135, 225], 2, 'kg', 'lb')).toBe('2 × 61.2–102.1');
 });
+
+test('formatSetSummary other: entered unit first, preference in parens when they differ', () => {
+  expect(formatSetSummary([5, 5], [100, 100], 2, 'lb', 'kg', { other: true })).toBe('2 × 100 kg (220.5 lb)');
+  expect(formatSetSummary([5, 5], [100, 110], 2, 'lb', 'kg', { other: true })).toBe('2 × 100–110 kg (220.5–242.5 lb)');
+  expect(formatSetSummary([5], [10], 1, 'lb', 'kg', { other: true, bodyweight: true })).toBe('1 × BW + 10 kg (22 lb)');
+  expect(formatSetSummary([5], [135], 1, 'lb', 'lb', { other: true })).toBe('1 × 135');
+});
