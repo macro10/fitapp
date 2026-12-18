@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
 import { NOTE_MAX, howToFacts, howToPictures, howToSteps } from "../../utils/howTo";
 import { howToKey } from "../../utils/keptWorkouts";
 import { Button } from "../ui/button";
+import { SectionLabel } from "../ui/section-label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "../ui/sheet";
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -202,9 +203,9 @@ function HowToContent({ exercise, onPage = false }) {
   return (
     <div className="space-y-4">
       {facts.length > 0 && (
-        <dl className="space-y-1 text-sm">
+        <dl className="divide-y rounded-xl border bg-card text-sm">
           {facts.map(({ label, value }) => (
-            <div key={label} className="flex flex-wrap gap-x-4">
+            <div key={label} className="flex flex-wrap gap-x-4 px-4 py-2">
               <dt className="w-[6.5rem] text-muted-foreground">{label}</dt>
               <dd className="min-w-0 flex-1 basis-[7rem] break-words">{value}</dd>
             </div>
@@ -215,9 +216,12 @@ function HowToContent({ exercise, onPage = false }) {
       {problem}
       {data && <Pictures pictures={howToPictures(data)} name={exercise.name} />}
       {steps.length > 0 && (
-        <ol className="list-decimal space-y-2 pl-5 text-sm marker:text-muted-foreground">
-          {steps.map((step, i) => <li key={i} className="break-words pl-1">{step}</li>)}
-        </ol>
+        <section aria-labelledby="how-to-steps">
+          <SectionLabel as="h3" id="how-to-steps" className="px-1">Steps</SectionLabel>
+          <ol className="list-decimal space-y-2 pl-5 text-sm marker:text-muted-foreground">
+            {steps.map((step, i) => <li key={i} className="break-words pl-1">{step}</li>)}
+          </ol>
+        </section>
       )}
     </div>
   );

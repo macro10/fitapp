@@ -102,7 +102,7 @@ function MuscleChips({ groups, active, onToggle, onAll }) {
 function ExerciseRow({ exercise, subtitle, onSelect, onEdit }) {
   return (
     <li>
-      <div className="flex items-center rounded-xl border bg-card pr-1">
+      <div className="flex items-center pr-1">
         <button
           type="button"
           onClick={() => onSelect(exercise)}
@@ -314,7 +314,7 @@ export default function ExerciseSelectorPage() {
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">
         <TopBar
-          title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : "Add exercise"}
+          title={forGoal ? "Pick a lift" : forSuperset ? "Add to superset" : onExercisesTab ? "Add exercise" : "Start from a template"}
           onBack={goBack}
           className="static border-b-0 bg-transparent backdrop-blur-none"
         />
@@ -415,7 +415,7 @@ export default function ExerciseSelectorPage() {
                 {recent.length > 0 && (
                   <section aria-labelledby="selector-recent">
                     <SectionHeading><span id="selector-recent">Recent</span></SectionHeading>
-                    <ul className="space-y-2">
+                    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                       {recent.map((e) => (
                         <ExerciseRow
                           key={e.id}
@@ -430,7 +430,7 @@ export default function ExerciseSelectorPage() {
                 )}
                 <section aria-labelledby="selector-all">
                   <SectionHeading><span id="selector-all">All A–Z</span></SectionHeading>
-                  <ul className="space-y-2">
+                  <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                     {visible.map((e) => (
                       <ExerciseRow
                         key={e.id}

@@ -29,7 +29,7 @@ import { SHARE_DEFAULT, SHARE_MAX, SHARE_MIN, SHARE_STEP, shareCaption } from ".
 const GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
 const KINDS = [["strength", "Strength"], ["cardio", "Cardio"]];
 const SHARE_TICKS = Array.from({ length: (SHARE_MAX - SHARE_MIN) / SHARE_STEP + 1 }, (_, i) => SHARE_MIN + i * SHARE_STEP);
-const sectionLabelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
+const sectionLabelClass = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 const label = (g) => g.charAt(0).toUpperCase() + g.slice(1);
 const chipClass = (selected) =>
   cn(
