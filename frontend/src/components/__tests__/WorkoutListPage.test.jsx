@@ -3,11 +3,17 @@ import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutListPage from '../WorkoutListPage';
 import Layout from '../Layout';
 import { newDraft, saveDraft } from '../../utils/workoutDrafts';
+import { clearKept } from '../../utils/keptPages';
 
 const mockToast = jest.fn();
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
-jest.mock('../../api', () => ({ ...jest.requireActual('../../api'), getRecapCard: jest.fn(async () => null) }));
+jest.mock('../../api', () => ({
+  ...jest.requireActual('../../api'),
+  getRecapCard: jest.fn(async () => null),
+  getBodyWeightEntries: jest.fn(async () => []),
+}));
+const { getBodyWeightEntries } = jest.requireMock('../../api');
 
 let mockWorkoutCtx;
 const mockDeleteWorkout = jest.fn();
@@ -64,6 +70,7 @@ const tree = (path = '/') => (
         <Route path="/workouts/:id" element={<Probe label="detail" />} />
         <Route path="/workout/exercise-selector" element={<Probe label="selector" />} />
         <Route path="/auth" element={<Probe label="auth" />} />
+        <Route path="/body-weight" element={<Probe label="body-weight" />} />
       </Routes>
     </MemoryRouter>
 );
@@ -73,6 +80,8 @@ beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 5, 12));
   localStorage.clear();
   jest.clearAllMocks();
+  clearKept();
+  getBodyWeightEntries.mockResolvedValue([]);
   // CRA resets mock implementations between tests
   mockDeleteWorkout.mockResolvedValue();
   mockLoadWorkouts.mockResolvedValue();
@@ -188,12 +197,13 @@ test('⋯ → Delete workout asks for confirmation, then deletes', async () => {
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Workout deleted' })));
 });
 
-test('profile button opens a sheet with username, theme toggle and Logout', () => {
+test('profile button opens a sheet with username, theme toggle and Log out', () => {
   renderAt();
   expect(screen.queryByRole('button', { name: /settings/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
-  const sheet = screen.getByRole('dialog');
+  const sheet = screen.getByRole('dialog', { name: 'Profile' });
   expect(within(sheet).getByText('noah')).toBeInTheDocument();
+  expect(within(sheet).queryByText('Signed in as')).not.toBeInTheDocument();
 
   const toggle = within(sheet).getByRole('switch', { name: 'Dark mode' });
   const wasDark = toggle.getAttribute('aria-checked') === 'true';
@@ -201,9 +211,49 @@ test('profile button opens a sheet with username, theme toggle and Logout', () =
   expect(document.documentElement.classList.contains('dark')).toBe(!wasDark);
   expect(localStorage.getItem('theme')).toBe(wasDark ? 'light' : 'dark');
 
-  fireEvent.click(within(sheet).getByRole('button', { name: /logout/i }));
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Log out' }));
   expect(mockLogout).toHaveBeenCalled();
   expect(screen.getByText('auth')).toBeInTheDocument();
+});
+
+test('profile settings sit in named groups', () => {
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  const sheet = screen.getByRole('dialog', { name: 'Profile' });
+  for (const name of ['Appearance', 'Units', 'Body', 'Account']) {
+    expect(within(sheet).getByRole('region', { name })).toBeInTheDocument();
+  }
+  const units = within(sheet).getByRole('region', { name: 'Units' });
+  expect(within(units).getByRole('radiogroup', { name: 'Weight unit' })).toBeInTheDocument();
+  const body = within(sheet).getByRole('region', { name: 'Body' });
+  expect(within(body).getByRole('radiogroup', { name: 'Gender' })).toBeInTheDocument();
+});
+
+test('the body weight row shows the latest weigh-in and opens the body weight page', async () => {
+  getBodyWeightEntries.mockResolvedValue([
+    { id: 1, date: '2026-11-20', weight: '196.0', weight_unit: 'lb' },
+    { id: 2, date: '2026-12-01', weight: '195.4', weight_unit: 'lb' },
+  ]);
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  const row = await screen.findByRole('button', { name: 'Body weight, 195.4 lb · Dec 1' });
+  fireEvent.click(row);
+  expect(screen.getByText('body-weight')).toBeInTheDocument();
+});
+
+test('the body weight row offers Add with no weigh-ins', async () => {
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  expect(await screen.findByRole('button', { name: 'Body weight, Add' })).toBeInTheDocument();
+});
+
+test('the body weight row still opens the page when the weigh-ins fail to load', async () => {
+  getBodyWeightEntries.mockRejectedValue(new Error('offline'));
+  renderAt();
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  await waitFor(() => expect(getBodyWeightEntries).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: 'Body weight' }));
+  expect(screen.getByText('body-weight')).toBeInTheDocument();
 });
 
 test('"Start workout" sits in the bottom chrome (Home and Progress); no floating +', () => {

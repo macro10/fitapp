@@ -7,10 +7,14 @@ import { Switch } from "./ui/switch";
 import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
-import { ConfirmSheet, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "./ui/sheet";
+import { ConfirmSheet, Sheet, SheetContent, SheetTitle } from "./ui/sheet";
+import { RowGroup, Row } from "./ui/grouped-rows";
+import { useKeptData } from "../hooks/useKeptData";
+import { getBodyWeightEntries } from "../api";
+import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
+import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, AlertTriangle, Check, ChevronRight, Dumbbell, LogOutIcon, Moon, Scale,
-  PersonStanding, RotateCcw, Trash2Icon, Trophy, User,
+  Activity, AlertTriangle, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, RotateCcw, Trash2Icon, Trophy, User,
 } from "lucide-react";
 import { Stat } from "./ui/stat";
 import { SectionLabel } from "./ui/section-label";
@@ -22,7 +26,7 @@ import NotificationSettings from "./NotificationSettings";
 import RecapCard from "./recap/RecapCard";
 import { useRecapCard } from "../hooks/useRecapCard";
 import { useMinuteClock } from "../hooks/useMinuteClock";
-import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
+import { WEIGHT_UNITS, formatVolume, formatWeight, roundWeight } from "../utils/weight";
 import { GENDERS } from "../utils/gender";
 import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
 import {
@@ -258,61 +262,49 @@ function EmptyState() {
   );
 }
 
+/** The latest weigh-in as "195.4 lb · Dec 1", "Add" with none, nothing while unknown. */
+function bodyWeightValue(entries, unit) {
+  if (!entries) return undefined;
+  if (entries.length === 0) return "Add";
+  const latest = entries[0];
+  return `${formatWeight(roundWeight(entryWeight(latest, unit)), unit)} · ${formatShortDate(latest.date)}`;
+}
+
 function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLogout, onOpenBodyWeight }) {
   const { weightUnit, setWeightUnit, gender, setGender } = usePreferences();
+  const { data: entries } = useKeptData(
+    BODY_WEIGHT_KEY, async () => sortNewestFirst(await getBodyWeightEntries()), { when: open }
+  );
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>Profile</SheetTitle>
-          <SheetDescription>Signed in as</SheetDescription>
-        </SheetHeader>
-        <div className="flex items-center gap-3 pb-4">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/20 text-primary font-semibold">
+      <SheetContent aria-describedby={undefined}>
+        <SheetTitle className="sr-only">Profile</SheetTitle>
+        <div className="flex items-center gap-3 pb-5 pr-10">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/20 text-lg font-semibold text-primary" aria-hidden="true">
             {username ? username[0].toUpperCase() : <User className="h-5 w-5" />}
           </span>
-          <span className="min-w-0 truncate text-base font-semibold">{username || "Your account"}</span>
+          <span className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{username || "Your account"}</span>
         </div>
-        <div className="flex min-h-[3rem] items-center justify-between border-t py-2">
-          <label htmlFor="dark-mode-switch" className="flex items-center gap-3 text-sm">
-            <Moon className="h-4 w-4 text-muted-foreground" />
-            Dark mode
-          </label>
-          <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
-        </div>
-        <NotificationSettings />
-        <ChoiceSetting
-          id="weight-unit-label"
-          label="Weight unit"
-          icon={Scale}
-          options={UNIT_OPTIONS}
-          value={weightUnit}
-          onSave={setWeightUnit}
-        />
-        <ChoiceSetting
-          id="gender-label"
-          label="Gender"
-          icon={PersonStanding}
-          options={GENDERS}
-          value={gender}
-          onSave={setGender}
-        />
-        <button
-          type="button"
-          onClick={onOpenBodyWeight}
-          className="flex min-h-[3rem] w-full items-center justify-between border-t py-2 text-left text-sm hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex items-center gap-3">
-            <Activity className="h-4 w-4 text-muted-foreground" />
-            Body weight
-          </span>
-          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-        </button>
-        <div className="border-t pt-4">
-          <Button variant="outline" className="h-12 w-full rounded-xl text-base text-destructive hover:text-destructive" onClick={onLogout}>
-            <LogOutIcon className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
+        <div className="space-y-5">
+          <RowGroup label="Appearance">
+            <Row
+              icon={Moon}
+              label="Dark mode"
+              controlId="dark-mode-switch"
+              control={<Switch id="dark-mode-switch" className="shrink-0" checked={isDark} onCheckedChange={onToggleDark} />}
+            />
+          </RowGroup>
+          <NotificationSettings grouped />
+          <RowGroup label="Units">
+            <ChoiceSetting id="weight-unit-label" label="Weight unit" icon={Scale} options={UNIT_OPTIONS} value={weightUnit} onSave={setWeightUnit} />
+          </RowGroup>
+          <RowGroup label="Body">
+            <ChoiceSetting id="gender-label" label="Gender" icon={PersonStanding} options={GENDERS} value={gender} onSave={setGender} />
+            <Row icon={Activity} label="Body weight" value={bodyWeightValue(entries, weightUnit)} onClick={onOpenBodyWeight} />
+          </RowGroup>
+          <RowGroup label="Account">
+            <Row icon={LogOutIcon} label="Log out" onClick={onLogout} chevron={false} />
+          </RowGroup>
         </div>
       </SheetContent>
     </Sheet>
@@ -322,7 +314,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
 const UNIT_OPTIONS = WEIGHT_UNITS.map((unit) => ({ value: unit, label: unit }));
 
 /** A row with a choice saved to the account, like "Weight unit: lb | kg"; a failed save reverts with a toast. */
-function ChoiceSetting({ id, label, icon: Icon, options, value, onSave }) {
+function ChoiceSetting({ id, label, icon, options, value, onSave }) {
   const { toast } = useToast();
   const choose = async (next) => {
     if (next === value) return;
@@ -330,30 +322,31 @@ function ChoiceSetting({ id, label, icon: Icon, options, value, onSave }) {
     if (!ok) toast({ title: `Couldn't save ${label.toLowerCase()}`, variant: "destructive" });
   };
   return (
-    <div className="flex min-h-[3rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t py-2">
-      <span id={id} className="flex items-center gap-3 text-sm">
-        <Icon className="h-4 w-4 text-muted-foreground" />
-        {label}
-      </span>
-      <div role="radiogroup" aria-labelledby={id} className="flex overflow-hidden rounded-md border">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={value === option.value}
-            onClick={() => choose(option.value)}
-            className={cn(
-              "h-11 min-w-[2.75rem] px-3 text-sm font-medium transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              value === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
+    <Row
+      icon={icon}
+      label={label}
+      labelId={id}
+      control={
+        <div role="radiogroup" aria-labelledby={id} className="grid max-w-full auto-cols-fr grid-flow-col overflow-hidden rounded-md border">
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={value === option.value}
+              onClick={() => choose(option.value)}
+              className={cn(
+                "min-h-[44px] min-w-[44px] px-3 py-1 text-sm font-medium transition-colors [overflow-wrap:anywhere]",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                value === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      }
+    />
   );
 }
 
