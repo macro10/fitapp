@@ -14,6 +14,7 @@ import { cn } from "../../lib/utils";
 import {
   MAX_COMMENT_LENGTH, commentLength, commentTime, newClientId, sendFailure, showAboveKeyboard,
 } from "../../utils/comments";
+import { PersonName } from "./PersonName";
 import { commentsKey, keepDeletedComment, keepSentComment } from "../../utils/keptFriends";
 import { getKept, keptSince } from "../../utils/keptPages";
 
@@ -65,7 +66,10 @@ function CommentRow({ workoutId, comment, now, onDeleted }) {
       <UserAvatar user={comment.user} className="mt-0.5 h-7 w-7 text-xs" />
       <div className="min-w-0 flex-1 text-sm">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <bdi className="min-w-0 break-words font-medium">{username}</bdi>
+          <PersonName
+            user={comment.user} isFriend={comment.is_friend}
+            area="after:-inset-y-3 after:-left-9 after:right-0" className="min-w-0 break-words font-medium"
+          />
           <time dateTime={comment.created_at} className="text-xs text-muted-foreground num">
             {commentTime(comment.created_at, now)}
           </time>

@@ -14,3 +14,8 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings.production')
 
 application = get_wsgi_application()
+
+# Notifications still in the outbox when the last process ended
+from workouts.services import push_sender  # noqa: E402 (needs the app registry)
+
+push_sender.wake()

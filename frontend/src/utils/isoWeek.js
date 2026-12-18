@@ -10,8 +10,12 @@ function weekRange(week) {
 /** Its Monday: "Dec 14". */
 export const formatWeekStart = (week) => format(weekRange(week).start, 'MMM d');
 
+/** "Dec 14–20" / "Nov 30–Dec 6". */
+export const formatDayRange = (start, end) =>
+  `${format(start, 'MMM d')}–${format(end, isSameMonth(start, end) ? 'd' : 'MMM d')}`;
+
 /** "Week of Dec 14–20" / "Week of Nov 30–Dec 6". */
 export function formatWeekRange(week) {
   const { start, end } = weekRange(week);
-  return `Week of ${format(start, 'MMM d')}–${format(end, isSameMonth(start, end) ? 'd' : 'MMM d')}`;
+  return `Week of ${formatDayRange(start, end)}`;
 }

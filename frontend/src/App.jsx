@@ -22,12 +22,16 @@ import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
 import SetGoalPage from "./components/goals/SetGoalPage";
 import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
+import RecapPage from "./components/recap/RecapPage";
+import RecapsPage from "./components/recap/RecapsPage";
 import CrewPage from "./components/crew/CrewPage";
 import FriendsPage from "./components/friends/FriendsPage";
 import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
+import FriendPage from "./components/friends/FriendPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
 import ScrollKeeper from "./components/ScrollKeeper";
+import PushKeeper from "./components/PushKeeper";
 import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
 
@@ -73,6 +77,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <CrewPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/friends/people/:id"
+                element={
+                  <RequireAuth>
+                    <FriendPage />
                   </RequireAuth>
                 }
               />
@@ -155,6 +167,22 @@ function App() {
                 }
               />
               <Route
+                path="/recap"
+                element={
+                  <RequireAuth>
+                    <RecapsPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/recap/:monday"
+                element={
+                  <RequireAuth>
+                    <RecapPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
                 path="/goals/:id"
                 element={
                   <RequireAuth>
@@ -173,6 +201,7 @@ function App() {
             </Routes>
             <ScrollKeeper />
             <LeaveSummary />
+            <PushKeeper />
            </LayerProvider>
           </Router>
           <Toaster />

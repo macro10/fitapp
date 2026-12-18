@@ -60,7 +60,9 @@ test('a workout with a record is a full post: who, what, the record with its gai
   expect(post.getByText('NB')).toBeInTheDocument();
   expect(post.getByText('noah_b')).toBeInTheDocument();
   expect(post.getByText('Chest Workout')).toBeInTheDocument();
-  expect(post.getByRole('link')).toHaveTextContent('325 lb +10 lb Bench Press, heaviest yet');
+  expect(post.getByRole('link', {
+    name: 'noah_b Chest Workout 325 lb +10 lb Bench Press, heaviest yet 3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio',
+  })).toHaveAttribute('href', '/friends/workouts/1');
   expect(post.getByTestId('feed-item-stats'))
     .toHaveTextContent(/^3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio$/);
   expect(post.getByRole('button', { name: 'Kudos' })).toBeInTheDocument();
@@ -83,16 +85,15 @@ test('a friend\'s bodyweight estimate names the exercise without any number', as
   })]));
   renderPage();
   expect((await screen.findByTestId('headline')).textContent.trim()).toBe('Pull Up, strongest yet');
-  expect(screen.getByRole('link', { name: /strongest yet/ })).toHaveTextContent(/Chest Workout\s*Pull Up, strongest yet/);
+  expect(screen.getByRole('link', { name: /^noah_b Chest Workout Pull Up, strongest yet/ })).toBeInTheDocument();
 });
 
 test('a workout without a record or a reaction is one line that opens it, without reaction buttons', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: null }), item(2, { name: ' ', total_sets: 0, cardio_duration_sec: 600 })]));
   renderPage();
   const lines = await screen.findAllByTestId('feed-item');
-  expect(within(lines[0]).getByRole('link')).toHaveTextContent('noah_b Chest Workout 12 sets');
-  expect(within(lines[0]).getByRole('link')).toHaveAttribute('href', '/friends/workouts/1');
-  expect(within(lines[1]).getByRole('link')).toHaveTextContent('noah_b Untitled Workout 10 min cardio');
+  expect(within(lines[0]).getByRole('link', { name: 'noah_b Chest Workout 12 sets' })).toHaveAttribute('href', '/friends/workouts/1');
+  expect(within(lines[1]).getByRole('link', { name: 'noah_b Untitled Workout 10 min cardio' })).toBeInTheDocument();
   expect(screen.queryByTestId('headline')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
 });
@@ -101,6 +102,24 @@ test('an answer without `headline` (older server) reads as a line', async () => 
   getFeed.mockResolvedValue(page([item(1, { prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 225, unit: 'lb' }] })]));
   renderPage();
   expect(await screen.findByTestId('feed-item')).toHaveTextContent('noah_b Chest Workout 12 sets');
+});
+
+test('a friend\'s name opens their page, in a post and in a line; your own opens nothing', async () => {
+  getFeed.mockResolvedValue(page([
+    item(1, { headline: bench }), item(2),
+    item(3, { user: me, is_own: true, headline: bench }), item(4, { user: me, is_own: true }),
+  ]));
+  renderPage();
+  const items = await screen.findAllByTestId('feed-item');
+  items.slice(0, 2).forEach((i) => {
+    const links = within(i).getAllByRole('link');
+    expect(links).toHaveLength(2); // the person and the workout, side by side
+    expect(within(i).getByRole('link', { name: 'noah_b' })).toHaveAttribute('href', '/friends/people/2');
+    links.forEach((link) => expect(link.querySelector('a')).toBeNull());
+  });
+  items.slice(2).forEach((i) => {
+    expect(within(i).getByRole('link')).toHaveAccessibleName(/^You Chest Workout/);
+  });
 });
 
 test('own workouts are by "You"', async () => {
@@ -331,7 +350,7 @@ test('a comment makes a full post with the latest one, and how many when there a
   expect(lines[1]).toHaveAttribute('href', '/friends/workouts/2');
   expect(screen.getByRole('link', { name: "Comment on noah_b's Chest Workout" })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Comment on your Chest Workout' })).toBeInTheDocument();
-  expect(within(screen.getAllByTestId('feed-item')[2]).getAllByRole('link')).toHaveLength(1); // still one line
+  expect(within(screen.getAllByTestId('feed-item')[2]).getAllByRole('link')).toHaveLength(2); // still one line: who and which workout
 });
 
 test('an older server without comments: no comment button', async () => {
@@ -345,13 +364,13 @@ describe('body map', () => {
   const muscles = { main: ['back', 'arms'], secondary: ['shoulders'] };
   const map = () => screen.queryByTestId('body-map');
 
-  test('a full post shows what it trained: a hidden drawing inside the link, and the same once in words', async () => {
+  test('a full post shows what it trained: a hidden drawing, and the same once in words in the link\'s name', async () => {
     getFeed.mockResolvedValue(page([item(1, { headline: bench, muscles })]));
     renderPage();
     const post = await screen.findByTestId('feed-item');
     expect(screen.getAllByText('Trained back and arms, also shoulders')).toHaveLength(1);
     expect(map()).toHaveAttribute('aria-hidden', 'true');
-    expect(within(post).getByRole('link')).toContainElement(map());
+    expect(within(post).getByRole('link', { name: /Trained back and arms, also shoulders$/ })).toBeInTheDocument();
     expect(map().querySelector('.fill-primary')).toBeInTheDocument();
     expect(map().querySelector('[data-level="secondary"]')).toBeInTheDocument();
   });
@@ -431,6 +450,38 @@ describe('Crew moments', () => {
     expect(await screen.findByRole('link', { name: /reached its target/ })).toBeInTheDocument();
     expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  test('a reached challenge is the same quiet card, below the target reached that day', async () => {
+    const challenge = { starts_on: '2026-12-07', crew_name: 'Iron Crew' };
+    getFeed
+      .mockResolvedValueOnce({
+        ...withMoments(page([item(1), item(2, { workout_day: '2026-12-07' })], 2), moment('2026-12-07')),
+        challenge_moments: [
+          { ...challenge, day: '2026-12-07', kind: 'days', amount: 3, muscle_group: null },
+          { ...challenge, day: '2026-11-28', starts_on: '2026-11-23', kind: 'sets', amount: 100, muscle_group: 'legs' },
+        ],
+      })
+      .mockResolvedValueOnce(page([item(3, { workout_day: '2026-11-20' })]));
+    renderPage();
+    const card = await screen.findByRole('link', { name: 'Iron Crew: everyone trained 3 days' });
+    expect(card).toHaveAttribute('href', '/friends/crew');
+    expect(moments()[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(screen.getByRole('list', { name: 'Yesterday' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /leg sets/ })).not.toBeInTheDocument(); // its day isn't loaded yet
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('link', { name: 'Iron Crew did 100 leg sets together' })).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+  });
+
+  test('a reached challenge is shown without any workouts too', async () => {
+    getFeed.mockResolvedValue({
+      ...page([]),
+      challenge_moments: [{ starts_on: '2026-12-07', day: '2026-12-08', crew_name: 'Iron Crew', kind: 'days', amount: 1, muscle_group: null }],
+    });
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Iron Crew: everyone trained 1 day' })).toBeInTheDocument();
+    expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
   });
 
   test('a Feed kept from before this field still opens', async () => {

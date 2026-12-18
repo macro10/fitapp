@@ -1,6 +1,6 @@
 // The Feed's items, day by day. A workout with a record, a reaction or a comment is a full post; a routine one is a single line,
 // and lines in a row share one card. Both open the read-only workout.
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
 import { ProgressRing } from "../ui/progress-ring";
@@ -9,11 +9,13 @@ import MiniBodyMap from "../analytics/charts/MiniBodyMap";
 import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext";
 import { cn } from "../../lib/utils";
 import { CREW_PATH, targetReachedText } from "../../utils/crew";
+import { challengeReachedText } from "../../utils/crewChallenge";
 import { gainText, groupByDay, headlineText, trainedText } from "../../utils/feed";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
 import { relativeDay } from "../../utils/workoutWeeks";
 import { OPEN_COMMENTS, WRITE_COMMENT } from "./Comments";
+import { AvatarLink, PersonName } from "./PersonName";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
@@ -23,8 +25,31 @@ const linkStyle =
 
 /** "12 sets"; '' for none, so a 0 never shows. */
 const counted = (n, word) => (n > 0 ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
-const userName = (item) => (item.is_own ? "You" : item.user.username);
 const workoutName = (item) => (item.name || "").trim() || "Untitled Workout";
+
+/** Who trained: a friend's name opens their page, unless this is it. */
+function Who({ item, linkPeople, area }) {
+  if (item.is_own) return <span className="font-medium">You</span>;
+  return <PersonName user={item.user} isFriend={linkPeople} area={area} className="inline-block max-w-full font-medium" />;
+}
+
+// What a screen reader says for the link to the workout: the whole item, by the ids of its parts. Not one id around them all:
+// the link is in there itself, and its own text would be left out.
+const PARTS = ["who", "workout", "value", "record", "stats", "trained"];
+const partIds = (id) => PARTS.map((part) => `${id}-${part}`).join(" ");
+
+/** The workout's name, a link over the whole item. */
+function WorkoutLink({ item, id }) {
+  return (
+    <Link
+      to={friendWorkoutPath(item.workout_id)}
+      aria-labelledby={partIds(id)}
+      className="text-muted-foreground focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+    >
+      <span id={`${id}-workout`}>{workoutName(item)}</span>
+    </Link>
+  );
+}
 
 /**
  * The top of a post with the body map at its right, on the viewer's own figure. The map only takes free room: it has no
@@ -34,7 +59,7 @@ function WithBodyMap({ muscles, children }) {
   const { gender } = usePreferences();
   if (!gender || !muscles?.main.length) return children;
   return (
-    <div className="flex flex-wrap gap-x-3 overflow-hidden">
+    <div className="-mt-4 flex flex-wrap gap-x-3 overflow-hidden pt-4">
       <div className="min-w-0 flex-[1_1_max-content]">{children}</div>
       <div className="h-0">
         <MiniBodyMap gender={gender} muscles={muscles} className="h-[68px] w-[54px]" />
@@ -74,9 +99,10 @@ function CommentButton({ item }) {
   );
 }
 
-function Post({ item }) {
+function Post({ item, linkPeople }) {
   const unit = useWeightUnit();
   const reactions = useReactions(item.workout_id, item);
+  const id = useId();
   const volume = Number(item.total_volume) || 0;
   const { headline } = item;
   const stats = [
@@ -91,18 +117,18 @@ function Post({ item }) {
   const { value, what } = headline ? headlineText(headline, unit) : {};
   const gain = headline && gainText(headline, unit);
   const recordValue = value && (
-    <p className="mt-3 flex flex-wrap items-baseline gap-x-2 num">
+    <p id={`${id}-value`} className="mt-3 flex flex-wrap items-baseline gap-x-2 num">
       <span className="text-2xl font-semibold tracking-tight">{value}</span>{" "}
       {gain && <span className="text-sm font-medium text-primary">{gain}</span>}
     </p>
   );
   const recordName = headline && (
-    <p data-testid="headline" className={cn("break-words", value ? "text-sm" : "mt-3 font-semibold")}>
+    <p id={`${id}-record`} data-testid="headline" className={cn("break-words", value ? "text-sm" : "mt-3 font-semibold")}>
       {headline.exercise_name}, {what}
     </p>
   );
   const statsLine = stats.length > 0 && (
-    <p data-testid="feed-item-stats" className={cn("text-xs text-muted-foreground num", headline ? "mt-1" : "mt-3")}>
+    <p id={`${id}-stats`} data-testid="feed-item-stats" className={cn("text-xs text-muted-foreground num", headline ? "mt-1" : "mt-3")}>
       {stats.join(" · ")}
     </p>
   );
@@ -111,20 +137,22 @@ function Post({ item }) {
 
   return (
     <>
-      <Link to={friendWorkoutPath(item.workout_id)} className={cn("block px-4 pb-1 pt-4", linkStyle)}>
+      <div className="relative px-4 pb-1 pt-4 transition-colors hover:bg-muted/40">
         <WithBodyMap muscles={item.muscles}>
           <div className="flex items-center gap-3">
-            <UserAvatar user={item.user} className="h-9 w-9" />
+            <AvatarLink user={item.user} isFriend={linkPeople && !item.is_own}>
+              <UserAvatar user={item.user} className="h-9 w-9" />
+            </AvatarLink>
             <div className="min-w-0 flex-1 break-words text-sm">
-              <div className="font-medium">{userName(item)}</div>
-              <div className="text-muted-foreground">{workoutName(item)}</div>
+              <div id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-4 after:bottom-0 after:right-0" /></div>
+              <div><WorkoutLink item={item} id={id} /></div>
             </div>
           </div>
           {first}
         </WithBodyMap>{" "}
         {others.map((line, i) => <Fragment key={i}>{line} </Fragment>)}
-        {trained && <span className="sr-only">{trained}</span>}
-      </Link>
+        {trained && <span id={`${id}-trained`} className="sr-only">{trained}</span>}
+      </div>
       {item.latest_comment && <LatestComment item={item} />}
       <div className="flex min-h-[12px] flex-wrap items-center px-1 pb-1">
         {item.is_own
@@ -137,47 +165,60 @@ function Post({ item }) {
 }
 
 /** One row: who, which workout, and its size in one number. */
-function Line({ item }) {
+function Line({ item, linkPeople }) {
+  const id = useId();
   return (
-    <Link to={friendWorkoutPath(item.workout_id)} className={cn("flex min-h-[44px] items-center gap-3 px-4 py-2 text-sm", linkStyle)}>
-      <UserAvatar user={item.user} className="h-7 w-7 text-xs" />
+    <div className="relative flex min-h-[44px] items-center gap-3 px-4 py-2 text-sm transition-colors hover:bg-muted/40">
+      <AvatarLink user={item.user} isFriend={linkPeople && !item.is_own}>
+        <UserAvatar user={item.user} className="h-7 w-7 text-xs" />
+      </AvatarLink>
       {/* With large text the size goes below the name */}
       <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 flex-1 basis-24 break-words">
-          <span className="font-medium">{userName(item)}</span>{" "}
-          <span className="text-muted-foreground">{workoutName(item)}</span>
+          <span id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-3 after:bottom-0 after:right-0" /></span>{" "}
+          <WorkoutLink item={item} id={id} />
         </span>{" "}
-        <span className="text-xs text-muted-foreground num">
+        <span id={`${id}-stats`} className="text-xs text-muted-foreground num">
           {counted(item.total_sets, "set") || cardioText(item) || counted(item.exercise_count, "exercise")}
         </span>
       </span>
-    </Link>
+    </div>
   );
 }
 
-/** The day the Crew reached its target. Never by whom: a member may be no friend of the viewer (ADR 0007). */
-function CrewMoment({ moment: { crew_name, trained_days, target } }) {
+/**
+ * What the Crew reached that day: its target, or a challenge (has a `kind`) the viewer is in.
+ * Never by whom: a member may be no friend of the viewer (ADR 0007).
+ */
+function CrewMoment({ moment }) {
+  const { crew_name, kind, trained_days = 1, target = 1 } = moment; // a challenge has no numbers: a full ring
   return (
     <Link to={CREW_PATH} className={cn("flex min-h-[44px] items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm", linkStyle)}>
       <ProgressRing done={trained_days} target={target} className="h-7 w-7 shrink-0" />
       <span className="min-w-0 flex-1">
-        <span className="block break-words font-medium">{targetReachedText(crew_name)}</span>{" "}
-        <span className="block text-xs text-muted-foreground num">{trained_days} of {target} {target === 1 ? "day" : "days"}</span>
+        <span className="block break-words font-medium">{kind ? challengeReachedText(moment) : targetReachedText(crew_name)}</span>{" "}
+        {!kind && (
+          <span className="block text-xs text-muted-foreground num">{trained_days} of {target} {target === 1 ? "day" : "days"}</span>
+        )}
       </span>
     </Link>
   );
 }
 
-function Day({ day, items, moment, isPost }) {
+function Day({ day, items, moments, isPost, linkPeople }) {
   const label = relativeDay(day);
   const id = `feed-day-${day}`;
   const isLine = (item) => item !== undefined && !isPost(item);
   return (
     <section>
       {label && <h2 id={id} className="mb-2 text-sm font-medium tracking-normal text-muted-foreground md:text-sm">{label}</h2>}
-      {moment && <CrewMoment moment={moment} />}
+      {moments.length > 0 && (
+        <div className="space-y-2">
+          {moments.map((moment) => <CrewMoment key={`${moment.kind || "target"}-${moment.starts_on}`} moment={moment} />)}
+        </div>
+      )}
       {items.length > 0 && (
-        <ul aria-labelledby={label ? id : undefined} className={cn(moment && "mt-2")}>
+        <ul aria-labelledby={label ? id : undefined} className={cn(moments.length > 0 && "mt-2")}>
           {items.map((item, i) => {
             const line = isLine(item);
             const joinsPrevious = line && isLine(items[i - 1]);
@@ -193,7 +234,7 @@ function Day({ day, items, moment, isPost }) {
                   !joinsNext && "rounded-b-2xl"
                 )}
               >
-                {line ? <Line item={item} /> : <Post item={item} />}
+                {line ? <Line item={item} linkPeople={linkPeople} /> : <Post item={item} linkPeople={linkPeople} />}
               </li>
             );
           })}
@@ -203,16 +244,16 @@ function Day({ day, items, moment, isPost }) {
   );
 }
 
-/** `moments`, `more`: see groupByDay. */
-export function FeedDays({ items, moments, more }) {
+/** `moments`, `more`: see groupByDay. `linkPeople`: friends' names open their pages. */
+export function FeedDays({ items, moments, more, linkPeople = true }) {
   // once a post, always a post while on screen: taking back a reaction must not shrink it under the finger
   const [posts] = useState(() => new Set());
   for (const item of items) if (item.headline || item.kudos_count > 0 || item.comment_count > 0) posts.add(item.workout_id);
 
   return (
     <div className="space-y-5">
-      {groupByDay(items, moments, more).map(({ day, items: dayItems, moment }) => (
-        <Day key={day} day={day} items={dayItems} moment={moment} isPost={(item) => posts.has(item.workout_id)} />
+      {groupByDay(items, moments, more).map(({ day, items: dayItems, moments: dayMoments }) => (
+        <Day key={day} day={day} items={dayItems} moments={dayMoments} isPost={(item) => posts.has(item.workout_id)} linkPeople={linkPeople} />
       ))}
     </div>
   );

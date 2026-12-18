@@ -88,6 +88,8 @@ class Exercise(models.Model):
     instructions = models.JSONField(default=list)
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='strength')
     images = models.JSONField(default=list)
+    # The owner's own words on a custom exercise (plain text); never part of a social answer
+    note = models.CharField(max_length=500, blank=True, default='', db_default='')
     # Body Weight Share (% of body weight moved, 10..100 in steps of 10); null = not a Bodyweight Exercise
     body_weight_share = models.PositiveSmallIntegerField(
         null=True, blank=True,
@@ -96,6 +98,13 @@ class Exercise(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def has_how_to(self):
+        """Whether there is a How to: the note of a custom exercise, or what the catalog knows."""
+        if self.is_custom:
+            return bool(self.note)
+        return bool(self.instructions or self.images or self.primaryMuscles or self.secondaryMuscles or self.equipment)
 
     def clean(self):
         super().clean()
@@ -135,6 +144,8 @@ class UserProfile(models.Model):
   social_seen_at = models.DateTimeField(null=True, blank=True)
   # "Not now" on the Friends page's card to start a Crew
   crew_start_dismissed = models.BooleanField(default=False, db_default=False)
+  # Monday of the last week whose recap card was put away on Home; null = none yet
+  recap_dismissed_week = models.DateField(null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username}'s profile"
@@ -380,6 +391,8 @@ class CrewMember(models.Model):
   crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='members')
   user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='crew_membership')
   joined_on = models.DateField()  # the user's own date
+  # "Not now" on a Crew Challenge: the Monday of the week it is hidden for
+  challenge_hidden_for = models.DateField(null=True, blank=True)
 
   def __str__(self):
     return f"{self.user.username} in {self.crew.name}"
@@ -404,9 +417,15 @@ class CrewWeek(models.Model):
 
 @receiver(pre_delete, sender=CrewMember)
 def keep_departing_days(instance, **kwargs):
-  """What the Crew did together stays, whether a member leaves or their account is removed."""
-  from .services.crew_service import keep_days_of  # the service imports these models
+  """
+  What the Crew did together stays, whether a member leaves or their account is removed; their place in its
+  challenges goes.
+  """
+  # the services import these models
+  from .services.crew_challenge_service import leave_challenges_of
+  from .services.crew_service import keep_days_of
   keep_days_of(instance)
+  leave_challenges_of(instance)
 
 
 @receiver(post_delete, sender=CrewMember)
@@ -415,6 +434,46 @@ def end_empty_crew(instance, **kwargs):
   crew = Crew.objects.select_for_update().filter(pk=instance.crew_id).first()
   if crew and not crew.members.exists():
     crew.delete()
+
+
+class CrewChallenge(models.Model):
+  """What the members who join it set out to do in one week; one per Crew and week. Its progress is never stored."""
+  DAYS = 'days'  # everyone trains `amount` days
+  SETS = 'sets'  # `amount` sets of `muscle_group` together
+  KINDS = [(DAYS, 'Days each'), (SETS, 'Sets together')]
+
+  crew = models.ForeignKey(Crew, on_delete=models.CASCADE, related_name='challenges')
+  kind = models.CharField(max_length=4, choices=KINDS)
+  amount = models.PositiveSmallIntegerField()
+  muscle_group = models.CharField(max_length=20, null=True, blank=True)  # sets only
+  starts_on = models.DateField()  # a Monday
+  proposed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='proposed_challenges')
+  reached_on = models.DateField(null=True)  # only fixed once someone in it has left the Crew; else derived
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    ordering = ['starts_on']
+    constraints = [
+      models.UniqueConstraint(fields=['crew', 'starts_on'], name='unique_challenge_per_crew_week'),
+    ]
+
+  def __str__(self):
+    return f"{self.crew.name}: {self.amount} {self.kind}, week of {self.starts_on}"
+
+
+class ChallengeMember(models.Model):
+  """Who is in a Crew Challenge. Never shown to anyone, only counted."""
+  challenge = models.ForeignKey(CrewChallenge, on_delete=models.CASCADE, related_name='members')
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='challenge_memberships')
+  joined_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['challenge', 'user'], name='unique_member_per_challenge'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username} in {self.challenge}"
 
 
 class CrewInvitation(models.Model):
@@ -479,3 +538,51 @@ class WorkoutComment(models.Model):
 
   def __str__(self):
     return f"{self.user.username} on workout {self.workout_id}"
+
+
+class NotificationSettings(models.Model):
+  """Which notifications a user wants, on all their devices. Made with the first device or change; also the sender's lock."""
+  user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='notification_settings')
+  comments = models.BooleanField(default=True, db_default=True)
+  requests = models.BooleanField(default=True, db_default=True)  # friend requests and Crew invitations
+  reactions = models.BooleanField(default=False, db_default=False)
+
+  def __str__(self):
+    return f"{self.user.username}'s notifications"
+
+
+class PushSubscription(models.Model):
+  """A device (browser) with notifications on; it belongs to whoever turned them on there last."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_subscriptions')
+  endpoint = models.CharField(max_length=1000, unique=True)  # secret: whoever has it can reach the device
+  p256dh = models.CharField(max_length=100)
+  auth = models.CharField(max_length=30)
+  time_zone = models.CharField(max_length=64)  # IANA name, for the quiet hours
+  created_at = models.DateTimeField()  # when it was last registered
+
+  def __str__(self):
+    return f"{self.user.username}'s device {self.pk}"
+
+
+class PushOutbox(models.Model):
+  """Something to notify a user of. Kept for a day; only points at the comment etc., which is read when it is sent."""
+  class Kind(models.TextChoices):
+    COMMENT = 'comment', 'Comment'
+    REACTION = 'reaction', 'Reaction'
+    FRIEND_REQUEST = 'friend_request', 'Friend request'
+    CREW_INVITATION = 'crew_invitation', 'Crew invitation'
+
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_outbox')
+  kind = models.CharField(max_length=20, choices=Kind.choices)
+  # No foreign key: it may be gone by the time it is sent, and an older release could not delete it
+  subject_id = models.BigIntegerField()
+  # What one notification is about (a workout's comments, say): rows with the same tag go as one
+  tag = models.CharField(max_length=40)
+  created_at = models.DateTimeField(auto_now_add=True)
+  due_at = models.DateTimeField(null=True)  # null = nothing left to do
+  sent_at = models.DateTimeField(null=True)  # the first try
+  tries = models.PositiveSmallIntegerField(default=0)
+  retry_on = models.JSONField(null=True)  # ids of the devices the last try failed on
+
+  def __str__(self):
+    return f"{self.kind} {self.subject_id} for {self.user.username}"

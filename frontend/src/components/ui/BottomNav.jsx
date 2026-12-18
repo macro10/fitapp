@@ -75,7 +75,7 @@ export function BottomNav({ top = null }) {
     <div ref={ref} className="fixed inset-x-column bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
       {top && <div className="container mx-auto max-w-3xl px-4 pt-2">{top}</div>}
       <div className={cn("container mx-auto max-w-3xl px-4", top ? "pt-2" : "pt-3")}>
-        <Button className="h-12 w-full rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
+        <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
           <PlusIcon className="mr-1 h-5 w-5" />
           Start workout
         </Button>

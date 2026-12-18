@@ -200,3 +200,16 @@ test('refreshes when the app comes back to the front', async () => {
   fireEvent(document, new Event('visibilitychange'));
   expect(await screen.findByRole('link', { name: 'Steel Crew' })).toBeInTheDocument();
 });
+
+test("a friend's name opens their page, beside the link to the crew; a member who is no friend and you do not", async () => {
+  const ana = { id: 3, username: 'ana' };
+  api.getCrew.mockResolvedValue(overview({
+    crew: crewOf({ ...member(me), is_friend: false }, { ...member(ging), is_friend: true }, { ...member(ana), is_friend: false }),
+  }));
+  open();
+  const list = await screen.findByRole('list', { name: 'Days trained this week' });
+  expect(within(list).getAllByRole('link')).toHaveLength(1);
+  const link = within(list).getByRole('link', { name: 'ging' });
+  expect(link).toHaveAttribute('href', '/friends/people/2');
+  expect(link.parentElement.closest('a')).toBeNull();
+});

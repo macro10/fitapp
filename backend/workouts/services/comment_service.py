@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from ..models import Workout, WorkoutComment
 from .friendship_service import is_self_or_friend, writer_is_friend_of_owner
+from .push_service import notify_comment
 
 MAX_COMMENTS_PER_MINUTE = 10
 
@@ -104,9 +105,9 @@ class CommentService:
                 if recent >= MAX_COMMENTS_PER_MINUTE:
                     raise CommentError(429, 'too_many_comments',
                                        "That's a lot of comments at once. Try again in a minute.")
-                return WorkoutComment.objects.create(
-                    user=viewer, workout=workout, text=text, client_id=client_id,
-                ), True
+                comment = WorkoutComment.objects.create(user=viewer, workout=workout, text=text, client_id=client_id)
+                notify_comment(comment)
+                return comment, True
         except IntegrityError:
             return None  # the workout was deleted meanwhile
 

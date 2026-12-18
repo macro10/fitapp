@@ -1,12 +1,13 @@
 from collections import defaultdict
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, IntegerField, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
 
 from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout
 from .comment_service import attach_comments
 from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
+from .push_service import notify_reaction
 from .records_service import compute_records
 
 FEED_PAGE_SIZE = 20
@@ -34,14 +35,16 @@ class KudosError(Exception):
 
 class FeedService:
     @staticmethod
-    def page(viewer, page_number):
+    def page(viewer, page_number, friend=None):
         """
         One Feed page (1-based): the viewer's and their friends' saved workouts, all history,
-        newest first (date, then id). Returns (workouts, has_next).
+        newest first (date, then id). Only `friend`'s when given (see FriendshipService.friend).
+        Returns (workouts, has_next).
         """
+        owner_ids = visible_owner_ids(viewer) if friend is None else [friend.pk]
         start = (page_number - 1) * FEED_PAGE_SIZE
         qs = (
-            Workout.objects.filter(user_id__in=visible_owner_ids(viewer))
+            Workout.objects.filter(user_id__in=owner_ids)
             .select_related('user')
             .prefetch_related('performed_exercises', Prefetch(
                 'performed_exercises__exercise',  # for the muscle groups trained
@@ -119,7 +122,10 @@ class FeedService:
         if workout.user_id == viewer.pk:
             raise KudosError(400, 'own_workout', "You can't react to your own workout.")
         try:
-            Kudos.objects.update_or_create(user=viewer, workout=workout, defaults={'kind': kind})
+            with transaction.atomic():
+                kudos, created = Kudos.objects.update_or_create(user=viewer, workout=workout, defaults={'kind': kind})
+                if created:
+                    notify_reaction(kudos)
         except IntegrityError:
             pass  # given and taken back by other requests meanwhile: the answer shows what is left
         return workout
@@ -173,11 +179,31 @@ def _headline_set(pr):
             'uses_body_weight': best['body_weight_used'] is not None}
 
 
+def _without_repeats(prs):
+    """An estimate next to a real best of the same exercise is the same news twice."""
+    with_real_best = {pr['exercise_id'] for pr in prs if pr['kind'] != 'e1rm'}
+    return [pr for pr in prs if pr['kind'] != 'e1rm' or pr['exercise_id'] not in with_real_best]
+
+
+def own_records(user, workouts):
+    """
+    The records the user set in these workouts of theirs (prefetched `performed_exercises`), the headline first:
+    [{exercise_id, exercise_name, kind, value, previous_best, unit, set, workout_id, workout_day}].
+    Of one exercise beaten twice in the same way, only the last.
+    """
+    ordered = sorted(workouts, key=lambda w: (w.date, w.id))
+    prs_of = _prs_by_workout(user, ordered)
+    last = {(pr['exercise_id'], pr['kind']): pr for w in ordered for pr in prs_of[w.id]}
+    return [
+        {**_public_pr(pr), 'previous_best': pr['previous_best'], 'set': _headline_set(pr),
+         'workout_id': pr['workout_id'], 'workout_day': pr['workout_day']}
+        for pr in sorted(_without_repeats(last.values()), key=_headline_rank)
+    ]
+
+
 def _headline(prs):
     """The one record a workout leads with, and how many more it has; None without a record."""
-    with_real_best = {pr['exercise_id'] for pr in prs if pr['kind'] != 'e1rm'}
-    # an estimate next to a real best of the same exercise is the same news twice
-    records = [pr for pr in prs if pr['kind'] != 'e1rm' or pr['exercise_id'] not in with_real_best]
+    records = _without_repeats(prs)
     if not records:
         return None
     lead = min(records, key=_headline_rank)  # equal ranks: the exercise done first in the workout

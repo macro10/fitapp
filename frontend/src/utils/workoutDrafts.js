@@ -16,6 +16,7 @@
 //   queue: [{ id, exercise, target_sets, superset_group? }], // exercises queued from a template, not
 //                                      //  yet logged (items sharing superset_group = one superset)
 //   templateName,                      // set when started from a template; also the default title
+//   editing,                           // set when it edits a saved workout (utils/workoutEdit.js): not in progress
 // }
 
 import { STEPS } from '../constants/workout';
@@ -113,10 +114,12 @@ export function currentSetCount(current) {
 
 /**
  * True when a draft has nothing worth resuming: no exercises, none open, no sets, no queue, and no
- * name of the user's own (the default or the template's name doesn't count).
+ * name of the user's own (the default or the template's name doesn't count). Edits of a saved workout always count:
+ * one with everything removed is a change too.
  */
 export function isDraftEmpty(draft) {
   if (!draft) return true;
+  if (draft.editing) return false;
   const hasExercises = (draft.exercises || []).length > 0 || (draft.queue || []).length > 0;
   // a reopened entry (e.g. a cardio entry, which has no sets) is held only in `current`
   const hasCurrent = currentSetCount(draft.current) > 0 || draft.current?.returnEntry != null
@@ -270,19 +273,19 @@ export function parkOpenExercise(id) {
   if (parked !== draft) saveDraft(parked);
 }
 
-/** Drop drafts with nothing worth resuming; returns the remaining drafts, newest first. */
+/** Drop drafts with nothing worth resuming; returns the workouts in progress, newest first. */
 export function pruneEmptyDrafts() {
   const drafts = listDrafts();
   const keep = drafts.filter((d) => !isDraftEmpty(d));
   if (keep.length !== drafts.length) {
     writeAll(Object.fromEntries(keep.map((d) => [d.id, d])));
   }
-  return keep;
+  return keep.filter((d) => !d.editing);
 }
 
-/** The draft to offer for resuming: the most recently updated non-empty one, or null. */
+/** The workout in progress to offer for resuming: the most recently updated non-empty one, or null. */
 export function latestResumableDraft() {
-  return sortByLastUpdated(listDrafts().filter((d) => !isDraftEmpty(d)))[0] || null;
+  return sortByLastUpdated(listDrafts().filter((d) => !d.editing && !isDraftEmpty(d)))[0] || null;
 }
 
 /** Drafts ordered most recently updated first (the resume order). */

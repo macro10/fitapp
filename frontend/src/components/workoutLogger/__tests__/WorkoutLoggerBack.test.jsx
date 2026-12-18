@@ -11,9 +11,9 @@ import ExerciseSelectorPage from "../ExerciseSelectorPage";
 import FinishSummaryPage from "../FinishSummaryPage";
 import WorkoutLoggerPage from "../WorkoutLoggerPage";
 
-const mockBench = { id: 1, name: "Bench Press", muscle_group: "chest", category: "strength" };
-const mockRow = { id: 2, name: "Barbell Row", muscle_group: "back", category: "strength" };
-const mockRun = { id: 3, name: "Treadmill", muscle_group: "legs", category: "cardio" };
+const mockBench = { id: 1, name: "Bench Press", muscle_group: "chest", category: "strength", has_how_to: true };
+const mockRow = { id: 2, name: "Barbell Row", muscle_group: "back", category: "strength", has_how_to: true };
+const mockRun = { id: 3, name: "Treadmill", muscle_group: "legs", category: "cardio", has_how_to: true };
 
 const mockWorkout = {
   id: 7, name: "Chest Workout", date: "2026-12-05T18:00:00Z", workout_day: "2026-12-05", total_volume: 800,
@@ -30,13 +30,14 @@ jest.mock("../../../api", () => ({
   getCrewDay: () => Promise.resolve(null),
   getExerciseRecords: () => Promise.resolve({ best_e1rm: null, prs: [], series: [], series_unit: "lb" }),
   getTemplates: () => Promise.resolve([mockTemplate]),
+  getExercise: (id) => Promise.resolve({ id, instructions: [`Step of ${id}`], images: [] }),
 }));
 jest.mock("../../../contexts/AuthContext", () => {
   const auth = { user: { id: 1 } };
   return { useAuth: () => auth };
 });
 jest.mock("../../../contexts/WorkoutContext", () => {
-  const workouts = { workouts: [], upsertWorkout: () => {} };
+  const workouts = { workouts: [], upsertWorkout: () => {}, wasDeleted: () => false };
   return { useWorkouts: () => workouts };
 });
 jest.mock("../../../contexts/ExerciseContext", () => {
@@ -549,5 +550,60 @@ describe("ending the workout", () => {
     await swipeBack();
     expect(onTab()).toBe(true);
     expect(listDrafts()[0].exercises).toEqual([benchDone]);
+  });
+});
+
+describe("the How to sheet", () => {
+  const sheet = () => screen.queryByRole("dialog", { name: "How to" });
+  const closings = [
+    ["its close button", () => click(button("Close"))],
+    ["back", swipeBack],
+  ];
+
+  test.each(closings)("closed by %s leaves sets, wheels and rest timer as they were", async (_way, close) => {
+    const sets = [{ id: "s1", reps: 8, weight: 100 }];
+    await resume({ current: { exercise: mockBench, sets, step: STEPS.LOG_SETS }, restTimerStart: Date.now() - 60000 });
+    await click(button("Increase weight by 5"));
+    const weight = screen.getByTestId("weight-value").textContent;
+    const { restTimerStart } = listDrafts()[0];
+    const below = stepsBelow();
+
+    await click(button("How to"));
+    expect(sheet()).toBeInTheDocument();
+    expect(screen.getByText("Step of 1")).toBeInTheDocument();
+    await close();
+
+    expect(sheet()).toBeNull();
+    expect(onExercise()).toBe(true);
+    expect(stepsBelow()).toBe(below);
+    expect(screen.getByTestId("weight-value")).toHaveTextContent(weight);
+    expect(screen.getAllByTestId("logged-set")).toHaveLength(1);
+    expect(listDrafts()[0].current.sets).toEqual(sets);
+    expect(listDrafts()[0].restTimerStart).toBe(restTimerStart);
+  });
+
+  test("each superset member opens its own", async () => {
+    const members = [mockBench, mockRow].map((exercise) => ({ exercise, sets: [], targetSets: null }));
+    await resume({
+      current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS, members, active: 0, lastLogged: null },
+    });
+    await click(button("How to"));
+    expect(within(sheet()).getByText("Bench Press")).toBeInTheDocument();
+    expect(screen.getByText("Step of 1")).toBeInTheDocument();
+    await swipeBack();
+    await click(button("Log set 1")); // goes on to the next member
+    await click(button("How to"));
+    expect(within(sheet()).getByText("Barbell Row")).toBeInTheDocument();
+    expect(screen.getByText("Step of 2")).toBeInTheDocument();
+  });
+
+  test("is there for cardio too, and keeps what was entered", async () => {
+    await pick("Treadmill");
+    const form = screen.getByTestId("cardio-form").textContent;
+    await click(button("How to"));
+    expect(screen.getByText("Step of 3")).toBeInTheDocument();
+    await swipeBack();
+    expect(sheet()).toBeNull();
+    expect(screen.getByTestId("cardio-form")).toHaveTextContent(form, { normalizeWhitespace: false });
   });
 });

@@ -1,13 +1,17 @@
+from datetime import date
+
 from django.db import transaction
 from django.db.models import Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework import viewsets, generics, mixins
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
-    ExerciseSerializer, 
+    ExerciseSerializer,
+    ExerciseSummarySerializer,
     WorkoutSerializer, 
+    WorkoutContentsSerializer,
     PerformedExerciseSerializer, 
     UserRegistrationSerializer,
     WorkoutSummarySerializer,
@@ -24,7 +28,9 @@ from .serializers import (
     NextStepDismissSerializer,
     PublicUserSerializer,
     CrewNameSerializer,
+    FriendPageSerializer,
     CrewSerializer,
+    ProposeChallengeSerializer,
     CommentInputSerializer,
     CommentSerializer,
     ReactionSerializer,
@@ -32,9 +38,12 @@ from .serializers import (
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
     SocialWorkoutSerializer,
+    NotificationSettingsSerializer,
+    PushEndpointSerializer,
+    PushSubscriptionSerializer,
 )
 from django.contrib.auth.models import User
-from .services.workout_service import WorkoutService
+from .services.workout_service import WorkoutChanged, WorkoutService
 from .services.exercise_service import ExerciseService
 from .services.performed_exercise_service import PerformedExerciseService, body_weight_snapshot, snapshot_fields
 from .services.workout_template_service import WorkoutTemplateService
@@ -44,10 +53,14 @@ from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
+from .services.friend_page_service import FriendPageService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
 from .services.comment_service import CommentError, CommentService
+from .services.crew_challenge_service import CrewChallengeService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
+from .services.week_recap_service import WeekRecapService
+from .services.push_service import PushService
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from .permissions.permissions import IsOwnerOfWorkout
@@ -87,6 +100,9 @@ class ExerciseViewSet(viewsets.ModelViewSet):
             # Global exercises are shared: only your own custom ones are writable (others 404)
             qs = qs.filter(owner=self.request.user)
         return qs
+
+    def get_serializer_class(self):
+        return ExerciseSummarySerializer if self.action == 'list' else super().get_serializer_class()
 
     def perform_create(self, serializer):
         # Force custom, owned by creator
@@ -147,6 +163,9 @@ class WorkoutViewSet(viewsets.ModelViewSet):
 
     destroy:
     Delete a workout.
+
+    contents:
+    Replace the workout's name and all its exercises in one step.
     """
     serializer_class = WorkoutSerializer
     permission_classes = [IsAuthenticated]
@@ -158,7 +177,9 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = WorkoutService.get_user_workouts(self.request.user)
         if self._is_summary_list():
-            qs = qs.annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+            qs = qs.prefetch_related(None).annotate(cardio_total_sec=Sum('performed_exercises__duration_sec'))
+        if self.request.method not in SAFE_METHODS:
+            qs = WorkoutService.locked(qs)  # so every change below is one transaction
         return qs
 
     def get_serializer_class(self):
@@ -171,6 +192,29 @@ class WorkoutViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
     @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=['put'])
+    @transaction.atomic
+    def contents(self, request, pk=None):
+        """{name, version, performed_exercises: [{id?, ...as when creating}]} -> the workout plus `reached_goals`;
+        409 workout_changed with the newest `workout` when `version` isn't its version any more."""
+        workout = self.get_object()
+        context = self.get_serializer_context()
+        serializer = WorkoutContentsSerializer(workout, data=request.data, context=context)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except WorkoutChanged:
+            response = _error(409, 'workout_changed', 'This workout was changed somewhere else.')
+            response.data['workout'] = WorkoutSerializer(workout, context=context).data
+            return response
+        return Response(WorkoutSerializer(serializer.save(), context=context).data)
+
     def perform_destroy(self, instance):
         exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
         StrengthGoalService.lock_goals(self.request.user, exercise_ids)
@@ -204,16 +248,37 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return PerformedExerciseService.get_user_performed_exercises(self.request.user)
 
+    def _lock_workouts(self, *ids):
+        list(WorkoutService.locked(Workout.objects.filter(user=self.request.user, pk__in=ids).order_by('pk')))
+
+    def get_object(self):
+        performed = super().get_object()
+        if self.request.method in SAFE_METHODS:
+            return performed
+        self._lock_workouts(performed.workout_id)
+        return super().get_object()  # as it is now; 404 if the workout's contents were replaced meanwhile
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
     # total_volume (lb) is stored on the workout, and reached Strength Goals on the goal: keep both in step
     @transaction.atomic
     def perform_create(self, serializer):
+        self._lock_workouts(serializer.validated_data['workout'].pk)
         StrengthGoalService.lock_goals(self.request.user, {serializer.validated_data['exercise'].pk})
         serializer.instance = PerformedExerciseService.create_performed_exercise(serializer.validated_data)
         StrengthGoalService.sync_reached(self.request.user, {serializer.instance.exercise_id})
 
-    @transaction.atomic
     def perform_update(self, serializer):
         previous_workout = serializer.instance.workout
+        target = serializer.validated_data.get('workout', previous_workout)
+        if target.pk != previous_workout.pk:
+            self._lock_workouts(target.pk)
         previous_exercise_id = serializer.instance.exercise_id
         exercise = serializer.validated_data.get('exercise')
         StrengthGoalService.lock_goals(
@@ -231,7 +296,6 @@ class PerformedExerciseViewSet(viewsets.ModelViewSet):
             PerformedExerciseService.refresh_total_volume(previous_workout)
         StrengthGoalService.sync_reached(self.request.user, {previous_exercise_id, performed.exercise_id})
 
-    @transaction.atomic
     def perform_destroy(self, instance):
         workout = instance.workout
         StrengthGoalService.lock_goals(self.request.user, {instance.exercise_id})
@@ -521,6 +585,24 @@ def unfriend(request, user_id):
     return Response(status=204)
 
 
+@extend_schema(
+    parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date")],
+    responses=FriendPageSerializer)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def friend_page(request, user_id):
+    """
+    A friend's last four weeks, oldest first, the last being the week of `today`:
+    `{user, weeks: [{starts_on, trained_days: [date]}], lifts: {items: [{exercise: {id, name}, yours, theirs}], more}}`,
+    yours/theirs = best logged set `{weight, reps, weight_unit, added}`. Anyone but a current friend → 404, as for nobody.
+    Their workouts: `/api/feed/?user=`.
+    """
+    page = FriendPageService.page(request.user, user_id, parse_today(request.query_params, changing=True))
+    if page is None:
+        return _not_found()
+    return Response(FriendPageSerializer(page).data)
+
+
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -585,8 +667,17 @@ def feed(request):
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
     `headline` = the one record to lead with | null.
-    Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments).
+    Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments);
+    and `challenge_moments`: the challenges the viewer is in that were reached (see CrewChallengeService.moments).
+    `?user=` (id): only that friend's workouts, never these two; anyone but a current friend → 404, as for nobody.
     """
+    friend = None
+    if 'user' in request.query_params:
+        user_id = request.query_params['user']
+        if user_id.isdecimal() and len(user_id) < 20:
+            friend = FriendshipService.friend(request.user, int(user_id))
+        if friend is None:
+            return _not_found()
     raw = request.query_params.get('page', '1')
     try:
         page = int(raw)
@@ -594,7 +685,7 @@ def feed(request):
         page = 0
     if not 1 <= page <= FEED_MAX_PAGE:
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
-    workouts, has_next = FeedService.page(request.user, page)
+    workouts, has_next = FeedService.page(request.user, page, friend)
     data = {
         'results': FeedItemSerializer(
             workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
@@ -602,8 +693,9 @@ def feed(request):
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
     }
-    if page == 1:
+    if page == 1 and friend is None:
         data['crew_moments'] = CrewService.moments(request.user)
+        data['challenge_moments'] = CrewChallengeService.moments(request.user)
     return Response(data)
 
 
@@ -649,7 +741,11 @@ def feed_workout(request, workout_id):
     if workout is None:
         return _not_found()
     return Response(SocialWorkoutSerializer(
-        workout, context={'request': request, 'records': workout_records(request.user, [workout])},
+        workout, context={
+            'request': request,
+            'records': workout_records(request.user, [workout]),
+            'friend_ids': FriendshipService.friend_ids(request.user),
+        },
     ).data)
 
 
@@ -660,7 +756,8 @@ def feed_workout_kudos(request, workout_id):
     """
     PUT `{kind?}` sets the viewer's Reaction (Kudos without a kind; unknown → 400), DELETE takes it back; both
     idempotent. Friend's workout only: own → 400, anyone else's → 404 (ADR 0004).
-    `{kudos_count, kudoed_by_me, kudos: [user], reactions: {kind: count}, my_reaction, reacted_by: [{user, kind}]}`.
+    `{kudos_count, kudoed_by_me, kudos: [user], reactions: {kind: count}, my_reaction,
+    reacted_by: [{user, kind, is_friend}]}`.
     """
     try:
         if request.method == 'PUT':
@@ -680,7 +777,9 @@ def feed_workout_kudos(request, workout_id):
         'kudos': PublicUserSerializer(workout.kudos_givers, many=True).data,
         'reactions': workout.reactions,
         'my_reaction': workout.my_reaction,
-        'reacted_by': ReactionSerializer(workout.reacted_by, many=True).data,
+        'reacted_by': ReactionSerializer(
+            workout.reacted_by, many=True, context={'friend_ids': FriendshipService.friend_ids(request.user)},
+        ).data,
     })
 
 
@@ -690,10 +789,10 @@ def feed_workout_kudos(request, workout_id):
 def feed_workout_comments(request, workout_id):
     """
     Own or a friend's workout only, anyone else's → 404 (ADR 0004).
-    GET `{comments: [{id, user, text, created_at, can_delete}]}`, oldest first. POST `{text, client_id}` (a UUID per
+    GET `{comments: [{id, user, text, created_at, can_delete, is_friend}]}`, oldest first. POST `{text, client_id}` (a UUID per
     comment) answers the comment: 201, or 200 when this `client_id` was already sent; too many in a minute → 429.
     """
-    context = {'request': request}
+    context = {'request': request, 'friend_ids': FriendshipService.friend_ids(request.user)}
     if request.method == 'GET':
         comments = CommentService.list(request.user, workout_id)
         if comments is None:
@@ -752,8 +851,9 @@ def _crew_today(request):
 
 def _crew_response(user, today, status=200):
     overview = CrewService.overview(user, today)
+    crew = overview['crew'] and {**overview['crew'], **CrewChallengeService.overview(user, today)}
     return Response({
-        'crew': overview['crew'] and CrewSerializer(overview['crew']).data,
+        'crew': crew and CrewSerializer(crew).data,
         'invitations': [
             {
                 'crew': {'id': invitation.crew.id, 'name': invitation.crew.name},
@@ -788,7 +888,8 @@ def crew(request):
     """
     `?today=` (local date) here and on the invitation endpoints; all answer `{crew: {id, name, max_members,
     week_starts_on, week: {trained_days, target | null (the week it was started), streak, counts_you},
-    members: [{user, trained_days: this week's}] (viewer first), invited: [user] (by the viewer)} | null,
+    members: [{user, trained_days: this week's, is_friend}] (viewer first), invited: [user] (by the viewer),
+    challenge (see CrewChallengeSerializer) | null, can_propose_for: Monday | null} | null,
     invitations: [{crew: {id, name}, from: user}], suggest_start}`.
     POST `{name}`: start one (201). PATCH `{name}`: rename, any member. DELETE: leave; the last one out ends it.
     """
@@ -838,10 +939,155 @@ def decline_crew_invitation(request, crew_id):
     return _change_crew(request, CrewService.decline, crew_id)
 
 
+@extend_schema(parameters=[TODAY_PARAMETER], request=ProposeChallengeSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def crew_challenges(request):
+    """
+    Propose `{kind: days|sets, amount, muscle_group (sets only)}` and be in it (201): Monday to Wednesday for this
+    week, else for the next. 400 `already_one` when that week has one. 404 without a Crew.
+    """
+    serializer = ProposeChallengeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return _change_crew(
+        request, CrewChallengeService.propose, serializer.validated_data, _crew_today(request), status=201)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def crew_challenge(request, challenge_id):
+    """Take back one's own challenge while nobody else is in it, else 400 `cannot_take_back`. 404 as for `me/`."""
+    return _change_crew(request, CrewChallengeService.take_back, challenge_id, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def crew_challenge_me(request, challenge_id):
+    """
+    POST: join, until Thursday of its week (400 `too_late`); idempotent. DELETE: leave; the last one out ends it.
+    404 for any challenge that isn't the viewer's own Crew's, existing or not.
+    """
+    if request.method == 'POST':
+        return _change_crew(request, CrewChallengeService.join, challenge_id, _crew_today(request))
+    return _change_crew(request, CrewChallengeService.leave, challenge_id, _crew_today(request))
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def hide_crew_challenge(request, challenge_id):
+    """"Not now": `hidden` is true for this user, for challenges of that week. Idempotent; 404 as for `me/`."""
+    return _change_crew(request, CrewChallengeService.hide, challenge_id, _crew_today(request))
+
+
 @extend_schema(request=None, responses={204: None})
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def dismiss_crew_start(request):
     """"Not now" on the card to start a Crew: `suggest_start` stays false for this user. 204."""
     CrewService.dismiss_start(request.user)
+    return Response(status=204)
+
+
+# --- Week recap ("Your week"): private, computed on read ---
+
+def _recap_monday(raw):
+    """The Monday in the path that names a week; anything else names none."""
+    try:
+        monday = date.fromisoformat(raw)
+    except ValueError:
+        raise Http404
+    if monday.weekday() != 0:
+        raise Http404
+    return monday
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recaps(request):
+    """`{recaps: [{starts_on, finished, trained_days, workouts}]}`: the newest 26 weeks with a workout."""
+    today = parse_today(request.query_params, changing=True)
+    return Response({'recaps': WeekRecapService.recent(request.user, today)})
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recap(request, monday):
+    """One week (see WeekRecapService.recap). 404 for a week without a workout or one that hasn't begun."""
+    today = parse_today(request.query_params, changing=True)
+    recap = WeekRecapService.recap(request.user, _recap_monday(monday), today)
+    if recap is None:
+        raise Http404
+    return Response(recap)
+
+
+@extend_schema(parameters=[TODAY_PARAMETER], responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def week_recap_card(request):
+    """Home's card, `{starts_on, finished, lead, trained_days}`, or null when there is none to show."""
+    today = parse_today(request.query_params, changing=True)
+    # a Response would send None as an empty body
+    return JsonResponse(WeekRecapService.card(request.user, today), safe=False)
+
+
+@extend_schema(request=None, parameters=[TODAY_PARAMETER], responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dismiss_week_recap(request, monday):
+    """Put Home's card for that week away, on every device. 204; 404 for a week that hasn't begun."""
+    today = parse_today(request.query_params, changing=True)
+    if not WeekRecapService.dismiss(request.user, _recap_monday(monday), today):
+        raise Http404
+    return Response(status=204)
+
+
+# --- Notifications (push) ---
+
+def _validated(serializer_class, request):
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def push(request):
+    """
+    `{available, public_key, settings: {comments, requests, reactions}}`. Without keys on the server `available` is
+    false and `public_key` null; nothing here is an error then.
+    """
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=NotificationSettingsSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def push_settings(request):
+    """The switches sent change, for all the user's devices. Answers as `push`."""
+    PushService.change_settings(request.user, _validated(NotificationSettingsSerializer, request))
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=PushSubscriptionSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def push_subscribe(request):
+    """Notifications on for this device (idempotent; it moves from another user). Answers as `push`."""
+    device = _validated(PushSubscriptionSerializer, request)
+    PushService.register(request.user, device['endpoint'], time_zone=device['time_zone'], **device['keys'])
+    return Response(PushService.overview(request.user))
+
+
+@extend_schema(request=PushEndpointSerializer, responses={204: None})
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def push_unsubscribe(request):
+    """Notifications off for this device of the user's; also before logging out. Idempotent, 204."""
+    PushService.remove(request.user, _validated(PushEndpointSerializer, request)['endpoint'])
     return Response(status=204)

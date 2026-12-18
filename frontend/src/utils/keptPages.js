@@ -43,8 +43,9 @@ export function dropKept(key) {
   setKept(key, undefined);
 }
 
-export const dropKeptStartingWith = (prefix) =>
-  [...values.keys()].filter((key) => key.startsWith(prefix)).forEach(dropKept);
+export const keptKeysStartingWith = (prefix) => [...values.keys()].filter((key) => key.startsWith(prefix));
+
+export const dropKeptStartingWith = (prefix) => keptKeysStartingWith(prefix).forEach(dropKept);
 
 /** Changes with every drop, so an open page knows to load again. */
 export const keptDrops = (key) => droppedAt.get(key) ?? 0;

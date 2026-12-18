@@ -39,7 +39,7 @@ jest.mock('../../contexts/ExerciseContext', () => ({ useExercises: () => mockExe
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, logout: jest.fn() }) }));
 
 const setWorkouts = (workouts) => {
-  mockWorkoutCtx = {
+  mockWorkoutCtx = { wasDeleted: () => false,
     workouts,
     loading: false,
     error: null,
@@ -253,4 +253,19 @@ describe('superset grouping', () => {
     expect(screen.queryByTestId('superset-group')).toBeNull();
     expect(screen.queryByText('Superset')).toBeNull();
   });
+});
+
+test('Rename in the menu opens the sheet and gives the focus back to the menu button', async () => {
+  const renameWorkout = jest.fn().mockResolvedValue();
+  mockWorkoutCtx = { wasDeleted: () => false, ...mockWorkoutCtx, renameWorkout };
+  renderAt(['/workouts/7']);
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+  const input = await screen.findByLabelText('Workout name');
+  expect(input).toHaveValue('Chest and Back Workout');
+  fireEvent.change(input, { target: { value: 'Push day' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByLabelText('Workout name')).not.toBeInTheDocument());
+  expect(renameWorkout).toHaveBeenCalledWith(7, 'Push day');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus());
 });

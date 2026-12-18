@@ -6,6 +6,7 @@ from django.db.models import OuterRef, Q
 from django.db.models.functions import Lower
 
 from ..models import CrewInvitation, CrewMember, Friendship, FriendRequest, UserProfile
+from .push_service import notify_friend_request
 
 
 def _pair(a_id, b_id):
@@ -83,6 +84,16 @@ class FriendshipService:
         ).order_by(Lower('username'), 'id')
 
     @staticmethod
+    def friend(user, friend_id):
+        """The user's friend with this id, or None for anyone else: stranger, inactive, themselves, nobody."""
+        return FriendshipService.friends_of(user).filter(is_active=True, id=friend_id).first()
+
+    @staticmethod
+    def friend_ids(user):
+        """Ids of everyone `friend` finds, for `is_friend` on lists of people."""
+        return set(FriendshipService.friends_of(user).filter(is_active=True).order_by().values_list('id', flat=True))
+
+    @staticmethod
     def incoming(user):
         return FriendRequest.objects.filter(to_user=user).select_related('from_user')
 
@@ -131,6 +142,8 @@ class FriendshipService:
         try:
             with transaction.atomic():
                 request, created = FriendRequest.objects.get_or_create(from_user=sender, to_user=target)
+                if created:
+                    notify_friend_request(request)
         except IntegrityError:  # concurrent duplicate send
             request, created = FriendRequest.objects.get(from_user=sender, to_user=target), False
         if FriendRequest.objects.filter(from_user=target, to_user=sender).exists():

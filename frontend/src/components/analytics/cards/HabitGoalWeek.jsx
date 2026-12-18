@@ -1,8 +1,8 @@
-import { Check } from "lucide-react";
 import { breakText, goalWeekDays, pendingText, streakFacts, weekWords } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { ProgressRing } from "../../ui/progress-ring";
+import { WeekDays } from "../../ui/week-days";
 
 function Ring({ done, target }) {
   return (
@@ -13,25 +13,6 @@ function Ring({ done, target }) {
         <span className="text-[13px] leading-4 text-muted-foreground">of {target}</span>
       </div>
     </div>
-  );
-}
-
-function DayDot({ day }) {
-  const label = [day.name, day.isToday && "today", day.active && "trained"].filter(Boolean).join(", ");
-  const fill = day.active ? "bg-primary text-primary-foreground" : day.isToday ? "" : day.isFuture ? "bg-muted" : "bg-muted/50 ring-1 ring-inset ring-border";
-  return (
-    <li
-      aria-label={label}
-      className={`flex flex-col items-center gap-1.5 text-xs ${day.isToday ? "text-foreground" : "text-muted-foreground"}`}
-    >
-      <span aria-hidden="true">{day.letter}</span>
-      <span
-        aria-hidden="true"
-        className={`flex h-7 w-7 items-center justify-center rounded-full ${fill} ${day.isToday ? "border-2 border-foreground" : ""}`}
-      >
-        {day.active && <Check className="h-3.5 w-3.5" strokeWidth={3.5} />}
-      </span>
-    </li>
   );
 }
 
@@ -75,9 +56,7 @@ export default function HabitGoalWeek({ goal, today, onEdit }) {
           <p className={`text-[15px] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
         </div>
       </div>
-      <ul role="list" aria-label="Days trained this week" className="flex justify-between">
-        {days.map((day) => <DayDot key={day.name} day={day} />)}
-      </ul>
+      <WeekDays days={days} label="Days trained this week" />
       {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
       <StreakRow streak={goal.streak} />
     </Card>

@@ -13,8 +13,9 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from ..models import Crew, CrewInvitation, CrewMember, CrewWeek, UserProfile, Workout
-from .friendship_service import crew_members, lock_friendship
+from .friendship_service import FriendshipService, crew_members, lock_friendship
 from .habit_goal_service import WEEK, days_by_week, monday_of, streak_over
+from .push_service import notify_crew_invitation
 
 MAX_MEMBERS = 8
 TARGET_WEEKS = 4  # a target is the average of this many weeks before
@@ -215,6 +216,7 @@ class CrewService:
             key=lambda member: member.user_id != user.pk,  # the viewer first
         )
         trained = _trained_days(members, weeks[0].starts_on if weeks else monday, monday + timedelta(days=6))
+        friend_ids = FriendshipService.friend_ids(user)
         return {
             'id': crew.pk,
             'name': crew.name,
@@ -222,11 +224,42 @@ class CrewService:
             'week_starts_on': monday,
             'week': _shared_week(weeks, members, trained, monday, user),
             'members': [
-                {'user': member.user, 'trained_days': sorted(trained[member.user_id][monday])} for member in members],
+                {
+                    'user': member.user,
+                    'trained_days': sorted(trained[member.user_id][monday]),
+                    'is_friend': member.user_id in friend_ids,
+                }
+                for member in members
+            ],
             # only the viewer's own: another member's friend is a stranger to them
             'invited': User.objects.filter(
                 received_crew_invitations__crew=crew, received_crew_invitations__from_user=user,
             ).order_by(Lower('username'), 'id'),
+        }
+
+    @staticmethod
+    def week_of(user, monday, today):
+        """
+        The Crew's week that starts on `monday`, as it was: {name, trained_days, target, streak, reached}. None without
+        a Crew or a target, and in a week the user didn't count in yet. Nothing about who trained (ADR 0007).
+        """
+        member = CrewMember.objects.filter(user=user).select_related('crew').first()
+        if member is None or not _counting([member], monday):
+            return None
+        weeks = _weeks_until(member.crew, monday)
+        if not weeks or weeks[-1].starts_on != monday or not weeks[-1].target:
+            return None
+        members = list(member.crew.members.all())
+        trained = _trained_days(members, weeks[0].starts_on, monday + timedelta(days=6))
+        week = _shared_week(weeks, members, trained, monday, user)
+        reached = week['trained_days'] >= week['target']
+        missed = not reached and monday + WEEK <= today  # a running week can still go on with the streak
+        return {
+            'name': member.crew.name,
+            'trained_days': week['trained_days'],
+            'target': week['target'],
+            'streak': 0 if missed else week['streak'],
+            'reached': reached,
         }
 
     @staticmethod
@@ -311,7 +344,9 @@ class CrewService:
             raise _not_found()
         if CrewMember.objects.filter(crew=crew, user_id=friend_id).exists():
             raise CrewError(400, 'already_member', 'Already in this crew')
-        CrewInvitation.objects.get_or_create(crew=crew, from_user=user, to_user_id=friend_id)
+        invitation, created = CrewInvitation.objects.get_or_create(crew=crew, from_user=user, to_user_id=friend_id)
+        if created:
+            notify_crew_invitation(invitation)
 
     @staticmethod
     def withdraw(user, friend_id):

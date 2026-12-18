@@ -1,6 +1,8 @@
 import random
-from datetime import date, datetime, timedelta, timezone as dt_timezone
+import uuid
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from importlib import import_module
+from unittest.mock import patch
 
 from django.utils import timezone
 from django.apps import apps as django_apps
@@ -10,9 +12,10 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from .models import (
-    BodyWeightEntry, Break, Crew, CrewMember, CrewWeek, Exercise, Friendship, HabitGoal, PerformedExercise, StrengthGoal,
-    Workout,
+    BodyWeightEntry, Break, ChallengeMember, Crew, CrewChallenge, CrewMember, CrewWeek, Exercise, Friendship, HabitGoal, PerformedExercise, StrengthGoal,
+    Kudos, Workout,
 )
+from .services.crew_challenge_service import CrewChallengeService
 from .services.crew_service import CrewService
 from .services.performed_exercise_service import PerformedExerciseService
 
@@ -292,6 +295,69 @@ class ExerciseHistoryApiTests(TestCase):
 
         self.assertEqual(len(self.client.get(self.url(self.squat)).json()), 20)
         self.assertEqual(len(self.client.get(self.url(self.squat, "?limit=abc")).json()), 20)
+
+
+class ExerciseHowToApiTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(
+            name="Bench Press", muscle_group="chest", equipment="barbell", primaryMuscles=["chest"],
+            instructions=["Lie down.", "Press."], images=["https://raw.githubusercontent.com/a/0.jpg"])
+        self.bare = Exercise.objects.create(name="Bare", muscle_group="chest")
+        self.mine = Exercise.objects.create(
+            name="My Fly", muscle_group="chest", equipment="barbell", is_custom=True, owner=self.user)
+        self.theirs = Exercise.objects.create(
+            name="Their Fly", muscle_group="chest", is_custom=True, owner=self.other, note="secret cue")
+        self.client.force_authenticate(self.user)
+
+    def listed(self):
+        return {e["name"]: e for e in self.client.get("/api/exercises/").data}
+
+    def save_note(self, exercise, note):
+        return self.client.patch(f"/api/exercises/{exercise.id}/", {"note": note}, format="json")
+
+    def test_list_says_only_whether_there_is_a_how_to(self):
+        listed = self.listed()
+        self.assertEqual([listed[name]["has_how_to"] for name in ("Bench Press", "Bare", "My Fly")], [True, False, False])
+        self.assertNotIn("Their Fly", listed)
+        for field in ("instructions", "images", "note"):
+            self.assertNotIn(field, listed["Bench Press"])
+        self.assertEqual(listed["Bench Press"]["equipment"], "barbell")
+
+    def test_one_exercise_has_the_whole_how_to(self):
+        data = self.client.get(f"/api/exercises/{self.bench.id}/").data
+        self.assertEqual(data["instructions"], ["Lie down.", "Press."])
+        self.assertEqual(data["images"], ["https://raw.githubusercontent.com/a/0.jpg"])
+        self.assertEqual(data["note"], "")
+
+    def test_owner_writes_and_clears_a_note(self):
+        res = self.save_note(self.mine, "Elbows in.\nSlow down.")
+        self.assertEqual((res.status_code, res.data["note"], res.data["has_how_to"]),
+                         (200, "Elbows in.\nSlow down.", True))
+        self.assertTrue(self.listed()["My Fly"]["has_how_to"])
+        self.assertEqual(self.save_note(self.mine, "").data["has_how_to"], False)
+
+    def test_note_is_at_most_500_characters(self):
+        self.assertEqual(self.save_note(self.mine, "x" * 500).status_code, 200)
+        self.assertEqual(self.save_note(self.mine, "x" * 501).status_code, 400)
+
+    def test_notes_of_others_and_of_the_catalog_are_out_of_reach(self):
+        self.assertEqual(self.client.get(f"/api/exercises/{self.theirs.id}/").status_code, 404)
+        self.assertEqual(self.save_note(self.theirs, "hi").status_code, 404)
+        self.assertEqual(self.save_note(self.bench, "hi").status_code, 404)
+
+    def test_a_friend_never_gets_the_note(self):
+        low, high = sorted([self.user, self.other], key=lambda u: u.id)
+        Friendship.objects.create(user_low=low, user_high=high)
+        workout = Workout.objects.create(user=self.other, name="Chest Workout")
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.theirs, sets=1, reps_per_set=[5], weights_per_set=[50], weight_unit="lb")
+        for url in ("/api/feed/", f"/api/feed/workouts/{workout.id}/"):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("Chest Workout", res.content.decode())
+            self.assertNotIn("secret cue", res.content.decode())
 
 
 class ExerciseWriteApiTests(APITestCase):
@@ -2463,7 +2529,7 @@ class ReactionAPITests(APITestCase):
         res = self.react(self.me, "strong")
         self.assertEqual(res.data["reactions"], {"kudos": 0, "strong": 1, "fire": 0})
         self.assertEqual(res.data["reacted_by"],
-                         [{"user": {"id": self.me.id, "username": "lifter"}, "kind": "strong"}])
+                         [{"user": {"id": self.me.id, "username": "lifter"}, "kind": "strong", "is_friend": False}])
         self.assertEqual(self.workout.kudos.count(), 1)
         res = self.client.delete(self.url)
         self.assertEqual((res.data["reactions"], res.data["my_reaction"], res.data["reacted_by"]),
@@ -2511,8 +2577,8 @@ class ReactionAPITests(APITestCase):
             # the Feed only counts; who reacted is on the workout page, as { id, username }
             self.assertNotIn("reacted_by", item)
             self.assertEqual(whole["reacted_by"], [
-                {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong"},
-                {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire"},
+                {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong", "is_friend": viewer == self.noah},
+                {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire", "is_friend": viewer == self.noah},
             ])
 
     def test_own_workout_is_400(self):
@@ -2637,7 +2703,7 @@ class CommentAPITests(APITestCase):
         self.post(self.ana, "Second")
         seen = self.comments(self.ana)
         self.assertEqual([c["text"] for c in seen], ["First", "Second"])  # oldest first
-        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete"})
+        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete", "is_friend"})
         self.assertEqual(seen[0]["user"], {"id": self.me.id, "username": "lifter"})
         self.assertEqual([c["can_delete"] for c in seen], [False, True])
 
@@ -5220,8 +5286,10 @@ class CrewAPITests(CrewTestCase):
                 "max_members": 8,
                 "week_starts_on": self.monday.isoformat(),
                 "week": {"trained_days": 0, "target": None, "streak": 0, "counts_you": False},
-                "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []}],
+                "members": [{"user": {"id": self.ann.id, "username": "ann"}, "trained_days": [], "is_friend": False}],
                 "invited": [],
+                "challenge": None,
+                "can_propose_for": (self.monday + timedelta(days=7 * (self.today.weekday() > 2))).isoformat(),
             },
             "invitations": [],
             "suggest_start": True,
@@ -5387,9 +5455,9 @@ class CrewAPITests(CrewTestCase):
 
         # ann and cat aren't friends. Anything beyond these keys needs a new decision, not a new test value
         self.assertEqual(self.overview(self.ann)["crew"]["members"], [
-            {"user": {"id": self.ann.id, "username": "ann"}, "trained_days": []},
-            {"user": {"id": self.bob.id, "username": "bob"}, "trained_days": []},
-            {"user": {"id": self.cat.id, "username": "cat"},
+            {"user": {"id": self.ann.id, "username": "ann"}, "trained_days": [], "is_friend": False},
+            {"user": {"id": self.bob.id, "username": "bob"}, "trained_days": [], "is_friend": True},
+            {"user": {"id": self.cat.id, "username": "cat"}, "is_friend": False,
              "trained_days": [tuesday.isoformat(), (self.monday + timedelta(days=6)).isoformat()]},
         ])
         self.client.force_authenticate(self.ann)
@@ -5719,10 +5787,11 @@ class CrewWeekAPITests(CrewTestCase):
     def test_shows_only_shared_numbers_besides_the_trained_days(self):
         self.crew_since(1, self.ann, self.bob)
         data = self.overview(self.ann)["crew"]
-        self.assertEqual(set(data), {"id", "name", "max_members", "week_starts_on", "week", "members", "invited"})
+        self.assertEqual(set(data), {"id", "name", "max_members", "week_starts_on", "week", "members", "invited",
+                                     "challenge", "can_propose_for"})
         self.assertEqual(set(data["week"]), {"trained_days", "target", "streak", "counts_you"})
         for member in data["members"]:
-            self.assertEqual(set(member), {"user", "trained_days"})
+            self.assertEqual(set(member), {"user", "trained_days", "is_friend"})
 
     def test_private_goals_and_breaks_change_nothing(self):
         self.crew_since(3, self.ann, self.bob)
@@ -5751,6 +5820,455 @@ class CrewWeekAPITests(CrewTestCase):
         for extra in extras:
             self.train(extra, 2, 0, 1)
         self.assertEqual(queries(self.ann), small)
+
+
+class CrewChallengeTestCase(CrewTestCase):
+    MONDAY = date(2026, 11, 2)
+
+    def setUp(self):
+        super().setUp()
+        self.befriend(self.ann, self.cat)
+        self.on(0)
+        self.monday = self.MONDAY
+        self.crew = self.crew_since(1, self.ann, self.bob, self.cat)
+
+    def on(self, weekday):
+        """Makes it noon (UTC) of that day, counted from MONDAY."""
+        self.today = self.MONDAY + timedelta(days=weekday)
+        noon = datetime.combine(self.today, time(12), dt_timezone.utc)
+        patcher = patch("django.utils.timezone.now", return_value=noon)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def propose(self, user, kind="days", amount=2, muscle_group=None, today=None):
+        data = {"kind": kind, "amount": amount, "muscle_group": muscle_group}
+        return self.call(user, "post", "challenges/", data, today)
+
+    def proposed(self, user, *args, **kwargs):
+        response = self.propose(user, *args, **kwargs)
+        self.assertEqual(response.status_code, 201, response.data)
+        return CrewChallenge.objects.latest("id").pk
+
+    def take_part(self, user, challenge_id, today=None):
+        return self.call(user, "post", f"challenges/{challenge_id}/me/", today=today)
+
+    def step_out(self, user, challenge_id):
+        return self.call(user, "delete", f"challenges/{challenge_id}/me/")
+
+    def take_back(self, user, challenge_id):
+        return self.call(user, "delete", f"challenges/{challenge_id}/")
+
+    def hide(self, user, challenge_id):
+        return self.call(user, "post", f"challenges/{challenge_id}/hide/")
+
+    def challenge(self, user):
+        return self.overview(user)["crew"]["challenge"]
+
+    def log_sets(self, user, weekday, sets, group="legs", **exercise):
+        workout = self.train(user, 0, weekday)[0]
+        PerformedExercise.objects.create(
+            workout=workout, sets=sets, reps_per_set=[10] * sets, weights_per_set=[100] * sets, weight_unit="lb",
+            exercise=Exercise.objects.create(name="Lift", muscle_group=group, **exercise))
+
+
+class CrewChallengeAPITests(CrewChallengeTestCase):
+    """A Crew's challenge for one week: who may see what comes first, then when and how it changes."""
+
+    SEEN_KEYS = {"id", "kind", "amount", "muscle_group", "starts_on", "members", "is_in", "hidden", "can_join",
+                  "can_leave", "can_take_back", "progress", "your_days"}
+
+    # --- Who sees what ---
+
+    def test_a_member_who_is_not_in_it_sees_that_it_runs_but_no_progress(self):
+        self.proposed(self.ann)
+        self.train(self.ann, 0, 0, 1)
+        self.train(self.cat, 0, 0)
+
+        seen = self.challenge(self.cat)
+
+        self.assertEqual({**seen, "id": None}, {
+            "id": None, "kind": "days", "amount": 2, "muscle_group": None, "starts_on": "2026-11-02", "members": 1,
+            "is_in": False, "hidden": False, "can_join": True, "can_leave": False, "can_take_back": False,
+            "progress": None, "your_days": None,
+        })
+
+    def test_someone_who_left_the_challenge_sees_no_progress_any_more(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.assertIsNotNone(self.challenge(self.bob)["progress"])
+
+        left = self.step_out(self.bob, challenge_id)
+
+        for seen in (left.data["crew"]["challenge"], self.challenge(self.bob)):
+            self.assertIsNone(seen["progress"])
+            self.assertIsNone(seen["your_days"])
+            self.assertFalse(seen["is_in"])
+        self.assertEqual(self.challenge(self.ann)["progress"], {"done": 0, "of": 1})
+
+    def ended(self, amount, *users):
+        """Last week's challenge with `users` in it."""
+        crew_id = CrewMember.objects.get(user=users[0]).crew_id
+        challenge = CrewChallenge.objects.create(
+            crew_id=crew_id, starts_on=self.monday - timedelta(days=7), kind="days", amount=amount)
+        for user in users:
+            ChallengeMember.objects.create(challenge=challenge, user=user)
+        return challenge.pk
+
+    def test_leaving_the_crew_never_tells_who_fell_short_in_an_ended_challenge(self):
+        self.train(self.ann, 1, 0, 1)
+        self.train(self.bob, 1, 0)
+        self.ended(2, self.ann, self.bob)
+        self.call(self.bob, "delete")
+        self.assertEqual(CrewChallengeService.moments(self.ann), [])
+
+    def test_a_reached_one_stays_on_its_day_when_the_last_to_make_it_leaves_the_crew(self):
+        self.train(self.ann, 1, 0, 1)
+        self.train(self.bob, 1, 0, 4)
+        self.ended(2, self.ann, self.bob)
+        before = CrewChallengeService.moments(self.ann)
+        self.assertEqual(before[0]["day"], self.monday - timedelta(days=3))
+        self.call(self.bob, "delete")
+        self.assertEqual(CrewChallengeService.moments(self.ann), before)
+
+    def test_an_ended_challenge_cannot_be_touched_by_its_id(self):
+        old = self.ended(2, self.ann)
+        now = self.proposed(self.ann)
+        self.hide(self.bob, now)
+        for change in (self.step_out, self.take_back, self.hide, self.take_part):
+            for user in (self.ann, self.bob):
+                self.assertEqual(change(user, old).status_code, 404)
+        self.assertTrue(self.challenge(self.bob)["hidden"])
+
+    def test_outsiders_get_the_same_404_for_every_challenge(self):
+        challenge_id = self.proposed(self.ann)
+        dan, eve = self.user("dan"), self.user("eve")
+        self.crew_since(1, dan)  # in another Crew; eve in none
+        self.call(self.cat, "delete")  # was in this one
+        for outsider in (dan, eve, self.cat):
+            for act in (self.take_part, self.step_out, self.take_back, self.hide):
+                real, unknown = act(outsider, challenge_id), act(outsider, challenge_id + 999)
+                self.assertEqual((real.status_code, unknown.status_code), (404, 404))
+                self.assertEqual(real.data, unknown.data)
+        self.assertIsNone(self.challenge(dan))
+        self.assertIsNone(self.overview(eve)["crew"])
+        self.assertEqual(self.propose(eve).status_code, 404)
+        self.assertEqual(self.challenge(self.ann)["members"], 1)
+
+    def test_nobody_is_named_anywhere(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.train(self.ann, 0, 0, 1)
+        for viewer in (self.ann, self.bob, self.cat):
+            seen = self.challenge(viewer)
+            self.assertEqual(set(seen), self.SEEN_KEYS)
+            for name in ("ann", "bob", "cat"):
+                self.assertNotIn(name, str(dict(seen)))
+        # the same answer to who didn't propose it and to who did while others are in
+        answers = [self.take_back(user, challenge_id) for user in (self.ann, self.bob, self.cat)]
+        self.assertEqual([answer.status_code for answer in answers], [400] * 3)
+        self.assertEqual([answer.data["error"]["code"] for answer in answers], ["cannot_take_back"] * 3)
+        self.assertEqual(answers[0].data, answers[1].data)
+
+    def test_login_is_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post("/api/crew/challenges/").status_code, 401)
+        for path in ("1/", "1/me/"):
+            self.assertEqual(self.client.delete(f"/api/crew/challenges/{path}").status_code, 401)
+        self.assertEqual(self.client.post("/api/crew/challenges/1/hide/").status_code, 401)
+
+    # --- Progress ---
+
+    def test_days_count_who_reached_them_also_before_joining(self):
+        self.train(self.bob, 0, 0, 0, 1)  # two workouts on Monday are one day
+        self.train(self.bob, 1, 5, 6)  # last week
+        challenge_id = self.proposed(self.ann, amount=2)
+        self.train(self.ann, 0, 0)
+        self.train(self.cat, 0, 0, 1)  # not in it
+        self.take_part(self.bob, challenge_id)
+
+        ann, bob = self.challenge(self.ann), self.challenge(self.bob)
+        self.assertEqual((ann["progress"], ann["your_days"]), ({"done": 1, "of": 2}, 1))
+        self.assertEqual((bob["progress"], bob["your_days"]), ({"done": 1, "of": 2}, 2))
+
+    def test_sets_count_together_by_main_muscle_without_cardio(self):
+        challenge_id = self.proposed(self.ann, "sets", 100, "legs")
+        self.take_part(self.bob, challenge_id)
+        self.log_sets(self.ann, 0, 5)
+        self.log_sets(self.bob, 6, 4)
+        self.log_sets(self.bob, 7, 9)  # next week
+        self.log_sets(self.cat, 0, 20)  # not in it
+        self.log_sets(self.ann, 0, 7, group="back", secondaryMuscles=["hamstrings"])
+        self.log_sets(self.ann, 0, 3, category="cardio")
+
+        seen = self.challenge(self.bob)
+        self.assertEqual((seen["progress"], seen["your_days"]), ({"done": 9, "of": 100}, None))
+        self.assertEqual((seen["amount"], seen["muscle_group"]), (100, "legs"))
+
+    def test_the_answer_takes_the_same_number_of_queries_for_any_size(self):
+        for kind, amount, group in (("days", 2, None), ("sets", 10, "legs")):
+            challenge_id = self.proposed(self.ann, kind, amount, group)
+            self.overview(self.ann)
+            with CaptureQueriesContext(connection) as alone:
+                self.overview(self.ann)
+            expected = len(alone)
+            for user in (self.bob, self.cat):
+                self.take_part(user, challenge_id)
+                self.log_sets(user, 0, 3)
+                self.log_sets(user, 1, 3)
+            with self.assertNumQueries(expected):
+                self.overview(self.ann)
+            CrewChallenge.objects.all().delete()
+
+    # --- When ---
+
+    def test_until_wednesday_it_is_for_this_week_then_for_the_next(self):
+        for weekday, starts_on in ((0, "2026-11-02"), (2, "2026-11-02"), (3, "2026-11-09"), (6, "2026-11-09")):
+            self.on(weekday)
+            self.assertEqual(self.overview(self.ann)["crew"]["can_propose_for"], starts_on)
+            self.proposed(self.ann)
+            crew = self.overview(self.bob)["crew"]
+            self.assertEqual((crew["challenge"]["starts_on"], crew["can_propose_for"]), (starts_on, None))
+            CrewChallenge.objects.all().delete()
+
+    def test_the_proposers_own_date_decides(self):
+        self.on(3)
+        self.proposed(self.ann, today=self.MONDAY + timedelta(days=2))  # still Wednesday there
+        self.assertEqual(self.challenge(self.ann)["starts_on"], "2026-11-02")
+        self.assertEqual(self.propose(self.ann, today=self.MONDAY).status_code, 400)  # not today anywhere
+
+    def test_one_per_week(self):
+        self.proposed(self.ann)
+        response = self.propose(self.bob, "sets", 50, "back")
+        self.assertEqual((response.status_code, response.data["error"]["code"]), (400, "already_one"))
+
+        self.on(3)  # the next week is free, and this week's stays the one shown
+        self.assertEqual(self.overview(self.bob)["crew"]["can_propose_for"], "2026-11-09")
+        self.proposed(self.bob)
+        self.assertEqual(self.challenge(self.ann)["starts_on"], "2026-11-02")
+        self.on(7)
+        self.assertEqual(self.challenge(self.ann)["starts_on"], "2026-11-09")
+
+    def test_joining_is_open_until_thursday_by_the_joiners_date(self):
+        challenge_id = self.proposed(self.ann)
+        self.on(3)
+        self.assertEqual(self.take_part(self.bob, challenge_id).status_code, 200)
+        self.on(4)
+        self.assertFalse(self.challenge(self.cat)["can_join"])
+        response = self.take_part(self.cat, challenge_id)
+        self.assertEqual((response.status_code, response.data["error"]["code"]), (400, "too_late"))
+        self.assertEqual(self.take_part(self.bob, challenge_id).status_code, 200)  # in already: no change
+        self.assertEqual(self.take_part(self.cat, challenge_id, self.MONDAY + timedelta(days=3)).status_code, 200)
+        self.assertEqual(self.challenge(self.ann)["members"], 3)
+
+    def test_what_can_be_proposed(self):
+        for wanted in (("days", 0), ("days", 8), ("sets", 9, "legs"), ("sets", 1001, "legs"), ("sets", 50),
+                       ("sets", 50, "feet"), ("days", 3, "legs"), ("volume", 50), ("days", "many"), ("days", None)):
+            self.assertEqual(self.propose(self.ann, *wanted).status_code, 400, wanted)
+        self.assertFalse(CrewChallenge.objects.exists())
+        for wanted in (("days", 1), ("days", 7), ("sets", 10, "core"), ("sets", 1000, "legs")):
+            self.proposed(self.ann, *wanted)
+            CrewChallenge.objects.all().delete()
+
+    # --- Leaving, taking back, not now ---
+
+    def test_taking_back_while_nobody_else_is_in(self):
+        challenge_id = self.proposed(self.ann)
+        mine = self.challenge(self.ann)
+        self.assertEqual((mine["can_take_back"], mine["can_leave"]), (True, False))
+        self.assertEqual(self.take_back(self.bob, challenge_id).status_code, 400)
+
+        self.take_part(self.bob, challenge_id)
+        mine = self.challenge(self.ann)
+        self.assertEqual((mine["can_take_back"], mine["can_leave"]), (False, True))
+        self.assertEqual(self.take_back(self.ann, challenge_id).status_code, 400)
+
+        self.step_out(self.bob, challenge_id)
+        crew = self.take_back(self.ann, challenge_id).data["crew"]
+        self.assertEqual((crew["challenge"], crew["can_propose_for"]), (None, "2026-11-02"))
+
+    def test_the_last_one_out_ends_it(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.step_out(self.ann, challenge_id)
+        self.assertEqual(self.challenge(self.ann)["members"], 1)
+        crew = self.step_out(self.bob, challenge_id).data["crew"]
+        self.assertEqual((crew["challenge"], crew["can_propose_for"]), (None, "2026-11-02"))
+
+    def test_leaving_the_crew_or_the_app_leaves_the_challenge(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.take_part(self.cat, challenge_id)
+        self.train(self.bob, 0, 0, 1)
+
+        self.call(self.bob, "delete")
+        self.assertEqual(self.challenge(self.cat)["progress"], {"done": 0, "of": 2})
+        self.join(self.ann, self.bob, self.crew.pk)  # back in the Crew, not in the challenge
+        self.assertIsNone(self.challenge(self.bob)["progress"])
+
+        self.ann.delete()  # who proposed it
+        self.assertEqual(self.challenge(self.cat)["progress"], {"done": 0, "of": 1})
+        self.cat.delete()  # the last one in it
+        self.assertIsNone(self.challenge(self.bob))
+        self.assertFalse(ChallengeMember.objects.exists())
+
+    def test_not_now_hides_it_for_that_week_and_that_user(self):
+        challenge_id = self.proposed(self.ann)
+        for _ in range(2):
+            self.assertTrue(self.hide(self.cat, challenge_id).data["crew"]["challenge"]["hidden"])
+        self.assertFalse(self.challenge(self.bob)["hidden"])
+        self.assertTrue(self.challenge(self.cat)["can_join"])
+        self.assertFalse(self.take_part(self.cat, challenge_id).data["crew"]["challenge"]["hidden"])
+        self.step_out(self.cat, challenge_id)
+
+        self.on(7)
+        self.proposed(self.ann)
+        self.assertFalse(self.challenge(self.cat)["hidden"])
+
+
+class ChallengeMomentAPITests(CrewChallengeTestCase):
+    """The challenges that were reached, in the Feed of those in them: derived, without names or anyone's numbers."""
+
+    def feed(self, user, page=1, friend=None):
+        self.client.force_authenticate(user)
+        answer = self.client.get("/api/feed/", {"page": page, **({"user": friend.id} if friend else {})})
+        self.assertEqual(answer.status_code, 200)
+        return answer.json()
+
+    def moments(self, user):
+        return self.feed(user)["challenge_moments"]
+
+    def days(self, user):
+        return [moment["day"] for moment in self.moments(user)]
+
+    def day(self, weekday):
+        return (self.MONDAY + timedelta(days=weekday)).isoformat()
+
+    # --- Who sees it ---
+
+    def test_only_those_in_it_see_it_and_nobody_is_named(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.train(self.ann, 0, 0, 1)
+        self.train(self.bob, 0, 0, 2, 3)
+        dan = self.user("dan")  # a friend, not in the Crew
+        self.befriend(self.ann, dan)
+
+        moment = {"starts_on": self.day(0), "day": self.day(2), "crew_name": "Early birds", "kind": "days", "amount": 2,
+                  "muscle_group": None}
+        self.assertEqual(self.moments(self.ann), [moment])
+        self.assertEqual(self.moments(self.bob), [moment])
+        self.assertEqual(self.moments(self.cat), [])  # in the Crew, not in it
+        self.assertEqual(self.moments(dan), [])
+
+    def test_leaving_the_challenge_or_the_crew_ends_seeing_it(self):
+        challenge_id = self.proposed(self.ann, amount=1)
+        for user in (self.bob, self.cat):
+            self.take_part(user, challenge_id)
+        for user in (self.ann, self.bob, self.cat):
+            self.train(user, 0, 0)
+        self.step_out(self.bob, challenge_id)
+        self.call(self.cat, "delete")
+        self.assertEqual((self.days(self.ann), self.moments(self.bob), self.moments(self.cat)), ([self.day(0)], [], []))
+
+        self.crew_since(0, self.cat)
+        self.assertEqual(self.moments(self.cat), [])  # nor from another Crew
+
+    def test_only_on_the_first_page_of_the_whole_feed(self):
+        self.assertNotIn("challenge_moments", self.feed(self.ann, page=2))
+        self.assertNotIn("challenge_moments", self.feed(self.ann, friend=self.bob))
+
+    # --- The day it was reached ---
+
+    def test_days_are_reached_when_the_last_one_in_it_has_them(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.train(self.ann, 0, 0, 1, 5)
+        self.train(self.bob, 1, 5, 6)  # last week doesn't count
+        bobs = self.train(self.bob, 0, 4, 4, 3)  # saved out of order, one day twice
+        self.assertEqual(self.days(self.ann), [self.day(4)])
+
+        bobs[0].delete()
+        self.assertEqual(self.days(self.ann), [self.day(4)])  # the other workout of that day is still there
+        Workout.objects.filter(pk=bobs[1].pk).update(workout_day=self.MONDAY + timedelta(days=6))
+        self.assertEqual(self.days(self.ann), [self.day(6)])
+        bobs[1].delete()
+        self.assertEqual(self.moments(self.ann), [])
+
+    def test_sets_are_reached_on_the_day_of_the_sum(self):
+        challenge_id = self.proposed(self.ann, "sets", 10, "legs")
+        self.take_part(self.bob, challenge_id)
+        self.log_sets(self.ann, 3, 4)
+        self.log_sets(self.bob, 2, 4)
+        self.log_sets(self.ann, 0, 9, group="chest")
+        self.log_sets(self.bob, 1, 9, category="cardio")
+        self.log_sets(self.cat, 1, 9)  # not in it
+        self.assertEqual(self.moments(self.ann), [])  # 8
+
+        self.log_sets(self.ann, 1, 2)
+        moment, = self.moments(self.bob)
+        self.assertEqual((moment["day"], moment["kind"], moment["amount"], moment["muscle_group"]),
+                         (self.day(3), "sets", 10, "legs"))
+        self.assertEqual(self.challenge(self.bob)["progress"], {"done": 10, "of": 10})
+        self.log_sets(self.bob, 0, 5)  # added later, for an earlier day
+        self.assertEqual(self.days(self.bob), [self.day(2)])
+
+        self.step_out(self.bob, challenge_id)  # his sets go with him
+        self.assertEqual(self.moments(self.ann), [])
+
+    def test_someone_short_of_it_leaving_or_joining_moves_it(self):
+        challenge_id = self.proposed(self.ann, amount=1)
+        self.train(self.ann, 0, 0)
+        self.assertEqual(self.days(self.ann), [self.day(0)])
+        self.take_part(self.bob, challenge_id)
+        self.assertEqual(self.moments(self.ann), [])
+        self.step_out(self.bob, challenge_id)
+        self.assertEqual(self.days(self.ann), [self.day(0)])
+
+    def test_not_reached_it_keeps_its_numbers_until_sunday_and_is_gone_on_monday(self):
+        challenge_id = self.proposed(self.ann)
+        self.take_part(self.bob, challenge_id)
+        self.train(self.ann, 0, 0, 1)
+        self.train(self.bob, 0, 0)
+        self.on(7)  # Monday in UTC, still Sunday for ann
+        sunday = self.call(self.ann, "get", today=self.MONDAY + timedelta(days=6)).data["crew"]
+        self.assertEqual((sunday["challenge"]["progress"], sunday["challenge"]["your_days"]), ({"done": 1, "of": 2}, 2))
+
+        monday = self.overview(self.ann)["crew"]
+        self.assertIsNone(monday["challenge"])
+        self.assertEqual(monday["can_propose_for"], "2026-11-09")
+        self.assertEqual(self.moments(self.ann), [])
+
+    # --- How many ---
+
+    def past_challenges(self, count):
+        """One reached in each of the last `count` weeks, days and sets in turn; newest first."""
+        exercise = Exercise.objects.create(name="Squat", muscle_group="legs")
+        for weeks_ago in range(count):
+            kind = {"kind": "sets", "muscle_group": "legs"} if weeks_ago % 2 else {"kind": "days"}
+            challenge = CrewChallenge.objects.create(
+                crew=self.crew, starts_on=self.MONDAY - timedelta(days=7 * weeks_ago), amount=1, **kind)
+            for user in (self.ann, self.bob):
+                ChallengeMember.objects.create(challenge=challenge, user=user)
+                workout, = self.train(user, weeks_ago, 2)
+                PerformedExercise.objects.create(
+                    workout=workout, exercise=exercise, sets=1, reps_per_set=[5], weights_per_set=[100], weight_unit="lb")
+
+    def test_at_most_twelve_newest_first(self):
+        self.past_challenges(13)
+        self.assertEqual(self.days(self.ann), [self.day(2 - 7 * i) for i in range(12)])
+
+    def test_a_fixed_number_of_queries(self):
+        from .services.crew_challenge_service import CrewChallengeService
+        dan = self.user("dan")  # in no Crew
+        with self.assertNumQueries(1):
+            self.assertEqual(CrewChallengeService.moments(dan), [])
+        self.past_challenges(2)
+        with self.assertNumQueries(5):
+            CrewChallengeService.moments(self.ann)
+        CrewChallenge.objects.all().delete()
+        self.past_challenges(8)
+        with self.assertNumQueries(5):
+            self.assertEqual(len(CrewChallengeService.moments(self.ann)), 8)
 
 
 class CrewMomentAPITests(CrewTestCase):
@@ -5903,3 +6421,864 @@ class CrewMomentAPITests(CrewTestCase):
             self.train(self.ann, weeks_ago, 0, 1)
         with self.assertNumQueries(4):
             CrewService.moments(self.cat)
+
+
+class WorkoutContentsAPITests(APITestCase):
+    """PUT /api/workouts/{id}/contents/: a saved workout's name and exercises, replaced in one step."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='editor', password='pw')
+        self.other = User.objects.create_user(username='stranger', password='pw')
+        self.client.force_authenticate(self.user)
+        self.bench = Exercise.objects.create(name='Bench X', muscle_group='chest', category='strength')
+        self.row = Exercise.objects.create(name='Row X', muscle_group='back', category='strength')
+        self.squat = Exercise.objects.create(name='Squat X', muscle_group='legs', category='strength')
+        self.run = Exercise.objects.create(name='Run X', muscle_group='legs', category='cardio')
+        self.pull_up = Exercise.objects.create(
+            name='Pull-up X', muscle_group='back', category='strength', body_weight_share=100)
+
+    def sets(self, exercise, weight=100, reps=(10,), **fields):
+        return {'exercise_id': exercise.id, 'sets': len(reps), 'reps_per_set': list(reps),
+                'weights_per_set': [weight] * len(reps), 'weight_unit': 'lb', **fields}
+
+    def create(self, *items, **fields):
+        response = self.client.post(
+            '/api/workouts/', {'name': 'Chest Workout', 'performed_exercises': list(items), **fields}, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data
+
+    def get(self, workout):
+        return self.client.get(f"/api/workouts/{workout['id']}/").data
+
+    def replace(self, workout, *items, **fields):
+        payload = {'name': workout['name'], 'version': workout['version'], 'performed_exercises': list(items), **fields}
+        return self.client.put(f"/api/workouts/{workout['id']}/contents/", payload, format='json')
+
+    def logged(self, workout):
+        return [(pe['exercise']['id'], pe['weights_per_set']) for pe in workout['performed_exercises']]
+
+    def test_replaces_name_and_exercises_and_keeps_the_rest(self):
+        saved = self.create(self.sets(self.bench), self.sets(self.row))
+        before = Workout.objects.get(pk=saved['id'])
+        kept = saved['performed_exercises'][0]['id']
+        response = self.replace(
+            saved, self.sets(self.bench, 110, (8, 8), id=kept), self.sets(self.squat, 200), name='  Push day ')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['name'], 'Push day')
+        self.assertEqual(self.logged(response.data), [(self.bench.id, [110, 110]), (self.squat.id, [200])])
+        self.assertEqual(response.data['performed_exercises'][0]['id'], kept)
+        self.assertEqual(response.data['total_volume'], 110 * 16 + 2000)
+        self.assertEqual(response.data['reached_goals'], [])
+        self.assertNotEqual(response.data['version'], saved['version'])
+        after = Workout.objects.get(pk=saved['id'])
+        for field in ('user_id', 'date', 'workout_day', 'saved_at'):
+            self.assertEqual(getattr(after, field), getattr(before, field), field)
+        answer = dict(response.data)
+        answer.pop('reached_goals')
+        self.assertEqual(answer, self.get(saved))
+
+    def test_reactions_and_comments_stay(self):
+        saved = self.create(self.sets(self.bench))
+        workout = Workout.objects.get(pk=saved['id'])
+        Kudos.objects.create(user=self.other, workout=workout)
+        workout.comments.create(user=self.other, text='Nice', client_id=uuid.uuid4())
+        self.assertEqual(self.replace(saved, self.sets(self.squat)).status_code, 200)
+        self.assertEqual(Kudos.objects.filter(workout=workout).count(), 1)
+        self.assertEqual(workout.comments.count(), 1)
+
+    def test_keeps_the_order_sent(self):
+        saved = self.create(self.sets(self.bench), self.sets(self.row), self.sets(self.run, sets=0, reps_per_set=[],
+                            weights_per_set=[], weight_unit=None, duration_sec=600))
+        bench, row, run = saved['performed_exercises']
+        cardio = {'id': run['id'], 'exercise_id': self.run.id, 'duration_sec': 900, 'distance': 2.5, 'distance_unit': 'km'}
+        response = self.replace(
+            saved, cardio, self.sets(self.squat), self.sets(self.row, id=row['id']), self.sets(self.bench, id=bench['id']))
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([pe['exercise']['id'] for pe in response.data['performed_exercises']],
+                         [self.run.id, self.squat.id, self.row.id, self.bench.id])
+        first = response.data['performed_exercises'][0]
+        self.assertEqual((first['duration_sec'], float(first['distance']), first['sets']), (900, 2.5, 0))
+        self.assertEqual(PerformedExercise.objects.filter(workout_id=saved['id']).count(), 4)
+
+    def test_supersets_are_replaced_and_validated(self):
+        saved = self.create(self.sets(self.bench, superset_group=1), self.sets(self.row, superset_group=1))
+        bench, row = saved['performed_exercises']
+        alone = self.replace(saved, self.sets(self.bench, id=bench['id'], superset_group=1))
+        self.assertEqual(alone.status_code, 400)
+        self.assertEqual(self.get(saved), {k: v for k, v in saved.items() if k != 'reached_goals'})
+        response = self.replace(saved, self.sets(self.bench, id=bench['id']),
+                                self.sets(self.row, id=row['id'], superset_group=2), self.sets(self.squat, superset_group=2))
+        self.assertEqual([pe['superset_group'] for pe in response.data['performed_exercises']], [None, 2, 2])
+
+    def test_same_validation_as_creating(self):
+        saved = self.create(self.sets(self.bench))
+        foreign = Exercise.objects.create(name='Theirs', muscle_group='legs', is_custom=True, owner=self.other)
+        for items in (
+            [],
+            [self.sets(self.bench, weight_unit=None)],
+            [self.sets(self.bench, duration_sec=60)],
+            [{'exercise_id': self.run.id}],
+            [self.sets(foreign)],
+        ):
+            self.assertEqual(self.replace(saved, *items).status_code, 400, items)
+        for name in ('', '   ', 'x' * 101, None):
+            self.assertEqual(self.replace(saved, self.sets(self.bench), name=name).status_code, 400, name)
+        url = f"/api/workouts/{saved['id']}/contents/"
+        whole = {'name': 'A', 'version': saved['version'], 'performed_exercises': [self.sets(self.bench)]}
+        for missing in whole:
+            payload = {k: v for k, v in whole.items() if k != missing}
+            self.assertEqual(self.client.put(url, payload, format='json').status_code, 400, missing)
+        self.assertEqual(self.client.put(url, [], format='json').status_code, 400)
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+
+    def test_row_ids_must_be_this_workouts(self):
+        elsewhere = self.create(self.sets(self.bench))['performed_exercises'][0]['id']
+        self.client.force_authenticate(self.other)
+        theirs = self.create(self.sets(self.bench))['performed_exercises'][0]['id']
+        self.client.force_authenticate(self.user)
+        saved = self.create(self.sets(self.bench))
+        own = saved['performed_exercises'][0]['id']
+        answers = [self.replace(saved, self.sets(self.bench, 5, id=pk)) for pk in (elsewhere, theirs, 10 ** 9)]
+        self.assertEqual([a.status_code for a in answers], [400] * 3)
+        self.assertTrue(answers[0].data == answers[1].data == answers[2].data)
+        twice = self.replace(saved, self.sets(self.bench, id=own), self.sets(self.bench, id=own))
+        self.assertEqual(twice.status_code, 400)
+        self.assertEqual(PerformedExercise.objects.get(pk=theirs).weights_per_set, [100])
+
+    def test_only_the_owners(self):
+        saved = self.create(self.sets(self.bench))
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 404)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 401)
+
+    def test_changed_elsewhere_is_refused_with_the_newest(self):
+        saved = self.create(self.sets(self.bench))
+        first = self.replace(saved, self.sets(self.squat))
+        # its row is gone by now: still "changed", not "unknown row"
+        second = self.replace(saved, self.sets(self.bench, 120, id=saved['performed_exercises'][0]['id']))
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.data['error']['code'], 'workout_changed')
+        self.assertEqual(second.data['workout'], self.get(saved))
+        self.assertEqual(second.data['workout']['version'], first.data['version'])
+        self.assertEqual(self.logged(self.get(saved)), [(self.squat.id, [100])])
+
+    def test_version_follows_every_change_and_nothing_else(self):
+        saved = self.create(self.sets(self.bench))
+        url = f"/api/workouts/{saved['id']}/"
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+        self.assertEqual(self.client.get('/api/workouts/').data[0]['version'], saved['version'])
+        Kudos.objects.create(user=self.other, workout_id=saved['id'])
+        self.assertEqual(self.get(saved)['version'], saved['version'])
+        versions = {saved['version']}
+        row_url = f"/api/performed-exercises/{saved['performed_exercises'][0]['id']}/"
+        for change in (
+            lambda: self.client.patch(url, {'name': 'Renamed'}, format='json'),
+            lambda: self.client.patch(row_url, {'weights_per_set': [105]}, format='json'),
+            lambda: self.client.post('/api/performed-exercises/',
+                                     self.sets(self.squat, workout=saved['id']), format='json'),
+            lambda: self.client.delete(row_url),
+        ):
+            self.assertLess(change().status_code, 300)
+            versions.add(self.get(saved)['version'])
+        self.assertEqual(len(versions), 5)
+
+    def test_rename_needs_no_version(self):
+        saved = self.create(self.sets(self.bench))
+        url = f"/api/workouts/{saved['id']}/"
+        response = self.client.patch(url, {'name': '  Push '}, format='json')
+        self.assertEqual((response.status_code, response.data['name']), (200, 'Push'))
+        self.assertEqual(response.data, self.get(saved))
+        for name in ('', '  ', 'x' * 101):
+            self.assertEqual(self.client.patch(url, {'name': name}, format='json').status_code, 400)
+        self.assertEqual(self.replace(saved, self.sets(self.bench)).status_code, 409)
+
+    def test_body_weight_used_is_kept_or_from_the_workout_day(self):
+        day = timezone.now().date() - timedelta(days=10)
+        when = timezone.now() - timedelta(days=10)
+        BodyWeightEntry.objects.create(user=self.user, date=day, weight=180, weight_unit='lb')
+        saved = self.create(self.sets(self.pull_up, 0), self.sets(self.bench), date=when.isoformat(), workout_day=str(day))
+        BodyWeightEntry.objects.filter(user=self.user).update(weight=190)
+        BodyWeightEntry.objects.create(user=self.user, date=day + timedelta(days=5), weight=200, weight_unit='lb')
+        pull_up, bench = saved['performed_exercises']
+        response = self.replace(
+            saved,
+            self.sets(self.bench, id=pull_up['id']),  # another exercise: none
+            self.sets(self.pull_up, 0, id=bench['id'], body_weight_used=300, body_weight_used_unit='kg'),  # now this one
+        )
+        self.assertEqual([pe['body_weight_used'] for pe in response.data['performed_exercises']], [None, 190])
+        self.assertEqual(response.data['total_volume'], 1000 + 1900)
+        BodyWeightEntry.objects.filter(user=self.user, date=day).update(weight=170)
+        first, second = response.data['performed_exercises']
+        response = self.replace(  # kept even when moved up, next to a new one
+            response.data, self.sets(self.pull_up, 25, id=second['id'], body_weight_used=1),
+            self.sets(self.bench, id=first['id']), self.sets(self.pull_up, 0))
+        self.assertEqual([pe['body_weight_used'] for pe in response.data['performed_exercises']], [190, None, 170])
+
+    def test_goals_follow_the_new_numbers(self):
+        def goal(exercise, weight):
+            return StrengthGoal.objects.create(
+                user=self.user, exercise=exercise, weight=weight, weight_unit='lb', reps=5, start_e1rm=None)
+        bench, squat = goal(self.bench, 150), goal(self.squat, 300)
+        saved = self.create(self.sets(self.bench, 1500))
+        self.assertEqual([g['id'] for g in saved['reached_goals']], [bench.id])
+        response = self.replace(saved, self.sets(self.squat, 300))
+        self.assertEqual([g['id'] for g in response.data['reached_goals']], [squat.id])
+        bench.refresh_from_db()
+        self.assertIsNone(bench.reached_workout_id)
+        self.assertIsNone(bench.reached_on)
+        again = self.replace(response.data, self.sets(self.squat, 305, id=response.data['performed_exercises'][0]['id']))
+        self.assertEqual(again.data['reached_goals'], [])
+        squat.refresh_from_db()
+        self.assertEqual(squat.reached_workout_id, saved['id'])
+
+    def test_a_kept_cardio_row_from_before_durations_can_stay(self):
+        saved = self.create(self.sets(self.bench))
+        old = PerformedExercise.objects.create(
+            workout_id=saved['id'], exercise=self.run, sets=1, reps_per_set=[10], weights_per_set=[0])
+        as_sent = {'exercise_id': self.run.id, 'sets': 1, 'reps_per_set': [10], 'weights_per_set': [0]}
+        current = self.get(saved)
+        self.assertEqual(self.replace(current, as_sent).status_code, 400)
+        response = self.replace(current, {**as_sent, 'id': old.id, 'duration_sec': None, 'weight_unit': None})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['performed_exercises'][0]['reps_per_set'], [10])
+
+    def test_rows_dont_add_writes(self):
+        saved = self.create(*[self.sets(self.bench, w) for w in range(8)])
+        items = [self.sets(self.bench, 50, id=pe['id']) for pe in saved['performed_exercises']]
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.replace(saved, *items).status_code, 200)
+        writes = [q for q in queries if q['sql'].startswith(('UPDATE', 'INSERT', 'DELETE'))]
+        self.assertLessEqual(len(writes), 3)
+
+
+class FriendPageTestCase(APITestCase):
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.Friends = FriendshipService
+        self.today = datetime.now(dt_timezone.utc).date()
+        self.monday = self.today - timedelta(days=self.today.weekday())
+        self.me, self.noah, self.ana, self.stranger = (
+            User.objects.create(username=name) for name in ("lifter", "noah", "ana", "stranger"))
+        self.Friends.make_friends(self.me, self.noah)
+        self.Friends.make_friends(self.noah, self.ana)  # ana doesn't know lifter
+        self.client.force_authenticate(self.me)
+
+    def train(self, user, day, **fields):
+        return Workout.objects.create(user=user, date=timezone.now(), workout_day=day, **fields)
+
+    def page(self, user_id, today=None):
+        return self.client.get(f"/api/friends/{user_id}/page/", {"today": today or self.today})
+
+    def feed(self, user_id, **params):
+        return self.client.get("/api/feed/", {"user": user_id, **params})
+
+    def crew_of(self, *users):
+        crew = Crew.objects.create(name="Early birds", started_on=self.today)
+        for user in users:
+            CrewMember.objects.create(crew=crew, user=user, joined_on=self.today)
+
+
+class FriendPagePrivacyTests(FriendPageTestCase):
+    """Only a current friend has a page; everyone else answers exactly like a user who doesn't exist."""
+
+    def assert_like_missing(self, user_id):
+        for call in (self.page, self.feed):
+            missing, answer = call(987654), call(user_id)
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual((answer.status_code, answer.content), (404, missing.content), f"{call.__name__} {user_id}")
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.page(self.noah.id).status_code, 401)
+        self.assertEqual(self.feed(self.noah.id).status_code, 401)
+
+    def test_stranger(self):
+        self.train(self.stranger, self.today)
+        self.assert_like_missing(self.stranger.id)
+
+    def test_friend_of_a_friend(self):
+        self.train(self.ana, self.today)
+        self.assert_like_missing(self.ana.id)
+
+    def test_crew_member_who_isnt_a_friend(self):
+        self.crew_of(self.me, self.noah, self.ana)
+        self.train(self.ana, self.today)
+        self.assert_like_missing(self.ana.id)
+
+    def test_pending_request_either_way(self):
+        from .models import FriendRequest
+        FriendRequest.objects.create(from_user=self.me, to_user=self.stranger)
+        FriendRequest.objects.create(from_user=self.ana, to_user=self.me)
+        self.assert_like_missing(self.stranger.id)
+        self.assert_like_missing(self.ana.id)
+
+    def test_yourself(self):
+        self.train(self.me, self.today)
+        self.assert_like_missing(self.me.id)
+
+    def test_inactive_friend(self):
+        User.objects.filter(pk=self.noah.pk).update(is_active=False)
+        self.assert_like_missing(self.noah.id)
+
+    def test_ids_out_of_range(self):
+        for user_id in (0, 2**31, 2**63, 10**40):
+            self.assert_like_missing(user_id)
+
+    def test_feed_user_that_isnt_a_number(self):
+        missing = self.feed(987654)
+        for user in ("", "noah", "-1", "1.5"):
+            answer = self.feed(user)
+            self.assertEqual((answer.status_code, answer.content), (404, missing.content), user)
+
+    def test_after_an_unfriend_for_both(self):
+        self.train(self.noah, self.today)
+        self.assertEqual(self.page(self.noah.id).status_code, 200)
+        self.assertEqual(self.feed(self.noah.id).status_code, 200)
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assert_like_missing(self.noah.id)
+        self.client.force_authenticate(self.noah)
+        self.assert_like_missing(self.me.id)
+
+    def test_holds_only_the_username_trained_days_and_lifts(self):
+        self.train(self.noah, self.today)
+        before = self.page(self.noah.id).json()
+        self.assertEqual(set(before), {"user", "weeks", "lifts"})
+        self.assertEqual(before["user"], {"id": self.noah.id, "username": "noah"})
+        for week in before["weeks"]:
+            self.assertEqual(set(week), {"starts_on", "trained_days"})
+        HabitGoal.objects.create(user=self.noah, days_per_week=3, starts_on=self.monday - timedelta(days=28))
+        Break.objects.create(user=self.noah, starts_on=self.monday - timedelta(days=14), weeks=1)
+        BodyWeightEntry.objects.create(user=self.noah, date=self.today, weight=195, weight_unit="lb")
+        self.assertEqual(self.page(self.noah.id).json(), before)
+
+    def test_feed_items_are_the_feeds_own_without_body_weight(self):
+        pull_up = Exercise.objects.create(name="Pull Up FP", muscle_group="back", body_weight_share=100)
+        workout = self.train(self.noah, self.today, total_volume=2200)
+        PerformedExercise.objects.create(
+            workout=workout, exercise=pull_up, sets=1, reps_per_set=[10], weights_per_set=[25], weight_unit="lb",
+            body_weight_used=195, body_weight_used_unit="lb")
+        item = self.feed(self.noah.id).json()["results"][0]
+        self.assertEqual(item, self.client.get("/api/feed/").json()["results"][0])
+        self.assertEqual(item["total_volume"], 250)  # the added weight only (ADR 0008)
+        self.assertFalse([key for key in item if "body" in key or "goal" in key or "streak" in key or "gender" in key])
+
+
+class FriendPageAPITests(FriendPageTestCase):
+    def test_four_weeks_oldest_first(self):
+        days = [self.monday - timedelta(days=21), self.monday - timedelta(days=2), self.monday]
+        for day in [*days, self.monday, self.monday - timedelta(days=22)]:  # twice on Monday; one day too old
+            self.train(self.noah, day)
+        self.train(self.me, self.monday - timedelta(days=1))
+        self.assertEqual(self.page(self.noah.id).json()["weeks"], [
+            {"starts_on": str(self.monday - timedelta(days=7 * ago)), "trained_days": [str(d) for d in trained]}
+            for ago, trained in ((3, days[:1]), (2, []), (1, days[1:2]), (0, days[2:]))
+        ])
+
+    def test_never_trained(self):
+        self.assertEqual([w["trained_days"] for w in self.page(self.noah.id).json()["weeks"]], [[], [], [], []])
+
+    def test_today_must_be_todays_date(self):
+        for today in (self.today - timedelta(days=30), self.today + timedelta(days=30), "soon"):
+            self.assertEqual(self.page(self.noah.id, today=today).status_code, 400)
+
+    def test_workouts_dont_add_queries(self):
+        self.train(self.noah, self.today)
+        with CaptureQueriesContext(connection) as one:
+            self.page(self.noah.id)
+        for ago in range(1, 20):
+            self.train(self.noah, self.today - timedelta(days=ago))
+        with self.assertNumQueries(len(one)):
+            self.page(self.noah.id)
+
+    def test_feed_of_one_friend_pages(self):
+        self.Friends.make_friends(self.me, self.stranger)
+        for _ in range(21):
+            self.train(self.noah, self.today)
+            self.train(self.stranger, self.today)
+            self.train(self.me, self.today)
+        first, second = self.feed(self.noah.id).json(), self.feed(self.noah.id, page=2).json()
+        self.assertEqual((len(first["results"]), first["next"]), (20, 2))
+        self.assertEqual((len(second["results"]), second["next"]), (1, None))
+        self.assertEqual({item["user"]["username"] for item in first["results"] + second["results"]}, {"noah"})
+        self.assertEqual(self.feed(self.noah.id, page=0).status_code, 400)
+
+    def test_crew_moments_only_in_the_whole_feed(self):
+        self.assertNotIn("crew_moments", self.feed(self.noah.id).json())
+        self.assertIn("crew_moments", self.client.get("/api/feed/").json())
+
+
+class FriendPageLiftsTests(FriendPageTestCase):
+    """`lifts`: the catalog's strength exercises both have logged, each one's best logged set. Never body weight."""
+
+    def setUp(self):
+        super().setUp()
+        self.bench = self.exercise("Lifts Bench")
+        self.pull_up = self.exercise("Lifts Pull-up", body_weight_share=100)
+
+    def exercise(self, name, **extra):
+        return Exercise.objects.create(**{"name": name, "muscle_group": "chest", "category": "strength", **extra})
+
+    def log(self, user, exercise, *sets, ago=0, unit="lb", body_weight=None):
+        """`sets`: (weight, reps)."""
+        return PerformedExercise.objects.create(
+            workout=self.train(user, self.today - timedelta(days=ago)), exercise=exercise, sets=len(sets),
+            weights_per_set=[weight for weight, _ in sets], reps_per_set=[reps for _, reps in sets], weight_unit=unit,
+            body_weight_used=body_weight, body_weight_used_unit=body_weight and "lb")
+
+    def lifts(self):
+        return self.page(self.noah.id).json()["lifts"]
+
+    def only(self):
+        (lift,) = self.lifts()["items"]
+        return lift["yours"], lift["theirs"]
+
+    def best(self, weight, reps, unit="lb", added=False):
+        return {"weight": weight, "reps": reps, "weight_unit": unit, "added": added}
+
+    def test_nothing_in_common(self):
+        self.log(self.me, self.bench, (135, 5))
+        self.log(self.noah, self.pull_up, (0, 5), body_weight=181)
+        self.assertEqual(self.lifts(), {"items": [], "more": False})
+
+    def test_heaviest_set_as_entered_more_reps_on_a_tie(self):
+        self.log(self.me, self.bench, (225, 3), (225, 5), (135, 12), ago=9)
+        self.log(self.me, self.bench, (100, 1), unit="kg")  # 220.5 lb
+        self.log(self.noah, self.bench, (240, 8))
+        self.log(self.noah, self.bench, (110, 2), unit="kg", ago=3)  # 242.5 lb
+        self.assertEqual(self.lifts(), {"more": False, "items": [{
+            "exercise": {"id": self.bench.id, "name": "Lifts Bench"},
+            "yours": self.best(225, 5), "theirs": self.best(110, 2, "kg")}]})
+
+    def test_sets_without_weight_or_reps_dont_count(self):
+        self.log(self.me, self.bench, (135, 5), (300, 0))
+        self.log(self.noah, self.bench, (0, 12))
+        self.assertEqual(self.lifts()["items"], [])
+        self.log(self.noah, self.bench, (95, 5))
+        self.assertEqual(self.only(), (self.best(135, 5), self.best(95, 5)))
+
+    def test_bodyweight_most_reps_when_nobody_added(self):
+        self.log(self.me, self.pull_up, (0, 8), (0, 12), body_weight=195)
+        self.log(self.noah, self.pull_up, (0, 10), body_weight=181)
+        self.assertEqual(self.only(), (self.best(None, 12, None), self.best(None, 10, None)))
+
+    def test_bodyweight_most_added_when_either_added(self):
+        self.log(self.me, self.pull_up, (0, 8), (0, 12), body_weight=195)
+        self.log(self.noah, self.pull_up, (0, 15), (25, 5), (25, 6), body_weight=181)
+        self.assertEqual(self.only(), (self.best(0, 12, added=True), self.best(25, 6, added=True)))
+
+    def test_rows_without_body_weight_used(self):
+        """Their weight may be the typed body weight: a friend's are left out, yours count for reps only."""
+        self.log(self.me, self.pull_up, (195, 14))
+        self.log(self.noah, self.pull_up, (181, 20))
+        self.assertEqual(self.lifts()["items"], [])
+        self.log(self.noah, self.pull_up, (0, 10), body_weight=181, ago=30)
+        self.assertEqual(self.only(), (self.best(None, 14, None), self.best(None, 10, None)))
+        self.log(self.noah, self.pull_up, (25, 5), body_weight=181, ago=30)
+        self.assertEqual(self.only(), (self.best(0, 14, added=True), self.best(25, 5, added=True)))
+
+    def test_body_weight_changes_nothing(self):
+        self.log(self.me, self.pull_up, (10, 8), body_weight=195)
+        theirs = self.log(self.noah, self.pull_up, (25, 5), body_weight=181)
+        before = self.lifts()
+        PerformedExercise.objects.filter(pk=theirs.pk).update(body_weight_used=333)
+        self.assertEqual(self.lifts(), before)
+
+    def test_custom_and_cardio_never_match(self):
+        custom = self.exercise("Lifts Mine", is_custom=True, owner=self.me)
+        run = self.exercise("Lifts Run", category="cardio")
+        for user in (self.me, self.noah):
+            self.log(user, custom, (100, 5))
+            PerformedExercise.objects.create(
+                workout=self.train(user, self.today), exercise=run, sets=0, reps_per_set=[], weights_per_set=[],
+                duration_sec=600)
+        self.assertEqual(self.lifts()["items"], [])
+
+    def test_nobody_elses_sets(self):
+        self.log(self.me, self.bench, (135, 5))
+        self.log(self.ana, self.bench, (315, 5))
+        self.assertEqual(self.lifts()["items"], [])
+
+    def test_latest_day_of_either_first(self):
+        row = self.exercise("Lifts Row")
+        self.log(self.me, self.bench, (135, 5), ago=40)
+        self.log(self.noah, self.bench, (135, 5), ago=2)
+        self.log(self.me, self.pull_up, (0, 5), body_weight=195, ago=1)
+        self.log(self.noah, self.pull_up, (0, 5), body_weight=181, ago=50)
+        self.log(self.me, row, (135, 5), ago=3)
+        self.log(self.noah, row, (135, 5), ago=3)
+        self.assertEqual([lift["exercise"]["id"] for lift in self.lifts()["items"]],
+                         [self.pull_up.id, self.bench.id, row.id])
+
+    def test_at_most_twenty_and_two_queries(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.lifts()
+        without_lifts = len(queries)
+        from .services.friend_page_service import FriendPageService
+        for n in range(20):
+            exercise = self.exercise(f"Lifts {n}")
+            self.log(self.me, exercise, (100, 5), ago=n)
+            self.log(self.noah, exercise, (100, 5), ago=n)
+        self.assertIs(self.lifts()["more"], False)
+        for user in (self.me, self.noah):
+            self.log(user, self.bench, (100, 5), ago=60)
+        with self.assertNumQueries(without_lifts):
+            lifts = self.lifts()
+        self.assertEqual((len(lifts["items"]), lifts["more"]), (20, True))
+        self.assertNotIn(self.bench.id, [lift["exercise"]["id"] for lift in lifts["items"]])
+        with CaptureQueriesContext(connection) as queries:
+            FriendPageService.lifts(self.me, self.noah)
+        self.assertLessEqual(len(queries), 2)
+
+
+class IsFriendTests(FriendPageTestCase):
+    """`is_friend`: whether the viewer can open that person's page."""
+
+    def setUp(self):
+        super().setUp()
+        self.workout = self.train(self.noah, self.today)
+        self.url = f"/api/feed/workouts/{self.workout.id}/"
+
+    def comment(self, user):
+        from .models import WorkoutComment
+        WorkoutComment.objects.create(user=user, workout=self.workout, text="Nice", client_id=uuid.uuid4())
+
+    def by_name(self, rows):
+        return {row["user"]["username"]: row["is_friend"] for row in rows}
+
+    def test_comments(self):
+        for user in (self.me, self.noah, self.ana):
+            self.comment(user)
+        rows = self.client.get(f"{self.url}comments/").json()["comments"]
+        self.assertEqual(self.by_name(rows), {"lifter": False, "noah": True, "ana": False})
+
+    def test_own_new_comment(self):
+        response = self.client.post(
+            f"{self.url}comments/", {"text": "Nice", "client_id": str(uuid.uuid4())}, format="json")
+        self.assertIs(response.json()["is_friend"], False)
+
+    def test_reactions(self):
+        Kudos.objects.create(user=self.ana, workout=self.workout)
+        changed = self.client.put(f"{self.url}kudos/").json()
+        for rows in (changed["reacted_by"], self.client.get(self.url).json()["reacted_by"]):
+            self.assertEqual(self.by_name(rows), {"ana": False, "lifter": False})
+        self.Friends.make_friends(self.me, self.ana)
+        self.assertEqual(
+            self.by_name(self.client.get(self.url).json()["reacted_by"]), {"ana": True, "lifter": False})
+
+    def test_crew_members(self):
+        self.crew_of(self.me, self.noah, self.ana)
+        members = lambda: self.client.get("/api/crew/", {"today": self.today}).json()["crew"]["members"]
+        self.assertEqual(self.by_name(members()), {"lifter": False, "ana": False, "noah": True})
+        self.Friends.unfriend(self.me, self.noah.id)
+        self.assertEqual(self.by_name(members()), {"lifter": False, "ana": False, "noah": False})
+
+    def test_inactive_friend_has_no_page(self):
+        self.comment(self.noah)
+        User.objects.filter(pk=self.noah.pk).update(is_active=False)
+        rows = self.client.get(f"{self.url}comments/").json()["comments"]
+        self.assertEqual(self.by_name(rows), {"noah": False})
+
+    def test_people_dont_add_queries(self):
+        self.crew_of(self.me, self.noah)
+        urls = (self.url, f"{self.url}comments/", f"/api/crew/?today={self.today}")
+        self.comment(self.noah)
+        Kudos.objects.create(user=self.ana, workout=self.workout)
+        counts = []
+        for url in urls:
+            with CaptureQueriesContext(connection) as queries:
+                self.client.get(url)
+            counts.append(len(queries))
+        crew = Crew.objects.get()
+        for i in range(4):
+            extra = User.objects.create(username=f"extra{i}")
+            self.Friends.make_friends(extra, self.noah)
+            self.Friends.make_friends(extra, self.me)
+            self.comment(extra)
+            Kudos.objects.create(user=extra, workout=self.workout)
+            CrewMember.objects.create(crew=crew, user=extra, joined_on=self.today)
+        for url, count in zip(urls, counts):
+            with self.assertNumQueries(count):
+                self.client.get(url)
+
+
+class WeekRecapCrewTests(CrewTestCase):
+    """The Crew's week in a recap: its count, target and Crew Streak, never who trained (ADR 0007)."""
+
+    def recap_crew(self, user, weeks_ago=0):
+        self.client.force_authenticate(user)
+        monday = self.monday - timedelta(days=7 * weeks_ago)
+        response = self.client.get(f"/api/recaps/{monday}/?today={self.today}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["crew"]
+
+    def queries(self, user, weeks_ago=0):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.recap_crew(user, weeks_ago)  # the first look at a week writes its target
+        with CaptureQueriesContext(connection) as captured:
+            self.recap_crew(user, weeks_ago)
+        return len(captured)
+
+    def test_the_running_week_equals_the_crew_card(self):
+        self.crew_since(1, self.ann, self.bob)
+        self.train(self.ann, 1, 0, 2)
+        self.train(self.ann, 0, 0)
+        week = self.overview(self.ann)["crew"]["week"]
+        self.assertEqual(self.recap_crew(self.ann), {
+            "name": "Early birds", "trained_days": week["trained_days"], "target": week["target"],
+            "streak": week["streak"], "reached": False})
+        self.assertEqual((week["trained_days"], week["target"], week["streak"]), (1, 2, 1))
+
+    def test_past_weeks_are_told_as_they_were(self):
+        self.crew_since(2, self.ann, self.bob)
+        self.train(self.ann, 2, 0, 1)
+        self.train(self.bob, 2, 3)
+        self.train(self.ann, 1, 4)
+        self.assertEqual(self.recap_crew(self.ann, 2), {
+            "name": "Early birds", "trained_days": 3, "target": 2, "streak": 1, "reached": True})
+        self.assertEqual(self.recap_crew(self.ann, 1), {
+            "name": "Early birds", "trained_days": 1, "target": 2, "streak": 0, "reached": False})
+
+    def test_none_without_a_crew(self):
+        self.crew_since(1, self.bob)
+        self.train(self.ann, 0, 0)
+        self.assertIsNone(self.recap_crew(self.ann))
+
+    def test_none_in_a_week_the_user_did_not_count_in(self):
+        crew = self.crew_since(2, self.ann)
+        self.join(self.ann, self.bob, crew.id)
+        self.train(self.bob, 1, 0)
+        self.train(self.bob, 0, 0)
+        self.assertIsNone(self.recap_crew(self.bob))
+        self.assertIsNone(self.recap_crew(self.bob, 1))
+
+    def test_none_in_a_week_before_the_crew(self):
+        self.crew_since(1, self.ann)
+        self.train(self.ann, 3, 0)
+        self.assertIsNone(self.recap_crew(self.ann, 3))
+
+    def test_queries_do_not_grow_with_members_or_weeks(self):
+        self.crew_since(1, self.ann)
+        self.crew_since(6, self.bob, self.cat, self.user("dan"))
+        for user in (self.ann, self.bob, self.cat):
+            self.train(user, 1, 0, 1)
+            self.train(user, 0, 0)
+        self.assertEqual(self.queries(self.ann), self.queries(self.bob))
+
+
+class WeekRecapAPITests(HabitGoalTestCase):
+    """"Now" is Sunday Dec 20, 2026; its week starts on Monday Dec 14."""
+
+    def setUp(self):
+        super().setUp()
+        self.now('2026-12-20')
+        self.bench = Exercise.objects.create(name='Recap Bench', muscle_group='chest', secondaryMuscles=['triceps'])
+        self.run = Exercise.objects.create(name='Recap Run', muscle_group='legs', category='cardio')
+
+    def log(self, day, *sets, exercise=None, minutes=None):
+        """A workout on `day` with (reps, weight) sets of one exercise and, if given, a run."""
+        rows = []
+        if sets:
+            rows.append({'exercise_id': (exercise or self.bench).id, 'sets': len(sets), 'weight_unit': 'lb',
+                         'reps_per_set': [r for r, _ in sets], 'weights_per_set': [w for _, w in sets]})
+        if minutes:
+            rows.append({'exercise_id': self.run.id, 'sets': 0, 'reps_per_set': [], 'weights_per_set': [],
+                         'duration_sec': minutes * 60})
+        res = self.client.post('/api/workouts/', {
+            'date': f'{day}T12:00:00Z', 'workout_day': day, 'performed_exercises': rows}, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()['id']
+
+    def fetch(self, path='', today=None, status=200):
+        res = self.client.get(f'/api/recaps/{path}?today={today or self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def recap(self, monday='2026-12-14', **kwargs):
+        return self.fetch(f'{monday}/', **kwargs)
+
+    def dismiss(self, monday, status=204):
+        res = self.client.post(f'/api/recaps/{monday}/dismiss/?today={self.today}')
+        self.assertEqual(res.status_code, status, res.content)
+
+    def test_numbers_equal_progress(self):
+        self.log('2026-11-30', (10, 100), (10, 100))
+        self.log('2026-12-08', (5, 105.5), minutes=20)
+        self.log('2026-12-14', (8, 102.5), (8, 102.5), minutes=30)
+        self.log('2026-12-14', (6, 110))
+        self.log('2026-12-20', (7, 101.3), minutes=12)
+        days = '?start_date=2026-11-30&end_date=2026-12-20'
+        volume, = self.client.get(f'/api/analytics/weekly-volume/{days}').json().values()
+        frequency, = self.client.get(f'/api/analytics/weekly-frequency/{days}').json().values()
+        self.assertEqual(len(volume), 3)
+        for i, monday in enumerate(['2026-11-30', '2026-12-07', '2026-12-14']):
+            recap = self.recap(monday)
+            self.assertEqual(recap['volume']['value'], volume[i]['totalVolume'])
+            self.assertEqual(recap['workouts']['value'], volume[i]['workoutCount'])
+            self.assertEqual(recap['trained_days']['value'], frequency[i]['dayCount'])
+        self.assertEqual(recap['sets']['value'], 4)
+        self.assertEqual(recap['cardio_seconds']['value'], 42 * 60)
+        self.assertEqual(recap['workout_days'], ['2026-12-14', '2026-12-20'])
+        self.assertEqual(recap['trained_groups'], {'main': ['chest'], 'secondary': ['arms']})
+
+    def test_usual_week_is_the_average_of_the_weeks_before_with_empty_ones(self):
+        self.log('2026-11-23', (10, 100), (10, 100), (10, 100))
+        self.log('2026-12-08', (10, 100), (10, 100), (10, 100))
+        self.log('2026-12-15', (10, 100), (10, 100))
+        recap = self.recap()
+        self.assertEqual(recap['sets'], {'value': 2, 'usual': 2.0})
+        self.assertEqual(recap['volume'], {'value': 2000, 'usual': 2000.0})
+        self.assertEqual(recap['trained_days'], {'value': 1, 'usual': 0.7})
+
+    def test_usual_looks_back_eight_weeks(self):
+        self.log('2026-10-12', *[(10, 100)] * 80)
+        self.log('2026-10-19', *[(10, 100)] * 8)
+        self.log('2026-12-15', (10, 100))
+        self.assertEqual(self.recap()['sets'], {'value': 1, 'usual': 1.0})
+
+    def test_no_usual_without_a_whole_week_of_history_or_when_this_week_is_smaller(self):
+        self.log('2026-12-09', (10, 100), (10, 100))
+        self.log('2026-12-15', (10, 100))
+        self.assertIsNone(self.recap()['sets']['usual'])
+        self.log('2026-12-07', (10, 100), (10, 100))
+        recap = self.recap()
+        self.assertEqual(recap['sets'], {'value': 1, 'usual': None})
+        self.assertIsNone(recap['volume']['usual'])
+
+    def test_records_leave_out_an_estimate_next_to_a_real_best(self):
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-14', (5, 105))
+        last = self.log('2026-12-16', (5, 110))
+        recap = self.recap()
+        self.assertEqual([(r['kind'], r['value'], r['workout_id']) for r in recap['records']],
+                         [('heaviest', 110, last)])
+        self.assertEqual(recap['lead'], {'kind': 'record', 'record': recap['records'][0]})
+
+    def test_an_estimate_is_a_record_when_it_is_the_only_one(self):
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-14', (8, 100))
+        record, = self.recap()['records']
+        self.assertEqual(record['kind'], 'e1rm')
+        self.assertEqual((record['set']['weight'], record['set']['reps']), (100, 8))
+
+    def test_first_five_records_and_how_many_more(self):
+        for i in range(7):
+            exercise = Exercise.objects.create(name=f'Recap Lift {i}', muscle_group='back')
+            self.log('2026-12-07', (5, 100), exercise=exercise)
+            self.log('2026-12-15', (5, 110), exercise=exercise)
+        recap = self.recap()
+        self.assertEqual((len(recap['records']), recap['more_records']), (5, 2))
+
+    def test_habit_goal_and_streak_only_when_met(self):
+        self.had_goal(2)
+        self.train('2026-12-01', '2026-12-02', '2026-12-08', '2026-12-14', '2026-12-15')
+        recap = self.recap()
+        self.assertEqual(recap['habit_goal'], {'days_per_week': 2})
+        self.assertEqual(recap['streak'], {'current': self.get()['streak']['current']})
+        self.assertEqual(recap['lead'], {'kind': 'habit_goal', 'days_per_week': 2, 'streak': 2})
+        smaller = self.recap('2026-12-07')
+        self.assertIsNone(smaller['habit_goal'])
+        self.assertIsNone(smaller['streak'])
+        self.assertEqual(smaller['lead'], {'kind': 'days', 'trained_days': 1})
+
+    def test_a_break_week_says_nothing_of_the_goal(self):
+        self.had_goal(1)
+        Break.objects.create(user=self.user, starts_on=date(2026, 12, 14), weeks=1)
+        self.train('2026-12-15')
+        recap = self.recap()
+        self.assertEqual((recap['habit_goal'], recap['streak']), (None, None))
+
+    def test_strength_goal_reached_that_week(self):
+        workout = Workout.objects.get(pk=self.log('2026-12-15', (5, 100)))
+        for reached_on in (date(2026, 12, 15), date(2026, 12, 13)):
+            StrengthGoal.objects.create(user=self.user, exercise=self.bench, weight=100, weight_unit='lb', reps=5,
+                                        reached_workout=workout, reached_on=reached_on)
+        recap = self.recap()
+        goal, = recap['goals_reached']
+        self.assertEqual((goal['exercise_name'], goal['weight'], goal['reached_on']),
+                         ('Recap Bench', 100, '2026-12-15'))
+        self.assertEqual(recap['lead'], {'kind': 'goal_reached', 'goal': goal})
+
+    def test_edits_and_deletes_count(self):
+        self.log('2026-12-14', (5, 100))
+        second = self.log('2026-12-15', (5, 100))
+        self.assertEqual(self.recap()['workouts']['value'], 2)
+        self.client.delete(f'/api/workouts/{second}/')
+        self.assertEqual(self.recap()['workouts']['value'], 1)
+
+    def test_weeks_without_a_recap_are_404(self):
+        self.train('2026-12-15', '2026-12-21')
+        for monday in ('2026-12-07', '2026-12-21', '2026-12-15', 'nonsense'):
+            self.recap(monday, status=404)
+
+    def test_list_is_newest_first_without_empty_weeks(self):
+        self.train('2026-11-30', '2026-12-14', '2026-12-14', '2026-12-16')
+        self.assertEqual(self.fetch()['recaps'], [
+            {'starts_on': '2026-12-14', 'finished': False, 'trained_days': 2, 'workouts': 3},
+            {'starts_on': '2026-11-30', 'finished': True, 'trained_days': 1, 'workouts': 1},
+        ])
+
+    def test_list_stops_at_26(self):
+        for i in range(30):
+            Workout.objects.create(user=self.user, workout_day=date(2026, 12, 14) - timedelta(weeks=i))
+        recaps = self.fetch()['recaps']
+        self.assertEqual((len(recaps), recaps[-1]['starts_on']), (26, '2026-06-22'))
+
+    def test_card_on_sunday_and_monday_only(self):
+        self.train('2026-12-15')
+        days = {'kind': 'days', 'trained_days': 1}
+        self.assertEqual(self.fetch('card/'), {
+            'starts_on': '2026-12-14', 'finished': False, 'lead': days, 'trained_days': 1})
+        self.assertIsNone(self.fetch('card/', today='2026-12-19'))
+        self.now('2026-12-21')
+        self.assertEqual(self.fetch('card/'), {
+            'starts_on': '2026-12-14', 'finished': True, 'lead': days, 'trained_days': 1})
+        self.assertIsNone(self.fetch('card/', today='2026-12-22'))
+
+    def test_no_card_without_a_workout_that_week(self):
+        self.train('2026-12-13')
+        self.assertIsNone(self.fetch('card/'))
+
+    def test_card_stays_away_once_dismissed_until_the_next_week(self):
+        self.train('2026-12-15', '2026-12-22')
+        self.dismiss('2026-12-14')
+        self.dismiss('2026-12-07')  # an older one doesn't bring it back
+        self.assertIsNone(self.fetch('card/'))
+        self.now('2026-12-21')
+        self.assertIsNone(self.fetch('card/'))
+        self.now('2026-12-27')
+        self.assertEqual(self.fetch('card/')['starts_on'], '2026-12-21')
+
+    def test_only_a_week_that_has_begun_can_be_dismissed(self):
+        self.dismiss('2026-12-21', status=404)
+        self.dismiss('2026-12-16', status=404)
+
+    def test_today_must_be_near_the_servers_date(self):
+        for path in ('', 'card/', '2026-12-14/'):
+            self.fetch(path, today='2026-12-23', status=400)
+
+    def test_another_users_workouts_never_count(self):
+        other = User.objects.create_user(username='other', password='password123')
+        Workout.objects.create(user=other, workout_day=date(2026, 12, 15))
+        self.assertEqual(self.fetch()['recaps'], [])
+        self.recap(status=404)
+        self.client.force_authenticate(None)
+        self.fetch(status=401)
+
+    def test_queries_do_not_grow_with_history(self):
+        def count(path):
+            with CaptureQueriesContext(connection) as queries:
+                self.fetch(path)
+            return len(queries)
+
+        self.had_goal(1)
+        self.log('2026-12-07', (5, 100))
+        self.log('2026-12-15', (5, 105), minutes=10)
+        paths = ('', 'card/', '2026-12-14/')
+        before = [count(path) for path in paths]
+        for i in range(12):
+            exercise = Exercise.objects.create(name=f'Recap More {i}', muscle_group='legs')
+            for day in ('2026-10-05', '2026-11-11', '2026-12-09', '2026-12-16'):
+                self.log(day, (5, 100 + i), exercise=exercise)
+        self.assertEqual([count(path) for path in paths], before)

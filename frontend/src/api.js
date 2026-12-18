@@ -1,4 +1,5 @@
 import api from './apiClient'
+import { rowPayload } from './utils/workoutEdit';
 
 const API_BASE = process.env.REACT_APP_API_URL
 
@@ -6,6 +7,18 @@ export const getExercises = async () => {
   const response = await api.get(`${API_BASE}/api/exercises/`)
   return response.data
 }
+
+// One exercise with its How to: instructions, images and note (the list only says has_how_to)
+export const getExercise = async (exerciseId) => {
+  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/`);
+  return response.data;
+};
+
+// The owner's note on a custom exercise, at most 500 characters ("" clears it)
+export const updateExerciseNote = async (exerciseId, note) => {
+  const response = await api.patch(`${API_BASE}/api/exercises/${exerciseId}/`, { note });
+  return response.data;
+};
 
 export const getExerciseHistory = async (exerciseId, limit = 20) => {
   const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/history/`, {
@@ -97,25 +110,17 @@ export const createWorkoutWithExercises = async (date, performedExercises, name,
     name,
     total_volume,
     workout_day,
-    performed_exercises: performedExercises.map((e) => (e.duration_sec != null
-      ? {
-          // cardio entry: no sets, never in a superset
-          exercise_id: e.exercise,
-          duration_sec: e.duration_sec,
-          distance: e.distance ?? null,
-          distance_unit: e.distance != null ? e.distance_unit : null,
-        }
-      : {
-          exercise_id: e.exercise,
-          sets: e.sets,
-          reps_per_set: e.reps_per_set,
-          weights_per_set: e.weights_per_set,
-          weight_unit: e.weight_unit === 'kg' ? 'kg' : 'lb',
-          superset_group: e.superset_group ?? null,
-        })),
+    performed_exercises: performedExercises.map(rowPayload),
   })
   return response.data
 }
+
+// Gives a saved workout this name and exactly these exercises (editContents in utils/workoutEdit.js). Answers the
+// workout plus `reached_goals`; 409 with the newest `workout` when it isn't `contents.version` any more.
+export const replaceWorkoutContents = async (workoutId, contents) => {
+  const response = await api.put(`${API_BASE}/api/workouts/${workoutId}/contents/`, contents);
+  return response.data;
+};
 
 export const deleteWorkout = async (workoutId) => {
   const response = await api.delete(`${API_BASE}/api/workouts/${workoutId}/`);
@@ -273,11 +278,25 @@ export const cancelFriendRequest = async (requestId) => {
 // Feed page (1-based, 20 per page): { results: [{ workout_id, user, date, name, exercise_count, total_sets,
 // total_volume (lb), cardio_duration_sec, prs, kudos_count, kudoed_by_me, reactions, my_reaction (as setReaction),
 // comment_count, latest_comment: { user, text, created_at } | null, is_own }], next: page | null, has_friends,
-// only on page 1: crew_moments: [{ starts_on, day, crew_name, trained_days, target }] (weeks the Crew reached its target) }
+// only on page 1: crew_moments: [{ starts_on, day, crew_name, trained_days, target }] (weeks the Crew reached its target),
+// challenge_moments: [{ starts_on, day, crew_name, kind, amount, muscle_group }] (reached challenges the user is in) }
 // prs (also on getFeedWorkout): [{ exercise_id, exercise_name, kind, value | null, unit }]; weights in lb;
 // value null = a friend's bodyweight Est. 1RM (body weight privacy)
 export const getFeed = async (page = 1) => {
   const response = await api.get(`${API_BASE}/api/feed/`, { params: { page } });
+  return response.data;
+};
+
+// A friend's workouts only, as getFeed without crew_moments and challenge_moments; 404 = not a friend.
+export const getFriendFeed = async (userId, page = 1) => {
+  const response = await api.get(`${API_BASE}/api/feed/`, { params: { user: userId, page } });
+  return response.data;
+};
+
+// A friend's last four weeks: { user, weeks: [{ starts_on (Monday), trained_days: [date] }] }, oldest first, the last
+// is the week of `today` (the user's local date). 404 = not a friend.
+export const getFriendPage = async (userId, today) => {
+  const response = await api.get(`${API_BASE}/api/friends/${userId}/page/`, { params: { today } });
   return response.data;
 };
 
@@ -399,6 +418,8 @@ export const dismissNextStep = async (topic, today) => {
 // Crew. Everything but the dismissal answers the overview: { crew: { id, name, max_members, week_starts_on,
 // members: [{ user, trained_days }] (viewer first), invited: [user] (by the viewer) } | null,
 // invitations: [{ crew: { id, name }, from: user }], suggest_start }. `today`: the user's local date.
+// crew.challenge: { id, kind: 'days'|'sets', amount, muscle_group, starts_on, members (a number), is_in, hidden, can_join,
+// can_leave, can_take_back, progress: { done, of } | null, your_days } | null; crew.can_propose_for: a Monday | null.
 const crewRequest = async (method, path, today, data) => {
   const response = await api.request({ method, url: `${API_BASE}/api/crew/${path}`, params: { today }, data });
   return response.data;
@@ -413,6 +434,13 @@ export const withdrawCrewInvitation = (userId, today) => crewRequest("delete", `
 export const acceptCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/accept/`, today);
 export const declineCrewInvitation = (crewId, today) => crewRequest("post", `invitations/${crewId}/decline/`, today);
 
+// A Crew Challenge: { kind, amount, muscle_group (null for days) }. 404: it is gone, or the user's Crew is.
+export const proposeChallenge = (challenge, today) => crewRequest("post", "challenges/", today, challenge);
+export const joinChallenge = (id, today) => crewRequest("post", `challenges/${id}/me/`, today);
+export const leaveChallenge = (id, today) => crewRequest("delete", `challenges/${id}/me/`, today);
+export const takeBackChallenge = (id, today) => crewRequest("delete", `challenges/${id}/`, today);
+export const hideChallenge = (id, today) => crewRequest("post", `challenges/${id}/hide/`, today);
+
 // Which of the Crew's days this week the user's workout was: { crew: { name }, number, target, reached (by this one) }
 // | null when it wasn't one (no Crew or target, or its day already counted)
 export const getCrewDay = (workoutId, today) => crewRequest("get", `workouts/${workoutId}/`, today);
@@ -420,4 +448,72 @@ export const getCrewDay = (workoutId, today) => crewRequest("get", `workouts/${w
 // "Not now" on the card to start a Crew: suggest_start stays false. 204.
 export const dismissCrewStart = async () => {
   await api.post(`${API_BASE}/api/crew/dismiss-start/`);
+};
+
+// Sunday recaps. Weeks are named by their Monday; `today`: the user's local date.
+// Weeks with a workout, newest first: [{ starts_on, finished, trained_days, workouts }]
+export const getRecaps = async (today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/`, { params: { today } });
+  return response.data.recaps;
+};
+
+// One week's recap; 404 when there is none for it
+export const getRecap = async (monday, today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/${monday}/`, { params: { today } });
+  return response.data;
+};
+
+// The card for Home: { starts_on, finished, lead, trained_days } | null
+export const getRecapCard = async (today) => {
+  const response = await api.get(`${API_BASE}/api/recaps/card/`, { params: { today } });
+  return response.data;
+};
+
+// "Not now" on that card, for that week. 204.
+export const dismissRecap = async (monday, today) => {
+  await api.post(`${API_BASE}/api/recaps/${monday}/dismiss/`, null, { params: { today } });
+};
+
+// --- Notifications (all answer { available, public_key | null, settings: { comments, requests, reactions } }) ---
+
+export const getPush = async () => {
+  const response = await api.get(`${API_BASE}/api/push/`);
+  return response.data;
+};
+
+// Any of { comments, requests, reactions }; for all of the user's devices.
+export const updatePushSettings = async (settings) => {
+  const response = await api.put(`${API_BASE}/api/push/settings/`, settings);
+  return response.data;
+};
+
+// This device: { endpoint, keys: { p256dh, auth }, time_zone }. Idempotent.
+export const addPushSubscription = async (subscription) => {
+  const response = await api.post(`${API_BASE}/api/push/subscriptions/`, subscription);
+  return response.data;
+};
+
+// 204, also when it's already gone.
+export const removePushSubscription = async (endpoint) => {
+  await api.post(`${API_BASE}/api/push/subscriptions/remove/`, { endpoint });
+};
+
+/**
+ * The same for someone logging out, with the tokens they had: not through apiClient, which would use those of the next
+ * user and open the login page on a 401. The access token is often too old by then, so it's renewed once.
+ */
+export const removePushSubscriptionAs = async ({ access, refresh }, endpoint) => {
+  const post = (path, body, token) =>
+    fetch(`${API_BASE}/api/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(body),
+      keepalive: true, // goes out even if the app is closed right after
+    });
+  const remove = (token) => post('push/subscriptions/remove/', { endpoint }, token);
+
+  const response = await remove(access);
+  if (response.status !== 401 || !refresh) return;
+  const renewed = await post('login/refresh/', { refresh });
+  if (renewed.ok) await remove((await renewed.json()).access);
 };

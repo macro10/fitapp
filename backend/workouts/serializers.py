@@ -1,16 +1,19 @@
 from datetime import timedelta, timezone as dt_timezone
 from collections import defaultdict
 from decimal import Decimal
+from zoneinfo import available_timezones
 
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
+from .models import CrewChallenge, Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
 from .services.muscle_balance_service import trained_groups
+from .services.push_client import decode_key, is_public_key, is_push_service
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
+from .services.workout_service import WorkoutChanged, WorkoutService, workout_version
 from .services.workout_template_service import WorkoutTemplateService
 from .services.strength_goal_service import StrengthGoalService
 from django.contrib.auth.models import User
@@ -19,6 +22,8 @@ class ExerciseSerializer(serializers.ModelSerializer):
     """
     Serializer for Exercise objects.
     """
+    has_how_to = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Exercise
         fields = '__all__'
@@ -42,6 +47,14 @@ class ExerciseSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'body_weight_share': 'A cardio exercise cannot be a bodyweight exercise.'})
         return attrs
+
+
+class ExerciseSummarySerializer(ExerciseSerializer):
+    """An exercise in a list or inside a workout: the How to itself comes with the single exercise."""
+    class Meta(ExerciseSerializer.Meta):
+        fields = None
+        exclude = ('instructions', 'images', 'note')
+
 
 def validate_superset_groups(items):
     """
@@ -93,7 +106,7 @@ class PerformedExerciseSerializer(serializers.ModelSerializer):
     (+ weights) + weight_unit (lb|kg, ADR 0002), cardio = duration_sec (+ distance with distance_unit), sets 0, empty arrays.
     """
     workout = OwnWorkoutField()
-    exercise = ExerciseSerializer(read_only=True)
+    exercise = ExerciseSummarySerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
     )
@@ -191,12 +204,16 @@ class WorkoutSerializer(serializers.ModelSerializer):
     `workout_day` is the user's local date (ADR 0005); without it, the timestamp's date in New York.
     """
     performed_exercises = WorkoutPerformedExerciseSerializer(many=True, required=False)
+    version = serializers.SerializerMethodField()  # what replacing the contents must be based on
 
     class Meta:
         model = Workout
         exclude = ('saved_at',)
         read_only_fields = ('user',)
         extra_kwargs = {'workout_day': {'required': False}}
+
+    def get_version(self, obj):
+        return workout_version(obj)
 
     def validate_workout_day(self, value):
         # Fixed once saved: weeks and Streaks depend on it
@@ -247,7 +264,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if hasattr(instance, 'reached_goals'):  # just created
+        if hasattr(instance, 'reached_goals'):  # just created or replaced
             data['reached_goals'] = ReachedGoalSerializer(instance.reached_goals, many=True).data
         return data
 
@@ -257,6 +274,58 @@ class WorkoutSerializer(serializers.ModelSerializer):
                 {'performed_exercises': 'Exercises can only be set when creating a workout.'}
             )
         return super().update(instance, validated_data)
+
+
+class WorkoutContentsRowSerializer(WorkoutPerformedExerciseSerializer):
+    """A row of a saved workout's new contents: as when creating, plus the `id` of the row it replaces."""
+    id = serializers.IntegerField(required=False)
+
+    def _saved_row(self, pk):
+        rows = self.root.instance.performed_exercises.all()  # prefetched
+        return next((pe for pe in rows if pe.id == pk), None)
+
+    def validate_id(self, value):
+        if self._saved_row(value) is None:
+            raise serializers.ValidationError("This exercise isn't in the workout.")
+        return value
+
+    def validate(self, attrs):
+        # a cardio row logged with sets, before cardio entries existed, stays valid as it is
+        row = self._saved_row(attrs.get('id'))
+        if (row and is_cardio(row.exercise) and row.duration_sec is None and attrs['exercise'] == row.exercise
+                and attrs.get('duration_sec') is None):
+            return self._validate_strength(attrs, attrs.get, legacy=True)
+        return super().validate(attrs)
+
+
+class WorkoutContentsSerializer(serializers.ModelSerializer):
+    """
+    A saved workout's new name and exercises, all of them, made on `version`. Pass the locked workout as instance.
+    WorkoutChanged when it has another version by now: checked first, as its rows may be gone too.
+    """
+    version = serializers.CharField()
+    performed_exercises = WorkoutContentsRowSerializer(many=True, allow_empty=False)
+
+    class Meta:
+        model = Workout
+        fields = ('version', 'name', 'performed_exercises')
+        extra_kwargs = {'name': {'required': True}}
+
+    def validate_version(self, value):
+        if value != workout_version(self.instance):
+            raise WorkoutChanged()
+        return value
+
+    def validate_performed_exercises(self, value):
+        ids = [item['id'] for item in value if 'id' in item]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError('The same row is sent twice.')
+        return validate_superset_groups(value)
+
+    def update(self, instance, validated_data):
+        return WorkoutService.replace_contents(
+            instance, validated_data['name'], validated_data['performed_exercises'])
+
 
 class WorkoutSummarySerializer(serializers.ModelSerializer):
     """
@@ -313,7 +382,7 @@ class TemplateExerciseSerializer(serializers.ModelSerializer):
     Write: exercise_id + target_sets (order comes from list position).
     target_sets: at least 1 for strength, null for cardio (no target); cardio can't be in a superset.
     """
-    exercise = ExerciseSerializer(read_only=True)
+    exercise = ExerciseSummarySerializer(read_only=True)
     exercise_id = serializers.PrimaryKeyRelatedField(
         queryset=Exercise.objects.all(), source='exercise', write_only=True
     )
@@ -522,10 +591,61 @@ class CrewNameSerializer(serializers.Serializer):
         return name
 
 
+class IsFriendMixin(serializers.Serializer):
+    """
+    For rows with a `user`. `is_friend`: that user is the viewer's own friend, so their page opens (False for the viewer).
+    Needs `context['friend_ids']` (FriendshipService.friend_ids), one query for the whole list.
+    """
+    is_friend = serializers.SerializerMethodField()
+
+    def get_is_friend(self, obj) -> bool:
+        return obj.user_id in self.context['friend_ids']
+
+
 class CrewMemberWeekSerializer(serializers.Serializer):
-    """All a Crew member sees of another (ADR 0007): username and trained days. Never add to it without a new decision."""
+    """
+    All a Crew member sees of another (ADR 0007): username and trained days. Never add to it without a new decision.
+    `is_friend` only says whether they are the viewer's own friend.
+    """
     user = PublicUserSerializer()
     trained_days = serializers.ListField(child=serializers.DateField())
+    is_friend = serializers.BooleanField()
+
+
+class FriendPageWeekSerializer(serializers.Serializer):
+    starts_on = serializers.DateField()
+    trained_days = serializers.ListField(child=serializers.DateField())
+
+
+class LiftExerciseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
+class LiftSetSerializer(serializers.Serializer):
+    """A best logged set, as entered. `added`: the weight is added weight (0 = none); no weight: most reps."""
+    weight = serializers.FloatField(allow_null=True)
+    reps = serializers.IntegerField()
+    weight_unit = serializers.CharField(allow_null=True)
+    added = serializers.BooleanField()
+
+
+class SharedLiftSerializer(serializers.Serializer):
+    exercise = LiftExerciseSerializer()
+    yours = LiftSetSerializer()
+    theirs = LiftSetSerializer()
+
+
+class SharedLiftsSerializer(serializers.Serializer):
+    items = SharedLiftSerializer(many=True)
+    more = serializers.BooleanField()
+
+
+class FriendPageSerializer(serializers.Serializer):
+    """A friend's page. Never body weight, goals, Streak, Breaks or gender."""
+    user = PublicUserSerializer()
+    weeks = FriendPageWeekSerializer(many=True)
+    lifts = SharedLiftsSerializer()
 
 
 class CrewSharedWeekSerializer(serializers.Serializer):
@@ -536,6 +656,49 @@ class CrewSharedWeekSerializer(serializers.Serializer):
     counts_you = serializers.BooleanField()
 
 
+class ProposeChallengeSerializer(serializers.Serializer):
+    AMOUNTS = {CrewChallenge.DAYS: (1, 7), CrewChallenge.SETS: (10, 1000)}
+
+    kind = serializers.ChoiceField(choices=CrewChallenge.KINDS)
+    amount = serializers.IntegerField()
+    muscle_group = serializers.ChoiceField(choices=Exercise.MUSCLE_GROUPS, required=False, allow_null=True)
+
+    def validate(self, data):
+        least, most = self.AMOUNTS[data['kind']]
+        if not least <= data['amount'] <= most:
+            raise serializers.ValidationError({'amount': f'Choose {least} to {most}.'})
+        if data['kind'] == CrewChallenge.SETS and not data.get('muscle_group'):
+            raise serializers.ValidationError({'muscle_group': 'Choose a muscle group.'})
+        if data['kind'] == CrewChallenge.DAYS and data.get('muscle_group'):
+            raise serializers.ValidationError({'muscle_group': 'Only for a number of sets.'})
+        return data
+
+
+class ChallengeProgressSerializer(serializers.Serializer):
+    done = serializers.IntegerField()
+    of = serializers.IntegerField()
+
+
+class CrewChallengeSerializer(serializers.Serializer):
+    """
+    A Crew Challenge as the viewer may see it: numbers only, nobody named. `progress` and `your_days` are null for
+    whoever isn't in it. Never add who is in it, who proposed it or who hasn't done their part.
+    """
+    id = serializers.IntegerField()
+    kind = serializers.CharField()
+    amount = serializers.IntegerField()
+    muscle_group = serializers.CharField(allow_null=True)
+    starts_on = serializers.DateField()
+    members = serializers.IntegerField()
+    is_in = serializers.BooleanField()
+    hidden = serializers.BooleanField()
+    can_join = serializers.BooleanField()
+    can_leave = serializers.BooleanField()
+    can_take_back = serializers.BooleanField()
+    progress = ChallengeProgressSerializer(allow_null=True)
+    your_days = serializers.IntegerField(allow_null=True)
+
+
 class CrewSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
@@ -544,6 +707,8 @@ class CrewSerializer(serializers.Serializer):
     week = CrewSharedWeekSerializer()
     members = CrewMemberWeekSerializer(many=True)
     invited = PublicUserSerializer(many=True)
+    challenge = CrewChallengeSerializer(allow_null=True)
+    can_propose_for = serializers.DateField(allow_null=True)
 
 
 class IncomingFriendRequestSerializer(serializers.ModelSerializer):
@@ -578,12 +743,12 @@ class LatestCommentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class CommentSerializer(LatestCommentSerializer):
+class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
     """A comment on the workout page. `can_delete`: the viewer wrote it or owns the workout."""
     can_delete = serializers.SerializerMethodField()
 
     class Meta(LatestCommentSerializer.Meta):
-        fields = ['id', 'user', 'text', 'created_at', 'can_delete']
+        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend']
         read_only_fields = fields
 
     def get_can_delete(self, obj):
@@ -678,14 +843,14 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
         return obj.exercise.body_weight_share is not None and obj.body_weight_used is not None
 
 
-class ReactionSerializer(serializers.ModelSerializer):
+class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
     """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
     user = PublicUserSerializer(read_only=True)
     kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
 
     class Meta:
         model = Kudos
-        fields = ['user', 'kind']
+        fields = ['user', 'kind', 'is_friend']
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):
@@ -732,3 +897,48 @@ class NextStepDismissSerializer(serializers.Serializer):
     """Input of "Not now" on a Next Step."""
     topic = serializers.CharField(max_length=32)
     today = serializers.DateField()
+
+
+class NotificationSettingsSerializer(serializers.Serializer):
+    """The switches to change; one left out stays as it is (no `default`, so that a missing one isn't False)."""
+    comments = serializers.BooleanField(required=False)
+    requests = serializers.BooleanField(required=False)
+    reactions = serializers.BooleanField(required=False)
+
+
+class PushKeysSerializer(serializers.Serializer):
+    p256dh = serializers.CharField(max_length=100)
+    auth = serializers.CharField(max_length=30)
+
+    def validate_p256dh(self, value):
+        if not is_public_key(value):
+            raise serializers.ValidationError('Not a public key.')
+        return value
+
+    def validate_auth(self, value):
+        try:
+            decode_key(value, 16)
+        except ValueError:
+            raise serializers.ValidationError('Not a secret of 16 bytes.')
+        return value
+
+
+class PushSubscriptionSerializer(serializers.Serializer):
+    """What the browser's PushSubscription.toJSON() gives, and the device's time zone."""
+    endpoint = serializers.CharField(max_length=1000, trim_whitespace=False)
+    keys = PushKeysSerializer()
+    time_zone = serializers.CharField(max_length=64)
+
+    def validate_endpoint(self, value):
+        if not is_push_service(value):
+            raise serializers.ValidationError('Not a known push service.')
+        return value
+
+    def validate_time_zone(self, value):
+        if value not in available_timezones():
+            raise serializers.ValidationError('Not a time zone.')
+        return value
+
+
+class PushEndpointSerializer(serializers.Serializer):
+    endpoint = serializers.CharField(trim_whitespace=False)

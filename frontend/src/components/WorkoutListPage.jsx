@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, memo, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -15,6 +15,9 @@ import {
 import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
+import NotificationSettings from "./NotificationSettings";
+import RecapCard from "./recap/RecapCard";
+import { useRecapCard } from "../hooks/useRecapCard";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { WEIGHT_UNITS, formatVolume } from "../utils/weight";
 import { GENDERS } from "../utils/gender";
@@ -68,7 +71,7 @@ function WeekHero({ workouts, today }) {
     >
       <div>
         <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This week</div>
-        <div className="mt-2 flex items-end gap-7">
+        <div className="mt-2 flex flex-wrap items-end gap-x-7 gap-y-3">
           <div>
             <div className="text-3xl font-semibold leading-none tracking-tight num" data-testid="hero-count">{activity.count}</div>
             <div className="mt-1 text-xs text-muted-foreground">{activity.count === 1 ? "workout" : "workouts"}</div>
@@ -241,6 +244,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
           </label>
           <Switch id="dark-mode-switch" checked={isDark} onCheckedChange={onToggleDark} aria-label="Dark mode" />
         </div>
+        <NotificationSettings />
         <ChoiceSetting
           id="weight-unit-label"
           label="Weight unit"
@@ -345,6 +349,13 @@ export default function WorkoutListPage() {
     loadWorkouts().catch(() => {});
   }, [user, loadWorkouts]);
 
+  const { card, waiting, reload: reloadCard, remove: removeCard } = useRecapCard(workouts.length > 0);
+  const titleRef = useRef(null);
+  const handleCardDismissed = () => {
+    removeCard();
+    titleRef.current?.focus(); // the button that had it is gone
+  };
+
   const now = useMinuteClock();
   const today = now.toDateString(); // regroup when the day changes, not every minute
   const groups = useMemo(() => groupWorkoutsByWeek(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -359,6 +370,7 @@ export default function WorkoutListPage() {
     try {
       await deleteWorkoutFromContext(workoutId);
       toast({ title: "Workout deleted", variant: "success", duration: 2000 });
+      reloadCard(); // it may have told of this workout
     } catch (err) {
       toast({
         title: "Couldn’t delete workout",
@@ -368,7 +380,7 @@ export default function WorkoutListPage() {
       });
       console.error('Error deleting workout:', err);
     }
-  }, [deleteWorkoutFromContext, toast]);
+  }, [deleteWorkoutFromContext, toast, reloadCard]);
 
   const handleLogout = () => {
     setProfileOpen(false);
@@ -387,6 +399,7 @@ export default function WorkoutListPage() {
       return <ErrorState error={error} onRetry={retry} />;
     }
     if (workouts.length === 0) return <EmptyState />;
+    if (waiting) return <LoadingState />;
 
     return (
       <>
@@ -396,6 +409,7 @@ export default function WorkoutListPage() {
             <Button variant="ghost" className="h-11 shrink-0" onClick={retry}>Retry</Button>
           </div>
         )}
+        {card && <div className="mb-4"><RecapCard card={card} onDismissed={handleCardDismissed} /></div>}
         <WeekHero workouts={workouts} today={today} />
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
@@ -421,7 +435,7 @@ export default function WorkoutListPage() {
       <header className="mb-5 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-medium text-muted-foreground">FitApp</div>
-          <h1 className="mt-0.5 truncate text-2xl font-semibold tracking-tight">
+          <h1 ref={titleRef} tabIndex={-1} className="mt-0.5 truncate focus:outline-none text-2xl font-semibold tracking-tight">
             {greeting(now)}{username ? `, ${username}` : ""}
           </h1>
         </div>

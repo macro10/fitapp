@@ -26,6 +26,7 @@ import {
 } from "../../utils/setEntry";
 import { formatSet, isBodyweight, rowFromSets } from "../../utils/setLoad";
 import { toDateKey } from "../../utils/bodyWeight";
+import { HowToButton } from "../exercises/HowTo";
 import { WeighInCard } from "./WeighInCard";
 import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 import { formatShortDate } from "../../utils/formatDate";
@@ -304,6 +305,7 @@ export function ExerciseScreen({
   onOpenBodyWeight,
   // Bodyweight Exercise with no entry on/before today: { unit, initialWeight, onSave(weight), onSkip }
   weighIn = null,
+  showRestTimer = true,
   restTimerStart = null,
   lastSessionLine = null,
   lastSession = null,
@@ -433,6 +435,7 @@ export function ExerciseScreen({
         onBack={onBack}
         backLabel="Back to workout"
         onTitleClick={onOpenDetails}
+        right={<HowToButton exercise={exercise} />}
       />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">
@@ -564,7 +567,7 @@ export function ExerciseScreen({
         }
       >
         <div className="flex items-center justify-between gap-2">
-          <RestTimer startTime={restTimerStart} />
+          {showRestTimer && <RestTimer startTime={restTimerStart} />}
           <Button
             variant="ghost"
             size="sm"

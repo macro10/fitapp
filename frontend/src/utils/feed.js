@@ -6,8 +6,8 @@ import { formatPrValue } from './exerciseDetail';
 import { formatWeight } from './weight';
 
 /**
- * Feed Items → [{ day, items, moment? }], newest day first (after travel a later workout can have an earlier day).
- * `moments`: the days the Crew reached its target; while there are `more` items to load, only those within the days loaded.
+ * Feed Items → [{ day, items, moments }], newest day first (after travel a later workout can have an earlier day).
+ * `moments`: what the Crew reached, each with its `day`; while there are `more` items to load, only those within the days loaded.
  */
 export function groupByDay(items, moments = [], more = false) {
   const days = new Map();
@@ -17,10 +17,10 @@ export function groupByDay(items, moments = [], more = false) {
     days.get(day).push(item);
   }
   const oldest = more ? [...days.keys()].filter(Boolean).sort()[0] : '';
-  const momentOn = new Map(moments.filter(({ day }) => day >= oldest).map((moment) => [moment.day, moment]));
-  for (const day of momentOn.keys()) if (!days.has(day)) days.set(day, []);
+  const shown = moments.filter(({ day }) => day >= oldest);
+  for (const { day } of shown) if (!days.has(day)) days.set(day, []);
   return [...days]
-    .map(([day, dayItems]) => ({ day, items: dayItems, moment: momentOn.get(day) }))
+    .map(([day, dayItems]) => ({ day, items: dayItems, moments: shown.filter((moment) => moment.day === day) }))
     .sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
