@@ -100,7 +100,7 @@ SCREENS = [
       steps=EXERCISE + [("click", "^history$")], expect="dialog:history"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
-    S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="button:^rename$"),
+    S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="menuitem:^rename"),
     S("Workout - rename sheet", "/workouts/:id", "/workouts/{workout}",
       steps=[("click", "more actions"), ("click", "rename")], expect="dialog:rename workout"),
     S("Workout - delete confirm", "/workouts/:id", "/workouts/{workout}",

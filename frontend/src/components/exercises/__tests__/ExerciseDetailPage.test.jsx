@@ -213,7 +213,7 @@ test('error state with Retry', async () => {
   getExerciseRecords.mockRejectedValueOnce(new Error('down')).mockResolvedValue(benchRecords);
   getExerciseHistory.mockResolvedValue(benchSessions);
   renderAt('/exercises/1');
-  expect(await screen.findByText('Couldn’t load this exercise')).toBeInTheDocument();
+  expect(await screen.findByText("Couldn't load this exercise")).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
 });
@@ -311,7 +311,7 @@ describe('layout (ui-polish 05)', () => {
     getExerciseRecords.mockRejectedValue(new Error('down'));
     getExerciseHistory.mockResolvedValue([]);
     renderAt('/exercises/8');
-    const heading = await screen.findByText('Couldn’t load this exercise');
+    const heading = await screen.findByText("Couldn't load this exercise");
     before(screen.getByRole('button', { name: 'How to' }), heading);
   });
 

@@ -155,7 +155,7 @@ function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <Button
           variant="outline"
           className="h-11 min-w-[3.5rem] num"
@@ -312,6 +312,7 @@ export function ExerciseScreen({
   historySessions = [],
   historyLoading = false,
   historyError = false,
+  onRetryHistory,
   defaultReps = "10",
   defaultWeight,
   // Weight Unit the sets are entered in (wheel steps/defaults follow it)
@@ -566,12 +567,12 @@ export function ExerciseScreen({
           )
         }
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {showRestTimer && <RestTimer startTime={restTimerStart} />}
           <Button
             variant="ghost"
             size="sm"
-            className="h-11"
+            className="ml-auto h-11"
             onClick={() => setHistoryOpen(true)}
           >
             <History className="h-4 w-4" />
@@ -588,6 +589,7 @@ export function ExerciseScreen({
         sessions={historySessions}
         loading={historyLoading}
         error={historyError}
+        onRetry={onRetryHistory}
       />
     </div>
   );

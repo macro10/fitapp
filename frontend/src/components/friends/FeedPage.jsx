@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, RotateCcw, UserPlusIcon, UsersIcon } from "lucide-react";
+import { UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { MANAGE_FRIENDS_PATH } from "../../constants/tabs";
 import { Button, buttonVariants } from "../ui/button";
+import { LoadError } from "../ui/load-error";
 import { Skeleton } from "../ui/skeleton";
 import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
@@ -78,18 +79,7 @@ export default function FeedPage() {
 
   let body;
   if (status === "error") {
-    body = (
-      <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-6 py-10 text-center">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <AlertTriangle className="h-5 w-5" />
-        </span>
-        <p className="font-semibold">Couldn't load the feed</p>
-        <Button variant="outline" className="h-11 min-w-[8rem]" onClick={reload}>
-          <RotateCcw className="mr-2 h-4 w-4" />
-          Retry
-        </Button>
-      </div>
-    );
+    body = <LoadError title="Couldn't load the feed" onRetry={reload} />;
   } else if (!showing) {
     body = (
       <FeedSkeleton />

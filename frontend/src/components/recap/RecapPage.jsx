@@ -7,8 +7,8 @@ import { useKeptData } from "../../hooks/useKeptData";
 import { toDateKey } from "../../utils/bodyWeight";
 import { recapKey } from "../../utils/keptWorkouts";
 import { weekDates } from "../../utils/recap";
-import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
+import { LoadError } from "../ui/load-error";
 import RecapWeek from "./RecapWeek";
 
 /** The recap, or null when there is none for that week. */
@@ -26,7 +26,7 @@ export default function RecapPage() {
   const unit = useWeightUnit();
   const { gender } = usePreferences();
   const goBack = useGoBack("/analytics");
-  const { data: recap, status, reload } = useKeptData(recapKey(monday), () => fetchRecap(monday));
+  const { data: recap, status, error, reload } = useKeptData(recapKey(monday), () => fetchRecap(monday));
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
@@ -36,10 +36,7 @@ export default function RecapPage() {
           <div role="status" aria-label="Loading your week" className="h-64 animate-pulse rounded-2xl bg-muted" />
         )}
         {status === "error" && (
-          <div role="alert" className="space-y-2 rounded-2xl border bg-card p-4 text-sm">
-            <p>Couldn't load your week.</p>
-            <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load your week" error={error} onRetry={reload} />
         )}
         {status === "ready" && !recap && (
           <p className="py-10 text-center text-muted-foreground">Nothing here for this week.</p>

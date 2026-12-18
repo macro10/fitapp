@@ -20,9 +20,9 @@ it('shows a table of past sessions, newest first', () => {
   const rows = within(dialog).getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getByText('Nov 28')).toBeInTheDocument();
-  expect(within(rows[0]).getByText('10@135, 8@145')).toBeInTheDocument();
+  expect(within(rows[0]).getByText('1 × 10 @ 135 lb, 1 × 8 @ 145 lb')).toBeInTheDocument();
   expect(within(rows[0]).getByText('145')).toBeInTheDocument();
-  expect(within(rows[0]).getByText('2,510')).toBeInTheDocument();
+  expect(within(rows[0]).getByText('2,510 lb')).toBeInTheDocument();
   expect(within(rows[1]).getByText('Nov 20')).toBeInTheDocument();
 });
 
@@ -63,4 +63,27 @@ it('lists cardio sessions as date · duration · distance · pace (no volume)', 
     ['Nov 20', '20:00', '—', '—'],
   ]);
   expect(dialog).not.toHaveTextContent(/volume|0 lb/i);
+});
+
+it('keeps the whole title (no truncation)', () => {
+  render(<Harness exerciseName="Single-Arm Dumbbell Romanian Deadlift" sessions={sessions} />);
+  expect(screen.getByText('Single-Arm Dumbbell Romanian Deadlift history')).not.toHaveClass('truncate');
+});
+
+it('shows 7 sessions, then all of them after Show all', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({
+    id: 100 + i, date: `${year}-10-${String(20 - i).padStart(2, '0')}T15:00:00Z`, workout_day: `${year}-10-${String(20 - i).padStart(2, '0')}`,
+    reps_per_set: [8], weights_per_set: [100],
+  }));
+  render(<Harness exerciseName="Bench Press" sessions={many} />);
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getAllByRole('row')).toHaveLength(1 + 7);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Show all 9 sessions' }));
+  expect(within(dialog).getAllByRole('row')).toHaveLength(1 + 9);
+  expect(within(dialog).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+});
+
+it('shows a neutral error (no red)', () => {
+  render(<Harness error />);
+  expect(screen.getByTestId('history-error')).not.toHaveClass('text-destructive');
 });

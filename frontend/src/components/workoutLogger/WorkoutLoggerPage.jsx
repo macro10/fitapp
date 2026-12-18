@@ -183,7 +183,7 @@ function WorkoutLogger({ draftId, backTo }) {
   } = useCancelWorkout(hasUnsavedWork, handleCancelConfirm);
 
   const { getExerciseDefaults } = useExerciseHistory();
-  const { sessions: historySessions, loading: historyLoading, error: historyError } = useExerciseSessionHistory(currentExercise?.id);
+  const { sessions: historySessions, loading: historyLoading, error: historyError, reload: reloadHistory } = useExerciseSessionHistory(currentExercise?.id);
 
   useEffect(() => {
     if (!user) {
@@ -506,6 +506,7 @@ function WorkoutLogger({ draftId, backTo }) {
         historySessions={historySessions}
         historyLoading={historyLoading}
         historyError={historyError}
+        onRetryHistory={reloadHistory}
         onSave={(entry) => {
           if (entry.distance != null) rememberDistanceUnit(entry.distance_unit);
           addExerciseToWorkout({ ...savedRowOf(reopened), exercise: currentExercise.id, ...entry }, returnIndex);
@@ -551,6 +552,7 @@ function WorkoutLogger({ draftId, backTo }) {
         unit={memberUnit}
         historyLoading={historyLoading}
         historyError={historyError}
+        onRetryHistory={reloadHistory}
         {...wheelDefaults()}
       />
     );

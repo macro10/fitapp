@@ -69,7 +69,7 @@ export default function ConsistencyCard({ goal = null }) {
 
   return (
     <section aria-labelledby="consistency-title" className={cn("space-y-3 rounded-2xl border bg-card p-5", hasWeeks && "pb-2")}>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="consistency-title" className="text-lg font-semibold leading-6 tracking-normal md:text-lg">Consistency</h2>
         {hasWeeks && <RangeSwitch value={range} onChange={setRange} />}
       </div>

@@ -3,18 +3,18 @@ import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { getRecaps } from "../../api";
 import useGoBack from "../../hooks/useGoBack";
+import { LoadError } from "../ui/load-error";
 import { useKeptData } from "../../hooks/useKeptData";
 import { toDateKey } from "../../utils/bodyWeight";
 import { RECAPS_KEY } from "../../utils/keptWorkouts";
 import { recapPath, weekDates } from "../../utils/recap";
-import { Button } from "../ui/button";
 import { TopBar } from "../ui/top-bar";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export default function RecapsPage() {
   const goBack = useGoBack("/analytics");
-  const { data: weeks, status, reload } = useKeptData(RECAPS_KEY, () => getRecaps(toDateKey()));
+  const { data: weeks, status, error, reload } = useKeptData(RECAPS_KEY, () => getRecaps(toDateKey()));
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
@@ -24,10 +24,7 @@ export default function RecapsPage() {
           <div role="status" aria-label="Loading your weeks" className="h-64 animate-pulse rounded-2xl bg-muted" />
         )}
         {status === "error" && (
-          <div role="alert" className="space-y-2 rounded-2xl border bg-card p-4 text-sm">
-            <p>Couldn't load your weeks.</p>
-            <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load your weeks" error={error} onRetry={reload} />
         )}
         {status === "ready" && weeks.length === 0 && (
           <p className="py-10 text-center text-muted-foreground">Weeks you train in are kept here.</p>

@@ -22,6 +22,7 @@ import { formatVolume } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
+import { LoadError } from "../ui/load-error";
 
 const FEED_PATH = "/friends";
 
@@ -98,7 +99,7 @@ export default function FriendWorkoutPage() {
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
   const goBack = useGoBack(FEED_PATH);
-  const { data: workout, status, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
+  const { data: workout, status, error, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
 
   const ready = Boolean(workout);
   const name = (workout?.name || "").trim() || "Untitled Workout";
@@ -133,11 +134,7 @@ export default function FriendWorkoutPage() {
         )}
 
         {status === "error" && (
-          <div className="py-16 text-center">
-            <h1 className="text-lg font-semibold">Couldn’t load this workout</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={reload}>Retry</Button>
-          </div>
+          <LoadError title="Couldn't load this workout" error={error} onRetry={reload} className="py-16" />
         )}
 
         {ready && (

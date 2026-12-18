@@ -41,8 +41,12 @@ export function Row({ icon, leading, label, value, onClick, chevron = true, cont
         className={cn(rowClass, "hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
       >
         <RowLabel icon={icon} leading={leading} label={label} />
-        {value && <span className="text-muted-foreground">{value}</span>}
-        {chevron && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {(value || chevron) && (
+          <span className="ml-auto flex items-center gap-1 whitespace-nowrap text-muted-foreground">
+            {value}
+            {chevron && <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          </span>
+        )}
       </button>
     );
   }

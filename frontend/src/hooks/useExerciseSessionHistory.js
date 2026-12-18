@@ -43,6 +43,7 @@ const useExerciseSessionHistory = (exerciseId) => {
   // Sessions are tagged with the id they were fetched for, so a switch to another
   // exercise never shows the previous exercise's history, even for one render.
   const [state, setState] = useState({ exerciseId: null, sessions: [], error: false });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (exerciseId === null || exerciseId === undefined) return undefined;
@@ -57,7 +58,13 @@ const useExerciseSessionHistory = (exerciseId) => {
     return () => {
       cancelled = true;
     };
-  }, [exerciseId]);
+  }, [exerciseId, attempt]);
+
+  // Retry after a failed load: back to loading, then fetch again.
+  const reload = () => {
+    setState((s) => ({ ...s, exerciseId: null }));
+    setAttempt((n) => n + 1);
+  };
 
   const current = exerciseId != null && state.exerciseId === exerciseId;
   const sessions = current ? state.sessions : [];
@@ -66,6 +73,7 @@ const useExerciseSessionHistory = (exerciseId) => {
     loading: exerciseId != null && !current,
     error: current && state.error,
     lastSessionLine: formatLastSession(sessions[0]),
+    reload,
   };
 };
 

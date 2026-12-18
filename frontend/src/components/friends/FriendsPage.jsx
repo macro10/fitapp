@@ -25,6 +25,7 @@ import { useKeptData } from "../../hooks/useKeptData";
 import useGoBack from "../../hooks/useGoBack";
 import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
+import { LoadError } from "../ui/load-error";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -195,7 +196,7 @@ function InviteCard() {
 export default function FriendsPage() {
   const { toast } = useToast();
   const goBack = useGoBack("/friends");
-  const { data, status, reload } = useKeptData(FRIENDS_KEY, getFriends);
+  const { data, status, error, reload } = useKeptData(FRIENDS_KEY, getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);
   const [actions, setActions] = useState(0);
@@ -242,10 +243,7 @@ export default function FriendsPage() {
   let body;
   if (status === "error") {
     body = (
-      <div className="py-10 text-center">
-        <p className="mb-3 text-muted-foreground">Couldn't load your friends.</p>
-        <Button variant="outline" onClick={reload}>Retry</Button>
-      </div>
+      <LoadError title="Couldn't load your friends" error={error} onRetry={reload} />
     );
   } else if (!data) {
     body = (

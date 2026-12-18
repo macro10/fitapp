@@ -167,7 +167,7 @@ test('Delete in the ⋯ menu confirms, deletes, toasts and returns Home', async 
   mockDeleteWorkout.mockResolvedValue();
   renderAt(['/workouts/7']);
   fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
-  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /delete workout/i }));
   const sheet = await screen.findByRole('alertdialog');
   expect(sheet).toHaveTextContent('Delete “Chest and Back Workout”?');
   fireEvent.click(within(sheet).getByRole('button', { name: 'Delete' }));
@@ -181,12 +181,12 @@ test('Delete can be cancelled; a failed delete stays on the page with an error t
   jest.spyOn(console, 'error').mockImplementation(() => {});
   renderAt(['/workouts/7']);
   fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
-  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /delete workout/i }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
   expect(mockDeleteWorkout).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
-  fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /delete workout/i }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
   expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
@@ -260,7 +260,7 @@ test('Rename in the menu opens the sheet and gives the focus back to the menu bu
   mockWorkoutCtx = { wasDeleted: () => false, ...mockWorkoutCtx, renameWorkout };
   renderAt(['/workouts/7']);
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
   const input = await screen.findByLabelText('Workout name');
   expect(input).toHaveValue('Chest and Back Workout');
   fireEvent.change(input, { target: { value: 'Push day' } });

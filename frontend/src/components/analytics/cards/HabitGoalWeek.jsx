@@ -40,11 +40,11 @@ export default function HabitGoalWeek({ goal, today, onEdit }) {
   const notes = [pendingText(goal.pending), goal.break && !onBreak && breakText(goal.break, today)].filter(Boolean);
   return (
     <Card className="flex flex-col gap-4 rounded-2xl p-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
         <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Weekly goal</h2>
         <Button
           type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
-          className="-my-2.5 -mr-3 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
+          className="-my-2.5 -mr-1 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
         >
           Edit
         </Button>

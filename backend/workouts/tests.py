@@ -2236,7 +2236,7 @@ class FriendWorkoutAPITests(APITestCase):
         for pe in self.client.get(self.url).data["performed_exercises"]:
             self.assertEqual(set(pe["exercise"]), {"id", "name", "muscle_group", "category", "body_weight_share"})
 
-    def test_legacy_bodyweight_row_without_snapshot_is_not_flagged(self):
+    def test_bodyweight_row_without_snapshot_still_reads_as_bodyweight(self):
         self.Friends.make_friends(self.me, self.noah)
         pe = self.workout.performed_exercises.get(exercise=self.pullup)
         pe.body_weight_used = None
@@ -2244,7 +2244,10 @@ class FriendWorkoutAPITests(APITestCase):
         pe.save()
         data = self.client.get(self.url).data
         row = next(r for r in data["performed_exercises"] if r["exercise"]["id"] == self.pullup.id)
-        self.assertFalse(row["uses_body_weight"])
+        self.assertTrue(row["uses_body_weight"])  # a friend without a weigh-in still reads "10 × BW"
+        body = self.client.get(self.url).content.decode()
+        self.assertNotIn("body_weight_used", body)
+        self.assertNotIn("183.4", body)
 
     def test_unfriended_or_deleted_is_404(self):
         self.Friends.make_friends(self.me, self.noah)

@@ -276,7 +276,7 @@ describe('Setting a goal', () => {
   test('the best fails to load: Retry', async () => {
     getStrengthGoalBest.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(startOf(benchBest));
     renderNew();
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this lift.");
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this lift");
     click('Retry');
     expect(await screen.findByLabelText('Weight')).toBeInTheDocument();
   });
@@ -386,7 +386,7 @@ describe('reached goals', () => {
     getReachedStrengthGoals.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce([reached()]);
     renderReached();
     expect(screen.getByRole('status', { name: 'Loading reached goals' })).toBeInTheDocument();
-    await screen.findByText("Couldn't load your reached goals.");
+    await screen.findByText("Couldn't load your reached goals");
     click('Retry');
     expect(await screen.findByText('Bench Press')).toBeInTheDocument();
   });

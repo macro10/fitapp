@@ -20,6 +20,7 @@ import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
+import { LoadError } from "../ui/load-error";
 
 const PICK_LIFT = "/workout/exercise-selector?for=goal";
 
@@ -54,12 +55,12 @@ function NumberStepper({ label, unit, value, step, min, max, decimal = false, on
         />
         <span className="text-[15px] font-medium text-muted-foreground">{unit}</span>
       </div>
-      <div className="flex gap-2">
-        <Button type="button" variant="secondary" className="h-11 w-14 rounded-xl" aria-label={`Less ${name}`}
+      <div className="flex max-w-full flex-wrap justify-center gap-2">
+        <Button type="button" variant="secondary" className="h-11 w-14 max-w-full rounded-xl" aria-label={`Less ${name}`}
           disabled={n <= min} onClick={() => nudge(-step)}>
           <Minus className="h-5 w-5" />
         </Button>
-        <Button type="button" variant="secondary" className="h-11 w-14 rounded-xl" aria-label={`More ${name}`}
+        <Button type="button" variant="secondary" className="h-11 w-14 max-w-full rounded-xl" aria-label={`More ${name}`}
           disabled={n >= max} onClick={() => nudge(step)}>
           <Plus className="h-5 w-5" />
         </Button>
@@ -187,10 +188,10 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
           <label htmlFor="goal-deadline">
             Deadline <span className="text-muted-foreground">(optional)</span>
           </label>
-          <span className="ml-auto flex items-center gap-1">
+          <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
             <input id="goal-deadline" type="date" min={today} value={deadline}
               onChange={(e) => change({ deadline: e.target.value })}
-              className="h-11 rounded-md bg-transparent text-right font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]" />
+              className="h-11 min-w-0 max-w-full rounded-md bg-transparent text-right font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]" />
             {deadline && (
               <Button type="button" variant="ghost" className="h-11 px-2 text-muted-foreground"
                 aria-label="Clear deadline" onClick={() => change({ deadline: "" })}>
@@ -251,10 +252,7 @@ export default function SetGoalPage() {
         <p className="px-4 py-10 text-center text-muted-foreground">This goal isn't here anymore.</p>
       )}
       {state.status === "error" && (
-        <div role="alert" className="mx-auto mt-4 w-[calc(100%-2rem)] max-w-xl space-y-2 rounded-2xl border bg-card p-4 text-sm">
-          <p>Couldn't load this lift.</p>
-          <Button variant="outline" className="h-11" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
-        </div>
+        <LoadError title="Couldn't load this lift" error={state.error} onRetry={() => setAttempt((n) => n + 1)} />
       )}
       {state.status === "ready" && (
         // keyed by unit: a preference that arrives late restarts the form in the right unit

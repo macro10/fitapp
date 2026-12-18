@@ -853,7 +853,7 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_uses_body_weight(self, obj):
-        return obj.exercise.body_weight_share is not None and obj.body_weight_used is not None
+        return obj.exercise.body_weight_share is not None  # the exercise, not the snapshot: no weigh-in still reads "10 × BW"
 
 
 class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):

@@ -282,15 +282,15 @@ export default function FinishSummaryPage() {
                     <li
                       key={`${pr.exerciseId}-${pr.kind}`}
                       data-testid="pr-row"
-                      className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
+                      className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3"
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-semibold">{nameOf(pr.exerciseId)}</span>
                         <span className="block text-xs text-muted-foreground">{PR_LABEL[pr.kind]}</span>
                       </span>
-                      <span className="shrink-0 text-sm tabular-nums">
-                        <span className="font-semibold">{prText(pr, unit)[0]}</span>
-                        <span className="text-muted-foreground"> · prev {prText(pr, unit)[1]}</span>
+                      <span className="ml-auto text-right text-sm tabular-nums">
+                        <span className="whitespace-nowrap font-semibold">{prText(pr, unit)[0]}</span>{" "}
+                        <span className="whitespace-nowrap text-muted-foreground">· prev {prText(pr, unit)[1]}</span>
                       </span>
                     </li>
                   ))}
