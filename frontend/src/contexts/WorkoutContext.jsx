@@ -9,6 +9,11 @@ import { keepSteady } from "../utils/steadyScroll";
 
 const TTL_MS = 2 * 60 * 1000; // 2 minutes
 
+/** What failed, in words: no answer at all vs the server answering with an error. */
+const loadErrorText = (e) => (e?.response
+  ? "The server had a problem. Try again in a moment."
+  : "No connection. Check your connection and try again.");
+
 const WorkoutContext = createContext(null);
 
 function userCacheSuffix(token) {
@@ -41,6 +46,7 @@ export function WorkoutProvider({ children }) {
   const [workouts, setWorkouts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const revalidatedKey = useRef(null); // cache key whose fresh cache was checked with the server
   const lastFetchedRef = useRef(null);
   const inFlightRef = useRef(null);
   const pendingDeleteIds = useRef(new Set()); // barrier for optimistic deletes
@@ -117,13 +123,20 @@ export function WorkoutProvider({ children }) {
 
   const doFetch = useCallback(async (showLoading) => {
     if (inFlightRef.current) return inFlightRef.current;
+    const since = keptSince();
     const p = (async () => {
       try {
         if (showLoading) setLoading(true);
         await fetchWorkouts();
+        if (since === keptSince()) setError(null);
+      } catch (e) {
+        if (since === keptSince()) setError(loadErrorText(e)); // else logged out meanwhile: not the next user's error
+        throw e;
       } finally {
-        if (showLoading) setLoading(false);
-        inFlightRef.current = null;
+        if (since === keptSince()) {
+          if (showLoading) setLoading(false);
+          if (inFlightRef.current === p) inFlightRef.current = null;
+        }
       }
     })();
     inFlightRef.current = p;
@@ -143,13 +156,17 @@ export function WorkoutProvider({ children }) {
         lastFetchedRef.current = cached.ts;
 
         if (isFresh(cached.ts)) {
-          // Explicit model: skip background refresh when fresh
+          // Fresh: shown as is. Checked once per user and app start, quietly, so a failing server
+          // still says "Couldn't refresh" over the kept list.
+          if (revalidatedKey.current === cacheKey) return;
+          revalidatedKey.current = cacheKey;
+          await doFetch(false);
           return;
         }
       }
     }
     await doFetch(true);
-  }, [readCache, isFresh, doFetch, applyPendingDeletes]);
+  }, [readCache, isFresh, doFetch, applyPendingDeletes, cacheKey]);
 
   // Delete with barrier + explicit post-success sync
   const deleteWorkout = useCallback(async (workoutId) => {

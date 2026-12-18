@@ -329,16 +329,29 @@ class WorkoutContentsSerializer(serializers.ModelSerializer):
 
 class WorkoutSummarySerializer(serializers.ModelSerializer):
     """
-    Lightweight serializer for list views when summary=1 is requested.
-    Excludes performed_exercises for faster payloads; `cardio_duration_sec` is the workout's total
+    Lightweight serializer for list views when summary=1 is requested (the Home cards).
+    Excludes performed_exercises for faster payloads; counts are annotated and PRs batched by the view; `cardio_duration_sec` is the workout's total
     cardio duration (0 without cardio), annotated by the view, for the Home card and Cardio chip.
     """
     cardio_duration_sec = serializers.SerializerMethodField()
+    exercise_count = serializers.IntegerField(read_only=True)
+    total_sets = serializers.IntegerField(read_only=True)
+    muscle_groups = serializers.SerializerMethodField()
+    pr_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
-        fields = ('id', 'date', 'workout_day', 'name', 'total_volume', 'cardio_duration_sec')
-        read_only_fields = ('id', 'date', 'workout_day', 'name', 'total_volume')
+        fields = ('id', 'date', 'workout_day', 'name', 'total_volume', 'cardio_duration_sec',
+                  'exercise_count', 'total_sets', 'muscle_groups', 'pr_count')
+        read_only_fields = fields
+
+    def get_muscle_groups(self, obj):
+        """The muscle groups trained, as Muscle balance counts them: {main, secondary} (the card's body map)."""
+        return trained_groups(obj.performed_exercises.all())
+
+    def get_pr_count(self, obj):
+        """Personal Records set in this workout, from `context['records']` (feed_service.workout_records, batched)."""
+        return len(self.context['records'][obj.id]['prs'])
 
     def get_cardio_duration_sec(self, obj):
         total = getattr(obj, 'cardio_total_sec', None)

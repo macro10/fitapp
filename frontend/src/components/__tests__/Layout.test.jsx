@@ -49,7 +49,14 @@ test('no resume bar without drafts, or with only empty drafts', () => {
   expect(screen.queryByTestId('resume-bar')).not.toBeInTheDocument();
 });
 
-test.each([['/', 'home page'], ['/analytics', 'progress page']])(
+test('no resume bar on Home (its draft list is the Resume entry)', () => {
+  startedAgo('d1', 60000);
+  renderAt('/');
+  expect(screen.getByText('home page')).toBeInTheDocument();
+  expect(screen.queryByTestId('resume-bar')).not.toBeInTheDocument();
+});
+
+test.each([['/analytics', 'progress page'], ['/friends', 'friends page']])(
   'resume bar on %s shows the draft name and live elapsed time',
   (path, page) => {
     startedAgo('d1', 23 * 60 * 1000 + 14 * 1000, { name: 'Chest Workout', isCustomName: true });
@@ -73,7 +80,7 @@ test('shows the most recently updated draft and resumes into it', () => {
     { ...newDraft('newer', new Date('2026-12-05T11:00:00Z')), name: 'Arm Day', isCustomName: true, exercises: [pe('b')] },
     new Date('2026-12-05T11:30:00Z')
   );
-  renderAt('/');
+  renderAt('/analytics');
   const bar = screen.getByRole('button', { name: 'Resume Leg Day' });
   fireEvent.click(bar);
   expect(screen.getByText('logger:older')).toBeInTheDocument();
@@ -81,7 +88,7 @@ test('shows the most recently updated draft and resumes into it', () => {
 
 test('bar disappears as soon as the draft is deleted', () => {
   startedAgo('d1', 60000);
-  renderAt('/');
+  renderAt('/analytics');
   expect(screen.getByTestId('resume-bar')).toBeInTheDocument();
   act(() => { deleteDraft('d1'); });
   expect(screen.queryByTestId('resume-bar')).not.toBeInTheDocument();
@@ -89,7 +96,7 @@ test('bar disappears as soon as the draft is deleted', () => {
 
 test('a draft left for over a day shows its age instead of a huge clock', () => {
   startedAgo('d1', 2 * 24 * 60 * 60 * 1000 + 5000, { name: 'Old', isCustomName: true });
-  renderAt('/');
+  renderAt('/analytics');
   expect(screen.getByTestId('resume-bar')).toHaveTextContent('2d');
 });
 

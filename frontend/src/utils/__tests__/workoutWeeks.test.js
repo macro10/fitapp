@@ -42,8 +42,9 @@ describe('groupWorkoutsByWeek', () => {
 
   test('header text', () => {
     const groups = groupWorkoutsByWeek(workouts, NOW);
-    expect(weekHeaderText(groups[0])).toBe('This week · 3 workouts · 22.1k');
-    expect(weekHeaderText(groups[1])).toBe('Last week · 1 workout · 5.0k');
+    expect(weekHeaderText(groups[0])).toBe('This week · 3 workouts · 22.1k lb');
+    expect(weekHeaderText(groups[0], 'kg')).toBe('This week · 3 workouts · 10.0k kg');
+    expect(weekHeaderText(groups[1])).toBe('Last week · 1 workout · 5.0k lb');
   });
 
   test('empty / missing input', () => {
