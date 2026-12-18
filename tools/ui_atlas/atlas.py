@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import pathlib
 import re
+import shutil
 import sys
 import time
 
@@ -22,6 +23,7 @@ from screens import DRAFT_ID, SCREENS  # noqa: E402
 PASSWORD = "demo-Pass-123"
 OUTLINE_WORDS = 250
 ROLES = ("button", "menuitem", "link", "tab", "switch", "radio")
+OVERLAY = "[role=dialog]:visible, [role=alertdialog]:visible, [role=menu]:visible"
 
 
 def login(base, user):
@@ -117,6 +119,22 @@ def run_steps(page, steps):
             page.wait_for_timeout(step[1])
 
 
+def check_expect(page, expect):
+    """expect = "role:name regex" (no role = heading); FAILED when it isn't visible within 3 s."""
+    role, _, name = expect.rpartition(":")
+    loc = page.get_by_role(role or "heading", name=re.compile(name, re.I)).first
+    try:
+        loc.wait_for(state="visible", timeout=3000)
+    except Exception:
+        raise AssertionError(f"expected {role or 'heading'} '{name}' not visible")
+
+
+def overlay_box(page):
+    """Box (CSS px) of the topmost open sheet, dialog or menu, or None."""
+    loc = page.locator(OVERLAY)
+    return loc.last.bounding_box() if loc.count() else None
+
+
 def outline(page):
     try:
         text = page.locator("body").aria_snapshot()
@@ -152,7 +170,7 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
     page.on("pageerror", lambda e: errors.append("PAGEERROR " + str(e)[:200]))
     for glob, status in state.get("mock", []):
         page.route(glob, fail_with(status))
-    info = {"errors": errors, "error": None}
+    info = {"errors": errors, "error": None, "box": None}
     try:
         path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
         info["path"] = path
@@ -164,20 +182,24 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
         page.wait_for_timeout(700)
         run_steps(page, state["steps"])
         page.wait_for_timeout(600)
+        if state.get("expect"):
+            check_expect(page, state["expect"])
+        info["box"] = overlay_box(page)
         info["final_url"] = page.url.replace(base, "")
         info["sideways"] = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         info["outline"] = outline(page)
     except Exception as e:
         info["error"] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
     try:
-        page.screenshot(path=str(png), full_page=True)
+        # an open overlay scroll-locks the page: the viewport is what the user sees
+        page.screenshot(path=str(png), full_page=not info.get("box"))
     except Exception as e:
         info["error"] = info["error"] or f"screenshot: {e}"
     ctx.close()
     return info
 
 
-def contact_sheets(shots, out):
+def contact_sheets(shots, out, width):
     (out / "sheets").mkdir(exist_ok=True)
     cw, ch, band, cols = 520, 1000, 34, 3
     try:
@@ -189,13 +211,19 @@ def contact_sheets(shots, out):
         rows = (len(group) + cols - 1) // cols
         sheet = Image.new("RGB", (cols * cw + (cols + 1) * 10, rows * (ch + band) + (rows + 1) * 10), "#d9d9d9")
         draw = ImageDraw.Draw(sheet)
-        for i, (label, png) in enumerate(group):
+        for i, (label, png, box) in enumerate(group):
             x, y = 10 + (i % cols) * (cw + 10), 10 + (i // cols) * (ch + band + 10)
             draw.text((x + 4, y + 6), label[:48], fill="black", font=font)
             if png.exists():
                 im = Image.open(png).convert("RGB")
-                im = im.resize((cw, int(im.height * cw / im.width)))
-                sheet.paste(im.crop((0, 0, cw, min(ch, im.height))), (x, y + band))
+                scale = cw / im.width
+                im = im.resize((cw, int(im.height * scale)))
+                y0 = 0
+                if box:  # show the open sheet/dialog/menu: its bottom (or its top when it is taller than a tile)
+                    css = cw / width
+                    top, bottom = box["y"] * css, min(im.height, (box["y"] + box["height"]) * css)
+                    y0 = int(max(0, min(top, bottom - ch)))
+                sheet.paste(im.crop((0, y0, cw, min(y0 + ch, im.height))), (x, y + band))
         sheet.save(out / "sheets" / f"{n // 6 + 1:02d}.png")
 
 
@@ -208,6 +236,9 @@ def main():
     ap.add_argument("--width", type=int, default=390)
     a = ap.parse_args()
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
+    if not a.only:  # a full run replaces the whole atlas: no stale shots or sheets
+        for d in ("shots", "sheets"):
+            shutil.rmtree(out / d, ignore_errors=True)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     themes = a.themes.split(",")
     only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
@@ -227,7 +258,7 @@ def main():
                 info = capture(browser, base, s, theme, a.width, tokens, ids, png)
                 print(f"{k:02d} {s['name']} [{theme}] {'FAIL ' + info['error'] if info['error'] else 'ok'}")
                 label = f"{k:02d} {s['name']}" + (" (dark)" if theme == "dark" else "")
-                shots.append((label, png))
+                shots.append((label, png, info.get("box")))
                 how = " -> ".join(f"{st[0]} '{st[1]}'" for st in s["steps"]) or "open the path"
                 extra = ", ".join(x for x in (s.get("draft") and "draft in browser",
                                               s.get("user", "atlas") is None and "logged out",
@@ -235,7 +266,8 @@ def main():
                 md.append(f"## {k:02d} {s['name']} ({theme})\n")
                 md.append(f"- path: `{info.get('path', s['path'])}` (route `{s['route']}`)"
                           f"{' -> ended at `' + info['final_url'] + '`' if info.get('final_url', info.get('path')) != info.get('path') else ''}")
-                md.append(f"- reached: {how}{'; ' + extra if extra else ''}")
+                md.append(f"- reached: {how}{'; ' + extra if extra else ''}"
+                          f"{'; expects ' + repr(s['expect']) if s.get('expect') else ''}")
                 md.append(f"- png: `shots/{png.name}`, sheet {(k - 1) // 6 + 1:02d}")
                 if info["error"]:
                     failed.append(label)
@@ -247,10 +279,10 @@ def main():
                     md.append("\n```\n" + info["outline"] + "\n```")
                 md.append("")
         browser.close()
-    contact_sheets(shots, out)
+    contact_sheets(shots, out, a.width)
     took = time.time() - start
     head = [f"# UI atlas\n", f"{dt.datetime.now():%Y-%m-%d %H:%M}, {a.url}, width {a.width}, {len(shots)} states, "
-            f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot).\n",
+            f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot, or the open sheet/dialog/menu).\n",
             f"Failed: {', '.join(failed) or 'none'}\n"]
     (out / "index.md").write_text("\n".join(head + md))
     print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s -> {out}/index.md")
