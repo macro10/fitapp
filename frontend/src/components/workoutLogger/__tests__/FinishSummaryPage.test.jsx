@@ -106,11 +106,8 @@ test('one set earning both strength kinds shows Heaviest and Est. 1RM rows', asy
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'Bench PressHeaviest165 lb · prev 160 lb',
-    'Bench PressEst. 1RM192.5 lb · prev 180.3 lb',
-  ]);
-  expect(screen.getByText('2 new PRs')).toBeInTheDocument();
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lbEst. 1RM192.5 lb · prev 180.3 lb']);
+  expect(screen.getByText('2 new PRs')).toBeInTheDocument(); // one row per exercise, both kinds in it
 });
 
 test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in the preference)', async () => {
@@ -122,11 +119,7 @@ test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in 
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'Bench PressMost reps12 reps · prev 10 reps',
-    'Bench PressHeaviest added25 kg · prev 20 kg',
-    'Bench PressEst. 1RM119.6 kg · prev 116.7 kg',
-  ]);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressMost reps12 reps · prev 10 repsHeaviest added25 kg · prev 20 kgEst. 1RM119.6 kg · prev 116.7 kg']);
 });
 
 test('PR weights shown in kg when the preference is kg', async () => {
@@ -138,10 +131,7 @@ test('PR weights shown in kg when the preference is kg', async () => {
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'Bench PressHeaviest102.5 kg · prev 100 kg',
-    'Bench PressEst. 1RM119.6 kg · prev 116.7 kg',
-  ]);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest102.5 kg · prev 100 kgEst. 1RM119.6 kg · prev 116.7 kg']);
 });
 
 test('shows the volume change vs the most recent workout with the same name', async () => {

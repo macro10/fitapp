@@ -65,7 +65,9 @@ test('loads only when opened, then shows sets, exercises, half-counting exercise
   expect(getMuscleGroup).toHaveBeenCalledTimes(1);
   expect(getMuscleGroup).toHaveBeenCalledWith('legs', '2026-12-16');
 
-  expect(await sheet.findByText('10 sets in the last 7 days, usually 8')).toBeInTheDocument();
+  expect(await sheet.findByText('sets in the last 7 days')).toBeInTheDocument();
+  expect(sheet.getByText('sets in the last 7 days').previousSibling).toHaveTextContent('10');
+  expect(sheet.getByText('usually 8')).toBeInTheDocument();
   expect(sheet.getByRole('img')).toHaveAccessibleName(
     'Sets per week. 8 weeks before, oldest first: 8, 8, 8, 8, 8, 8, 8, 8. Last 7 days: 10.');
   const links = within(sheet.getByRole('list', { name: 'Exercises' })).getAllByRole('link');
@@ -138,7 +140,8 @@ test('little history: the sets, and no comparison yet', async () => {
   getMuscleGroup.mockResolvedValue({ ...LEGS, usual_sets: null, recent_sets: 3, weeks: WEEKS.slice(-1) });
   renderCard();
   const sheet = await openSheet('Legs');
-  expect(await sheet.findByText('3 sets in the last 7 days')).toBeInTheDocument();
+  expect(await sheet.findByText('sets in the last 7 days')).toBeInTheDocument();
+  expect(sheet.getByText('3')).toBeInTheDocument();
   expect(sheet.getByText('Your usual week shows up here after a few weeks of workouts.')).toBeInTheDocument();
   expect(sheet.queryByRole('img')).not.toBeInTheDocument();
 });

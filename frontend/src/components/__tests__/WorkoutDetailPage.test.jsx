@@ -118,6 +118,7 @@ test('unknown id shows a not-found state', async () => {
   getWorkoutDetail.mockRejectedValue({ response: { status: 404 } });
   renderAt(['/workouts/999']);
   expect(await screen.findByText('Workout not found')).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /back to home/i }));
   expect(screen.getByText('home')).toBeInTheDocument();
 });

@@ -25,7 +25,7 @@ async function loadPages(key, getPage) {
 
 /** The Feed, or one friend's part of it, kept under `key`. `getPage(n)` answers as getFeed; `more` is for LoadMore. */
 export function useFeed(key, getPage) {
-  const { data: feed, status, reload, setData } = useKeptData(key, () => loadPages(key, getPage));
+  const { data: feed, status, error, reload, setData } = useKeptData(key, () => loadPages(key, getPage));
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -42,5 +42,5 @@ export function useFeed(key, getPage) {
     }
   };
 
-  return { feed, status, reload, more: { next: feed?.next, loading, failed, load } };
+  return { feed, status, error, reload, more: { next: feed?.next, loading, failed, load } };
 }

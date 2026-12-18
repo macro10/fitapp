@@ -352,6 +352,7 @@ export default function WorkoutListPage() {
     workouts,
     loading,
     error,
+    errorCause,
     loadWorkouts,
     deleteWorkout: deleteWorkoutFromContext,
   } = useWorkouts();
@@ -427,7 +428,7 @@ export default function WorkoutListPage() {
   const renderContent = () => {
     if (loading && workouts.length === 0) return <LoadingState />;
     if (error && workouts.length === 0) {
-      return <LoadError title="Couldn't load your workouts" error={error} onRetry={retry} className="rounded-2xl border bg-card" />;
+      return <LoadError title="Couldn't load your workouts" error={errorCause} onRetry={retry} className="rounded-2xl border bg-card" />;
     }
     if (workouts.length === 0) return <EmptyState />;
     if (waiting) return <LoadingState />;

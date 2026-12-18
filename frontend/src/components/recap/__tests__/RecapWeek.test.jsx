@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import RecapWeek from "../RecapWeek";
 
@@ -24,13 +24,16 @@ test("a quiet week shows only its lead and days", () => {
 
 test("a full week shows every part", () => {
   show({
-    lead: { kind: "record", record }, records: [record, squat], more_records: 2, sets: { value: 42, usual: 38 },
+    lead: { kind: "record", record }, records: [record, squat, ...[1, 2, 3, 4, 5].map((i) => ({ ...squat, exercise_id: 100 + i, exercise_name: `Lift ${i}` }))], sets: { value: 42, usual: 38 },
     goals_reached: [{ id: 1, exercise_id: 4, exercise_name: "Bench Press", weight: 225, weight_unit: "lb", reps: 5, is_bodyweight: false, reached_on: "2026-12-07" }],
     streak: { current: 4 }, trained_groups: { main: ["chest"], secondary: ["arms"] },
   });
   expect(screen.getByText("usually 38")).toBeInTheDocument();
   expect(screen.getByText("+10 lb")).toBeInTheDocument();
-  expect(screen.getByText("and 2 more")).toBeInTheDocument();
+  expect(screen.queryByText("Lift 5")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show all 6" }));
+  expect(screen.getByText("Lift 5")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("225 lb × 5")).toBeInTheDocument();
   expect(screen.getByText("Trained chest, also arms")).toBeInTheDocument();
   expect(screen.getByTestId("body-map")).toBeInTheDocument();

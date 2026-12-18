@@ -133,7 +133,7 @@ export default function WorkoutDetailPage() {
               {workout?.name || "Untitled Workout"}
             </h1>
           ) : (
-            <span className="flex-1 truncate text-base font-semibold">Workout</span>
+            <h1 className="min-w-0 flex-1 truncate text-base font-semibold leading-5">Workout</h1>
           )}
           {status === "ready" && !deleting && (
             <ActionMenu
@@ -153,7 +153,7 @@ export default function WorkoutDetailPage() {
 
         {status === "notFound" && (
           <div className="py-16 text-center">
-            <h1 className="text-lg font-semibold">Workout not found</h1>
+            <h2 className="text-lg font-semibold">Workout not found</h2>
             <p className="mt-1 text-sm text-muted-foreground">It may have been deleted.</p>
             <Button className="mt-6 h-11 rounded-xl" onClick={() => navigate("/", { replace: true })}>
               Back to Home

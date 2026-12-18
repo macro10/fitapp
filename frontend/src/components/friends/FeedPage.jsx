@@ -56,7 +56,7 @@ function FeedSkeleton() {
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
 export default function FeedPage() {
   const navigate = useNavigate();
-  const { feed, status, reload, more } = useFeed(FEED_KEY, getFeed);
+  const { feed, status, error, reload, more } = useFeed(FEED_KEY, getFeed);
   const crew = useCrew();
   const friendRequests = useFriendRequests();
   const { toast } = useToast();
@@ -79,7 +79,7 @@ export default function FeedPage() {
 
   let body;
   if (status === "error") {
-    body = <LoadError title="Couldn't load the feed" onRetry={reload} />;
+    body = <LoadError title="Couldn't load the feed" error={error} onRetry={reload} />;
   } else if (!showing) {
     body = (
       <FeedSkeleton />
