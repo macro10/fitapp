@@ -21,6 +21,7 @@
     --popover-foreground: 222 22% 11%;
     --primary: 160 70% 26%;            /* emerald, 6:1 vs white */
     --primary-foreground: 0 0% 100%;
+    --pr: 41 75% 31%;                  /* PR gold #8A6514, 5.3:1 vs card, 4.8:1 vs page */
     --secondary: 220 14% 92%;
     --secondary-foreground: 222 22% 11%;
     --muted: 220 14% 92%;
@@ -49,6 +50,7 @@
     --popover-foreground: 210 20% 96%;
     --primary: 158 58% 48%;            /* emerald, desaturated for dark */
     --primary-foreground: 160 40% 8%;
+    --pr: 41 51% 57%;                  /* PR gold #C9A55A, 7.4:1 vs card */
     --secondary: 224 10% 18%;
     --secondary-foreground: 210 20% 96%;
     --muted: 224 10% 18%;

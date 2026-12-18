@@ -66,3 +66,12 @@ Touch targets at least 44 px (`min-h-[44px]`), no sideways scroll at 320 px or
 200% text, light and dark both checked. One Cancel style (outlined) and one
 close button style in sheets; empty-state buttons the same width everywhere.
 - Best example: "Body weight" light + dark pair (after the 320 px fix).
+
+## 11. Gold = PR only, a rare accent
+Green stays the app's one accent. Gold (`pr` token: #8A6514 light, #C9A55A dark,
+both >= 4.5:1 on page and card) marks a Personal Record and nothing else, and only
+through `ui/pr-mark.jsx`: the trophy icon and a short PR label ("PR", "2 PRs").
+Never gold backgrounds, cards, borders, headings, buttons or large text; a PR chip
+is neutral text on a barely-there tint (`prChip`). At most the PR items on a screen
+are gold; names, values and headings beside them stay neutral.
+- Best example: "Home" card "2 PRs" chip; "Workout summary" PR section.

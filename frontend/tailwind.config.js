@@ -55,6 +55,8 @@ module.exports = {
           DEFAULT: "hsl(var(--raised))",
           foreground: "hsl(var(--raised-foreground))",
         },
+        // PR gold (docs/ui-conventions.md): only the trophy and the short PR label; never fills, borders or headings.
+        pr: "hsl(var(--pr))",
       },
       borderRadius: {
         lg: "var(--radius)",
