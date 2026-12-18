@@ -77,8 +77,12 @@ def draft_json(ids):
 
 
 def fail_with(status):
-    """A mock: a number fails the call with that status; a dict answers for real with those fields
+    """A mock: a number fails the call with that status; a list is the whole answer (200); a dict answers for real with those fields
     replaced (dotted paths into the JSON, e.g. {"crew.challenge": None})."""
+    if isinstance(status, list):
+        def answer(route):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(status))
+        return answer
     if isinstance(status, dict):
         def patch(route):
             resp = route.fetch()

@@ -94,6 +94,12 @@ SCREENS = [
       steps=[("search", "landmine"), ("wait", 600), ("click", "^edit landmine press")], expect="dialog:edit custom exercise"),
     S("Logger - exercise screen", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE),
+    # Live PR: the draft's done bench (8 x 135) beats records mocked lower; history mocked empty
+    # (the seeded bench sessions are heavier, so the real app rightly shows no mark here)
+    S("Logger - live PR", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, themes=BOTH,
+      mock=[("**/api/exercises/*/records/**", {"best_e1rm": {"value": 100}, "prs": [{"kind": "heaviest", "value": 100, "unit": "lb"}]}),
+            ("**/api/exercises/*/history/**", [])],
+      expect="img:^personal record$"),
     S("Logger - how to sheet", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^how to$")], expect="dialog:^how to$"),
     S("Logger - exercise history sheet", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
