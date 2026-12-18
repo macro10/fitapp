@@ -106,7 +106,7 @@ export default function ProposeChallenge({ crew, change, reload }) {
           </SheetHeader>
           <form onSubmit={submit} className="flex flex-col gap-4 px-0.5">
             <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend className="sr-only">Kind of challenge</legend>
+              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kind of challenge</legend>
               {KINDS.map((option) => (
                 <Option
                   key={option.kind} name="challenge-kind" checked={kind === option.kind}
@@ -119,7 +119,7 @@ export default function ProposeChallenge({ crew, change, reload }) {
             </fieldset>
             {kind === "sets" && (
               <fieldset className="flex min-w-0 flex-wrap gap-2">
-                <legend className="sr-only">Muscle group</legend>
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Muscle group</legend>
                 {CHALLENGE_GROUPS.map((group) => (
                   <Option
                     key={group} name="challenge-group" checked={muscleGroup === group}
@@ -130,10 +130,13 @@ export default function ProposeChallenge({ crew, change, reload }) {
                 ))}
               </fieldset>
             )}
-            <AmountStepper
-              kind={kind} amount={amounts[kind]} muscleGroup={muscleGroup}
-              onChange={(amount) => setAmounts((all) => ({ ...all, [kind]: amount }))}
-            />
+            <div>
+              <p aria-hidden="true" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Target</p>
+              <AmountStepper
+                kind={kind} amount={amounts[kind]} muscleGroup={muscleGroup}
+                onChange={(amount) => setAmounts((all) => ({ ...all, [kind]: amount }))}
+              />
+            </div>
             <SheetFooter className="pt-0">
               {error && <p role="alert" className="text-sm">{error}</p>}
               <Button type="submit" className={`${sheetButtonClass} aria-disabled:opacity-50`} aria-disabled={busy}>Propose</Button>

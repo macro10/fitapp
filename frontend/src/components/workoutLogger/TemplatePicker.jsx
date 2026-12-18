@@ -1,12 +1,13 @@
 // Templates tab of the exercise selector: tap a row to start a workout from it;
 // delete via swipe or ⋯ (bottom-sheet confirm).
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { LayoutList, Trash2Icon } from "lucide-react";
 import { getTemplates, deleteTemplate } from "../../api";
 import { useToast } from "../../hooks/use-toast";
 import { ConfirmSheet } from "../ui/sheet";
 import { SwipeableRow } from "../ui/swipeable-row";
 import { ActionMenu } from "../ui/action-menu";
+import { SectionLabel } from "../ui/section-label";
 
 function DeleteTemplateDialog({ open, template, onOpenChange, onConfirm }) {
   return (
@@ -31,8 +32,8 @@ function TemplateRow({ template, onPick, onDelete }) {
   const preview = exerciseNames(template);
   return (
     <li data-testid="template-row">
-      <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`} className="rounded-xl">
-        <div className="flex items-center rounded-xl border bg-card pr-1">
+      <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`} >
+        <div className="flex items-center bg-card pr-1">
           <button
             type="button"
             onClick={() => onPick(template)}
@@ -67,6 +68,7 @@ export default function TemplatePicker({ onPick }) {
   const [pendingDelete, setPendingDelete] = useState(null); // kept through the close animation
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { toast } = useToast();
+  const listHeadingId = useId();
 
   useEffect(() => {
     let alive = true;
@@ -111,16 +113,20 @@ export default function TemplatePicker({ onPick }) {
           </p>
         </div>
       ) : (
-        <ul className="space-y-2">
-          {templates.map((t) => (
-            <TemplateRow
-              key={t.id}
-              template={t}
-              onPick={onPick}
-              onDelete={() => { setPendingDelete(t); setConfirmOpen(true); }}
-            />
-          ))}
-        </ul>
+        <section aria-labelledby={listHeadingId}>
+          <SectionLabel as="h3" id={listHeadingId} className="px-1">Your templates</SectionLabel>
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+            {templates.map((t) => (
+              <TemplateRow
+                key={t.id}
+                template={t}
+                onPick={onPick}
+                onDelete={() => { setPendingDelete(t); setConfirmOpen(true); }}
+              />
+            ))}
+          </ul>
+          <p className="mt-2 px-1 text-sm text-muted-foreground">Save a finished workout as a template to add it here.</p>
+        </section>
       )}
       <DeleteTemplateDialog
         open={confirmOpen}

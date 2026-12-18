@@ -86,7 +86,7 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </SheetDescription>
           </SheetHeader>
           <div className="space-y-2">
-            <Label htmlFor="template-name">Template name</Label>
+            <Label htmlFor="template-name" className="block px-1 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Template name</Label>
             <Input
               id="template-name"
               value={name}
@@ -106,21 +106,24 @@ export default function SaveTemplateDialog({ open, onOpenChange, workout }) {
             </p>
           </div>
           {exercises.length > 0 && (
-            <ol
-              aria-label="Exercises in this template"
-              className="mt-3 min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"
-            >
-              {exercises.map((ex, i) => (
-                <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
-                  <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {ex.target_sets == null
-                      ? "Cardio"
-                      : `${ex.target_sets} ${ex.target_sets === 1 ? "set" : "sets"}`}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <>
+              <p aria-hidden="true" className="mt-4 px-1 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Exercises</p>
+              <ol
+                aria-label="Exercises in this template"
+                className="min-h-0 overflow-y-auto rounded-xl border bg-card divide-y max-h-[30dvh]"
+              >
+                {exercises.map((ex, i) => (
+                  <li key={`${ex.exercise_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                    <span className="truncate">{names.get(ex.exercise_id) || "Exercise"}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">
+                      {ex.target_sets == null
+                        ? "Cardio"
+                        : `${ex.target_sets} ${ex.target_sets === 1 ? "set" : "sets"}`}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </>
           )}
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
           <SheetPinnedFooter>
