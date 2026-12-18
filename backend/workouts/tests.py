@@ -2363,7 +2363,8 @@ class FeedPRBadgeAPITests(APITestCase):
         prs = self.feed_prs()[self.w2.id]
         self.assertEqual([p["exercise_id"] for p in prs][:2], [self.bench.id, self.bench.id])
         self.assertEqual(prs[0]["exercise_name"], "Bench Press")
-        self.assertEqual(set(prs[0]), {"exercise_id", "exercise_name", "kind", "value", "unit"})
+        self.assertEqual(set(prs[0]), {"exercise_id", "exercise_name", "kind", "value", "unit",
+                                       "performed_exercise_id", "set_index"})
 
     def test_pr_disappears_when_earlier_workout_is_deleted_and_baseline_moves(self):
         self.w1.delete()
@@ -5551,6 +5552,11 @@ class PrivateBodyWeightTests(APITestCase):
         """Everything `viewer` gets about `owner`'s workouts, without what names the owner or a row."""
         items = [i for i in self.get(viewer, "/api/feed/")["results"] if i["user"]["id"] == owner.pk]
         shared = [self.get(viewer, f"/api/feed/workouts/{i['workout_id']}/") for i in items]
+        for item, answer in zip(items, shared):
+            position = {row["id"]: n for n, row in enumerate(answer["performed_exercises"])}
+            for pr in item["prs"] + answer["prs"]:  # a PR Mark's row, by its place in the workout
+                if pr["performed_exercise_id"] is not None:
+                    pr["performed_exercise_id"] = position[pr["performed_exercise_id"]]
         for answer in items + shared:
             del answer["workout_id"], answer["user"]
             for row in answer.get("performed_exercises", []):
@@ -7345,3 +7351,95 @@ class WorkoutSummaryCardTests(APITestCase):
         with CaptureQueriesContext(connection) as many:
             self.client.get(self.url)
         self.assertEqual(len(many), len(few))
+
+
+class PRSetIndexTests(APITestCase):
+    """noah-reqs 04: every PR names its record set (performed_exercise_id + 0-based set_index) for the PR Mark;
+    cardio kinds are row-wide (set_index null); a friend's bodyweight estimate keeps its set to itself."""
+
+    def setUp(self):
+        from .services.friendship_service import FriendshipService
+        self.me = User.objects.create_user(username="lifter", password="pw")
+        self.friend = User.objects.create_user(username="friend", password="pw")
+        FriendshipService.make_friends(self.me, self.friend)
+        self.bench = Exercise.objects.create(name="Bench S", muscle_group="chest")
+        self.pullup = Exercise.objects.create(name="Pull Up S", muscle_group="back", body_weight_share=100)
+        self.run = Exercise.objects.create(name="Run S", muscle_group="legs", category="cardio")
+        self.client.force_authenticate(self.me)
+
+    def workout(self, day, user=None):
+        from datetime import datetime, timezone as dt_tz
+        return Workout.objects.create(user=user or self.me, name="W", date=datetime(2026, 11, day, 12, tzinfo=dt_tz.utc))
+
+    def row(self, workout, reps, weights, unit="lb", exercise=None, bw=None):
+        return PerformedExercise.objects.create(
+            workout=workout, exercise=exercise or self.bench, sets=len(reps), reps_per_set=list(reps),
+            weights_per_set=list(weights), weight_unit=unit,
+            body_weight_used=bw, body_weight_used_unit="lb" if bw is not None else None)
+
+    def marks(self, exercise=None):
+        res = self.client.get(f"/api/exercises/{(exercise or self.bench).id}/records/")
+        return {(p["workout_id"], p["kind"]): (p["performed_exercise_id"], p["set_index"]) for p in res.json()["prs"]}
+
+    def test_heaviest_and_e1rm_each_name_their_own_set(self):
+        self.row(self.workout(1), [5], [100])
+        w = self.workout(2)
+        pe = self.row(w, [5, 8, 3], [100, 110, 120])  # e1rm 116.7, 139.3, 132
+        self.assertEqual(self.marks()[(w.id, "heaviest")], (pe.id, 2))
+        self.assertEqual(self.marks()[(w.id, "e1rm")], (pe.id, 1))
+
+    def test_equal_sets_mark_the_earliest(self):
+        self.row(self.workout(1), [5], [100])
+        w = self.workout(2)
+        first = self.row(w, [3, 3], [120, 120])
+        self.row(w, [3], [120])
+        self.assertEqual(self.marks()[(w.id, "heaviest")], (first.id, 0))
+        self.assertEqual(self.marks()[(w.id, "e1rm")], (first.id, 0))
+
+    def test_kg_rows_and_the_later_row_of_a_workout(self):
+        self.row(self.workout(1), [5], [100])
+        w = self.workout(2)
+        self.row(w, [5], [100])
+        kg = self.row(w, [5, 5], [40, 60], unit="kg")  # 60 kg = 132.3 lb
+        self.assertEqual(self.marks()[(w.id, "heaviest")], (kg.id, 1))
+
+    def test_bodyweight_reps_added_and_e1rm_sets(self):
+        self.row(self.workout(1), [10, 5], [0, 10], exercise=self.pullup, bw=180)
+        w = self.workout(2)
+        pe = self.row(w, [8, 12], [25, 0], exercise=self.pullup, bw=180)  # load e1rm 259.7, 252
+        marks = self.marks(self.pullup)
+        self.assertEqual(marks[(w.id, "reps")], (pe.id, 1))
+        self.assertEqual(marks[(w.id, "added")], (pe.id, 0))
+        self.assertEqual(marks[(w.id, "e1rm")], (pe.id, 0))
+
+    def test_legacy_bodyweight_rows_still_mark_reps(self):
+        self.row(self.workout(1), [10], [0], exercise=self.pullup)
+        w = self.workout(2)
+        pe = self.row(w, [6, 11], [0, 0], exercise=self.pullup)
+        self.assertEqual(self.marks(self.pullup), {(w.id, "reps"): (pe.id, 1)})
+
+    def test_cardio_kinds_are_row_wide(self):
+        for day, sec, km in ((1, 1800, "5.00"), (2, 2000, "6.00")):
+            w = self.workout(day)
+            pe = PerformedExercise.objects.create(workout=w, exercise=self.run, sets=0, reps_per_set=[],
+                                                  weights_per_set=[], duration_sec=sec, distance=km, distance_unit="km")
+        self.assertEqual(self.marks(self.run), {(w.id, "distance"): (pe.id, None), (w.id, "pace"): (pe.id, None)})
+
+    def test_feed_and_friend_workout_carry_the_set_but_never_a_friends_bodyweight_estimate(self):
+        self.row(self.workout(1, self.friend), [5], [100])
+        self.row(self.workout(1, self.friend), [10], [0], exercise=self.pullup, bw=180)
+        w = self.workout(2, self.friend)
+        bench = self.row(w, [5, 5], [100, 110])
+        pull = self.row(w, [8, 12], [0, 0], exercise=self.pullup, bw=180)
+        expected = {(self.bench.id, "heaviest"): (bench.id, 1), (self.bench.id, "e1rm"): (bench.id, 1),
+                    (self.pullup.id, "reps"): (pull.id, 1), (self.pullup.id, "e1rm"): (None, None)}
+        feed = next(i for i in self.client.get("/api/feed/").data["results"] if i["workout_id"] == w.id)
+        view = self.client.get(f"/api/feed/workouts/{w.id}/").data
+        for prs in (feed["prs"], view["prs"]):
+            self.assertEqual({(p["exercise_id"], p["kind"]): (p["performed_exercise_id"], p["set_index"])
+                              for p in prs}, expected)
+        self.assertNotIn("180", str(feed) + str(view))
+        # The owner sees their own estimate's set
+        self.client.force_authenticate(self.friend)
+        own = self.client.get(f"/api/feed/workouts/{w.id}/").data["prs"]
+        self.assertIn((pull.id, 1), [(p["performed_exercise_id"], p["set_index"]) for p in own if p["kind"] == "e1rm"])

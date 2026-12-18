@@ -195,7 +195,7 @@ def own_records(user, workouts):
     prs_of = _prs_by_workout(user, ordered)
     last = {(pr['exercise_id'], pr['kind']): pr for w in ordered for pr in prs_of[w.id]}
     return [
-        {**_public_pr(pr), 'previous_best': pr['previous_best'], 'set': _headline_set(pr),
+        {**_marked_pr(pr), 'previous_best': pr['previous_best'], 'set': _headline_set(pr),
          'workout_id': pr['workout_id'], 'workout_day': pr['workout_day']}
         for pr in sorted(_without_repeats(last.values()), key=_headline_rank)
     ]
@@ -225,13 +225,22 @@ def _public_pr(pr):
     }
 
 
+def _marked_pr(pr):
+    """A PR with its record set (PR Mark); a hidden estimate's set is withheld too: which set wins depends on body weight."""
+    return {
+        **_public_pr(pr),
+        'performed_exercise_id': None if pr['hidden'] else pr['performed_exercise_id'],
+        'set_index': None if pr['hidden'] else pr['set_index'],
+    }
+
+
 def workout_records(viewer, workouts):
     """
     {workout_id: {prs, headline}} for `workouts` (any owners), from one batched read.
-    prs: [{exercise_id, exercise_name, kind, value, unit}]; headline: one of them + {gain, set, more_records} | None.
+    prs: [{exercise_id, exercise_name, kind, value, unit, performed_exercise_id, set_index}]; headline: one of them + {gain, set, more_records} | None.
     """
     return {
-        workout_id: {'prs': [_public_pr(pr) for pr in prs], 'headline': _headline(prs)}
+        workout_id: {'prs': [_marked_pr(pr) for pr in prs], 'headline': _headline(prs)}
         for workout_id, prs in _prs_by_workout(viewer, workouts).items()
     }
 
