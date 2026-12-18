@@ -24,7 +24,7 @@ import { crewDayText } from "../../utils/crew";
 import { forgetPlace } from "../../utils/keptPages";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
-import { formatVolume } from "../../utils/weight";
+import { formatVolumeFull } from "../../utils/weight";
 import {
   compareCardio, compareVolume, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
@@ -128,9 +128,9 @@ function CrewDay({ day }) {
 
 function Stat({ label, value }) {
   return (
-    <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -277,7 +277,7 @@ export default function FinishSummaryPage() {
 
             <dl className={`mt-6 grid gap-2 ${duration ? "grid-cols-2" : "grid-cols-3"}`}>
               {duration && <Stat label="Duration" value={duration} />}
-              <Stat label="Volume" value={formatVolume(stats.volume, unit, { label: true })} />
+              <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
@@ -330,7 +330,7 @@ export default function FinishSummaryPage() {
                       </p>
                     ) : (
                       <p className="font-semibold tabular-nums">
-                        {signed(comparison.delta, (v) => formatVolume(v, unit, { label: true }))}
+                        {signed(comparison.delta, (v) => formatVolumeFull(v, unit))}
                         {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
                       </p>
                     )}

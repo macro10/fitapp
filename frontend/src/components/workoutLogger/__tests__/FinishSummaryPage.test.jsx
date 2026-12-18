@@ -83,7 +83,7 @@ test('shows duration, volume, exercises and sets', async () => {
   expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
   expect(screen.getByText('Workout saved')).toBeInTheDocument();
   expect(stat('Duration')).toBe('47 min');
-  expect(stat('Volume')).toBe('5.0k lb');
+  expect(stat('Volume')).toBe('5,000 lb');
   expect(stat('Exercises')).toBe('2');
   expect(stat('Sets')).toBe('5');
   await screen.findAllByTestId('pr-row');
@@ -137,7 +137,7 @@ test('PR weights shown in kg when the preference is kg', async () => {
 test('shows the volume change vs the most recent workout with the same name', async () => {
   renderAt();
   const section = screen.getByRole('region', { name: /compared with last time/i });
-  expect(section).toHaveTextContent('+1.0k lb (+25%)');
+  expect(section).toHaveTextContent('+1,000 lb (+25%)');
   expect(section).toHaveTextContent('vs last Chest and Back Workout · Dec 1');
   await screen.findAllByTestId('pr-row');
 });
@@ -228,7 +228,7 @@ describe('superset grouping', () => {
     ]);
     expect(items[1]).toHaveTextContent(/^Cable Fly1 set/);
     expect(stat('Exercises')).toBe('3');
-    expect(stat('Volume')).toBe('5.0k lb');
+    expect(stat('Volume')).toBe('5,000 lb');
     const prs = await screen.findAllByTestId('pr-row');
     expect(prs.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lb']);
   });
@@ -311,7 +311,7 @@ describe('cardio', () => {
     setWorkouts([mixed, { ...earlier, cardio_duration_sec: 600 }]);
     renderAt();
     const section = screen.getByRole('region', { name: /compared with last time/i });
-    expect(section).toHaveTextContent('+1.0k lb (+25%)');
+    expect(section).toHaveTextContent('+1,000 lb (+25%)');
     await screen.findAllByTestId('pr-row');
     expect(getWorkoutDetail).not.toHaveBeenCalled();
   });

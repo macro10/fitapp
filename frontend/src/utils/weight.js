@@ -75,6 +75,15 @@ export function formatVolume(volume, unit = DEFAULT_WEIGHT_UNIT, options = {}) {
   return label ? `${text} ${normalizeUnit(unit)}` : text;
 }
 
+/**
+ * Full volume for detail pages (workout page, finish summary, history sheet): whole number with
+ * thousands separator and unit, converted from `from` (default lb): 11240 → "11,240 lb".
+ * Cards and charts keep the short formatVolume ("11.2k").
+ */
+export function formatVolumeFull(volume, unit = DEFAULT_WEIGHT_UNIT, { from = DEFAULT_WEIGHT_UNIT } = {}) {
+  return formatVolume(volume, unit, { from, style: 'full', digits: 0, label: true });
+}
+
 /** `value` snapped to the nearest multiple of `step`, clamped to [min, max]; null if not a number. */
 export function snapToStep(value, step, { min = 0, max = Infinity } = {}) {
   const n = toNumber(value);

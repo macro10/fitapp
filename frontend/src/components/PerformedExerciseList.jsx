@@ -14,18 +14,18 @@ import {
   performedExerciseInfo,
 } from "../utils/workoutDetail";
 import { formatCardioLine, isCardioEntry } from "../utils/cardio";
-import { formatVolume, normalizeUnit } from "../utils/weight";
+import { convertWeight, formatVolumeFull, normalizeUnit } from "../utils/weight";
 import { isBodyweight, readsAsBodyweight } from "../utils/setLoad";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
 // The exercise name, linking to its detail page when the exercise id is known.
 function ExerciseName({ pe, name, social }) {
   const id = pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
-  if (id == null || social) return <span className="truncate font-semibold">{name}</span>;
+  if (id == null || social) return <span className="min-w-0 break-words font-semibold">{name}</span>;
   return (
     <Link
       to={`/exercises/${id}`}
-      className="truncate font-semibold underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground"
+      className="min-w-0 break-words font-semibold underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground"
     >
       {name}
     </Link>
@@ -39,8 +39,9 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   const setsText = `${pe.sets} ${pe.sets === 1 ? "set" : "sets"}`;
   // A row that reads as BW without a Body Weight Used (a feed row, own or a friend's) has no knowable volume.
   const unknownVolume = readsAsBodyweight(info, pe) && pe.body_weight_used == null;
-  const volume = formatVolume(exerciseVolume(pe, exerciseMap), unit);
-  const hideVolume = unknownVolume || (social && (isBodyweight(info) || volume === "0"));
+  const volumeLb = exerciseVolume(pe, exerciseMap);
+  const volume = formatVolumeFull(volumeLb, unit);
+  const hideVolume = unknownVolume || (social && (isBodyweight(info) || Math.round(convertWeight(volumeLb, "lb", unit)) === 0));
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">
@@ -53,9 +54,9 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   }
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <ExerciseName pe={pe} name={name} social={social} />
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {hideVolume ? setsText : `${setsText} · ${volume}`}
         </span>
       </div>

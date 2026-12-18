@@ -1,25 +1,25 @@
 import { formatSessionSets, percentTable, plateStep } from '../exerciseDetail';
 
-test('plate step is 5 lb / 2.5 kg', () => {
-  expect(plateStep('lb')).toBe(5);
-  expect(plateStep('kg')).toBe(2.5);
+test('plate step is 0.5 in both units', () => {
+  expect(plateStep('lb')).toBe(0.5);
+  expect(plateStep('kg')).toBe(0.5);
 });
 
-test('% table: 100 to 50 in 5% steps, rounded to 5 lb', () => {
+test('% table: 100 to 50 in 5% steps, rounded to 0.5 lb', () => {
   const rows = percentTable(247, 'lb');
   expect(rows.map((r) => r.percent)).toEqual([100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50]);
-  // 247 → 245, 234.65 → 235, 222.3 → 220, 123.5 → 125
-  expect(rows[0].weight).toBe(245);
-  expect(rows[1].weight).toBe(235);
-  expect(rows[2].weight).toBe(220);
-  expect(rows[10].weight).toBe(125);
+  // 247, 234.65 → 234.5, 222.3 → 222.5, 123.5
+  expect(rows[0].weight).toBe(247);
+  expect(rows[1].weight).toBe(234.5);
+  expect(rows[2].weight).toBe(222.5);
+  expect(rows[10].weight).toBe(123.5);
 });
 
-test('% table in kg: converted from lb then rounded to 2.5 kg', () => {
+test('% table in kg: converted from lb then rounded to 0.5 kg', () => {
   const rows = percentTable(225, 'kg'); // 102.06 kg
-  expect(rows[0].weight).toBe(102.5);
-  expect(rows[2].weight).toBe(92.5); // 91.85
-  expect(rows[10].weight).toBe(50); // 51.03
+  expect(rows[0].weight).toBe(102);
+  expect(rows[2].weight).toBe(92); // 91.85
+  expect(rows[10].weight).toBe(51); // 51.03
 });
 
 test('% table empty without a positive 1RM', () => {
