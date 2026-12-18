@@ -10,6 +10,7 @@ import { toDateKey } from "../../../utils/bodyWeight";
 import { latestResumableDraft } from "../../../utils/workoutDrafts";
 import { relativeDay } from "../../../utils/workoutWeeks";
 import { START_WORKOUT_PATH } from "../../ui/BottomNav";
+import { Stat } from "../../ui/stat";
 import { Button } from "../../ui/button";
 import { Sheet, SheetContent, SheetPinnedFooter } from "../../ui/sheet";
 import { setText } from "./BestLiftsCard";
@@ -145,9 +146,9 @@ function summary({ muscle_group: group, recent_sets, usual_sets, also_worked_by:
   if (!last && also.length === 0 && !recent_sets && !usual_sets) {
     return { text: `No ${group} sets yet. They show up here once you log some.` };
   }
-  const recent = `${setCount(recent_sets)} in the last 7 days`;
+  const sets = recent_sets || 0;
   return {
-    text: usual_sets ? `${recent}, usually ${usual_sets}` : recent,
+    stat: { value: sets, label: `${sets === 1 ? "set" : "sets"} in the last 7 days`, note: usual_sets ? `usually ${usual_sets}` : null },
     note: usual_sets === null && "Your usual week shows up here after a few weeks of workouts.",
   };
 }
@@ -171,12 +172,13 @@ function StartButton({ group }) {
 function MuscleGroupFacts({ group }) {
   const { data: facts, status, reload } = useKeptData(`muscle-group:${group}`, () => getMuscleGroup(group, toDateKey()));
 
-  const { text, note } = status === "ready" ? summary(facts) : {};
+  const { text, stat, note } = status === "ready" ? summary(facts) : {};
   return (
     <div className="space-y-5">
       <div role="status" className="text-sm leading-5 num">
         {status === "loading" && <span className="sr-only">Loading {group}</span>}
         {text && <p>{text}</p>}
+        {stat && <Stat {...stat} className={note ? "mb-2" : undefined} />}
         {note && <p className="text-muted-foreground">{note}</p>}
       </div>
       {status === "loading" && <div className="h-64 animate-pulse rounded-2xl bg-muted" />}

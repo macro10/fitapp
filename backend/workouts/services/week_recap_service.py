@@ -18,7 +18,6 @@ from .performed_exercise_service import volume_lb
 from .strength_goal_service import StrengthGoalService
 
 MAX_RECAPS = 26
-SHOWN_RECORDS = 5
 SUNDAY = 6
 
 
@@ -145,8 +144,7 @@ class WeekRecapService:
             'lead': _lead(records, goals_reached, habit_goal, streak_now, totals['trained_days']),
             'workout_days': sorted({w.workout_day for w in in_week}),
             **_beside_usual(totals, before, weeks),
-            'records': records[:SHOWN_RECORDS],
-            'more_records': max(0, len(records) - SHOWN_RECORDS),
+            'records': records,
             'goals_reached': goals_reached,
             'habit_goal': habit_goal,
             'streak': streak_now,

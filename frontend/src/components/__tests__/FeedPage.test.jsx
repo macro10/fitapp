@@ -492,3 +492,10 @@ describe('Crew moments', () => {
     expect(moments()).toEqual([]);
   });
 });
+
+test('a failed Feed says the server when it answered with an error', async () => {
+  getFeed.mockRejectedValue({ response: { status: 500 } });
+  const { unmount } = renderPage();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on our side.');
+  unmount();
+});

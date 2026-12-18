@@ -281,8 +281,14 @@ test('empty state points at Start workout', () => {
   expect(screen.queryByTestId('end-of-list')).not.toBeInTheDocument();
 });
 
+test('error state says the server when it answered with an error', () => {
+  setCtx({ workouts: [], error: 'Server', errorCause: { response: { status: 500 } } });
+  renderAt();
+  expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on our side.');
+});
+
 test('error state retries with a forced reload', () => {
-  setCtx({ workouts: [], error: 'Network error' });
+  setCtx({ workouts: [], error: 'Network error', errorCause: new Error('Network Error') });
   renderAt();
   const alert = screen.getByRole('alert');
   expect(alert).toHaveTextContent("Couldn't load your workouts");

@@ -7174,7 +7174,8 @@ class WeekRecapAPITests(HabitGoalTestCase):
             self.log('2026-12-07', (5, 100), exercise=exercise)
             self.log('2026-12-15', (5, 110), exercise=exercise)
         recap = self.recap()
-        self.assertEqual((len(recap['records']), recap['more_records']), (5, 2))
+        self.assertEqual(len(recap['records']), 7)  # all of them: the page shows 5, then Show all
+        self.assertNotIn('more_records', recap)
 
     def test_habit_goal_and_streak_only_when_met(self):
         self.had_goal(2)

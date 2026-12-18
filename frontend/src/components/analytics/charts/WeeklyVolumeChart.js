@@ -16,6 +16,7 @@ import { useWeightUnit } from '../../../contexts/PreferencesContext';
 import { useKeptData } from '../../../hooks/useKeptData';
 import { formatWeekRange, formatWeekStart } from '../../../utils/isoWeek';
 import { Button } from '../../ui/button';
+import { Stat } from '../../ui/stat';
 
 const getAccentColor = () => {
   if (typeof window === 'undefined') return '#22c55e'; // fallback
@@ -58,8 +59,25 @@ const WeeklyVolumeChart = () => {
   }
 
   const accent = getAccentColor();
+  const latest = data[data.length - 1].totalVolume ?? 0;
+  const average = data.reduce((sum, d) => sum + (d.totalVolume ?? 0), 0) / data.length;
 
   return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Stat value={formatVolume(latest, unit, { label: true })} label="Latest week" />
+        <Stat value={formatVolume(average, unit, { label: true })} label="Weekly average" />
+      </div>
+      <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: accent }} />
+          Total
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-slate-400" />
+          Average per workout
+        </li>
+      </ul>
     <div className="weekly-volume-chart w-full select-none outline-none focus:outline-none focus-visible:outline-none [-webkit-tap-highlight-color:transparent]">
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart
@@ -144,6 +162,7 @@ const WeeklyVolumeChart = () => {
           />
         </ComposedChart>
       </ResponsiveContainer>
+    </div>
     </div>
   );
 };

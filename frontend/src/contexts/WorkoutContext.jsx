@@ -45,7 +45,8 @@ export function WorkoutProvider({ children }) {
   const cacheKey = makeCacheKey(user?.token);
   const [workouts, setWorkouts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [errorCause, setErrorCause] = useState(null); // what failed: LoadError tells offline from server
+  const error = errorCause ? loadErrorText(errorCause) : null;
   const revalidatedKey = useRef(null); // cache key whose fresh cache was checked with the server
   const lastFetchedRef = useRef(null);
   const inFlightRef = useRef(null);
@@ -128,9 +129,9 @@ export function WorkoutProvider({ children }) {
       try {
         if (showLoading) setLoading(true);
         await fetchWorkouts();
-        if (since === keptSince()) setError(null);
+        if (since === keptSince()) setErrorCause(null);
       } catch (e) {
-        if (since === keptSince()) setError(loadErrorText(e)); // else logged out meanwhile: not the next user's error
+        if (since === keptSince()) setErrorCause(e); // else logged out meanwhile: not the next user's error
         throw e;
       } finally {
         if (since === keptSince()) {
@@ -145,7 +146,7 @@ export function WorkoutProvider({ children }) {
 
   // Explicit load: no background revalidate when cache is fresh
   const loadWorkouts = useCallback(async ({ force = false } = {}) => {
-    setError(null);
+    setErrorCause(null);
 
     if (!force) {
       const cached = readCache();
@@ -279,7 +280,7 @@ export function WorkoutProvider({ children }) {
   useEffect(() => {
     if (!user) {
       setWorkouts([]);
-      setError(null);
+      setErrorCause(null);
       setLoading(false);
       lastFetchedRef.current = null;
       inFlightRef.current = null;
@@ -339,6 +340,7 @@ export function WorkoutProvider({ children }) {
     workouts,
     loading,
     error,
+    errorCause,
     lastFetched: lastFetchedRef.current,
     loadWorkouts,
     refresh: () => loadWorkouts({ force: true }),
@@ -350,7 +352,7 @@ export function WorkoutProvider({ children }) {
     upsertWorkout,
     setWorkouts,
     loadWorkoutDetail,
-  }), [workouts, loading, error, loadWorkouts, deleteWorkout, wasDeleted, renameWorkout, replaceWorkout, showVersion, upsertWorkout, loadWorkoutDetail]);
+  }), [workouts, loading, error, errorCause, loadWorkouts, deleteWorkout, wasDeleted, renameWorkout, replaceWorkout, showVersion, upsertWorkout, loadWorkoutDetail]);
 
   return (
     <WorkoutContext.Provider value={value}>
