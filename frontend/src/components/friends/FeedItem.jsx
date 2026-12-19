@@ -18,6 +18,7 @@ import { OPEN_COMMENTS, WRITE_COMMENT } from "./Comments";
 import { AvatarLink, PersonName } from "./PersonName";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 import { SectionLabel } from "../ui/section-label";
+import PrMark from "../ui/pr-mark";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
@@ -36,7 +37,7 @@ function Who({ item, linkPeople, area }) {
 
 // What a screen reader says for the link to the workout: the whole item, by the ids of its parts. Not one id around them all:
 // the link is in there itself, and its own text would be left out.
-const PARTS = ["who", "workout", "value", "record", "stats", "trained"];
+const PARTS = ["who", "workout", "value", "record", "prs", "stats", "trained"];
 const partIds = (id) => PARTS.map((part) => `${id}-${part}`).join(" ");
 
 /** The workout's name, a link over the whole item. */
@@ -100,6 +101,24 @@ function CommentButton({ item }) {
   );
 }
 
+const PR_NAMES_SHOWN = 3;
+
+// One line naming each exercise with any PR in the workout (one name per exercise, in order),
+// "+N" past the first few; gold only on the trophy. Nothing without PRs.
+export function PrNamesLine({ prs, id, className }) {
+  const names = [...new Map((prs || []).map((pr) => [pr.exercise_id, pr.exercise_name])).values()];
+  if (!names.length) return null;
+  const more = names.length - PR_NAMES_SHOWN;
+  return (
+    <p id={id} data-testid="pr-line" className={cn("flex min-w-0 items-center gap-1.5 text-xs", className)}>
+      <span className="sr-only">{`PRs: ${names.join(", ")}`}</span>
+      <PrMark />
+      <span aria-hidden="true" className="min-w-0 truncate">{names.slice(0, PR_NAMES_SHOWN).join(", ")}</span>
+      {more > 0 && <span aria-hidden="true" className="shrink-0 text-muted-foreground num">+{more}</span>}
+    </p>
+  );
+}
+
 function Post({ item, linkPeople }) {
   const unit = useWeightUnit();
   const reactions = useReactions(item.workout_id, item);
@@ -133,8 +152,9 @@ function Post({ item, linkPeople }) {
       {stats.join(" · ")}
     </p>
   );
+  const prLine = item.prs?.length > 0 && <PrNamesLine prs={item.prs} id={`${id}-prs`} className="mt-1" />;
   // the first of them goes beside the map, the others below it over the full width
-  const [first, ...others] = [recordValue, recordName, statsLine].filter(Boolean);
+  const [first, ...others] = [recordValue, recordName, prLine, statsLine].filter(Boolean);
 
   return (
     <>

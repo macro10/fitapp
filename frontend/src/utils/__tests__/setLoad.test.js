@@ -164,3 +164,21 @@ describe('bodyweight summaries', () => {
     expect(lastSetLabel(legacy, 0, 'lb', pullups)).toBe('last 10×195');
   });
 });
+
+describe('formatSet other unit', () => {
+  it('shows the entered unit first and the asked unit in parens when they differ', () => {
+    expect(formatSet(bench, kgRow, 0, 'lb', { other: true })).toBe('5 × 100 kg (220.5 lb)');
+    expect(formatSet(bench, lbRow, 0, 'kg', { other: true, label: false })).toBe('10 × 135 lb (61.2 kg)');
+  });
+
+  it('is unchanged when the row is in the asked unit', () => {
+    expect(formatSet(bench, lbRow, 0, 'lb', { other: true })).toBe('10 × 135 lb');
+    expect(formatSet(bench, kgRow, 1, 'kg', { other: true, label: false })).toBe('5 × 102.5');
+  });
+
+  it('bodyweight added weight', () => {
+    const pullUp = { id: 9, name: 'Pull Up', category: 'strength', body_weight_share: 100 };
+    const row = { reps_per_set: [8], weights_per_set: [10], weight_unit: 'kg', body_weight_used: 80, body_weight_used_unit: 'kg' };
+    expect(formatSet(pullUp, row, 0, 'lb', { other: true })).toBe('8 × BW + 10 kg (22 lb)');
+  });
+});

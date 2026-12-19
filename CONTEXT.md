@@ -51,6 +51,18 @@ _Avoid_: e1RM, max, calculated max
 A best for one exercise that beats every earlier workout's best. Strength kinds: heaviest weight (top set) and best estimated 1RM. Bodyweight exercises: most reps in one set, heaviest added weight (only when some was added, and only on performed exercises with a Body Weight Used), and best estimated 1RM. Cardio kinds: longest distance and fastest pace. Always derived from logged workouts, so deleting a workout changes PR history.
 _Avoid_: Record, best (alone), achievement
 
+**PR Mark**:
+The small gold trophy shown on the exact set that made a Personal Record (own workout, finish summary, a friend's workout). Gold appears only on PR Marks and PR labels.
+_Avoid_: Badge, star, medal
+
+**Live PR**:
+A PR Mark the logger shows on a set the moment it is logged, when it beats every earlier workout by the same rules as Personal Records. Several sets in one workout can each get one; none when history isn't loaded.
+_Avoid_: Instant PR, new record popup
+
+**Other-unit Hint**:
+The same weight in the unit that isn't the Weight Unit preference, to 0.1: always under the weight dial ("≈ 220.5 lb"), and on a saved set only when it was logged in the other unit ("100 kg (220.5 lb)").
+_Avoid_: Conversion, alt weight
+
 **Heaviest Lift**:
 The set with the most weight a user has ever logged on a strength exercise, shown with its reps (more reps win at equal weight). Always a real set, never an Estimated 1RM; an exercise's first workout already has one, unlike a Personal Record.
 _Avoid_: Best lift, max, 1RM

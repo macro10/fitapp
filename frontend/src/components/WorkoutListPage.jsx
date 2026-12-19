@@ -15,8 +15,9 @@ import { getBodyWeightEntries } from "../api";
 import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, Trophy, User,
+  Activity, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
 } from "lucide-react";
+import PrMark, { prChip } from "./ui/pr-mark";
 import { Stat } from "./ui/stat";
 import { SectionLabel } from "./ui/section-label";
 import MiniBodyMap from "./analytics/charts/MiniBodyMap";
@@ -191,10 +192,9 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
                     <span
                       id={`${id}-prs`}
                       data-testid="pr-badge"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-medium text-primary"
+                      className={`${prChip} shrink-0`}
                     >
-                      <Trophy className="h-3 w-3" aria-hidden />
-                      {prs === 1 ? "1 PR" : `${prs} PRs`}
+                      <PrMark label={prs === 1 ? "1 PR" : `${prs} PRs`} />
                     </span>
                   )}
                 </span>

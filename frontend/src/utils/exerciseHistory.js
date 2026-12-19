@@ -1,5 +1,5 @@
 import { formatShortDate } from './formatDate';
-import { formatVolume, formatWeightNumber, normalizeUnit } from './weight';
+import { formatVolumeFull, formatWeightNumber, normalizeUnit } from './weight';
 import { formatSetWeight, loggedWeight, rowVolume } from './setLoad';
 import { formatSessionSets } from './exerciseDetail';
 import { formatCardioLine, formatDistance, formatDuration, formatPace, isCardioEntry } from './cardio';
@@ -58,11 +58,11 @@ export function formatHistoryRow(session, now = new Date(), unit = 'lb', exercis
   return {
     id: session?.id,
     date: formatShortDate(session?.workout_day, now),
-    sets: formatSessionSets({ ...session, sets: session.sets ?? session.reps_per_set?.length ?? 0 }, unit, exercise),
+    sets: formatSessionSets({ ...session, sets: session.sets ?? session.reps_per_set?.length ?? 0 }, unit, exercise, { other: true }),
     topSet: bw
       ? formatSetWeight(exercise, session, sets[topIndex].index, unit, { label: false })
       : top === null ? '—' : formatWeightNumber(top, unit, from),
-    volume: formatVolume(sessionVolume(session, exercise), unit, { style: 'full', label: true }),
+    volume: formatVolumeFull(sessionVolume(session, exercise), unit),
   };
 }
 

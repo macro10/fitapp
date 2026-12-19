@@ -1,12 +1,14 @@
 import {
   convertWeight,
   formatVolume,
+  formatVolumeFull,
   formatWeight,
   formatWeightNumber,
   normalizeUnit,
   snapToStep,
   weightFieldLabel,
 } from '../weight';
+import { otherUnit, formatOtherUnitHint } from '../weight';
 import { snapWeight } from '../setEntry';
 
 describe('convertWeight', () => {
@@ -89,6 +91,21 @@ describe('formatVolume', () => {
   });
 });
 
+describe('formatVolumeFull', () => {
+  test('whole number with thousands separator and the unit', () => {
+    expect(formatVolumeFull(11240)).toBe('11,240 lb');
+    expect(formatVolumeFull(11239.6)).toBe('11,240 lb');
+    expect(formatVolumeFull(950)).toBe('950 lb');
+    expect(formatVolumeFull(1234567)).toBe('1,234,567 lb');
+    expect(formatVolumeFull(null)).toBe('0 lb');
+  });
+
+  test('converts from lb into the shown unit', () => {
+    expect(formatVolumeFull(22046.2, 'kg')).toBe('10,000 kg');
+    expect(formatVolumeFull(5000, 'kg', { from: 'kg' })).toBe('5,000 kg');
+  });
+});
+
 describe('snapToStep', () => {
   test('snaps to 2.5 / 5 / 1.25 steps', () => {
     expect(snapToStep(136, 2.5)).toBe(135);
@@ -109,5 +126,25 @@ describe('snapToStep', () => {
     expect(snapWeight(null)).toBe(0);
     expect(snapWeight('')).toBeNull();
     expect(snapToStep('x', 2.5)).toBeNull();
+  });
+});
+
+describe('other unit hint', () => {
+  it('otherUnit swaps lb and kg', () => {
+    expect(otherUnit('kg')).toBe('lb');
+    expect(otherUnit('lb')).toBe('kg');
+    expect(otherUnit()).toBe('kg');
+  });
+
+  it('formats the other unit with ≈, one decimal at most', () => {
+    expect(formatOtherUnitHint(100, 'kg')).toBe('≈ 220.5 lb');
+    expect(formatOtherUnitHint(135, 'lb')).toBe('≈ 61.2 kg');
+    expect(formatOtherUnitHint(10, 'kg')).toBe('≈ 22 lb');
+  });
+
+  it('is empty for no or zero weight', () => {
+    expect(formatOtherUnitHint(0, 'kg')).toBe('');
+    expect(formatOtherUnitHint(null, 'lb')).toBe('');
+    expect(formatOtherUnitHint(undefined, 'lb')).toBe('');
   });
 });

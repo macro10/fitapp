@@ -75,8 +75,8 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
 
   const rows = screen.getAllByTestId('percent-row');
   expect(rows).toHaveLength(11);
-  expect(rows[0]).toHaveTextContent('100%245 lb');
-  expect(rows[10]).toHaveTextContent('50%125 lb');
+  expect(rows[0]).toHaveTextContent('100%247 lb');
+  expect(rows[10]).toHaveTextContent('50%123.5 lb');
 
   const prs = screen.getAllByTestId('pr-row');
   expect(prs[0]).toHaveTextContent('Est. 1RM');
@@ -116,7 +116,7 @@ describe('bodyweight exercise', () => {
     renderAt('/exercises/4');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('248 lb');
     expect(screen.getByText(/10 × BW \+ 25 lb \(load 186 lb\) · Nov 28/)).toBeInTheDocument();
-    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%250 lb');
+    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%248 lb');
     expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
     const prs = screen.getAllByTestId('pr-row');
     expect(prs[0]).toHaveTextContent('Heaviest added');
@@ -148,12 +148,12 @@ describe('bodyweight exercise', () => {
   });
 });
 
-test('strength in kg: everything in the user unit, % table rounded to 2.5 kg', async () => {
+test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', async () => {
   mockUnit = 'kg';
   mockApi(benchRecords, benchSessions);
   renderAt('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
-  expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112.5 kg');
+  expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112 kg');
   expect(screen.getAllByTestId('pr-row')[1]).toHaveTextContent('83.9 kg · prev 79.4 kg');
   expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80 kg');
 });

@@ -1,18 +1,17 @@
 // Pure helpers for the exercise detail page (/exercises/:id).
 import { groupSets } from './workoutDetail';
-import { defaultStep } from './setEntry';
 import { formatDistance, formatDuration } from './cardio';
-import { convertWeight, formatWeight, normalizeUnit, snapToStep } from './weight';
+import { convertWeight, formatWeight, snapToStep } from './weight';
 import { formatSet, formatSetWeight, isBodyweight, loggedWeight, setLoad } from './setLoad';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
 
-/** The plate step the % table rounds to: the unit's default wheel step (5 lb / 2.5 kg). */
-export const plateStep = (unit = 'lb') => defaultStep(normalizeUnit(unit));
+/** The step the % table rounds to, in the row's unit: 0.5 lb or 0.5 kg (exact enough for microplates). */
+export const plateStep = () => 0.5;
 
 /**
  * % table of an estimated 1RM given in lb: [{ percent, weight }] from 100% down to 50% in 5% steps,
- * each weight converted to `unit` and rounded to its plate step. [] when the 1RM isn't a positive number.
+ * each weight converted to `unit` and rounded to 0.5. [] when the 1RM isn't a positive number.
  */
 export function percentTable(e1rmLb, unit = 'lb') {
   const value = convertWeight(e1rmLb, 'lb', unit);
@@ -25,10 +24,10 @@ export function percentTable(e1rmLb, unit = 'lb') {
  * A strength session as "3 × 8 @ 135 lb, 1 × 6 @ 145 lb" (sets × reps @ weight; consecutive equal
  * sets grouped; weight 0 → just "3 × 10"), in `unit`.
  */
-export function formatSessionSets(session, unit = 'lb', exercise = null) {
+export function formatSessionSets(session, unit = 'lb', exercise = null, options = {}) {
   return groupSets(session)
     .map(({ reps, count, index }) => {
-      const shown = formatSetWeight(exercise, session, index, unit);
+      const shown = formatSetWeight(exercise, session, index, unit, options);
       // weight 0 reads "3 × 10" (a bodyweight row still reads "@ BW")
       const w = shown && (loggedWeight(session, index) || shown.startsWith('BW')) ? ` @ ${shown}` : '';
       return `${count} × ${reps}${w}`;

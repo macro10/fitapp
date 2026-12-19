@@ -24,15 +24,18 @@ import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/w
 import { forgetPlace } from "../utils/keptPages";
 import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
-import { repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
-import { formatVolume } from "../utils/weight";
+import WorkoutPrSection, { exerciseIdOf, useRecords, workoutPRs } from "./WorkoutPrSection";
+import { performedExerciseInfo, repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
+import { formatVolumeFull } from "../utils/weight";
 import { useWeightUnit } from "../contexts/PreferencesContext";
+
+const prsHeading = (n) => (n === 1 ? "1 PR" : `${n} PRs`);
 
 function Stat({ label, value }) {
   return (
-    <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -62,6 +65,12 @@ export default function WorkoutDetailPage() {
   const { exerciseMap } = useExercises();
   const [deleting, setDeleting] = useState(false);
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
+  const performed = Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : [];
+  const exerciseIds = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))].sort((x, y) => x - y);
+  const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
+  const prs = recordsReady && workout ? workoutPRs(performed, records, workout.id) : [];
+  const nameOf = (exerciseId) =>
+    performedExerciseInfo(performed.find((pe) => exerciseIdOf(pe) === exerciseId), exerciseMap)?.name || "Exercise";
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -172,7 +181,7 @@ export default function WorkoutDetailPage() {
             </p>
 
             <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolume(stats.volume, unit)} />
+              <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />
               <Stat label="Exercises" value={stats.exerciseCount} />
               <Stat label="Sets" value={stats.setCount} />
             </dl>
@@ -180,7 +189,10 @@ export default function WorkoutDetailPage() {
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} className="mt-4" />
+              <>
+                <WorkoutPrSection prs={prs} nameOf={nameOf} heading={prsHeading} className="mt-4" />
+                <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className="mt-4" />
+              </>
             )}
           </>
         )}

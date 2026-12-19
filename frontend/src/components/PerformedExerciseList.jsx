@@ -5,6 +5,7 @@
 // records) and set weights with their unit. Feed rows (own or a friend's) carry only `uses_body_weight`,
 // never Body Weight Used, so rows that read as BW show no per-exercise volume (it would be wrong). A friend's
 // Bodyweight Exercise never shows one, nor does any friend's row at 0.
+import PrMark from "./ui/pr-mark";
 import { Link } from "react-router-dom";
 import {
   displayItems,
@@ -14,33 +15,41 @@ import {
   performedExerciseInfo,
 } from "../utils/workoutDetail";
 import { formatCardioLine, isCardioEntry } from "../utils/cardio";
-import { formatVolume, normalizeUnit } from "../utils/weight";
+import { convertWeight, formatVolumeFull, normalizeUnit } from "../utils/weight";
 import { isBodyweight, readsAsBodyweight } from "../utils/setLoad";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 
 // The exercise name, linking to its detail page when the exercise id is known.
 function ExerciseName({ pe, name, social }) {
   const id = pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
-  if (id == null || social) return <span className="truncate font-semibold">{name}</span>;
+  if (id == null || social) return <span className="min-w-0 break-words font-semibold">{name}</span>;
   return (
     <Link
       to={`/exercises/${id}`}
-      className="truncate font-semibold underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground"
+      className="min-w-0 break-words font-semibold underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground"
     >
       {name}
     </Link>
   );
 }
 
-function ExerciseCard({ pe, exerciseMap, social }) {
+// The set groups of `pe` holding a record set (PR Mark): `prs` entries with this row's id and a set_index.
+function markedGroups(pe, prs) {
+  const sets = prs.filter((pr) => pr.performed_exercise_id != null && pr.performed_exercise_id === pe.id && pr.set_index != null);
+  return (g) => sets.some((pr) => pr.set_index >= g.index && pr.set_index < g.index + g.count);
+}
+
+function ExerciseCard({ pe, exerciseMap, social, prs }) {
+  const isMarked = markedGroups(pe, prs);
   const unit = useWeightUnit();
   const info = performedExerciseInfo(pe, exerciseMap);
   const name = info?.name || "Exercise";
   const setsText = `${pe.sets} ${pe.sets === 1 ? "set" : "sets"}`;
   // A row that reads as BW without a Body Weight Used (a feed row, own or a friend's) has no knowable volume.
   const unknownVolume = readsAsBodyweight(info, pe) && pe.body_weight_used == null;
-  const volume = formatVolume(exerciseVolume(pe, exerciseMap), unit);
-  const hideVolume = unknownVolume || (social && (isBodyweight(info) || volume === "0"));
+  const volumeLb = exerciseVolume(pe, exerciseMap);
+  const volume = formatVolumeFull(volumeLb, unit);
+  const hideVolume = unknownVolume || (social && (isBodyweight(info) || Math.round(convertWeight(volumeLb, "lb", unit)) === 0));
   if (isCardioEntry(pe)) {
     return (
       <div className="flex items-baseline justify-between gap-3">
@@ -53,16 +62,18 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   }
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <ExerciseName pe={pe} name={name} social={social} />
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {hideVolume ? setsText : `${setsText} · ${volume}`}
         </span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${name} sets`}>
         {groupSets(pe).map((g, i) => (
-          <li key={i} className="rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
-            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social })}
+          <li key={i} className="inline-flex items-center gap-1 rounded-md bg-muted/40 px-2.5 py-1 text-sm tabular-nums">
+            {isMarked(g) && <PrMark />}
+            {formatSetGroup(g, unit, normalizeUnit(pe.weight_unit), info, pe, { label: !!social, other: !social })}
+            {isMarked(g) && <span className="sr-only">, PR set</span>}
           </li>
         ))}
       </ul>
@@ -70,7 +81,7 @@ function ExerciseCard({ pe, exerciseMap, social }) {
   );
 }
 
-export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false }) {
+export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false, prs = [] }) {
   return (
     <ul className={`space-y-2 ${className}`} aria-label="Exercises">
       {displayItems(workout).map((item) =>
@@ -80,14 +91,14 @@ export default function PerformedExerciseList({ workout, exerciseMap, className 
             <ul className="mt-2 space-y-3 border-l-2 border-primary/40 pl-3" aria-label={`Superset: ${item.members.map((pe) => performedExerciseInfo(pe, exerciseMap)?.name || "Exercise").join(", ")}`}>
               {item.members.map((pe, i) => (
                 <li key={pe.id ?? i} data-testid="superset-member">
-                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} social={social} />
+                  <ExerciseCard pe={pe} exerciseMap={exerciseMap} social={social} prs={prs} />
                 </li>
               ))}
             </ul>
           </li>
         ) : (
           <li key={item.key} className="rounded-xl border bg-card px-4 py-3">
-            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} social={social} />
+            <ExerciseCard pe={item.pe} exerciseMap={exerciseMap} social={social} prs={prs} />
           </li>
         )
       )}

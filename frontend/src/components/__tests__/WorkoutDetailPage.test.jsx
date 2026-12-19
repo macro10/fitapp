@@ -4,12 +4,13 @@ import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutDetailPage from '../WorkoutDetailPage';
 import WorkoutListPage from '../WorkoutListPage';
 import ScrollKeeper from '../ScrollKeeper';
-import { getWorkoutDetail, createTemplate } from '../../api';
+import { getWorkoutDetail, createTemplate, getExerciseRecords } from '../../api';
 import { getDraft } from '../../utils/workoutDrafts';
 
 jest.mock('../../api', () => ({
   getWorkoutDetail: jest.fn(),
   createTemplate: jest.fn(),
+  getExerciseRecords: jest.fn(),
 }));
 
 const mockToast = jest.fn();
@@ -73,6 +74,8 @@ beforeEach(() => {
   sessionStorage.clear();
   getWorkoutDetail.mockReset();
   createTemplate.mockReset();
+  getExerciseRecords.mockReset();
+  getExerciseRecords.mockResolvedValue({ best_e1rm: null, prs: [], series: [] });
   mockDeleteWorkout.mockReset();
   mockToast.mockReset();
   setWorkouts([workout]);
@@ -83,7 +86,7 @@ test('renders the workout from context: header, stats and grouped sets in logged
   expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
   expect(screen.getAllByText('Chest and Back Workout')).toHaveLength(1); // top bar title only (A35)
   expect(screen.getByText(/Dec 3, 2026/)).toBeInTheDocument();
-  expect(screen.getByText('Volume').nextSibling).toHaveTextContent('5.0k');
+  expect(screen.getByText('Volume').nextSibling).toHaveTextContent('4,980 lb');
   expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('2');
   expect(screen.getByText('Sets').nextSibling).toHaveTextContent('5');
 
@@ -270,4 +273,29 @@ test('Rename in the menu opens the sheet and gives the focus back to the menu bu
   await waitFor(() => expect(screen.queryByLabelText('Workout name')).not.toBeInTheDocument());
   expect(renameWorkout).toHaveBeenCalledWith(7, 'Push day');
   await waitFor(() => expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus());
+});
+
+const benchPr = {
+  workout_id: 7, date: '2026-12-03', kind: 'heaviest', value: 155, previous_best: 150, unit: 'lb',
+  performed_exercise_id: 30, set_index: 2,
+};
+
+test('an own workout with a PR shows the PR section and marks the exact set', async () => {
+  getExerciseRecords.mockImplementation((id) =>
+    Promise.resolve({ best_e1rm: null, series: [], prs: String(id) === '1' ? [benchPr, { ...benchPr, workout_id: 3, set_index: 0 }] : [] }));
+  renderAt(['/workouts/7']);
+  const section = await screen.findByRole('region', { name: 'Personal records' });
+  expect(within(section).getByText('1 PR')).toBeInTheDocument();
+  expect(within(section).getByTestId('pr-row')).toHaveTextContent(/Bench Press.*155 lb.*prev 150 lb/);
+  const marks = screen.getAllByText(', PR set');
+  expect(marks).toHaveLength(1);
+  expect(marks[0].parentElement).toHaveTextContent(/155/);
+  expect(marks[0].parentElement).not.toHaveTextContent(/145/);
+});
+
+test('an own workout without PRs has no PR section and no set marks', async () => {
+  renderAt(['/workouts/7']);
+  await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
+  expect(screen.queryByText(', PR set')).not.toBeInTheDocument();
 });

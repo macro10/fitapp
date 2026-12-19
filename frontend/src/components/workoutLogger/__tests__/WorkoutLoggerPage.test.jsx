@@ -538,10 +538,10 @@ describe('exercise screen', () => {
   });
 
   test('wheels snap off-grid weights so the logged value matches the display', () => {
-    seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 101 }] });
+    seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 101.3 }] });
     renderAt('/log/e');
     fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
-    expect(loggedSets()[1]).toBe('5 × 100 lb');
+    expect(loggedSets()[1]).toBe('5 × 101.5 lb');
   });
 
   test('a queued exercise in progress is not listed again in the queue', async () => {
@@ -690,17 +690,20 @@ describe('exercise screen', () => {
       expect(loggedSets()[1]).toBe('5 × 102.5 lb');
     });
 
-    test('typed weight is used, snapped to 2.5, and switches the step to fit', () => {
+    test('typed weight is used, snapped to the 0.5 grid, and switches the step to fit', () => {
       seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
       renderAt('/log/e');
       typeWeight('225');
       expect(weightValue()).toBe('225');
       expect(stepRadio('5')).toHaveAttribute('aria-checked', 'true');
-      typeWeight('141.3');
+      typeWeight('142.4');
       expect(weightValue()).toBe('142.5');
       expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
+      typeWeight('141.3');
+      expect(weightValue()).toBe('141.5');
+      expect(stepRadio('0.5')).toHaveAttribute('aria-checked', 'true');
       fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
-      expect(loggedSets()[1]).toBe('5 × 142.5 lb');
+      expect(loggedSets()[1]).toBe('5 × 141.5 lb');
     });
 
     test('Escape abandons a typed weight', () => {

@@ -1,5 +1,5 @@
 // Merged exercise screen: header with exercise + set progress, logged sets list (tap to edit),
-// wheels with typed weight / ±step / step control (lb 2.5|5, kg 1.25|2.5), and a sticky bottom bar
+// wheels with typed weight / ±step / step control (lb 0.5|2.5|5, kg 0.5|1.25|2.5), and a sticky bottom bar
 // (rest timer, History, "Log set N" / "Update set N", Done / Cancel edit).
 import { useEffect, useRef, useState } from "react";
 import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
@@ -26,9 +26,11 @@ import {
 } from "../../utils/setEntry";
 import { formatSet, isBodyweight, rowFromSets } from "../../utils/setLoad";
 import { toDateKey } from "../../utils/bodyWeight";
+import { setPrKinds } from "../../utils/livePr";
+import PrMark from "../ui/pr-mark";
 import { HowToButton } from "../exercises/HowTo";
 import { WeighInCard } from "./WeighInCard";
-import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
+import { WEIGHT_UNITS, formatOtherUnitHint, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 import { formatShortDate } from "../../utils/formatDate";
 
 const fmt = (n) => String(Number(n));
@@ -111,6 +113,27 @@ function WeightValue({ weight, unit, label, onCommit }) {
   );
 }
 
+// Wait for the wheel to settle before the other-unit hint is announced (no announcement per tick).
+const HINT_ANNOUNCE_MS = 600;
+
+/** The weight in the other unit under the dial ("≈ 220.5 lb"), announced politely once it settles. */
+function OtherUnitHint({ weight, unit }) {
+  const hint = formatOtherUnitHint(weight, unit);
+  const [announced, setAnnounced] = useState(hint);
+  useEffect(() => {
+    const t = setTimeout(() => setAnnounced(hint), HINT_ANNOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [hint]);
+  return (
+    <>
+      <p className="min-h-[1.25rem] text-center text-sm text-muted-foreground num" aria-hidden="true" data-testid="other-unit-hint">
+        {hint}
+      </p>
+      <p className="sr-only" role="status" aria-live="polite" data-testid="other-unit-announce">{announced}</p>
+    </>
+  );
+}
+
 /** Reps + weight wheels (controlled). The weight wheel's step is the step control's value (per `unit`). */
 function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
   const setWeight = (w) => {
@@ -165,6 +188,16 @@ function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
           <Minus className="h-4 w-4" />{fmt(step)}
         </Button>
         <WeightValue weight={value.weight} unit={unit} label={label} onCommit={setWeight} />
+        <Button
+          variant="outline"
+          className="h-11 min-w-[3.5rem] num"
+          aria-label={`Increase weight by ${fmt(step)}`}
+          onClick={() => setWeight(nudgeWeight(value.weight, step, unit))}
+        >
+          <Plus className="h-4 w-4" />{fmt(step)}
+        </Button>
+      </div>
+      <div className="flex flex-col items-center gap-1">
         <div role="radiogroup" aria-label="Weight step" className="flex overflow-hidden rounded-md border">
           {weightSteps(unit).map((s) => (
             <button
@@ -183,14 +216,7 @@ function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
             </button>
           ))}
         </div>
-        <Button
-          variant="outline"
-          className="h-11 min-w-[3.5rem] num"
-          aria-label={`Increase weight by ${fmt(step)}`}
-          onClick={() => setWeight(nudgeWeight(value.weight, step, unit))}
-        >
-          <Plus className="h-4 w-4" />{fmt(step)}
-        </Button>
+        <OtherUnitHint weight={value.weight} unit={unit} />
       </div>
     </div>
   );
@@ -310,6 +336,8 @@ export function ExerciseScreen({
   lastSessionLine = null,
   lastSession = null,
   historySessions = [],
+  // Live PR bests of this exercise (utils/livePr.js), null = no marks
+  liveBests = null,
   historyLoading = false,
   historyError = false,
   onRetryHistory,
@@ -475,6 +503,11 @@ export function ExerciseScreen({
                         <span className="font-medium num" data-testid="logged-set">
                           {formatSet(exercise, asRow(set), 0, unit)}
                         </span>
+                        {setPrKinds(exercise, asRow(set), 0, liveBests).length > 0 && (
+                          <span role="img" aria-label="Personal record" className="inline-flex shrink-0 items-center" data-testid="live-pr">
+                            <PrMark label="PR" className="text-xs" />
+                          </span>
+                        )}
                         {last && (
                           <span className="truncate text-xs text-muted-foreground num" data-testid="last-set">
                             ({last})

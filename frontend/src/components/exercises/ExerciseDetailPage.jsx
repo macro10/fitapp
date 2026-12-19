@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Trophy } from "lucide-react";
+import PrMark from "../ui/pr-mark";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
@@ -263,7 +263,7 @@ export default function ExerciseDetailPage() {
                       <div data-testid="pr-row" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5">
                         <span className="min-w-0">
                           <span className="flex items-center gap-1.5 text-sm font-medium">
-                            <Trophy className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            <PrMark iconClassName="h-3.5 w-3.5" />
                             {PR_LABEL[pr.kind] || pr.kind}
                           </span>
                           <span className="block text-xs text-muted-foreground">{formatShortDate(pr.workout_day)}</span>

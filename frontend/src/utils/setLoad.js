@@ -85,11 +85,17 @@ export function rowVolume(exercise, row) {
 /**
  * The weight part of set `i` shown in `unit`: "135 lb" (or "135" with `label: false`);
  * a bodyweight row: "BW" / "BW + 25 lb"; '' when the set has no weight.
+ * `other: true` and a row entered in the other unit: entered weight first, `unit` in parens,
+ * always labelled ("100 kg (220.5 lb)", "BW + 10 kg (22 lb)").
  */
-export function formatSetWeight(exercise, row, i, unit = 'lb', { label = true } = {}) {
+export function formatSetWeight(exercise, row, i, unit = 'lb', { label = true, other = false } = {}) {
   const w = loggedWeight(row, i);
   const from = normalizeUnit(row?.weight_unit);
-  const fmt = (x) => (label ? formatWeight(x, unit, from) : formatWeightNumber(x, unit, from));
+  const both = other && from !== normalizeUnit(unit);
+  const fmt = (x) => {
+    if (both) return `${formatWeight(x, from)} (${formatWeight(x, unit, from)})`;
+    return label ? formatWeight(x, unit, from) : formatWeightNumber(x, unit, from);
+  };
   if (readsAsBodyweight(exercise, row)) return w ? `BW + ${fmt(w)}` : 'BW';
   if (w === null) return '';
   return fmt(w);

@@ -87,3 +87,11 @@ it('shows a neutral error (no red)', () => {
   render(<Harness error />);
   expect(screen.getByTestId('history-error')).not.toHaveClass('text-destructive');
 });
+
+it('shows sets logged in the other unit with the preference in parens', () => {
+  const kg = [{ id: 3, date: `${year}-11-28T15:00:00Z`, workout_day: `${year}-11-28`, reps_per_set: [8, 8, 8], weights_per_set: [100, 100, 100], weight_unit: 'kg' }];
+  render(<Harness exerciseName="Bench Press" sessions={kg} />);
+  const row = within(screen.getByRole('dialog')).getAllByRole('row')[1];
+  expect(within(row).getByText('3 × 8 @ 100 kg (220.5 lb)')).toBeInTheDocument();
+  expect(within(row).getByText('220.5')).toBeInTheDocument();
+});

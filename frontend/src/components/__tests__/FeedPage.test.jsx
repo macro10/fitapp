@@ -499,3 +499,18 @@ test('a failed Feed says the server when it answered with an error', async () =>
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on our side.');
   unmount();
 });
+
+test('a post names each exercise with a PR once, on one line with "+N", gold only on the trophy', async () => {
+  const pr = (exercise_id, exercise_name, kind = 'heaviest') => ({ exercise_id, exercise_name, kind, value: 100, unit: 'lb' });
+  const prs = [pr(1, 'Bench Press'), pr(1, 'Bench Press', 'e1rm'), pr(2, 'Squat'), pr(3, 'Row'), pr(4, 'Lunge'), pr(5, 'Curl')];
+  getFeed.mockResolvedValue(page([item(1, { headline: bench, prs }), item(2, { headline: bench, prs: [] })]));
+  renderPage();
+  const lines = await screen.findAllByTestId('pr-line');
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toHaveTextContent(/Bench Press, Squat, Row\s*\+2$/);
+  expect(lines[0]).toContainElement(within(lines[0]).getByTestId('pr-trophy'));
+  const names = within(lines[0]).getByText('Bench Press, Squat, Row');
+  expect(names).toHaveClass('truncate');
+  expect(names.className).not.toMatch(/text-pr/);
+  expect(screen.getAllByRole('link', { name: /PRs: Bench Press, Squat, Row, Lunge, Curl/ })).toHaveLength(1);
+});
