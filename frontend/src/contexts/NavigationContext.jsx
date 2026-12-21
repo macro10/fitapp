@@ -1,6 +1,6 @@
-import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { keepPlace, placeOf } from "../utils/keptPages";
+import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { getKept, keepPlace, placeOf, setKept, subscribeKept } from "../utils/keptPages";
 import { parentOf } from "../utils/navParents";
 import { slidePage } from "../utils/pageMotion";
 import { TAB_PATHS } from "../constants/tabs";
@@ -9,6 +9,14 @@ import { TAB_PATHS } from "../constants/tabs";
 const STEP_TIMEOUT = 500; // a step back that happens takes far less; iOS can restore the app without its history
 const LAST_TAB_KEY = "navLastTab";
 const OVERLAY = "overlay:"; // screen state names of open overlays
+const TAB_SCREENS = "nav-tab-screens"; // kept (cleared on logout): { [tab path]: its last screen }
+
+/** The tab a screen belongs to (the root of its parents), or null (logger, auth). */
+export function tabOf(pathname) {
+  let path = pathname;
+  for (let up = parentOf(path); up; up = parentOf(path)) path = up;
+  return TAB_PATHS.includes(path) ? path : null;
+}
 
 const NavigationContext = createContext(null);
 
@@ -45,7 +53,8 @@ class Keeper extends Component {
  */
 export function ScrollKeeper() {
   const { pathname, search } = useLocation();
-  const returning = useNavigationType() === "POP" || TAB_PATHS.includes(pathname);
+  const { state } = useLocation();
+  const returning = useNavigationType() === "POP" || TAB_PATHS.includes(pathname) || !!state?.tab;
   return <Keeper page={pathname + search} returning={returning} />;
 }
 
@@ -92,6 +101,8 @@ export function NavigationProvider({ seed = true, children }) {
       setLastTab(entry.path);
       sessionStorage.setItem(LAST_TAB_KEY, entry.path);
     }
+    const tab = tabOf(entry.path);
+    if (tab) setKept(TAB_SCREENS, { ...getKept(TAB_SCREENS), [tab]: entry.path + location.search });
     if (current?.key === entry.key) return; // the first location
     if (type === "PUSH") {
       stack.entries = stack.entries.slice(0, stack.index + 1).concat(entry);
@@ -197,10 +208,20 @@ export const lastTabNow = () => sessionStorage.getItem(LAST_TAB_KEY) || "/";
 /** The last tab shown: where Done returns to for drafts saved without a start tab. */
 export const useLastTab = () => useNavigation().lastTab;
 
+const PLAIN_STATE = { readScreen: () => undefined, writeScreen: () => {} };
+
+/** The screen a bottom tab opens: the last one shown in that tab, else the tab itself. */
+export function useTabScreen(tab) {
+  const screens = useSyncExternalStore(subscribeKept, () => getKept(TAB_SCREENS));
+  return screens?.[tab] ?? tab;
+}
+
 /** Like useState, but kept per history entry: coming back to the entry shows it as it was left. */
 export function useScreenState(name, initial) {
-  const { readScreen, writeScreen } = useNavigation();
-  const { key: entry } = useLocation();
+  const context = useContext(NavigationContext);
+  const { readScreen, writeScreen } = context ?? PLAIN_STATE; // outside the app (gallery, unit tests): plain state
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- fixed for the life of a tree
+  const entry = useInRouterContext() ? useLocation().key : "none";
   const read = (at) => {
     const kept = readScreen(at, name);
     return kept === undefined ? initial : kept;

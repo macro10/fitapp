@@ -3,9 +3,11 @@
 // rows (newest first): { id, date (ISO), dateLabel?, detail?, value?, prKinds?, metrics?: { [key]: number|null } };
 // a row without `value` shows the chosen metric (nothing when there are no metrics); `dateLabel` replaces the date
 // (week ranges, a goal's name); `to` makes the row a link. metrics: [{ key, label, unit, formatValue, zero? }].
+// `name` (default: label) keys the kept metric and Show all, unique on its screen.
 // onRowAction(row): trailing 44px button; rowActionLabel is a word ("Delete" -> "Delete Nov 27") or (row, date) => label.
 // When the action takes its row out, focus moves to the next row's action (or the previous one at the end).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useScreenState } from "../../contexts/NavigationContext";
 import { Link } from "react-router-dom";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -16,10 +18,10 @@ import { TrendChart } from "./trend-chart";
 import PrMark from "./pr-mark";
 
 export function SessionHistory({
-  rows, metrics = [], compact = false, label = "History", limit = 7, emptyText,
+  rows, metrics = [], compact = false, label = "History", name = label, limit = 7, emptyText,
   onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className,
 }) {
-  const [key, setKey] = useState(metrics[0]?.key);
+  const [key, setKey] = useScreenState(`session-metric:${name}`, metrics[0]?.key);
   const listRef = useRef(null);
   const actedOn = useRef(null);
   const metric = metrics.find((m) => m.key === key) ?? metrics[0];
@@ -63,6 +65,7 @@ export function SessionHistory({
       )}
       <div ref={listRef}>
       <ShowAllList
+        name={`sessions:${name}`}
         items={rows}
         limit={limit}
         aria-label={label}

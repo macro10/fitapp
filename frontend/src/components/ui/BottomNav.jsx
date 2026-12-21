@@ -7,6 +7,7 @@ import useGoBack from "../../hooks/useGoBack";
 import { useToastOffset } from "../../hooks/useToastOffset";
 import { useSocialBadge } from "../../hooks/useSocialBadge";
 import { HOME_PATH, PROGRESS_PATH, FRIENDS_TAB_PATH } from "../../constants/tabs";
+import { tabOf, useTabScreen } from "../../contexts/NavigationContext";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
@@ -18,7 +19,7 @@ const scrollToTop = () => {
 /**
  * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
  * bar, then the Home / Progress / Friends tabs. Home is their root: the other two share one history entry above it
- * (`state.fromHome`), so back from either goes Home. Tapping the current tab scrolls to the top. Layout pads the page by the chrome's height, so nothing overlaps.
+ * (`state.fromHome`), so back from either goes Home. Another tab opens its last screen (`state.tab`: shown where it was left); tapping the current tab goes to its root, or scrolls to the top there. Layout pads the page by the chrome's height, so nothing overlaps.
  */
 export function BottomNav({ top = null }) {
   const location = useLocation();
@@ -28,6 +29,8 @@ export function BottomNav({ top = null }) {
   useToastOffset(ref);
   const friendsCount = useSocialBadge(location.pathname);
 
+  const lastScreens = { [HOME_PATH]: useTabScreen(HOME_PATH), [PROGRESS_PATH]: useTabScreen(PROGRESS_PATH), [FRIENDS_TAB_PATH]: useTabScreen(FRIENDS_TAB_PATH) };
+  const currentTab = tabOf(location.pathname);
   const onHome = location.pathname === HOME_PATH;
   const fromHome = onHome || !!location.state?.fromHome;
 
@@ -44,9 +47,9 @@ export function BottomNav({ top = null }) {
 
   const tab = (to, Icon, label, count = 0) => (
     <Link
-      to={to}
+      to={currentTab === to ? to : lastScreens[to]}
       replace={!onHome}
-      state={to === HOME_PATH ? undefined : { fromHome }}
+      state={to === HOME_PATH ? { tab: true } : { fromHome, tab: true }}
       onClick={(event) => onTabClick(event, to)}
       aria-label={count > 0 ? `${label}, ${count} new` : undefined}
       aria-current={location.pathname === to ? "page" : undefined}

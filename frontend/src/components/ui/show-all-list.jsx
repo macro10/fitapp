@@ -1,10 +1,11 @@
 // List showing the first `limit` items, then a "Show all N" toggle (docs/ui-conventions.md #6).
-// The toggle stays the same button, so keyboard focus stays on it when the list grows or shrinks.
-import { useState } from "react";
+// `name`: kept in screen state, so coming back shows it as left. The toggle stays the same button, so keyboard focus stays on it when the list grows or shrinks.
+import { useScreenState } from "../../contexts/NavigationContext";
 import { cn } from "../../lib/utils";
 
-export function ShowAllList({ items, limit = 5, getKey, renderItem, className, itemClassName, ...rest }) {
-  const [expanded, setExpanded] = useState(false);
+export function ShowAllList({ name, items, limit = 5, getKey, renderItem, className, itemClassName, ...rest }) {
+  if (!name && process.env.NODE_ENV !== "production") throw new Error("ShowAllList needs a `name`, unique on its screen");
+  const [expanded, setExpanded] = useScreenState(`show-all:${name}`, false);
   const more = items.length > limit;
   const shown = expanded || !more ? items : items.slice(0, limit);
   return (

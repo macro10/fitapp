@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMinuteClock } from "../hooks/useMinuteClock";
 import { useNavigate } from "react-router-dom";
+import { useScreenState } from "../contexts/NavigationContext";
 import { ChevronDown, PlayIcon, Trash2Icon } from "lucide-react";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
@@ -94,7 +95,7 @@ export default function DraftWorkoutList() {
   const navigate = useNavigate();
   const now = useMinuteClock();
   const [drafts, setDrafts] = useState(() => sortByLastUpdated(pruneEmptyDrafts()));
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useScreenState("drafts-expanded", false);
 
   if (drafts.length === 0) return null;
 

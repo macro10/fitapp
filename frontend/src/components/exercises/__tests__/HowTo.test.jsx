@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
 import { HowToButton, HowToSection } from '../HowTo';
 import { getExercise, updateExerciseNote } from '../../../api';
 import { clearKept } from '../../../utils/keptPages';
@@ -199,4 +201,26 @@ test('a note is written on the exercise page, also after a failed save', async (
   expect(updateExerciseNote).toHaveBeenLastCalledWith(2, 'Slow down.');
   const update = mockSetExercises.mock.calls[0][0];
   expect(update([{ id: 2, has_how_to: false }, { id: 3 }])).toEqual([{ id: 2, has_how_to: true }, { id: 3 }]);
+});
+
+it('stays open after going to a child screen and back (screen state)', async () => {
+  let nav;
+  const Probe = () => { nav = useNav(); return null; };
+  window.scrollTo = jest.fn();
+  sessionStorage.clear();
+  render(
+    <MemoryRouter initialEntries={['/a']}>
+      <NavigationProvider seed={false}>
+        <Probe />
+        <Routes>
+          <Route path="/a" element={<HowToSection exercise={bench} />} />
+          <Route path="*" element={null} />
+        </Routes>
+      </NavigationProvider>
+    </MemoryRouter>
+  );
+  open();
+  await act(async () => nav.go('/b'));
+  await act(async () => nav.back({ slide: false }));
+  expect(screen.getByRole('button', { name: 'How to' })).toHaveAttribute('aria-expanded', 'true');
 });

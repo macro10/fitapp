@@ -161,6 +161,19 @@ def settle_scroll(page, ms=1500):
         page.wait_for_timeout(100)
 
 
+UNCOVER = """e => {
+  const r = e.getBoundingClientRect();
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (!top || !(e === top || e.contains(top) || top.contains(e))) e.scrollIntoView({ block: "center" });
+}"""
+
+
+def uncover(target):
+    """A user scrolls a tap target out from under fixed bars before tapping; Playwright would do it inside click."""
+    if hasattr(target, "evaluate"):  # unit-test fakes have none
+        target.evaluate(UNCOVER)
+
+
 def run_flow(page, flow):
     """Problems of one flow ([] = pass). Ids of workouts it created (summary URLs) go to flow['created']."""
     marks, pending, probs = {}, None, []
@@ -181,6 +194,7 @@ def run_flow(page, flow):
                     skipped = True  # a skipped optional tap keeps the pending mark for the next real tap
                     continue
                 target.scroll_into_view_if_needed(timeout=4000)
+                uncover(target)  # else click scrolls again (to get out from under the bottom nav) after the mark
                 settle_scroll(page)  # smooth scrolling: mark where the page stops, not mid-scroll
                 if pending:
                     marks[pending] = snap(page)
