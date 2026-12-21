@@ -5,7 +5,7 @@ test("workout stats: Volume, Exercises, Sets as a named list", () => {
   render(<StatTiles label="Workout stats" items={workoutStatItems({ volume: 12450, exerciseCount: 5, setCount: 17 }, "lb")} />);
   const list = screen.getByRole("list", { name: "Workout stats" });
   const items = within(list).getAllByRole("listitem");
-  expect(items.map((li) => li.textContent)).toEqual([expect.stringMatching(/12,450 lb\s*Volume/), "5Exercises", "17Sets"]);
+  expect(items.map((li) => li.textContent)).toEqual([expect.stringMatching(/12,450\slb\s*Volume/), "5Exercises", "17Sets"]);
 });
 
 test("kg converts the lb volume; duration adds a fourth tile", () => {
@@ -20,4 +20,12 @@ test("cardio only drops Volume; no items renders nothing", () => {
     .toEqual(["Exercises", "Sets", "Duration"]);
   const { container } = render(<StatTiles items={[]} />);
   expect(container).toBeEmptyDOMElement();
+});
+
+test("long values keep number and unit together and step the font down", () => {
+  render(<StatTiles label="All-time stats" items={workoutStatItems({ volume: 1284300, exerciseCount: 112, setCount: 1938 }, "lb")} />);
+  const value = screen.getByText("1,284,300 lb");
+  expect(value.textContent).toBe("1,284,300\u00A0lb");
+  expect(value).toHaveClass("whitespace-nowrap", "text-base");
+  expect(screen.getByText("112")).not.toHaveClass("text-base");
 });

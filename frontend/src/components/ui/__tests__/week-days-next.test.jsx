@@ -7,8 +7,8 @@ const week = (marks) => [...marks].map((m, i) => ({
   isFuture: m === "f", onBreak: m === "b", missed: m === "m",
 }));
 
-test.each(["a", "b"])("look %s: every day says its state in words", (look) => {
-  render(<WeekDaysNext look={look} label="This week" days={week("drmtfbf")} />);
+test("every day says its state in words", () => {
+  render(<WeekDaysNext label="This week" days={week("drmtfbf")} />);
   const days = within(screen.getByRole("list", { name: "This week" })).getAllByRole("listitem");
   expect(days.map((d) => d.getAttribute("aria-label"))).toEqual([
     "Monday, trained", "Tuesday, rest day", "Wednesday, no workout", "Thursday, today",
