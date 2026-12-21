@@ -11,6 +11,7 @@ import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetTitle } from "./ui/sheet";
+import { VersionLine } from "./NavTrace";
 import { RowGroup, Row } from "./ui/grouped-rows";
 import { useKeptData } from "../hooks/useKeptData";
 import { getBodyWeightEntries } from "../api";
@@ -265,6 +266,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
             <Row icon={LogOutIcon} label="Log out" onClick={onLogout} chevron={false} />
           </RowGroup>
         </div>
+        <VersionLine />
       </SheetContent>
     </Sheet>
   );

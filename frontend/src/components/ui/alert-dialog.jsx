@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils"
 import { withOverlay } from "./overlay-root"
 import { buttonVariants } from "./button"
 
-const AlertDialog = withOverlay(AlertDialogPrimitive.Root)
+const AlertDialog = withOverlay(AlertDialogPrimitive.Root, "AlertDialog")
 
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger
 

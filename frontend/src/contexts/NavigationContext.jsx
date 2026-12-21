@@ -4,6 +4,7 @@ import { getKept, keepPlace, placeOf, setKept, subscribeKept } from "../utils/ke
 import { parentOf } from "../utils/navParents";
 import { insideSlide, keepOrder, opensForward, pageShown, slidePage } from "../utils/pageMotion";
 import { TAB_PATHS } from "../constants/tabs";
+import { traceNav } from "../utils/navTrace";
 
 // The one navigation module (back-nav spec): screens are history entries, and only this file moves through history.
 const STEP_TIMEOUT = 500; // a step back that happens takes far less; iOS can restore the app without its history
@@ -26,6 +27,14 @@ const browserEntry = (key) => {
   return state && state.key === key ? state : null;
 };
 
+// Each move is traced once, at its first sight: the Keeper (before it restores the scroll) or the stack effect.
+let tracedKey = null;
+function traceMove(key, type, path) {
+  if (key === tracedKey) return;
+  tracedKey = key;
+  traceNav(type === "PUSH" ? "push" : type === "REPLACE" ? "replace" : "pop", { path });
+}
+
 // A class for getSnapshotBeforeUpdate: the only moment that still has the old page's scroll position.
 class Keeper extends Component {
   componentDidMount() {
@@ -33,13 +42,18 @@ class Keeper extends Component {
   }
 
   getSnapshotBeforeUpdate(prev) {
+    const { navKey, move, path } = this.props;
+    if (prev.navKey !== navKey) traceMove(navKey, move, path);
     if (prev.page !== this.props.page) keepPlace(prev.page, window.scrollY);
     return null;
   }
 
   componentDidUpdate(prev) {
     const { page, returning } = this.props;
-    if (prev.page !== page) window.scrollTo(0, returning ? placeOf(page) : 0);
+    if (prev.page === page) return;
+    const y = returning ? placeOf(page) : 0;
+    window.scrollTo(0, y);
+    if (returning) traceNav("scroll-restore", { path: page, what: y });
   }
 
   render() {
@@ -52,10 +66,10 @@ class Keeper extends Component {
  * a newly opened page starts at the top. History entries of the same page (an open sheet) leave it alone.
  */
 export function ScrollKeeper() {
-  const { pathname, search } = useLocation();
-  const { state } = useLocation();
-  const returning = useNavigationType() === "POP" || TAB_PATHS.includes(pathname) || !!state?.tab;
-  return <Keeper page={pathname + search} returning={returning} />;
+  const { pathname, search, state, key } = useLocation();
+  const move = useNavigationType();
+  const returning = move === "POP" || TAB_PATHS.includes(pathname) || !!state?.tab;
+  return <Keeper page={pathname + search} returning={returning} navKey={key} move={move} path={pathname} />;
 }
 
 /**
@@ -105,6 +119,7 @@ export function NavigationProvider({ seed = true, children }) {
     const tab = tabOf(entry.path);
     if (tab) setKept(TAB_SCREENS, { ...getKept(TAB_SCREENS), [tab]: entry.path + location.search });
     if (current?.key === entry.key) return; // the first location
+    traceMove(entry.key, type, entry.path);
     if (type === "PUSH") {
       stack.entries = stack.entries.slice(0, stack.index + 1).concat(entry);
       stack.index += 1;
