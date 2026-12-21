@@ -76,7 +76,7 @@ beforeEach(() => {
   setWorkouts([saved, earlier, other, older]);
 });
 
-const stat = (label) => screen.getByText(label).nextSibling.textContent;
+const stat = (label) => screen.getByText(label).previousSibling.textContent.replace(/\u00A0/g, ' ');
 
 test('shows duration, volume, exercises and sets', async () => {
   renderAt();

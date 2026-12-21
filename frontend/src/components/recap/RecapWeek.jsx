@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { StatTiles } from "../ui/stat-tiles";
 import { Link } from "react-router-dom";
 import { crewWeekWords } from "../../utils/crew";
 import { gainText, headlineText, trainedText } from "../../utils/feed";
@@ -89,15 +90,11 @@ export default function RecapWeek({ recap, unit, gender }) {
         </div>
         {recap.streak && <p className="mt-3 text-sm text-muted-foreground">{recap.streak.current}-week streak</p>}
         {stats.length > 0 && (
-          <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-4">
-            {stats.map(({ label, value, usual }) => (
-              <div key={label}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-                {usual && <dd className="text-xs text-muted-foreground">usually {usual}</dd>}
-              </div>
-            ))}
-          </dl>
+          <StatTiles
+            label="Week stats"
+            items={stats.map(({ label, value, usual }) => ({ label, value, note: usual && `usually ${usual}` }))}
+            className="mt-5"
+          />
         )}
       </Card>
       {records.length > 0 && (

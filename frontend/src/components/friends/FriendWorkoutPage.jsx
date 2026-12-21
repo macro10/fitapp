@@ -19,22 +19,14 @@ import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
 import { formatWorkoutDateTime } from "../../utils/formatDate";
 import { workoutStats } from "../../utils/workoutDetail";
-import { convertWeight, formatVolumeFull } from "../../utils/weight";
+import { convertWeight } from "../../utils/weight";
+import { StatTiles, workoutStatItems } from "../ui/stat-tiles";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
 import { LoadError } from "../ui/load-error";
 
 const FEED_PATH = "/friends";
-
-function Stat({ label, value }) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
-    </div>
-  );
-}
 
 /** The viewer's reaction (friend's workout only), and who reacted how. */
 function ReactionsSection({ workout }) {
@@ -154,11 +146,7 @@ export default function FriendWorkoutPage() {
             </div>
             <p className="mt-3 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
 
-            <dl className={`mt-4 grid gap-2 ${showVolume ? "grid-cols-3" : "grid-cols-2"}`}>
-              {showVolume && <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />}
-              <Stat label="Exercises" value={stats.exerciseCount} />
-              <Stat label="Sets" value={stats.setCount} />
-            </dl>
+            <StatTiles label="Workout stats" items={workoutStatItems(stats, unit, { showVolume })} className="mt-4" />
 
             {workout.prs?.length > 0 && (
               <section className="mt-4" aria-label="Personal records">

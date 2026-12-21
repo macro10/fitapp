@@ -86,9 +86,9 @@ test('renders the workout from context: header, stats and grouped sets in logged
   expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
   expect(screen.getAllByText('Chest and Back Workout')).toHaveLength(1); // top bar title only (A35)
   expect(screen.getByText(/Dec 3, 2026/)).toBeInTheDocument();
-  expect(screen.getByText('Volume').nextSibling).toHaveTextContent('4,980 lb');
-  expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('2');
-  expect(screen.getByText('Sets').nextSibling).toHaveTextContent('5');
+  expect(screen.getByText('Volume').previousSibling).toHaveTextContent('4,980 lb');
+  expect(screen.getByText('Exercises').previousSibling).toHaveTextContent('2');
+  expect(screen.getByText('Sets').previousSibling).toHaveTextContent('5');
 
   const items = within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem')
     .filter((li) => li.parentElement.getAttribute('aria-label') === 'Exercises');
@@ -248,8 +248,8 @@ describe('superset grouping', () => {
     ]);
     expect(within(screen.getByRole('list', { name: 'Renegade Row sets' })).getByRole('listitem'))
       .toHaveTextContent('10 × 50 ×2');
-    expect(screen.getByText('Exercises').nextSibling).toHaveTextContent('4');
-    expect(screen.getByText('Sets').nextSibling).toHaveTextContent('6');
+    expect(screen.getByText('Exercises').previousSibling).toHaveTextContent('4');
+    expect(screen.getByText('Sets').previousSibling).toHaveTextContent('6');
   });
 
   test('a workout without supersets has no Superset label', () => {

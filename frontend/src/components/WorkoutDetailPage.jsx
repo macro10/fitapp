@@ -26,19 +26,10 @@ import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
 import WorkoutPrSection, { exerciseIdOf, useRecords, workoutPRs } from "./WorkoutPrSection";
 import { performedExerciseInfo, repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
-import { formatVolumeFull } from "../utils/weight";
 import { useWeightUnit } from "../contexts/PreferencesContext";
+import { StatTiles, workoutStatItems } from "./ui/stat-tiles";
 
 const prsHeading = (n) => (n === 1 ? "1 PR" : `${n} PRs`);
-
-function Stat({ label, value }) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
-    </div>
-  );
-}
 
 function DetailSkeleton() {
   return (
@@ -180,11 +171,7 @@ export default function WorkoutDetailPage() {
               {formatWorkoutDateTime(workout)}
             </p>
 
-            <dl className="mt-4 grid grid-cols-3 gap-2">
-              <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />
-              <Stat label="Exercises" value={stats.exerciseCount} />
-              <Stat label="Sets" value={stats.setCount} />
-            </dl>
+            <StatTiles label="Workout stats" items={workoutStatItems(stats, unit)} className="mt-4" />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
