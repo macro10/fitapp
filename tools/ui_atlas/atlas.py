@@ -252,15 +252,35 @@ def main():
     ap.add_argument("--themes", default="light,dark")
     ap.add_argument("--any-theme", action="store_true", help="shoot every --themes theme for each state, even ones listed light-only")
     ap.add_argument("--width", type=int, default=390)
+    ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
+                    "working tree); see affected.py")
+    ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
+                    "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
-    if not a.only:  # a full run replaces the whole atlas: no stale shots or sheets
+    t0 = time.time()
+    if a.snapshot:
+        import subprocess
+        import urllib.parse
+        import snapshot
+        seed = pathlib.Path(__file__).with_name("seed.py")
+        how = snapshot.ensure(urllib.parse.urlsplit(base).port or 80,
+                              lambda: subprocess.run([sys.executable, str(seed), "--url", base], check=True))
+        print(f"database {how} in {time.time() - t0:.1f}s")
+    if not a.only and not a.changed:  # a full run replaces the whole atlas: no stale shots or sheets
         for d in ("shots", "sheets"):
             shutil.rmtree(out / d, ignore_errors=True)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     themes = a.themes.split(",")
     only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
     states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
+    if a.changed:
+        import affected
+        picked = set(affected.select(SCREENS, affected.changed_paths(a.changed), affected.base_screens(a.changed)))
+        states = [s for s in states if s["name"] in picked]
+        print(f"--changed {a.changed}: {len(states)} of {len(SCREENS)} states: {', '.join(s['name'] for s in states)}")
+        if not states:
+            return
     users = {s.get("user", "atlas") for s in states} - {None}
     tokens = {u: login(base, u) for u in users | {"atlas"}}
     ids = resolve_ids(base, tokens["atlas"])
@@ -303,7 +323,7 @@ def main():
             f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot, or the open sheet/dialog/menu).\n",
             f"Failed: {', '.join(failed) or 'none'}\n"]
     (out / "index.md").write_text("\n".join(head + md))
-    print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s -> {out}/index.md")
+    print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s shots, {time.time() - t0:.0f}s total -> {out}/index.md")
 
 
 if __name__ == "__main__":
