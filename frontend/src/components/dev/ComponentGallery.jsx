@@ -27,6 +27,10 @@ const BENCH_E1RM = [176, 180, 178, 185, 188, 186, 192, 195, 194, 199, 203, 205].
 const BODY_WEIGHT = [198.4, 197.8, 197.0, 196.6, 196.8, 195.9, 195.2, 194.8].map((value, i) => ({
   x: `2026-${String(i + 5).padStart(2, "0")}-12`, value,
 }));
+const WEEKS = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"];
+const WEEKLY_VOLUME = [18200, 22400, 0, 24800, 26100, 21900, 28300, 31200].map((value, i) => ({
+  x: WEEKS[i], value, secondary: [9100, 7470, 0, 8270, 8700, 10950, 9430, 10400][i],
+}));
 const avg = (rows) => Math.round((rows.reduce((s, r) => s + r.value, 0) / rows.length) * 10) / 10;
 const lb = (v) => formatWeight(v, "lb", "lb");
 const kg = (v) => formatWeight(convertWeight(v, "lb", "kg"), "kg", "kg");
@@ -58,7 +62,6 @@ function Section({ id, title, children }) {
   );
 }
 
-const AB = "grid gap-4 sm:grid-cols-2";
 
 function StatTilesSection() {
   const strength = { volume: 12450, exerciseCount: 5, setCount: 17 };
@@ -84,24 +87,17 @@ function TrendChartSection() {
   const kgFmt = (v) => formatWeight(v, "kg", "kg");
   return (
     <Section id="trend-chart" title="Trend chart">
-      <div className={AB}>
-        <Variant title="Option A: line">
-          <TrendChart look="line" label="Est. 1RM" data={BENCH_E1RM} formatValue={lb} formatTick={(v) => Math.round(v)} />
-        </Variant>
-        <Variant title="Option B: area">
-          <TrendChart look="area" label="Est. 1RM (area)" data={BENCH_E1RM} formatValue={lb} formatTick={(v) => Math.round(v)} />
-        </Variant>
-        <Variant title="Option A: body weight + average">
-          <TrendChart look="line" label="Body weight" data={BODY_WEIGHT} formatValue={lb} average={avg(BODY_WEIGHT)} height={180} />
-        </Variant>
-        <Variant title="Option B: body weight + average">
-          <TrendChart look="area" label="Body weight (area)" data={BODY_WEIGHT} formatValue={lb} average={avg(BODY_WEIGHT)} height={180} />
-        </Variant>
-      </div>
-      <Variant title="kg">
-        <TrendChart label="Est. 1RM in kg" data={kgRows} formatValue={kgFmt} formatTick={(v) => Math.round(v)} height={180} />
+      <Variant title="Est. 1RM"><TrendChart label="Est. 1RM" unit="lb" data={BENCH_E1RM} formatValue={lb} /></Variant>
+      <Variant title="Body weight + average">
+        <TrendChart label="Body weight" unit="lb" data={BODY_WEIGHT} formatValue={lb} average={avg(BODY_WEIGHT)} height={180} />
       </Variant>
-      <Variant title="One entry"><TrendChart label="Longest distance" data={[{ x: "2026-12-14", value: 5.2 }]} formatValue={(v) => `${v} km`} height={160} /></Variant>
+      <Variant title="Weekly volume + average per workout">
+        <TrendChart label="Weekly volume" unit="lb" data={WEEKLY_VOLUME} formatValue={lb} secondary={{ label: "Average per workout" }} />
+      </Variant>
+      <Variant title="kg">
+        <TrendChart label="Est. 1RM in kg" unit="kg" data={kgRows} formatValue={kgFmt} height={180} />
+      </Variant>
+      <Variant title="One entry"><TrendChart label="Longest distance" unit="km" data={[{ x: "2026-12-14", value: 5.2 }]} formatValue={(v) => `${v} km`} height={160} /></Variant>
       <Variant title="Loading"><TrendChart label="Est. 1RM" data={[]} loading formatValue={lb} height={160} /></Variant>
       <Variant title="Empty"><TrendChart label="Est. 1RM" data={[]} formatValue={kg} empty="Log a set of 12 reps or fewer to see this" height={160} /></Variant>
     </Section>
@@ -118,13 +114,11 @@ function WeekDaysSection() {
   const letters = week("rrrtfff");
   return (
     <Section id="week-days" title="Week days">
-      {["a", "b"].map((look) => (
-        <div key={look} className="space-y-4 rounded-xl border p-3">
-          <p className="text-sm font-semibold">{look === "a" ? "Option A (Progress look)" : "Option B (Home look)"}</p>
-          <Variant title="md, today open"><WeekDaysNext look={look} label={`This week ${look}`} days={week("drdtfff")} /></Variant>
-          <Variant title="md, today done"><WeekDaysNext look={look} label={`Today done ${look}`} days={week("ddrTfff")} /></Variant>
-          <Variant title="md, past week, missed days"><WeekDaysNext look={look} label={`Last week ${look}`} days={week("dmdrdmr")} /></Variant>
-          <Variant title="md, on a break"><WeekDaysNext look={look} label={`Break week ${look}`} days={week("ddbbbbb")} /></Variant>
+      <div className="space-y-4">
+          <Variant title="md, today open"><WeekDaysNext label="This week" days={week("drdtfff")} /></Variant>
+          <Variant title="md, today done"><WeekDaysNext label="Today done" days={week("ddrTfff")} /></Variant>
+          <Variant title="md, past week, missed days"><WeekDaysNext label="Last week" days={week("dmdrdmr")} /></Variant>
+          <Variant title="md, on a break"><WeekDaysNext label="Break week" days={week("ddbbbbb")} /></Variant>
           <Variant title="sm, crew rows">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
@@ -134,13 +128,12 @@ function WeekDaysSection() {
               {CREW.map((m) => (
                 <div key={m.name} className="flex items-center justify-between gap-3">
                   <span className="min-w-0 truncate text-sm">{m.name}</span>
-                  <WeekDaysNext size="sm" look={look} label={`${m.name} this week ${look}`} days={week(m.marks)} />
+                  <WeekDaysNext size="sm" label={`${m.name} this week`} days={week(m.marks)} />
                 </div>
               ))}
             </div>
           </Variant>
-        </div>
-      ))}
+      </div>
     </Section>
   );
 }

@@ -1,6 +1,6 @@
 // A week's days, Monday to Sunday (`days`: weekActivity, optionally with `onBreak` / `missed`).
 // One component for every day-dot row: size md (letters over checked dots, whole width) or sm (small dots, crew rows).
-// look "a" (Progress: solid future, thick ring today) or "b" (Home: dashed future, thin green ring today).
+// Home look: dashed future, green ring today.
 // Each day says its state in words; past days without a workout are rest days unless marked missed (no nagging colors).
 import { Check, Minus } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -21,18 +21,12 @@ export function dayLabel(day) {
 }
 
 const FILL = {
-  a: {
-    done: "bg-primary text-primary-foreground", today: "", future: "bg-muted", rest: "bg-muted/50 ring-1 ring-inset ring-border",
-    missed: "ring-1 ring-inset ring-muted-foreground/50", break: "bg-muted text-muted-foreground",
-  },
-  b: {
-    done: "bg-primary text-primary-foreground", today: "", future: "border border-dashed border-border", rest: "bg-muted",
-    missed: "ring-1 ring-inset ring-muted-foreground/50", break: "bg-muted text-muted-foreground",
-  },
+  done: "bg-primary text-primary-foreground", today: "", future: "border border-dashed border-border", rest: "bg-muted",
+  missed: "ring-1 ring-inset ring-muted-foreground/50", break: "bg-muted text-muted-foreground",
 };
-const TODAY = { a: "border-2 border-foreground", b: "ring-2 ring-primary ring-offset-2 ring-offset-card" };
+const TODAY = { md: "ring-2 ring-primary ring-offset-2 ring-offset-card", sm: "ring-1 ring-primary ring-offset-1 ring-offset-card" };
 
-function Dot({ day, size, look }) {
+function Dot({ day, size }) {
   const state = dayState(day);
   const md = size === "md";
   return (
@@ -42,9 +36,8 @@ function Dot({ day, size, look }) {
       className={cn(
         "flex items-center justify-center rounded-full",
         md ? "aspect-square w-full" : "h-[14px] w-[14px]",
-        FILL[look][state],
-        day.isToday && (md || look === "a" ? TODAY[look] : "ring-1 ring-primary ring-offset-1 ring-offset-card"),
-        !md && day.isToday && look === "a" && "border-2"
+        FILL[state],
+        day.isToday && TODAY[size]
       )}
     >
       {md && state === "done" && <Check className="h-1/2 w-1/2" strokeWidth={3.5} />}
@@ -54,7 +47,7 @@ function Dot({ day, size, look }) {
 }
 
 /** Days of one week. sm hides the letters (put WeekDayLetters once above a stack of sm rows). */
-export function WeekDaysNext({ days, label, size = "md", look = "a", className }) {
+export function WeekDaysNext({ days, label, size = "md", className }) {
   const md = size === "md";
   return (
     <ul role="list" aria-label={label} className={cn(md ? "flex justify-between" : "grid shrink-0 grid-cols-[repeat(7,14px)] gap-[4px]", className)}>
@@ -65,7 +58,7 @@ export function WeekDaysNext({ days, label, size = "md", look = "a", className }
           className={cn(md && "flex w-[28px] min-w-0 flex-col items-center gap-1.5 text-xs", day.isToday ? "text-foreground" : "text-muted-foreground")}
         >
           {md && <span aria-hidden="true">{day.letter}</span>}
-          <Dot day={day} size={size} look={look} />
+          <Dot day={day} size={size} />
         </li>
       ))}
     </ul>

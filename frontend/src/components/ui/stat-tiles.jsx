@@ -1,5 +1,6 @@
 // Stat tiles (docs/ui-conventions.md #4): a row of boxed stats ("Volume / Exercises / Sets"), one per item,
-// each a ui/stat. Up to 3 share a row and wrap when the text is enlarged; 4 go two by two.
+// each a ui/stat. Up to 3 share a row and wrap when the text is enlarged or a value is long; 4 go two by two.
+// A value never breaks inside "1,284,300 lb": it keeps one line, long values a step smaller, and its tile grows.
 import { cn } from "../../lib/utils";
 import { formatVolumeFull } from "../../utils/weight";
 import { Stat } from "./stat";
@@ -7,16 +8,23 @@ import { Stat } from "./stat";
 export function StatTiles({ items, label = "Stats", className }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
-  const cols = shown.length === 4 ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]";
+  const basis = shown.length === 4 ? "basis-[calc(50%-0.25rem)]" : "basis-[5.5rem]";
   return (
-    <ul role="list" aria-label={label} className={cn("grid gap-2", cols, className)}>
+    <ul role="list" aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {shown.map((item) => (
-        <li key={item.label} className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
-          <Stat size="sm" value={item.value} label={item.label} note={item.note} />
+        <li key={item.label} className={cn("grow rounded-xl border bg-card px-3 py-2.5", basis)}>
+          <Stat size="sm" value={<TileValue value={item.value} />} label={item.label} note={item.note} />
         </li>
       ))}
     </ul>
   );
+}
+
+const LONG = 9; // "12,450 lb" still fits the big step
+
+function TileValue({ value }) {
+  const text = String(value).replace(/ /g, "\u00A0");
+  return <span className={cn("whitespace-nowrap", text.length > LONG && "text-base")}>{text}</span>;
 }
 
 const minutes = (sec) => `${Math.max(1, Math.round(sec / 60))} min`;
