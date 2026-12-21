@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import PrMark from "./ui/pr-mark";
 import { getExerciseRecords } from "../api";
 import { useWeightUnit } from "../contexts/PreferencesContext";
-import { formatPrValue, PR_LABEL } from "../utils/exerciseDetail";
+import { PrRow, prRowProps } from "./ui/pr-row";
 
 export const exerciseIdOf = (pe) =>
   pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
@@ -55,11 +55,6 @@ function groupByExercise(prs) {
   return groups;
 }
 
-// PR value and previous best as display text, by kind. Weight PRs come in lb; shown in `unit`.
-function prText(pr, unit) {
-  return [formatPrValue(pr, pr.value, unit), formatPrValue(pr, pr.previous_best, unit)];
-}
-
 const newPrs = (n) => (n === 1 ? "New PR" : `${n} new PRs`);
 
 export default function WorkoutPrSection({ prs, nameOf, className, heading = newPrs }) {
@@ -80,13 +75,7 @@ export default function WorkoutPrSection({ prs, nameOf, className, heading = new
           >
             <span className="block break-words font-semibold">{nameOf(exerciseId)}</span>
             {items.map((pr) => (
-              <span key={pr.kind} className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                <span className="text-muted-foreground">{PR_LABEL[pr.kind]}</span>
-                <span className="ml-auto text-right tabular-nums">
-                  <span className="whitespace-nowrap font-semibold">{prText(pr, unit)[0]}</span>{" "}
-                  <span className="whitespace-nowrap text-muted-foreground">· prev {prText(pr, unit)[1]}</span>
-                </span>
-              </span>
+              <PrRow key={pr.kind} className="mt-1" {...prRowProps(pr, unit)} />
             ))}
           </li>
         ))}

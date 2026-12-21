@@ -12,9 +12,9 @@ export function prRowProps(pr, unit = "lb") {
   };
 }
 
-export function PrRow({ label, value, prev, sub, mark = false, className }) {
+export function PrRow({ label, value, prev, sub, mark = false, className, ...rest }) {
   return (
-    <div className={cn("flex flex-wrap items-baseline justify-between gap-x-3 text-sm", className)}>
+    <div {...rest} className={cn("flex flex-wrap items-baseline justify-between gap-x-3 text-sm", className)}>
       <span className="flex min-w-0 items-baseline gap-1.5 text-muted-foreground">
         {mark && <PrMark className="self-center" />}
         <span className="break-words">{label}</span>

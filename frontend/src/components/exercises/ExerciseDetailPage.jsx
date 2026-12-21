@@ -5,7 +5,7 @@
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
-import PrMark from "../ui/pr-mark";
+import { PrRow, prRowProps } from "../ui/pr-row";
 import { TrendChart } from "../ui/trend-chart";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
@@ -228,19 +228,13 @@ export default function ExerciseDetailPage() {
                     items={prs}
                     getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
                     renderItem={(pr) => (
-                      <div data-testid="pr-row" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5">
-                        <span className="min-w-0">
-                          <span className="flex items-center gap-1.5 text-sm font-medium">
-                            <PrMark iconClassName="h-3.5 w-3.5" />
-                            {PR_LABEL[pr.kind] || pr.kind}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">{formatShortDate(pr.workout_day)}</span>
-                        </span>
-                        <span className="text-sm tabular-nums">
-                          <span className="font-semibold">{prValue(pr, pr.value)}</span>
-                          <span className="text-muted-foreground"> · prev {prValue(pr, pr.previous_best)}</span>
-                        </span>
-                      </div>
+                      <PrRow
+                        data-testid="pr-row"
+                        mark
+                        sub={formatShortDate(pr.workout_day)}
+                        className="px-4 py-2.5"
+                        {...prRowProps(pr, unit)}
+                      />
                     )}
                   />
                 )}
