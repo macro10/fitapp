@@ -181,7 +181,7 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
   expect(prs[0]).toHaveTextContent('9:20/mi · prev, previous best 9:40/mi');
   expect(prs[1]).toHaveTextContent('Longest distance');
   expect(prs[1]).toHaveTextContent('3.5 mi · prev, previous best 3.1 mi');
-  expect(screen.getByRole('heading', { name: 'Distance per workout (mi)' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Distance per workout' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[0]).toHaveTextContent('28:00');
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
@@ -361,7 +361,7 @@ describe('layout (ui-polish 05)', () => {
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
     expect(screen.getByTestId('percent-grid')).toHaveClass('grid');
-    expect(screen.getByRole('heading', { name: 'Est. 1RM per workout (lb)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Est. 1RM per workout' })).toBeInTheDocument();
   });
 
   test('cardio: current bests are distance and pace, chart label in the distance unit', async () => {
@@ -379,6 +379,6 @@ describe('layout (ui-polish 05)', () => {
     expect(stats.map((s) => s.textContent)).toEqual([
       expect.stringMatching(/Fastest pace/), expect.stringMatching(/Longest distance/),
     ]);
-    expect(screen.getByRole('heading', { name: 'Distance per workout (km)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Distance per workout' })).toBeInTheDocument();
   });
 });

@@ -193,7 +193,7 @@ export default function ExerciseDetailPage() {
             )}
 
             {chart.data.length > 0 && (cardio || best) && (
-              <Section title={cardio ? `Distance per workout (${distanceUnit})` : `Est. 1RM per workout (${unit})`}>
+              <Section title={cardio ? "Distance per workout" : "Est. 1RM per workout"}>
                 <ProgressChart {...chart} />
               </Section>
             )}
