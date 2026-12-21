@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, HelpCircle } from "lucide-react";
 import { getExercise, updateExerciseNote } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
+import { useScreenState } from "../../contexts/NavigationContext";
 import { useFormMemory } from "../../hooks/useFormMemory";
 import { useKeptData } from "../../hooks/useKeptData";
 import { cn } from "../../lib/utils";
@@ -224,7 +225,7 @@ function HowToContent({ exercise, onPage = false }) {
 
 /** On the exercise page. A custom exercise always has it: its note is written here. */
 export function HowToSection({ exercise }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useScreenState("how-to-open", false);
   // No has_how_to at all: the previous server, which would drop a note without an error
   if (exercise?.has_how_to === undefined) return null;
   if (!exercise.has_how_to && !exercise.is_custom) return null;

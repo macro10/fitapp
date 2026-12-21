@@ -1,6 +1,7 @@
 // Exercise selector: sticky header (search, muscle chips, Exercises | Templates tabs),
 // Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useScreenState } from "../../contexts/NavigationContext";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { slidePage } from "../../utils/pageMotion";
 import useGoBack from "../../hooks/useGoBack";
@@ -170,7 +171,7 @@ export default function ExerciseSelectorPage() {
   const { lastCompletedMap, lastDayMap } = useExerciseRecency();
   const { toast } = useToast();
 
-  const [tab, setTab] = useState("exercises");
+  const [tab, setTab] = useScreenState("selector-tab", "exercises");
   const [search, setSearch] = useState("");
   const [activeGroups, setActiveGroups] = useState(() => new Set(fromGroup ? [fromGroup] : []));
   const [visibleCount, setVisibleCount] = useState(PAGE);

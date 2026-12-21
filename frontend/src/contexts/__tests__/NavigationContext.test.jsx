@@ -1,13 +1,17 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { NavigationProvider, useNav, useScreenState, useLastTab } from '../NavigationContext';
+import { useEffect } from 'react';
+import { NavigationProvider, useNav, useScreenState, useLastTab, useTabScreen } from '../NavigationContext';
+import { clearKept } from '../../utils/keptPages';
 import { parentOf } from '../../utils/navParents';
 
 let nav;
 let lastTab;
+let tabs;
 function Probe() {
   nav = useNav();
   lastTab = useLastTab();
+  tabs = { home: useTabScreen('/'), progress: useTabScreen('/analytics'), friends: useTabScreen('/friends') };
   const { pathname } = useLocation();
   return <p data-testid="where">{pathname}</p>;
 }
@@ -17,12 +21,19 @@ function Segments() {
   return <button type="button" onClick={() => setRange('6M')}>range {range}</button>;
 }
 
+// A child page that scrolls the window as soon as it is shown (like Comments opened by "Comment on")
+function Jumpy() {
+  useEffect(() => { window.scrollY = 900; }, []);
+  return null;
+}
+
 const open = (initialEntries, { seed = true } = {}) => render(
   <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
     <NavigationProvider seed={seed}>
       <Probe />
       <Routes>
         <Route path="/a" element={<Segments />} />
+        <Route path="/jumpy" element={<Jumpy />} />
         <Route path="*" element={null} />
       </Routes>
     </NavigationProvider>
@@ -113,5 +124,34 @@ describe('screen state', () => {
     expect(screen.getByRole('button', { name: 'range 6M' })).toBeInTheDocument();
     await run(() => nav.go('/a'));
     expect(screen.getByRole('button', { name: 'range 3M' })).toBeInTheDocument();
+  });
+});
+
+describe('tab memory', () => {
+  it('each tab returns to its last screen; Home is the default; tabs not yet visited show their root', async () => {
+    open(['/']);
+    expect(tabs).toEqual({ home: '/', progress: '/analytics', friends: '/friends' });
+    await run(() => nav.go('/friends'));
+    await run(() => nav.go('/friends/manage'));
+    await run(() => nav.go('/workouts/5'));
+    expect(tabs).toEqual({ home: '/workouts/5', progress: '/analytics', friends: '/friends/manage' });
+  });
+
+  it('forgets the screens on logout', async () => {
+    open(['/']);
+    await run(() => nav.go('/friends/manage'));
+    await run(() => clearKept());
+    await run(() => nav.go('/'));
+    expect(tabs.friends).toBe('/friends');
+  });
+});
+
+describe('scroll keeping', () => {
+  it('keeps the place of the page below even when the child page scrolls the window at once', async () => {
+    open(['/']);
+    window.scrollY = 500;
+    await run(() => nav.go('/jumpy'));
+    await run(() => nav.back({ slide: false }));
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 500);
   });
 });

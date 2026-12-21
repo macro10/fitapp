@@ -197,8 +197,7 @@ BACK = {
         F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
                                                                  ("scroll", 1200), ("mark", "p"),
                                                                  ("tap", "css:section[aria-labelledby=best-lifts-title] li:last-child a[href^='/exercises/']"),
-                                                                 ("back", "p")], via=["/", "/exercises/:id"],
-          xfail="07: Progress comes back 320 px lower after Show more (found by ticket 02: scroll 1523 vs 1200)"),
+                                                                 ("back", "p")], via=["/", "/exercises/:id"]),
     ],
     # Exercise detail has no child links: its own header Back must return to the opener where it was.
     "Exercise detail - strength": [F("Exercise detail: header back -> workout", [
@@ -210,8 +209,7 @@ BACK = {
                                                    ("scroll", 400), ("back", "f")],
           via=["/", "/friends/workouts/:id"]),
         F("Feed: comment on -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"),
-                                                         ("back", "f")], via=["/", "/friends/workouts/:id"],
-          xfail="07: scroll captured before child effects (audit #1)"),
+                                                         ("back", "f")], via=["/", "/friends/workouts/:id"]),
     ],
     "Friend profile": [F("Friend profile: workout -> back", [
         HOME, FEED, ("tap", "^maya$"), ("scroll", 300), ("mark", "fp"),
@@ -225,12 +223,11 @@ BACK = {
               F("Recaps: show all -> week -> back", [HOME, PROGRESS, ("tap", "^earlier weeks"), ("tap", "^show all"),
                                                     ("scroll", 1400), ("mark", "ra"),
                                                     ("tap", "css:main li:last-child a[href^='/recap/']"), ("back", "ra")],
-                via=["/", "/analytics", "/recap/:monday"],
-                xfail="07: Show all expansion kept in screen state (audit #3)")],
+                via=["/", "/analytics", "/recap/:monday"])],
     "Exercise selector": [F("Exercise selector: Templates tab -> template -> back", [
         HOME, ("tap", "^start workout$"), ("tap", "^templates$"), ("mark", "t"),
         ("tap", "css:main [role=tabpanel] [aria-label^='Start ']"), ("back", "t")], via=["/", "/log/:draftId"],
-        xfail="07: selector segment kept in screen state (audit #2)")],
+        xfail="06: selector as a route")],
     "Logger - exercise screen": [F("Logger: exercise -> back -> workout, selector -> back, workout -> back -> Home", [
         HOME, ("mark", "home"), *LOG_BENCH, ("scroll", 300), ("mark", "workout"), ("tap", "^bench press(?!.*actions)"), ("back", "workout"),
         ("tap", "add exercise"), ("back", "workout"), ("back", "home")],

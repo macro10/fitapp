@@ -17,6 +17,7 @@ import {
 import { PersonName } from "./PersonName";
 import { commentsKey, keepDeletedComment, keepSentComment } from "../../utils/keptFriends";
 import { getKept, keptSince } from "../../utils/keptPages";
+import { afterSlide } from "../../utils/pageMotion";
 
 // Link state for the workout's page
 export const OPEN_COMMENTS = { comments: "show" };
@@ -226,9 +227,11 @@ export function CommentsSection({ workoutId }) {
     if (openedRef.current === "write") {
       fieldRef.current?.focus({ preventScroll: true });
     } else if (openedRef.current === "show") {
-      sectionRef.current?.scrollIntoView?.({ block: "start" });
       headingRef.current?.focus({ preventScroll: true });
+      // Only once the page has slid in: scrolling during the slide moves the page under the pictures
+      return afterSlide(() => sectionRef.current?.scrollIntoView?.({ block: "start" }));
     }
+    return undefined;
   }, []);
 
   // Comments that load or are sent push the field down

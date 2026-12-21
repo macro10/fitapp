@@ -217,6 +217,7 @@ export default function ExerciseDetailPage() {
                   <p className="text-sm text-muted-foreground">No PRs yet. Beat your best to set one.</p>
                 ) : (
                   <ShowAllList
+                    name="records"
                     aria-label="Personal records"
                     className={GROUP}
                     items={prs}
