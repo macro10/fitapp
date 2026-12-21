@@ -142,7 +142,7 @@ def test_key_defaults_to_new_york_today(tmp_path):
 def test_app_shell_files_select_every_state():
     every = [s["name"] for s in SCREENS]
     shell = affected.app_shell()
-    for f in ("contexts/LayerContext.jsx", "contexts/NavigationContext.jsx", "contexts/AuthContext.jsx",
+    for f in ("contexts/NavigationContext.jsx", "contexts/AuthContext.jsx",
               "contexts/PreferencesContext.jsx", "utils/pageMotion.js"):
         path = "frontend/src/" + f
         if (affected.ROOT / path).is_file():

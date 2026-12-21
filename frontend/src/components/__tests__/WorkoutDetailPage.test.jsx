@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutDetailPage from '../WorkoutDetailPage';
 import WorkoutListPage from '../WorkoutListPage';
-import ScrollKeeper from '../ScrollKeeper';
+import { ScrollKeeper } from '../../contexts/NavigationContext';
 import { getWorkoutDetail, createTemplate, getExerciseRecords } from '../../api';
 import { getDraft } from '../../utils/workoutDrafts';
 
