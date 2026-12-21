@@ -5,9 +5,9 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "../../lib/utils"
-import { withLayer } from "../../contexts/LayerContext"
+import { withOverlay } from "./overlay-root"
 
-const Dialog = withLayer(DialogPrimitive.Root)
+const Dialog = withOverlay(DialogPrimitive.Root, "Dialog")
 
 const DialogTrigger = DialogPrimitive.Trigger
 

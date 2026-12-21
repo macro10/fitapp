@@ -7,9 +7,10 @@
 import { TAB_PATHS } from "../constants/tabs";
 
 const START_TIMEOUT = 100; // the browser is slow to take the first picture: go without motion
-const SHOW_TIMEOUT = 300; // the screen stands still until the new page is there. Both fit in useGoBack's wait
+const SHOW_TIMEOUT = 300; // the screen stands still until the new page is there. Both fit in nav.back's wait
 
 let current = null; // the slide under way
+let waiting = []; // afterSlide callbacks
 
 const isTab = (pathname) => TAB_PATHS.includes(pathname);
 
@@ -34,6 +35,9 @@ export function endSlide() {
   slide.transition?.skipTransition();
   slide.go();
   slide.shown();
+  const run = waiting;
+  waiting = [];
+  run.forEach((callback) => callback());
 }
 
 /** Runs `navigate` with a slide: "forward" (the new page comes in over the old) or "back" (the old one goes). */
@@ -49,7 +53,12 @@ export function slidePage(direction, navigate) {
   slide.go = () => {
     if (slide.left) return;
     slide.left = true;
-    navigate();
+    slide.navigating = true;
+    try {
+      navigate();
+    } finally {
+      slide.navigating = false;
+    }
   };
   current = slide;
 
@@ -69,6 +78,20 @@ export function slidePage(direction, navigate) {
   slide.transition.ready.catch(() => {}); // rejects when it is skipped
   slide.transition.finished.then(done, done);
 }
+
+/** Runs `callback` once no slide is under way (at once when none is), for a window scroll a page does by itself.
+ * Returns a cancel, for an effect's cleanup. */
+export function afterSlide(callback) {
+  if (!current) {
+    callback();
+    return () => {};
+  }
+  waiting.push(callback);
+  return () => { waiting = waiting.filter((c) => c !== callback); };
+}
+
+/** True while a slide's own navigation runs: a navigation made inside it is already part of that slide. */
+export const insideSlide = () => !!current?.navigating;
 
 /** Before a navigation without a slide: one that is still waiting for its picture goes first. */
 export function keepOrder() {

@@ -1,6 +1,7 @@
 // The muscle group sheet, opened from the Muscle balance card's list or map.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { BrowserRouter } from 'react-router-dom';
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
 import { getMuscleBalance, getMuscleGroup, getProfile } from '../../../api';
@@ -30,7 +31,11 @@ const NEVER = {
 };
 
 const renderCard = () => render(
-  <MemoryRouter><PreferencesProvider><MuscleBalanceCard /></PreferencesProvider></MemoryRouter>
+  <BrowserRouter>
+      <NavigationProvider seed={false}>
+        <PreferencesProvider><MuscleBalanceCard /></PreferencesProvider>
+      </NavigationProvider>
+  </BrowserRouter>
 );
 const row = (name) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
 const openSheet = async (name) => {

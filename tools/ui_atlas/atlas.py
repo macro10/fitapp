@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import back  # noqa: E402
 from screens import DRAFT_ID, SCREENS  # noqa: E402
 
 PASSWORD = "demo-Pass-123"
@@ -161,9 +162,9 @@ def outline(page):
     return "\n".join(lines) if lines else cut
 
 
-def capture(browser, base, state, theme, width, tokens, ids, png):
+def new_context(browser, base, state, theme, width, tokens, ids, **kw):
     ctx = browser.new_context(base_url=base, viewport={"width": width, "height": 844}, device_scale_factor=2,
-                              timezone_id="America/New_York")
+                              timezone_id="America/New_York", **kw)
     init = f"localStorage.setItem('theme','{theme}');"
     user = state.get("user", "atlas")
     if user:
@@ -175,6 +176,30 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
     for key, value in state.get("storage", {}).items():
         init += f"localStorage.setItem({json.dumps(key)}, {json.dumps(value)});"
     ctx.add_init_script(init)
+    return ctx
+
+
+def run_back(browser, base, state, width, tokens, ids):
+    """[(flow name, verdict)] for the state's back flows, each in a fresh touch context; created workouts deleted."""
+    user = state.get("user", "atlas")
+    out = []
+    for flow in state["back"]:
+        ctx = new_context(browser, base, {"user": user}, "light", width, tokens, ids, has_touch=True)
+        page = ctx.new_page()
+        try:
+            probs = back.run_flow(page, flow)
+        except Exception as e:
+            probs = [f"{type(e).__name__}: {str(e).splitlines()[0][:150]}"]
+        ctx.close()
+        for wid in flow.pop("created", ()):
+            requests.delete(f"{base}/api/workouts/{wid}/", headers={"Authorization": f"Bearer {tokens[user]['access']}"},
+                            timeout=20)
+        out.append((flow["name"], *back.verdict(probs, flow["xfail"])))
+    return out
+
+
+def capture(browser, base, state, theme, width, tokens, ids, png):
+    ctx = new_context(browser, base, state, theme, width, tokens, ids)
     page = ctx.new_page()
     errors = []
     page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
@@ -212,6 +237,11 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
             page.screenshot(path=str(png), full_page=not info.get("box"))
     except Exception as e:
         info["error"] = info["error"] or f"screenshot: {e}"
+    if back.is_overlay(state) and theme == state["themes"][0] and not info["error"]:
+        try:
+            info["overlay_back"] = back.overlay_closes(page)
+        except Exception as e:
+            info["overlay_back"] = [f"{type(e).__name__}: {str(e).splitlines()[0][:150]}"]
     ctx.close()
     return info
 
@@ -252,21 +282,47 @@ def main():
     ap.add_argument("--themes", default="light,dark")
     ap.add_argument("--any-theme", action="store_true", help="shoot every --themes theme for each state, even ones listed light-only")
     ap.add_argument("--width", type=int, default=390)
+    ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
+                    "working tree); see affected.py")
+    ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
+                    "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
-    if not a.only:  # a full run replaces the whole atlas: no stale shots or sheets
+    t0 = time.time()
+    if a.snapshot:
+        import subprocess
+        import urllib.parse
+        import snapshot
+        seed = pathlib.Path(__file__).with_name("seed.py")
+        how = snapshot.ensure(urllib.parse.urlsplit(base).port or 80,
+                              lambda: subprocess.run([sys.executable, str(seed), "--url", base], check=True))
+        print(f"database {how} in {time.time() - t0:.1f}s")
+    if not a.only and not a.changed:  # a full run replaces the whole atlas: no stale shots or sheets
         for d in ("shots", "sheets"):
             shutil.rmtree(out / d, ignore_errors=True)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     themes = a.themes.split(",")
     only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
     states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
+    if a.changed:
+        import affected
+        picked = set(affected.select(SCREENS, affected.changed_paths(a.changed), affected.base_screens(a.changed)))
+        states = [s for s in states if s["name"] in picked]
+        print(f"--changed {a.changed}: {len(states)} of {len(SCREENS)} states: {', '.join(s['name'] for s in states)}")
+        if not states:
+            return
     users = {s.get("user", "atlas") for s in states} - {None}
     tokens = {u: login(base, u) for u in users | {"atlas"}}
     ids = resolve_ids(base, tokens["atlas"])
-    start, md, shots, failed = time.time(), [], [], []
+    start, md, shots, failed, back_counts = time.time(), [], [], [], {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
+        backs, done = {}, set()
+        for s in states:
+            if s.get("back"):
+                backs[s["name"]] = run_back(browser, base, s, a.width, tokens, ids)
+                for name, _, text in backs[s["name"]]:
+                    print(f"back {name}: {text}")
         k = 0
         for s in states:
             for theme in (themes if a.any_theme else [t for t in s["themes"] if t in themes]):
@@ -291,6 +347,23 @@ def main():
                     failed.append(label)
                     md.append(f"- FAILED: {info['error']}")
                 md.append(f"- console errors: {'; '.join(info['errors'][:5]) or 'none'}")
+                if s["name"] not in done:  # back result once per state
+                    done.add(s["name"])
+                    if s["name"] in backs:
+                        results = backs[s["name"]]
+                    elif "overlay_back" in info:
+                        probs = info["overlay_back"]
+                        results = [("overlay", "fail", "fail: " + "; ".join(probs)) if probs else
+                                   ("overlay", "pass", "pass (overlay closes on Escape)")]
+                    else:
+                        results = []
+                    for name, status, text in results:
+                        md.append(f"- back: {text}" + ("" if name == "overlay" else f" ({name})"))
+                        back_counts[status] = back_counts.get(status, 0) + 1
+                        if status in back.FAILING:
+                            failed.append(label + " (back)")
+                    if not results:
+                        md.append(f"- back: n/a ({back.na_reason(s) or 'NO REASON GIVEN'})")
                 if info.get("sideways", 0) > 0:
                     md.append(f"- SIDEWAYS SCROLL: {info['sideways']} px wider than the viewport")
                 if theme == s["themes"][0] and info.get("outline"):
@@ -301,9 +374,10 @@ def main():
     took = time.time() - start
     head = [f"# UI atlas\n", f"{dt.datetime.now():%Y-%m-%d %H:%M}, {a.url}, width {a.width}, {len(shots)} states, "
             f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot, or the open sheet/dialog/menu).\n",
+            "Back: " + (", ".join(f"{n} {k}" for k, n in sorted(back_counts.items())) or "none") + "\n",
             f"Failed: {', '.join(failed) or 'none'}\n"]
     (out / "index.md").write_text("\n".join(head + md))
-    print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s -> {out}/index.md")
+    print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s shots, {time.time() - t0:.0f}s total -> {out}/index.md")
 
 
 if __name__ == "__main__":

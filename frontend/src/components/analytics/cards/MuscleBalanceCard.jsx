@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { getMuscleBalance } from "../../../api";
 import { useKeptData } from "../../../hooks/useKeptData";
+import { useScreenState, useSheetState } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatShortDate } from "../../../utils/formatDate";
@@ -82,8 +83,9 @@ function Figure({ fills, outlined, onPick }) {
 }
 
 function Balance({ groups }) {
-  const [picked, setPicked] = useState(null); // the muscle group last opened: the sheet still shows it while closing
-  const [open, setOpen] = useState(false);
+  // The muscle group last opened (the sheet still shows it while closing); both reopen on return from a link in the sheet
+  const [picked, setPicked] = useScreenState("muscle-group", null);
+  const [open, setOpen] = useSheetState("muscle-group");
   const rows = useRef({}); // muscle group -> its button
   const fromMap = useRef(false);
 

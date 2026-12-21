@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { NavigationProvider } from '../../contexts/NavigationContext';
 import StrengthGoalsCard from '../analytics/cards/StrengthGoalsCard';
 import ReachedGoalsPage from '../goals/ReachedGoalsPage';
 import SetGoalPage from '../goals/SetGoalPage';
@@ -48,7 +49,7 @@ const refused = (message) => ({ response: { status: 400, data: { error: { code: 
 
 const renderAt = (entry, history = ['/analytics']) =>
   render(
-    <MemoryRouter initialEntries={[...history, entry]}>
+    <MemoryRouter initialEntries={[...history, entry]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/analytics" element={<StrengthGoalsCard />} />
         <Route path="/goals/new" element={<SetGoalPage />} />
@@ -57,7 +58,7 @@ const renderAt = (entry, history = ['/analytics']) =>
         <Route path="/goals/:id" element={<SetGoalPage />} />
         <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 const renderCard = () => renderAt('/analytics', []);
 const renderNew = (exercise = bench) => renderAt({ pathname: '/goals/new', state: { exercise } });
@@ -112,7 +113,6 @@ describe('Strength goals on Progress', () => {
     expect(within(rows[0]).getByText('Rising')).toHaveClass('text-primary');
     expect(within(rows[0]).getByText('Around March 2027')).toBeInTheDocument();
     const line = within(rows[0]).getByRole('img', { name: 'Bench Press strength over 12 weeks: Rising' });
-    // eslint-disable-next-line testing-library/no-node-access
     expect(line.querySelector('polyline')).toHaveAttribute('points', '4,28 80,4'); // the whole 12 weeks
     expect(within(rows[1]).getByText('Steady')).toHaveClass('text-muted-foreground');
     expect(within(rows[1]).queryByText(/Around|your date/)).not.toBeInTheDocument();

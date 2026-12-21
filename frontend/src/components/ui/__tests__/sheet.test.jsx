@@ -284,3 +284,26 @@ describe('standard layout', () => {
     expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
   });
 });
+
+test('closing a confirmation leaves the page usable: no pointer-events lock, nothing aria-hidden', () => {
+  const { rerender } = render(<><main>page</main><ConfirmSheet open onOpenChange={() => {}} title="Delete?" confirmLabel="Delete" onConfirm={() => {}} /></>);
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  act(() => rerender(<><main>page</main><ConfirmSheet open={false} onOpenChange={() => {}} title="Delete?" confirmLabel="Delete" onConfirm={() => {}} /></>));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.body.style.pointerEvents).toBe('');
+  expect(document.querySelectorAll('[aria-hidden="true"]')).toHaveLength(0);
+});
+
+test('leaving the screen with a confirmation open leaves the next screen usable: no pointer-events lock, nothing aria-hidden, no scroll lock', () => {
+  const Screen = ({ withSheet }) => (
+    <><main>page</main>{withSheet && <ConfirmSheet open onOpenChange={() => {}} title="Delete?" confirmLabel="Delete" onConfirm={() => {}} />}</>
+  );
+  const { rerender } = render(<Screen withSheet />);
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  act(() => rerender(<Screen withSheet={false} />)); // carried close: the screen goes away with the sheet still open
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.body.style.pointerEvents).toBe('');
+  expect(document.body.style.overflow).toBe('');
+  expect(document.body).not.toHaveAttribute('data-scroll-locked');
+  expect(document.querySelectorAll('[aria-hidden="true"]')).toHaveLength(0);
+});

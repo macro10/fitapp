@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { PlayIcon } from "lucide-react";
 import { draftDisplayName } from "../utils/workoutDrafts";
 import { formatElapsed } from "../utils/workoutSummary";
 import { formatElapsed as formatAge } from "../utils/workoutWeeks";
+import { useNav } from "../contexts/NavigationContext";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -18,7 +18,7 @@ function useNow(intervalMs = 1000) {
 
 /** Slim "<name> · <elapsed> · Resume" bar for an in-progress draft; tap → back into the logger. */
 export function ResumeBar({ draft }) {
-  const navigate = useNavigate();
+  const nav = useNav();
   const now = useNow();
   const name = draftDisplayName(draft);
   const start = new Date(draft.startedAt || draft.createdAt);
@@ -30,7 +30,7 @@ export function ResumeBar({ draft }) {
       type="button"
       data-testid="resume-bar"
       aria-label={`Resume ${name}`}
-      onClick={() => navigate(`/log/${encodeURIComponent(draft.id)}`)}
+      onClick={() => nav.go(`/log/${encodeURIComponent(draft.id)}`)}
       className="flex h-11 w-full items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 text-left text-sm"
     >
       <PlayIcon className="h-4 w-4 shrink-0 text-primary" aria-hidden />

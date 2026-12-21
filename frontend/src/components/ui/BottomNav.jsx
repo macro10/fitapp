@@ -1,12 +1,12 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { cn } from "../../lib/utils";
 import { HomeIcon, BarChart2Icon, PlusIcon, UsersIcon } from "lucide-react";
 import { Button } from "./button";
 import { useRef } from "react";
-import useGoBack from "../../hooks/useGoBack";
 import { useToastOffset } from "../../hooks/useToastOffset";
 import { useSocialBadge } from "../../hooks/useSocialBadge";
 import { HOME_PATH, PROGRESS_PATH, FRIENDS_TAB_PATH } from "../../constants/tabs";
+import { tabOf, useTabScreen, useBack, useNav } from "../../contexts/NavigationContext";
 
 export const START_WORKOUT_PATH = "/workout/exercise-selector";
 
@@ -18,16 +18,18 @@ const scrollToTop = () => {
 /**
  * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
  * bar, then the Home / Progress / Friends tabs. Home is their root: the other two share one history entry above it
- * (`state.fromHome`), so back from either goes Home. Tapping the current tab scrolls to the top. Layout pads the page by the chrome's height, so nothing overlaps.
+ * (`state.fromHome`), so back from either goes Home. Another tab opens its last screen (`state.tab`: shown where it was left); tapping the current tab goes to its root, or scrolls to the top there. Layout pads the page by the chrome's height, so nothing overlaps.
  */
 export function BottomNav({ top = null }) {
   const location = useLocation();
-  const navigate = useNavigate();
-  const goBackHome = useGoBack(HOME_PATH, { slide: false });
+  const nav = useNav();
+  const goBackHome = useBack(HOME_PATH, { slide: false });
   const ref = useRef(null);
   useToastOffset(ref);
   const friendsCount = useSocialBadge(location.pathname);
 
+  const lastScreens = { [HOME_PATH]: useTabScreen(HOME_PATH), [PROGRESS_PATH]: useTabScreen(PROGRESS_PATH), [FRIENDS_TAB_PATH]: useTabScreen(FRIENDS_TAB_PATH) };
+  const currentTab = tabOf(location.pathname);
   const onHome = location.pathname === HOME_PATH;
   const fromHome = onHome || !!location.state?.fromHome;
 
@@ -44,9 +46,9 @@ export function BottomNav({ top = null }) {
 
   const tab = (to, Icon, label, count = 0) => (
     <Link
-      to={to}
+      to={currentTab === to ? to : lastScreens[to]}
       replace={!onHome}
-      state={to === HOME_PATH ? undefined : { fromHome }}
+      state={to === HOME_PATH ? { tab: true } : { fromHome, tab: true }}
       onClick={(event) => onTabClick(event, to)}
       aria-label={count > 0 ? `${label}, ${count} new` : undefined}
       aria-current={location.pathname === to ? "page" : undefined}
@@ -75,7 +77,7 @@ export function BottomNav({ top = null }) {
     <div ref={ref} className="fixed inset-x-column bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
       {top && <div className="container mx-auto max-w-3xl px-4 pt-2">{top}</div>}
       <div className={cn("container mx-auto max-w-3xl px-4", top ? "pt-2" : "pt-3")}>
-        <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl text-base" onClick={() => navigate(START_WORKOUT_PATH)}>
+        <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl text-base" onClick={() => nav.go(START_WORKOUT_PATH)}>
           <PlusIcon className="mr-1 h-5 w-5" />
           Start workout
         </Button>

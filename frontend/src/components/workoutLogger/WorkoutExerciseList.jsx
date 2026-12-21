@@ -62,7 +62,7 @@ function Row({ row }) {
           type="button"
           onClick={row.onOpen}
           disabled={!row.onOpen}
-          aria-label={`${open} ${name}`}
+          aria-label={`${open} ${name}${row.ariaNote ? `, ${row.ariaNote}` : ""}`}
           data-testid="superset-card"
           className="flex min-h-[56px] min-w-0 flex-1 items-start gap-3 py-2.5 pl-4 pr-2 text-left transition-colors hover:bg-accent/30 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
@@ -111,7 +111,7 @@ function Row({ row }) {
         type="button"
         onClick={row.onOpen}
         disabled={!row.onOpen}
-        aria-label={`${open} ${name}`}
+        aria-label={`${open} ${name}${row.ariaNote ? `, ${row.ariaNote}` : ""}`}
         className="flex min-h-[56px] min-w-0 flex-1 items-center gap-3 py-2 pl-4 pr-2 text-left transition-colors hover:bg-accent/30 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <Icon className={`h-5 w-5 shrink-0 ${iconClass}`} aria-hidden="true" />

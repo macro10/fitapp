@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useScreenState } from "../../contexts/NavigationContext";
 import { StatTiles } from "../ui/stat-tiles";
 import { Link } from "react-router-dom";
 import { crewWeekWords } from "../../utils/crew";
@@ -77,7 +77,7 @@ const SHOWN_RECORDS = 5;
 /** One week's recap under the page's title. Parts with nothing in them don't show. */
 export default function RecapWeek({ recap, unit, gender }) {
   const { records, goals } = besidesLead(recap);
-  const [allRecords, setAllRecords] = useState(false);
+  const [allRecords, setAllRecords] = useScreenState("recap-records", false);
   const stats = recapStats(recap, unit);
   const muscles = trainedText(recap.trained_groups);
   return (

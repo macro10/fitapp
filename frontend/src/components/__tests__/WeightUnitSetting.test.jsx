@@ -4,6 +4,7 @@ import WorkoutListPage from '../WorkoutListPage';
 import { PreferencesProvider } from '../../contexts/PreferencesContext';
 import { getProfile, updateProfile } from '../../api';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 const mockToast = jest.fn();
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 jest.mock('../../api', () => ({ getProfile: jest.fn(), updateProfile: jest.fn() }));
@@ -24,11 +25,11 @@ jest.mock('../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorko
 
 const renderHome = () =>
   render(
-    <MemoryRouter>
+    <MemoryRouter><NavigationProvider seed={false}>
       <PreferencesProvider>
         <WorkoutListPage />
       </PreferencesProvider>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const openUnitControl = () => {

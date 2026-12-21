@@ -1,6 +1,6 @@
 // The facts for one muscle group, opened from the Muscle balance card: sets per week, exercises, last workout.
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useScreenState, useNav } from "../../../contexts/NavigationContext";
+import { Link } from "react-router-dom";
 import { getMuscleGroup } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { useKeptData } from "../../../hooks/useKeptData";
@@ -90,8 +90,9 @@ function AlsoRow({ exercise }) {
 }
 
 /** A titled list that starts short. `aside`: what the right column shows. */
-function ExerciseList({ title, aside, exercises, first, Row }) {
-  const [all, setAll] = useState(false);
+// Each list of each group keeps its own Show more (the sheet sits on the Progress entry, for every group)
+export function ExerciseList({ group, title, aside, exercises, first, Row }) {
+  const [all, setAll] = useScreenState(`muscle-group-all:${group}:${title}`, false);
   if (exercises.length === 0) return null;
   return (
     <section>
@@ -118,14 +119,14 @@ function ExerciseList({ title, aside, exercises, first, Row }) {
   );
 }
 
-function Facts({ facts }) {
+function Facts({ group, facts }) {
   const { weeks, exercises, also_worked_by: also, last_trained: last } = facts;
   const hasBests = exercises.some((exercise) => exercise.best?.kind === "heaviest");
   return (
     <>
       <WeekBars weeks={weeks} />
-      <ExerciseList title="Exercises" aside={hasBests && "Heaviest Lift"} exercises={exercises} first={FIRST_EXERCISES} Row={ExerciseRow} />
-      <ExerciseList title="Also worked by" exercises={also} first={FIRST_ALSO} Row={AlsoRow} />
+      <ExerciseList group={group} title="Exercises" aside={hasBests && "Heaviest Lift"} exercises={exercises} first={FIRST_EXERCISES} Row={ExerciseRow} />
+      <ExerciseList group={group} title="Also worked by" exercises={also} first={FIRST_ALSO} Row={AlsoRow} />
       {(exercises.length > 0 || also.length > 0) && (
         <p className="text-[13px] leading-[18px] text-muted-foreground">Exercises from the last 6 months.</p>
       )}
@@ -155,11 +156,11 @@ function summary({ muscle_group: group, recent_sets, usual_sets, also_worked_by:
 
 /** Opens the selector filtered to the group, for the workout in progress (the resume bar's) if there is one. */
 function StartButton({ group }) {
-  const navigate = useNavigate();
+  const nav = useNav();
   const draft = useResumableDraft();
   const open = () => {
     const current = latestResumableDraft(); // it may have been finished in another tab just now
-    navigate(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
+    nav.go(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
   };
   return (
     <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2 text-base font-semibold" onClick={open}>
@@ -188,7 +189,7 @@ function MuscleGroupFacts({ group }) {
           <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
         </div>
       )}
-      {status === "ready" && <Facts facts={facts} />}
+      {status === "ready" && <Facts group={group} facts={facts} />}
       {/* Not while loading: the facts would push it from under a finger */}
       {status !== "loading" && <SheetPinnedFooter><StartButton group={group} /></SheetPinnedFooter>}
     </div>

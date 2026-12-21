@@ -1,7 +1,7 @@
 import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { useNav, useSheetState } from "../contexts/NavigationContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { Button } from "./ui/button";
 import { LoadError } from "./ui/load-error";
@@ -10,6 +10,7 @@ import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetTitle } from "./ui/sheet";
+import { VersionLine } from "./NavTrace";
 import { RowGroup, Row } from "./ui/grouped-rows";
 import { useKeptData } from "../hooks/useKeptData";
 import { getBodyWeightEntries } from "../api";
@@ -264,6 +265,7 @@ function ProfileSheet({ open, onOpenChange, username, isDark, onToggleDark, onLo
             <Row icon={LogOutIcon} label="Log out" onClick={onLogout} chevron={false} />
           </RowGroup>
         </div>
+        <VersionLine />
       </SheetContent>
     </Sheet>
   );
@@ -297,9 +299,9 @@ function ChoiceSetting({ id, label, icon, options, value, onSave }) {
 export default function WorkoutListPage() {
   const { user, username, logout } = useAuth();
   const weightUnit = useWeightUnit();
-  const navigate = useNavigate();
+  const nav = useNav();
   const { toast } = useToast();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useSheetState("profile");
   const [isDark, setIsDark] = useState(() => {
     try {
       const saved = localStorage.getItem('theme');
@@ -353,8 +355,8 @@ export default function WorkoutListPage() {
   }, [workouts]);
 
   const openWorkout = useCallback((workoutId) => {
-    navigate(`/workouts/${workoutId}`);
-  }, [navigate]);
+    nav.go(`/workouts/${workoutId}`);
+  }, [nav]);
 
   const handleDeleteWorkout = useCallback(async (workoutId) => {
     const order = orderRef.current;
@@ -378,7 +380,7 @@ export default function WorkoutListPage() {
   const handleLogout = () => {
     setProfileOpen(false);
     logout();
-    navigate("/auth");
+    nav.replace("/auth");
   };
   const toggleDarkMode = (checked) => {
     setIsDark(checked);
@@ -455,7 +457,7 @@ export default function WorkoutListPage() {
         isDark={isDark}
         onToggleDark={toggleDarkMode}
         onLogout={handleLogout}
-        onOpenBodyWeight={() => navigate("/body-weight")}
+        onOpenBodyWeight={() => nav.go("/body-weight")}
       />
     </div>
   );

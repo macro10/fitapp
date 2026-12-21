@@ -3,7 +3,7 @@ import { ShowAllList } from "../show-all-list";
 
 const items = Array.from({ length: 8 }, (_, i) => ({ id: i, name: `Item ${i}` }));
 const renderIt = (props = {}) =>
-  render(<ShowAllList items={items} limit={5} getKey={(it) => it.id} renderItem={(it) => it.name} {...props} />);
+  render(<ShowAllList name="t" items={items} limit={5} getKey={(it) => it.id} renderItem={(it) => it.name} {...props} />);
 
 test("shows the first N items and a Show all button", () => {
   renderIt();
@@ -27,7 +27,7 @@ test("Show all reveals the rest and keeps focus on the button", () => {
 });
 
 test("no button when everything fits", () => {
-  render(<ShowAllList items={items.slice(0, 3)} limit={5} getKey={(it) => it.id} renderItem={(it) => it.name} />);
+  render(<ShowAllList name="t" items={items.slice(0, 3)} limit={5} getKey={(it) => it.id} renderItem={(it) => it.name} />);
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
   expect(screen.queryByRole("button")).toBeNull();
 });

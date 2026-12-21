@@ -9,6 +9,8 @@ import { getBodyWeightEntries, getExerciseHistory, saveBodyWeightEntry } from '.
 import { daysBefore, toDateKey } from '../../../utils/bodyWeight';
 import { formatShortDate } from '../../../utils/formatDate';
 
+import { renderLogger } from '../../../testUtils/loggerRoutes';
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -37,16 +39,13 @@ jest.mock('../../../contexts/PreferencesContext', () => ({
   usePreferences: () => ({ weightUnit: mockUnit, setWeightUnit: async () => true }),
 }));
 
-const renderAt = (path) =>
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
-        <Route path="/body-weight" element={<div>body weight screen</div>} />
-      </Routes>
-      <Toaster />
-    </MemoryRouter>
-  );
+// The exercise screen of the draft's current exercise, as the app has it (ticket 06: a URL step under the workout).
+const renderAt = (path) => {
+  const key = getDraft(path.split('/').pop())?.current?.exercise?.id;
+  return renderLogger(key ? `${path}/exercise/${key}` : path, {
+    routes: <Route path="/body-weight" element={<div>body weight screen</div>} />,
+  });
+};
 
 const today = toDateKey(); // entries match the Workout Day (local date)
 const yesterday = daysBefore(today, 2); // never the local "Today" (local and UTC dates differ by ≤ 1)

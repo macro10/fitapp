@@ -3,7 +3,8 @@
 import { Link } from "react-router-dom";
 import { getBestLifts } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
-import { useKeptData, useKeptState } from "../../../hooks/useKeptData";
+import { useKeptData } from "../../../hooks/useKeptData";
+import { useScreenState } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatDistance, formatPace } from "../../../utils/cardio";
@@ -86,7 +87,7 @@ function BestList({ label, rows }) {
 }
 
 function Lifts({ lifts }) {
-  const [all, setAll] = useKeptState("best-lifts-open", false);
+  const [all, setAll] = useScreenState("best-lifts-open", false);
   return (
     <div>
       <BestList label="Best lifts" rows={all ? lifts : lifts.slice(0, FIRST_ROWS)} />

@@ -2,10 +2,10 @@ import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "../../lib/utils"
-import { withLayer } from "../../contexts/LayerContext"
+import { withOverlay } from "./overlay-root"
 import { buttonVariants } from "./button"
 
-const AlertDialog = withLayer(AlertDialogPrimitive.Root)
+const AlertDialog = withOverlay(AlertDialogPrimitive.Root, "AlertDialog")
 
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger
 

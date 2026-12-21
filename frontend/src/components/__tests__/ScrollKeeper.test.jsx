@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Layout from '../Layout';
-import ScrollKeeper from '../ScrollKeeper';
+import { ScrollKeeper } from '../../contexts/NavigationContext';
 
 jest.mock('../../api', () => ({
   getSocialBadge: async () => ({ incoming_requests: 0, new_kudos: 0 }),

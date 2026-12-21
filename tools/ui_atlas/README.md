@@ -16,6 +16,19 @@ the viewport when a sheet, dialog or menu is open, as the page behind is scroll-
 top of the page, or the open sheet/dialog/menu. A full run (no `--only`) clears `shots/` and `sheets/` first.
 A failing state (a step fails, or its `expect` isn't visible) is listed as FAILED in index.md; the run goes on.
 
+### Fast per-ticket runs
+```bash
+fit-app start <slot> 8071 --fast       # skips the frontend build when frontend/src, public, package*.json are unchanged
+                                       # since the last build on that port; restores the database snapshot if there is one
+python tools/ui_atlas/atlas.py --url http://127.0.0.1:8071 --snapshot --changed main   # or --changed A..B
+```
+- `--changed <range>` runs only the states the changed files touch (`affected.py`): each state covers the import closure
+  of its route's entry page (ENTRIES), plus its `files` globs. App-level, backend (non-test), atlas.py/seed.py or unknown
+  frontend changes select every state; tests, docs and .scratch select none. Like `--only`, it keeps other shots.
+- `--snapshot` restores `/tmp/fit-snap-<port>-<key>.dump` (key = today's America/New_York date + every backend .py file but tests, migrations included + both seed scripts), or runs seed.py and
+  saves one. `python tools/ui_atlas/snapshot.py save|restore --port N` by hand. A full branch-end run: no flags.
+- A state whose steps click through to another page must list that page's files in `files=` (the closure stops at links).
+
 ## Adding a state
 Add an entry to `screens.py` (name, route, path with `{ids}`, steps such as `("click", "more actions")`). A sheet, dialog
 or menu state also needs `expect="dialog:rename workout"` (role:name regex; menu, alertdialog, tabpanel; no role = heading),
@@ -26,3 +39,13 @@ literal `SheetTitle`/`DialogTitle`/`AlertDialogTitle` text, that no state covers
 1. Read `ui-atlas/index.md` first: path, how each state is reached, an accessibility outline, console errors, sideways scroll.
 2. Then look at the contact sheets (`sheets/NN.png`) for the states you care about (index gives the sheet number).
 3. Open a single `shots/*.png` only when you need the full page or detail.
+
+## Back checks
+
+Each state may have `back` flows (`BACK` in screens.py, logic in back.py): reach the page the way a user does (taps from Home),
+scroll, `mark` it, open a child, go back. On back the page must show the same URL, heading and scroll (within a few px),
+no skeletons, and add no history entry. `via` = other routes the flow passes; `--changed` picks the state when those change.
+`xfail="07: ..."` = a known failure (reports/back-audit.md) and the ticket that fixes it: reported as `expected-fail`, not a failure.
+Flows run before the shots, each in a fresh light touch context; workouts they create are deleted again.
+Overlay states (sheet/dialog/menu) check instead that Escape closes them and the page behind stays at its URL.
+index.md: per state `- back: pass|fail: ..|expected-fail (07..): ..` or `back: n/a`; head line counts; a `fail` puts the state in Failed.

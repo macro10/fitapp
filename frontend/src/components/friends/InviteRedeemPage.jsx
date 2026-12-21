@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Loader2, Link2Off, UserCheck, Users } from "lucide-react";
 import { redeemInviteLink } from "../../api";
 import { useAuth } from "../../contexts/AuthContext";
+import { useNav, Redirect } from "../../contexts/NavigationContext";
 import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import { keepPendingInvite, clearPendingInvite } from "../../utils/inviteLink";
@@ -21,7 +22,7 @@ const MESSAGES = {
 export default function InviteRedeemPage() {
   const { token } = useParams();
   const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
+  const nav = useNav();
   const [result, setResult] = useState(null); // { status, user }
   const [failed, setFailed] = useState(false);
   const started = useRef(null);
@@ -46,7 +47,7 @@ export default function InviteRedeemPage() {
     redeem();
   }, [isAuthenticated, token, redeem]);
 
-  if (!isAuthenticated) return <Navigate to="/auth" replace />;
+  if (!isAuthenticated) return <Redirect to="/auth" />;
 
   let body;
   if (failed) {
@@ -91,7 +92,7 @@ export default function InviteRedeemPage() {
           <Button
             variant={failed ? "outline" : "default"}
             className="mt-4 h-12 w-full"
-            onClick={() => { clearPendingInvite(); navigate("/friends", { replace: true }); }}
+            onClick={() => { clearPendingInvite(); nav.replace("/friends"); }}
           >
             Go to Friends
           </Button>

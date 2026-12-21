@@ -1,5 +1,5 @@
 // Bottom sheet primitives. Every dialog/confirm in the app renders through these:
-// drag down to close (hooks/useSheetDrag), back closes (contexts/LayerContext), safe-area bottom padding, >=44px close targets.
+// drag down to close (hooks/useSheetDrag), not a back step (ui/overlay-root), safe-area bottom padding, >=44px close targets.
 //   Sheet / SheetContent ...      general sheets (role="dialog"), with an X close button. Standard layout:
 //                                 <SheetContent title subtitle footer>: handle, title, optional one-line
 //                                 subtitle, close, content, main action pinned at the bottom (SheetPinnedFooter)
@@ -10,7 +10,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 import { X } from "lucide-react"
 
-import { useLayer, withLayer } from "../../contexts/LayerContext"
+import { withOverlay } from "./overlay-root"
 import { useSheetDrag } from "../../hooks/useSheetDrag"
 import { cn } from "../../lib/utils"
 import { buttonVariants } from "./button"
@@ -47,7 +47,7 @@ const closeCircleClass =
 
 /* ----------------------------- general sheet ----------------------------- */
 
-const Sheet = withLayer(DialogPrimitive.Root)
+const Sheet = withOverlay(DialogPrimitive.Root, "Sheet")
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
@@ -154,6 +154,8 @@ const sheetButtonClass = "h-12 w-full rounded-xl text-base"
  * Confirm prompt as a bottom sheet. Destructive action (red) above, safe action
  * bottom-most and focused by default.
  */
+const ConfirmRoot = withOverlay(AlertDialogPrimitive.Root, "ConfirmSheet")
+
 function ConfirmSheet({
   open,
   onOpenChange,
@@ -167,9 +169,8 @@ function ConfirmSheet({
   const cancelRef = React.useRef(null)
   const overlayRef = React.useRef(null)
   const openerRef = React.useRef(null)
-  useLayer(open, () => onOpenChange?.(false)) // back is Cancel
   return (
-    <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <ConfirmRoot open={open} onOpenChange={onOpenChange}>
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay ref={overlayRef} className={overlayClass} onClick={() => onOpenChange?.(false)} />
         <AlertDialogPrimitive.Content
@@ -211,7 +212,7 @@ function ConfirmSheet({
           </div>
         </AlertDialogPrimitive.Content>
       </AlertDialogPrimitive.Portal>
-    </AlertDialogPrimitive.Root>
+    </ConfirmRoot>
   )
 }
 

@@ -2,11 +2,10 @@
 // workouts as in the Feed.
 // Friends only: for anyone else the server answers 404, as for a user who doesn't exist → "Not available".
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { UserMinusIcon } from "lucide-react";
 import { getFriendFeed, getFriendPage, unfriend } from "../../api";
 import { useFeed } from "../../hooks/useFeed";
-import useGoBack from "../../hooks/useGoBack";
 import { useKeptData } from "../../hooks/useKeptData";
 import { useToast } from "../../hooks/use-toast";
 import { toDateKey } from "../../utils/bodyWeight";
@@ -25,6 +24,7 @@ import { SessionHistory } from "../ui/session-history";
 import { FeedDays } from "./FeedItem";
 import LoadMore from "./LoadMore";
 import SharedLifts from "./SharedLifts";
+import { useBack, useNav } from "../../contexts/NavigationContext";
 
 const FEED_PATH = "/friends";
 
@@ -58,7 +58,7 @@ function Weeks({ weeks, today }) {
 /** Menu with Unfriend. The page is forgotten only once it is left: it would load again and find nothing. */
 function FriendMenu({ user }) {
   const { toast } = useToast();
-  const navigate = useNavigate();
+  const nav = useNav();
   const [asking, setAsking] = useState(false);
   const sending = useRef(false);
   const unfriended = useRef(false);
@@ -89,7 +89,7 @@ function FriendMenu({ user }) {
     forgetFriend(user.id);
     if (onPage.current) {
       unfriended.current = true;
-      navigate(FEED_PATH, { replace: true }); // the page below may be a workout that's theirs
+      nav.replace(FEED_PATH); // the page below may be a workout that's theirs
     } else {
       dropFriendPage(user.id);
     }
@@ -123,8 +123,8 @@ function Message({ title, text, action, onAction, ...props }) {
 }
 
 function Friend({ id }) {
-  const navigate = useNavigate();
-  const goBack = useGoBack(FEED_PATH);
+  const nav = useNav();
+  const goBack = useBack(FEED_PATH);
   const page = useKeptData(friendPageKey(id), () => loadPage(id), { refreshOnVisible: true });
   const { feed, status: feedStatus, reload: reloadFeed, more } = useFeed(friendFeedKey(id), (n) => getFriendFeed(id, n));
 
@@ -133,7 +133,7 @@ function Friend({ id }) {
     body = (
       <Message
         title="Not available" text="You can only open the pages of your friends."
-        action="Back to Feed" onAction={() => navigate(FEED_PATH, { replace: true })}
+        action="Back to Feed" onAction={() => nav.replace(FEED_PATH)}
       />
     );
   } else if (page.status === "error" || (page.data && feedStatus === "error")) {

@@ -10,6 +10,7 @@ import { getKept, setKept } from '../../utils/keptPages';
 import { keepBodyWeight } from '../../utils/bodyWeight';
 import * as api from '../../api';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../api');
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'a.b.c', userToken: 'a.b.c', isAuthenticated: true }) }));
 jest.mock('../../contexts/PreferencesContext', () => ({ useWeightUnit: () => 'lb' }));
@@ -33,7 +34,7 @@ function DeleteIt() {
   return <button type="button" onClick={() => deleteWorkout(41)}>delete it</button>;
 }
 const open = (path) => render(
-  <MemoryRouter initialEntries={[path]}>
+  <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
     <WorkoutProvider>
       <DeleteIt />
       <Routes>
@@ -43,7 +44,7 @@ const open = (path) => render(
         <Route path="/goals/reached" element={<ReachedGoalsPage />} />
       </Routes>
     </WorkoutProvider>
-  </MemoryRouter>
+  </NavigationProvider></MemoryRouter>
 );
 const visit = async (path) => {
   const { unmount } = open(path);

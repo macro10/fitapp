@@ -7,12 +7,12 @@
 // Which of the Crew's days this was is asked for on its own: while loading or on failure there is just no card.
 // Strength Goals reached by this workout also come in the navigation state and are shown once.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { useLastTab, useNav } from "../../contexts/NavigationContext";
 import { BookmarkPlus, CheckCircle2, TrendingDown, TrendingUp } from "lucide-react";
 import { getCrewDay, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
-import useGoBack from "../../hooks/useGoBack";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
@@ -95,14 +95,14 @@ function CrewDay({ day }) {
 // Goals reached by this workout, shown once: they leave the history entry, so coming back or reloading
 // doesn't celebrate again.
 function useReachedGoals() {
-  const navigate = useNavigate();
+  const nav = useNav();
   const { pathname, state } = useLocation();
   const [goals] = useState(() => state?.reachedGoals || []);
   useEffect(() => {
     if (!state?.reachedGoals) return;
     const { reachedGoals, ...rest } = state;
-    navigate(pathname, { replace: true, state: rest });
-  }, [navigate, pathname, state]);
+    nav.replace(pathname, { state: rest });
+  }, [nav, pathname, state]);
   return goals;
 }
 
@@ -138,9 +138,13 @@ const signed = (n, fmt) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : fmt
 export default function FinishSummaryPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
-  const done = useGoBack("/"); // LeaveSummary makes it Home from any page
-  const unit = useWeightUnit();
+  const nav = useNav();
+  const lastTab = useLastTab();
   const location = useLocation();
+  const done = () => { // to the tab the workout was started from (older drafts: the last tab)
+    nav.back({ to: location.state?.startTab || lastTab });
+  };
+  const unit = useWeightUnit();
   const { workouts, loading: workoutsLoading } = useWorkouts();
   const { exerciseMap } = useExercises();
   const { workout, status, retry } = useWorkoutDetail(id, false);

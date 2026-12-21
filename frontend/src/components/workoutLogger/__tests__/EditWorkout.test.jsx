@@ -9,6 +9,8 @@ import { startEdit } from "../../../utils/workoutEdit";
 import WorkoutDetailPage from "../../WorkoutDetailPage";
 import WorkoutLoggerPage from "../WorkoutLoggerPage";
 
+import { loggerRoutes } from "../../../testUtils/loggerRoutes";
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 const tokenOf = (id) => `x.${btoa(JSON.stringify({ user_id: id }))}.x`;
 const mockAuth = { user: null };
 const mockList = [
@@ -49,16 +51,16 @@ const full = {
 };
 
 const open = (...pages) => render(
-  <MemoryRouter initialEntries={pages}>
+  <MemoryRouter initialEntries={pages}><NavigationProvider seed={false}>
     <WorkoutProvider>
       <Routes>
         <Route path="/" element={<p>Home page</p>} />
         <Route path="/feed" element={<p>Feed page</p>} />
         <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
-        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+        {loggerRoutes()}
       </Routes>
     </WorkoutProvider>
-  </MemoryRouter>
+  </NavigationProvider></MemoryRouter>
 );
 const press = async (name, role = "button") => {
   const button = await screen.findByRole(role, { name });

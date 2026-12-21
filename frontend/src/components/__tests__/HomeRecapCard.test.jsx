@@ -7,6 +7,7 @@ import { RECAP_CARD_KEY } from '../../utils/keptWorkouts';
 import { recapCardWeek } from '../../hooks/useRecapCard';
 import WorkoutListPage from '../WorkoutListPage';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../api', () => ({
   ...jest.requireActual('../../api'), getRecapCard: jest.fn(), dismissRecap: jest.fn(),
 }));
@@ -24,7 +25,7 @@ const MONDAY = new Date(2026, 11, 21, 9);
 const TUESDAY = new Date(2026, 11, 22, 9);
 const workout = { id: 1, name: 'Arm Workout', date: SUNDAY.toISOString(), workout_day: toDateKey(SUNDAY), total_volume: 1900 };
 const card = { starts_on: '2026-12-14', finished: false, trained_days: 3, lead: { kind: 'days', trained_days: 3 } };
-const home = <MemoryRouter><WorkoutListPage /></MemoryRouter>;
+const home = <MemoryRouter><NavigationProvider seed={false}><WorkoutListPage /></NavigationProvider></MemoryRouter>;
 const later = () => {
   let answer;
   getRecapCard.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -35,7 +36,7 @@ const start = () => {
   mockWorkouts = [];
   const { rerender } = render(home);
   mockWorkouts = [workout];
-  rerender(<MemoryRouter><WorkoutListPage /></MemoryRouter>);
+  rerender(<MemoryRouter><NavigationProvider seed={false}><WorkoutListPage /></NavigationProvider></MemoryRouter>);
 };
 const list = () => screen.queryByTestId('week-hero');
 const cardLink = () => screen.queryByRole('link', { name: 'Your week' });

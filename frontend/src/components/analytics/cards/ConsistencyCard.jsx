@@ -4,7 +4,8 @@
 import { ChoiceGroup } from "../../ui/choice-group";
 import { Link } from "react-router-dom";
 import { getWeeklyFrequencyAnalytics } from "../../../api";
-import { useKeptData, useKeptState } from "../../../hooks/useKeptData";
+import { useKeptData } from "../../../hooks/useKeptData";
+import { useScreenState } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { daysBefore, toDateKey } from "../../../utils/bodyWeight";
 import { weekStart } from "../../../utils/workoutWeeks";
@@ -47,7 +48,7 @@ export default function ConsistencyCard({ goal = null }) {
     const start = daysBefore(toDateKey(weekStart(new Date())), (MAX_WEEKS - 1) * 7);
     return (await getWeeklyFrequencyAnalytics(start, toDateKey())).weekly_frequency;
   }, { refreshOnVisible: true }); // a page reopened on another day must show that day's week
-  const [range, setRange] = useKeptState("consistency-range", MAX_WEEKS);
+  const [range, setRange] = useScreenState("consistency-range", MAX_WEEKS);
 
   if (status === "loading") {
     return <div role="status" aria-label="Loading consistency" className="h-72 animate-pulse rounded-2xl bg-muted" />;

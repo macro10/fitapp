@@ -3,6 +3,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import AuthPage, { registerErrors } from '../AuthPage';
 import { useAuth } from '../../contexts/AuthContext';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 
 let login;
@@ -10,12 +11,12 @@ let register;
 
 const renderPage = () =>
   render(
-    <MemoryRouter initialEntries={['/auth']}>
+    <MemoryRouter initialEntries={['/auth']}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/" element={<div>home page</div>} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
