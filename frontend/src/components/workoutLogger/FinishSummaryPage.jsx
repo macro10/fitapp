@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useLastTab, useNav } from "../../contexts/NavigationContext";
-import { leaveSummaryByDone } from "../LeaveSummary";
 import { BookmarkPlus, CheckCircle2, TrendingDown, TrendingUp } from "lucide-react";
 import { getCrewDay, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
@@ -143,7 +142,6 @@ export default function FinishSummaryPage() {
   const lastTab = useLastTab();
   const location = useLocation();
   const done = () => { // to the tab the workout was started from (older drafts: the last tab)
-    leaveSummaryByDone();
     nav.back({ to: location.state?.startTab || lastTab });
   };
   const unit = useWeightUnit();

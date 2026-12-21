@@ -1,6 +1,5 @@
 // Earlier weeks (/recap): the weeks with a workout, newest first. Each opens its recap.
 import { getRecaps } from "../../api";
-import useGoBack from "../../hooks/useGoBack";
 import { LoadError } from "../ui/load-error";
 import { useKeptData } from "../../hooks/useKeptData";
 import { toDateKey } from "../../utils/bodyWeight";
@@ -8,12 +7,13 @@ import { RECAPS_KEY } from "../../utils/keptWorkouts";
 import { recapPath, weekDates } from "../../utils/recap";
 import { TopBar } from "../ui/top-bar";
 import { SessionHistory } from "../ui/session-history";
+import { useBack } from "../../contexts/NavigationContext";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const DAYS_METRIC = [{ key: "days", label: "Days trained", unit: "", formatValue: (n) => `${count(n, "day")} trained`, zero: true }];
 
 export default function RecapsPage() {
-  const goBack = useGoBack("/analytics");
+  const goBack = useBack("/analytics");
   const { data: weeks, status, error, reload } = useKeptData(RECAPS_KEY, () => getRecaps(toDateKey()));
 
   return (

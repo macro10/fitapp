@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { NavigationProvider } from "../../contexts/NavigationContext";
+import { NavigationProvider, useLastTab, useNav } from "../../contexts/NavigationContext";
 import { endSlide, slidePage } from "../../utils/pageMotion";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
-import useGoBack from "../../hooks/useGoBack";
 import LeaveSummary from "../LeaveSummary";
 import ScrollKeeper from "../ScrollKeeper";
 
@@ -42,12 +41,15 @@ function fakeStart(update) {
 const SUMMARY = "/workouts/1/summary";
 function Page({ name }) {
   const navigate = useNavigate();
-  const goBack = useGoBack("/");
-  const tapHomeTab = useGoBack("/", { slide: false }); // as BottomNav does
+  const nav = useNav();
+  const lastTab = useLastTab();
+  const goBack = () => nav.back({ fallback: "/" });
+  const tapHomeTab = () => nav.back({ fallback: "/", slide: false }); // as BottomNav does
   return (
     <div>
       <h1>{name}</h1>
       <button onClick={goBack}>Back</button>
+      <button onClick={() => nav.back({ to: lastTab })}>Done</button>
       <button onClick={() => navigate(SUMMARY, { replace: true })}>replace</button>
       <button onClick={() => navigate("/body-weight?x=1")}>same page</button>
       <button onClick={() => navigate("/auth")}>log out</button>
@@ -191,17 +193,18 @@ test("the sheet goes with the old page", async () => {
 test("Done on the summary slides straight to Home, past the page below it", async () => {
   open("/body-weight");
   await tap("summary");
-  await tap("Back");
+  await tap("Done");
   expect(slides[1]).toMatchObject({ direction: "back", next: { page: "Home" } });
 });
 
-test("Done on the summary of a workout started from a tab, too", async () => {
+test("Done on the summary of a workout started from a tab returns to that tab, with no dead step", async () => {
   open();
   await tap("progress");
   await tap("summary");
-  await tap("Back");
-  expect(slides).toMatchObject([{ direction: "forward" }, { direction: "back", next: { page: "Home" } }]);
-  expect(window.history.state.idx).toBe(0);
+  await tap("Done");
+  expect(at()).toBe("Progress");
+  expect(slides.slice(1)).toMatchObject([{ direction: "back", next: { page: "Progress" } }]);
+  expect(window.history.state.idx).toBe(1); // Home, Progress: the summary's entry is gone
 });
 
 test("a redirect keeps the slide that led to it", async () => {

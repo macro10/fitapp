@@ -9,11 +9,10 @@ import { STEPS } from '../../constants/workout';
 import { useWorkoutLogger } from '../../hooks/useWorkoutLogger';
 import { useExerciseLogger } from '../../hooks/useExerciseLogger';
 import { useCancelWorkout } from '../../hooks/useCancelWorkout';
-import { useNavigate, useParams, Navigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
-import useGoBack from '../../hooks/useGoBack';
-import { useNav } from '../../contexts/NavigationContext';
+import { useNav, Redirect, useBack } from '../../contexts/NavigationContext';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useLiveBests from '../../hooks/useLiveBests';
 import { rowPrKinds } from '../../utils/livePr';
@@ -76,7 +75,7 @@ function supersetIndices(workoutExercises, index) {
 
 export default function WorkoutLoggerPage() {
   const { draftId } = useParams();
-  if (!draftId) return <Navigate to="/" replace />;
+  if (!draftId) return <Redirect to="/" />;
   // Remount per draft so all state is reloaded from that draft
   return <StoredWorkout key={draftId} draftId={draftId} />;
 }
@@ -85,18 +84,17 @@ export default function WorkoutLoggerPage() {
 function StoredWorkout({ draftId }) {
   const { user } = useAuth();
   const [stored] = useState(() => getDraft(draftId)); // once: an open workout that gets empty isn't stored
-  if (!canOpenDraft(stored, user)) return <Navigate to="/" replace />;
+  if (!canOpenDraft(stored, user)) return <Redirect to="/" />;
   const { editing } = stored;
   return <WorkoutLogger draftId={draftId} backTo={editing ? `/workouts/${editing.workoutId}` : "/"} />;
 }
 
 function WorkoutLogger({ draftId, backTo }) {
-  const navigate = useNavigate();
   const nav = useNav();
   const { itemKey } = useParams(); // set on the exercise screen's route
   const workoutPath = `/log/${encodeURIComponent(draftId)}`;
-  const goBack = useGoBack(backTo);
-  const leaveDeleted = useGoBack("/", { steps: 2 }); // the workout's page is right below, and is gone too
+  const goBack = useBack(backTo);
+  const leaveDeleted = () => nav.back({ fallback: "/", steps: 2 }); // the workout's page is right below, and is gone too
   const { user } = useAuth();
   // the preference: unit for newly started exercises and every weight/volume shown
   const weightUnit = useWeightUnit();
@@ -199,7 +197,7 @@ function WorkoutLogger({ draftId, backTo }) {
     }
     // Load exercises from context (cache + revalidate)
     loadExercises().catch(() => {});
-  }, [user, navigate, loadExercises]);
+  }, [user, nav, loadExercises]);
 
   // An exercise (or superset) stepped out of (←) with sets logged; finishing the workout saves it.
   const inProgress = currentExercise && loggedSetCount > 0 ? currentExercise : null;

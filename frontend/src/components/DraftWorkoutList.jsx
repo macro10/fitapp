@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMinuteClock } from "../hooks/useMinuteClock";
-import { useNavigate } from "react-router-dom";
-import { useScreenState } from "../contexts/NavigationContext";
+import { useScreenState, useNav } from "../contexts/NavigationContext";
 import { ChevronDown, PlayIcon, Trash2Icon } from "lucide-react";
 import { SwipeableRow } from "./ui/swipeable-row";
 import { ActionMenu } from "./ui/action-menu";
@@ -92,7 +91,7 @@ function DraftRow({ draft, now, primary, onResume, onDelete }) {
  * under an "N more drafts" row. Empty drafts are dropped.
  */
 export default function DraftWorkoutList() {
-  const navigate = useNavigate();
+  const nav = useNav();
   const now = useMinuteClock();
   const [drafts, setDrafts] = useState(() => sortByLastUpdated(pruneEmptyDrafts()));
   const [expanded, setExpanded] = useScreenState("drafts-expanded", false);
@@ -103,7 +102,7 @@ export default function DraftWorkoutList() {
     deleteDraft(id);
     setDrafts((prev) => prev.filter((d) => d.id !== id));
   };
-  const resume = (id) => navigate(`/log/${encodeURIComponent(id)}`);
+  const resume = (id) => nav.go(`/log/${encodeURIComponent(id)}`);
 
   const [first, ...rest] = drafts;
 

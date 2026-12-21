@@ -1,6 +1,6 @@
 import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { UNSAFE_NavigationContext as RouterNavigation, useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { getKept, keepPlace, placeOf, setKept, subscribeKept } from "../utils/keptPages";
+import { Navigate, UNSAFE_NavigationContext as RouterNavigation, useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { getKept, keepPlace, keptSince, placeOf, setKept, subscribeKept } from "../utils/keptPages";
 import { parentOf } from "../utils/navParents";
 import { insideSlide, keepOrder, opensForward, pageShown, slidePage } from "../utils/pageMotion";
 import { TAB_PATHS } from "../constants/tabs";
@@ -97,10 +97,13 @@ export function NavigationProvider({ seed = true, children }) {
   const screensRef = useRef(new Map()); // entry key -> { [name]: value }
   const [lastTab, setLastTab] = useState(() => sessionStorage.getItem(LAST_TAB_KEY) || "/");
   const waitingRef = useRef(null);
+  const seededRef = useRef(false); // StrictMode runs the effect twice: one parent entry only
+  const ownStepRef = useRef(false); // from back()'s step until the provider has seen it
 
   // A passive effect: it runs after every layout effect, so the Router listens and the layers know where we are
   useEffect(() => {
-    if (!seedParent) return;
+    if (!seedParent || seededRef.current) return;
+    seededRef.current = true;
     const { pathname, search, hash, state } = locationRef.current;
     stackRef.current = { entries: [{ key: null, path: seedParent }], index: 0 };
     navigate(seedParent, { replace: true });
@@ -119,6 +122,7 @@ export function NavigationProvider({ seed = true, children }) {
     const tab = tabOf(entry.path);
     if (tab) setKept(TAB_SCREENS, { ...getKept(TAB_SCREENS), [tab]: entry.path + location.search });
     if (current?.key === entry.key) return; // the first location
+    ownStepRef.current = false;
     traceMove(entry.key, type, entry.path);
     if (type === "PUSH") {
       stack.entries = stack.entries.slice(0, stack.index + 1).concat(entry);
@@ -143,6 +147,18 @@ export function NavigationProvider({ seed = true, children }) {
 
   useEffect(() => () => clearTimeout(waitingRef.current), []);
 
+  // Logout or another user: forget their screens and last tab
+  useEffect(() => {
+    let since = keptSince();
+    return subscribeKept(() => {
+      if (keptSince() === since) return;
+      since = keptSince();
+      screensRef.current.clear();
+      setLastTab("/");
+      sessionStorage.removeItem(LAST_TAB_KEY);
+    });
+  }, []);
+
   const go = useCallback((to, { state, slide = false } = {}) => {
     const step = () => navigate(to, { state });
     const path = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
@@ -154,20 +170,32 @@ export function NavigationProvider({ seed = true, children }) {
     }
   }, [navigate]);
 
-  const replace = useCallback((to, { state } = {}) => {
-    keepOrder();
-    navigate(to, { replace: true, state });
+  const replace = useCallback((to, { state, slide = false } = {}) => {
+    const { entries, index } = stackRef.current;
+    const path = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
+    const below = index > 0 ? entries[index - 1] : null;
+    // The seeded parent is that screen already (a link to something that isn't there): step back, not a 2nd entry
+    const step = below && below.key === null && below.path === path && !state
+      ? () => { ownStepRef.current = true; navigate(-1); }
+      : () => navigate(to, { replace: true, state });
+    if (insideSlide()) step();
+    else if (slide) slidePage("forward", step);
+    else {
+      keepOrder();
+      step();
+    }
   }, [navigate]);
 
   /**
    * One step back, or `fallback` / the route table's parent (replacing) when nothing of the app is below.
    * `to`: back to the nearest entry below with that path (skipping the steps in between), else replace with it.
+   * `steps`: 2 also leaves the entry below (a deleted workout's page), or `fallback` if there aren't that many.
    */
-  const back = useCallback(({ fallback, to, slide = true } = {}) => {
+  const back = useCallback(({ fallback, to, slide = true, steps: want = 1 } = {}) => {
     if (waitingRef.current) return; // a second tap
     const { entries, index } = stackRef.current;
     const from = locationRef.current;
-    let steps = index > 0 ? 1 : 0;
+    let steps = index >= want ? want : 0;
     if (to) {
       let i = index - 1;
       while (i >= 0 && entries[i] && entries[i].path !== to) i -= 1;
@@ -183,15 +211,26 @@ export function NavigationProvider({ seed = true, children }) {
     leave(() => {
       waitingRef.current = setTimeout(() => {
         waitingRef.current = null;
-        if (locationRef.current.key === from.key && target) navigate(target, { replace: true });
+        if (locationRef.current.key === from.key && target) leave(() => navigate(target, { replace: true }));
       }, STEP_TIMEOUT);
+      ownStepRef.current = true;
       navigate(-steps);
     });
   }, [navigate]);
 
+  // A move back by the browser (back, swipe), not asked by the app: what kind of move to `key` this is
+  const browserBack = useCallback((key) => {
+    if (ownStepRef.current) return false;
+    const { entries, index } = stackRef.current;
+    const known = entries.findIndex((e) => e?.key === key);
+    const at = known >= 0 ? known : browserEntry(key)?.idx;
+    return at != null && at < index;
+  }, []);
+
   const readScreen = useCallback((entry, name) => {
-    const kept = screensRef.current.get(entry) ?? browserEntry(entry)?.screen;
-    return kept?.[name];
+    if (screensRef.current.has(entry)) return screensRef.current.get(entry)[name];
+    // A new load of the app (reload, forward back into it after leaving it): its overlays don't open again
+    return name.startsWith(OVERLAY) ? undefined : browserEntry(entry)?.screen?.[name];
   }, []);
 
   const writeScreen = useCallback((entry, name, value) => {
@@ -208,8 +247,8 @@ export function NavigationProvider({ seed = true, children }) {
   }, [location.key]);
 
   const value = useMemo(
-    () => ({ go, replace, back, lastTab, readScreen, writeScreen }),
-    [go, replace, back, lastTab, readScreen, writeScreen]
+    () => ({ go, replace, back, browserBack, lastTab, readScreen, writeScreen }),
+    [go, replace, back, browserBack, lastTab, readScreen, writeScreen]
   );
   // What the pages navigate with: a tap on a link to a page further in slides forward, like go()
   const pageRouter = useMemo(() => {
@@ -241,23 +280,49 @@ export function NavigationProvider({ seed = true, children }) {
   );
 }
 
-const useNavigation = () => {
-  const context = useContext(NavigationContext);
-  if (!context) throw new Error("Navigation hooks need a NavigationProvider");
-  return context;
-};
+/** A redirect while rendering: replaces the screen (the one `<Navigate>` of the app). */
+export const Redirect = ({ to, state }) => <Navigate to={to} state={state} replace />;
 
-/** `{ go(to, { state, slide }), replace(to, { state }), back({ fallback, to, slide }) }` */
+/** `(key) => bool`: the move to that entry is a step back by the browser (back, swipe), not by the app. */
+export const useBrowserBack = () => useContext(NavigationContext)?.browserBack ?? noBrowserBack;
+const noBrowserBack = () => false;
+
+/**
+ * Outside a NavigationProvider (gallery, unit tests of one page): react-router's navigate, no slide, no trace.
+ * `back` steps back if the router has an entry below, else replaces with `to` / `fallback`.
+ */
+function usePlainNav() {
+  const navigate = useNavigate();
+  const { key } = useLocation();
+  return useMemo(() => ({
+    go: (to, { state } = {}) => navigate(to, { state }),
+    replace: (to, { state } = {}) => navigate(to, { state, replace: true }),
+    back: ({ fallback = "/", to, steps = 1 } = {}) => {
+      if (key !== "default") navigate(-steps);
+      else navigate(to ?? fallback, { replace: true });
+    },
+  }), [navigate, key]);
+}
+
+/** `{ go(to, { state, slide }), replace(to, { state, slide }), back({ fallback, to, slide }) }` */
 export function useNav() {
-  const { go, replace, back } = useNavigation();
-  return useMemo(() => ({ go, replace, back }), [go, replace, back]);
+  const context = useContext(NavigationContext);
+  const plain = usePlainNav(); // cheap; only used outside the provider
+  return useMemo(() => (context ? { go: context.go, replace: context.replace, back: context.back } : plain),
+    [context?.go, context?.replace, context?.back, plain]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A page's back arrow: `back({ fallback, ...options })` (options: `to`, `slide`). */
+export function useBack(fallback = "/", options = {}) {
+  const { back } = useNav();
+  return () => back({ fallback, ...options });
 }
 
 /** The last tab shown, read outside React: a new workout's start tab. */
 export const lastTabNow = () => sessionStorage.getItem(LAST_TAB_KEY) || "/";
 
 /** The last tab shown: where Done returns to for drafts saved without a start tab. */
-export const useLastTab = () => useNavigation().lastTab;
+export const useLastTab = () => useContext(NavigationContext)?.lastTab ?? lastTabNow();
 
 const PLAIN_STATE = { readScreen: () => undefined, writeScreen: () => {} };
 

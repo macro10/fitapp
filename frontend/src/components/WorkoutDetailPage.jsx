@@ -2,12 +2,10 @@
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Edit, Rename and Delete (⋯ menu).
 import { useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { slidePage } from "../utils/pageMotion";
+import { useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
-import useGoBack from "../hooks/useGoBack";
-import { useNav } from "../contexts/NavigationContext";
+import { useNav, Redirect, useBack } from "../contexts/NavigationContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useExercises } from "../contexts/ExerciseContext";
@@ -49,9 +47,8 @@ export default function WorkoutDetailPage() {
   const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
-  const navigate = useNavigate();
   const nav = useNav();
-  const goBack = useGoBack("/");
+  const goBack = useBack("/");
   const { toast } = useToast();
   const { user } = useAuth();
   const { deleteWorkout, wasDeleted, renameWorkout } = useWorkouts();
@@ -78,7 +75,7 @@ export default function WorkoutDetailPage() {
   }, [id, user]);
   const handleEdit = () => {
     if (!isEdited) startEdit(workout, user);
-    navigate(`/log/${editDraftId(id)}`); // the navigator slides it forward
+    nav.go(`/log/${editDraftId(id)}`); // the navigator slides it forward
   };
 
   const repeatingRef = useRef(false);
@@ -113,7 +110,7 @@ export default function WorkoutDetailPage() {
     repeatingRef.current = true;
     forgetPlace("/"); // leaving Home's context for the logger
     const draft = saveDraft(draftFromTemplate(repeatTemplate));
-    slidePage("forward", () => navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true })); // back goes to where this page was opened
+    nav.replace(`/log/${encodeURIComponent(draft.id)}`, { slide: true }); // back goes to where this page was opened
   };
 
   const canSaveTemplate = !!workout && templateExercisesFromWorkout(workout).length > 0;
@@ -121,7 +118,7 @@ export default function WorkoutDetailPage() {
   const stats = workout ? workoutStats(workout) : null;
 
   // Back to the page of a workout deleted from its editor; the delete here goes Home by itself
-  if (!deleting && wasDeleted(id)) return <Navigate to="/" replace />;
+  if (!deleting && wasDeleted(id)) return <Redirect to="/" />;
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
@@ -157,7 +154,7 @@ export default function WorkoutDetailPage() {
           <div className="py-16 text-center">
             <h2 className="text-lg font-semibold">Workout not found</h2>
             <p className="mt-1 text-sm text-muted-foreground">It may have been deleted.</p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={() => navigate("/", { replace: true })}>
+            <Button className="mt-6 h-11 rounded-xl" onClick={() => nav.replace("/")}>
               Back to Home
             </Button>
           </div>

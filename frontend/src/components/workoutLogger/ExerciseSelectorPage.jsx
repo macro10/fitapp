@@ -1,10 +1,9 @@
 // Exercise selector: sticky header (search, muscle chips, Exercises | Templates tabs),
 // Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNav, useScreenState } from "../../contexts/NavigationContext";
-import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNav, useScreenState, Redirect, useBack } from "../../contexts/NavigationContext";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { slidePage } from "../../utils/pageMotion";
-import useGoBack from "../../hooks/useGoBack";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { draftFromTemplate, getDraft, makeId, parkOpenExercise, saveDraft, savePick } from "../../utils/workoutDrafts";
 import { buildExerciseSections, exerciseGroup, exerciseSubtitle } from "../../utils/exerciseList";
@@ -145,7 +144,6 @@ function SectionHeading({ children }) {
 }
 
 export default function ExerciseSelectorPage() {
-  const navigate = useNavigate();
   const nav = useNav();
   // ?draft=<id> when adding to an existing draft; otherwise selecting starts a new draft
   const [searchParams] = useSearchParams();
@@ -154,7 +152,7 @@ export default function ExerciseSelectorPage() {
   // opened from inside the workout, which is the page below this one
   const fromWorkout = !!workoutDraftId;
   const [workoutGone] = useState(() => fromWorkout && !getDraft(draftId)); // finished or cancelled, then forward
-  const goBack = useGoBack(draftId ? `/log/${encodeURIComponent(draftId)}` : "/");
+  const goBack = useBack(draftId ? `/log/${encodeURIComponent(draftId)}` : "/");
   // ?superset=1: picking a superset partner; ?exclude=<ids> hides the superset's current members
   const forSuperset = !!draftId && searchParams.get("superset") === "1";
   // ?for=goal: picking the lift of a new Strength Goal
@@ -227,7 +225,7 @@ export default function ExerciseSelectorPage() {
   const pickingRef = useRef(false); // ignore double taps (each would create a draft or go back a step)
   const handleSelect = (exercise) => {
     if (forGoal) {
-      slidePage("forward", () => navigate("/goals/new", { replace: true, state: { exercise } }));
+      nav.replace("/goals/new", { slide: true, state: { exercise } });
       return;
     }
     if (pickingRef.current) return;
@@ -240,8 +238,8 @@ export default function ExerciseSelectorPage() {
     else if (fromWorkout) slidePage("forward", () => nav.replace(`/log/${encodeURIComponent(id)}/exercise/${encodeURIComponent(exercise.id)}`));
     else slidePage("forward", () => {
       // the selector step becomes the workout, with the picked exercise's screen over it
-      navigate(`/log/${encodeURIComponent(id)}`, { replace: true });
-      navigate(`/log/${encodeURIComponent(id)}/exercise/${encodeURIComponent(exercise.id)}`);
+      nav.replace(`/log/${encodeURIComponent(id)}`);
+      nav.go(`/log/${encodeURIComponent(id)}/exercise/${encodeURIComponent(exercise.id)}`);
     });
   };
 
@@ -250,7 +248,7 @@ export default function ExerciseSelectorPage() {
     if (pickingRef.current) return;
     pickingRef.current = true;
     const draft = saveDraft(draftFromTemplate(template));
-    slidePage("forward", () => navigate(`/log/${encodeURIComponent(draft.id)}`, { replace: true }));
+    nav.replace(`/log/${encodeURIComponent(draft.id)}`, { slide: true });
   };
 
   const clearSearch = () => {
@@ -317,7 +315,7 @@ export default function ExerciseSelectorPage() {
     </button>
   );
 
-  if (workoutGone) return <Navigate to="/" replace />;
+  if (workoutGone) return <Redirect to="/" />;
   return (
     <div className="flex min-h-[100dvh] flex-col">
       <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-sm">

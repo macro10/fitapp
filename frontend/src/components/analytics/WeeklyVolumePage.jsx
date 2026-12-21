@@ -1,10 +1,10 @@
 // Weekly volume (`/analytics/volume`), opened from the Consistency card on Progress.
-import useGoBack from "../../hooks/useGoBack";
 import { TopBar } from "../ui/top-bar";
 import WeeklyVolumeChart from "./charts/WeeklyVolumeChart";
+import { useBack } from "../../contexts/NavigationContext";
 
 export default function WeeklyVolumePage() {
-  const goBack = useGoBack("/analytics");
+  const goBack = useBack("/analytics");
 
   return (
     <div className="min-h-screen bg-background pb-[env(safe-area-inset-bottom,0px)]">

@@ -154,6 +154,8 @@ const sheetButtonClass = "h-12 w-full rounded-xl text-base"
  * Confirm prompt as a bottom sheet. Destructive action (red) above, safe action
  * bottom-most and focused by default.
  */
+const ConfirmRoot = withOverlay(AlertDialogPrimitive.Root, "ConfirmSheet")
+
 function ConfirmSheet({
   open,
   onOpenChange,
@@ -168,7 +170,7 @@ function ConfirmSheet({
   const overlayRef = React.useRef(null)
   const openerRef = React.useRef(null)
   return (
-    <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <ConfirmRoot open={open} onOpenChange={onOpenChange}>
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay ref={overlayRef} className={overlayClass} onClick={() => onOpenChange?.(false)} />
         <AlertDialogPrimitive.Content
@@ -210,7 +212,7 @@ function ConfirmSheet({
           </div>
         </AlertDialogPrimitive.Content>
       </AlertDialogPrimitive.Portal>
-    </AlertDialogPrimitive.Root>
+    </ConfirmRoot>
   )
 }
 
