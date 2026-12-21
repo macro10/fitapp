@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { TrendChart, plainTick, trendSummary } from "../trend-chart";
+import { TrendChart, niceScale, plainTick, trendSummary } from "../trend-chart";
 
 const fmt = (v) => `${v} lb`;
 const data = [{ x: "2026-07-04", value: 176 }, { x: "2026-08-18", value: 199 }, { x: "2026-09-04", value: 190 }];
@@ -38,4 +38,38 @@ test("a secondary series joins the summary and the legend", () => {
     .toMatch(/, Average per workout from 100 lb to 102 lb$/);
   render(<TrendChart label="Weekly volume" data={rows} formatValue={fmt} secondary={{ label: "Average per workout" }} />);
   expect(screen.getByText("Average per workout")).toBeInTheDocument();
+});
+
+const evenlySpaced = (ticks) => new Set(ticks.slice(1).map((t, i) => +(t - ticks[i]).toFixed(6))).size === 1;
+
+test("y ticks are evenly spaced, nicely rounded and cover every value", () => {
+  const bw = niceScale([181.4, 183.2, 179.8, 184.6]); // body weight: uneven ticks before
+  expect(bw.ticks).toEqual([178, 180, 182, 184, 186]);
+  for (const values of [[181.4, 183.2, 179.8, 184.6], [16200, 31200, 0, 24000], [5.2, 5.25], [176, 199, 190], [0.4, 12.6]]) {
+    const { ticks, domain } = niceScale(values);
+    expect(evenlySpaced(ticks)).toBe(true);
+    expect(ticks.length).toBeGreaterThanOrEqual(3);
+    expect(ticks.length).toBeLessThanOrEqual(6);
+    expect(domain).toEqual([ticks[0], ticks[ticks.length - 1]]);
+    expect(domain[0]).toBeLessThanOrEqual(Math.min(...values));
+    expect(domain[1]).toBeGreaterThanOrEqual(Math.max(...values));
+    const step = ticks[1] - ticks[0];
+    expect([1, 2, 2.5, 5]).toContain(+(step / 10 ** Math.floor(Math.log10(step))).toFixed(6));
+  }
+});
+
+test("a volume-like scale starts at 0; a single value still gets a range", () => {
+  expect(niceScale([16200, 31200, 24000], { zero: true }).ticks[0]).toBe(0);
+  expect(niceScale([16200, 31200, 0, 24000]).ticks[0]).toBe(0); // the 0 week stays inside
+  const one = niceScale([185]);
+  expect(one.domain[0]).toBeLessThan(185);
+  expect(one.domain[1]).toBeGreaterThan(185);
+  expect(niceScale([0], { zero: true }).domain).toEqual([0, 1]);
+  expect(niceScale([5, null, 9]).domain[1]).toBeGreaterThanOrEqual(9);
+});
+
+test("the secondary series is part of the summary even with empty weeks", () => {
+  const rows = [{ x: "a", value: 0, secondary: null }, { x: "b", value: 10, secondary: 5 }, { x: "c", value: 12, secondary: 6 }];
+  expect(trendSummary(rows, { label: "Total volume", formatValue: fmt, formatX: (x) => x, secondaryLabel: "Average per workout" }))
+    .toMatch(/Average per workout from 5 lb to 6 lb$/);
 });
