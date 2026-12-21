@@ -8,6 +8,7 @@ import { TAB_PATHS } from "../constants/tabs";
 // The one navigation module (back-nav spec): screens are history entries, and only this file moves through history.
 const STEP_TIMEOUT = 500; // a step back that happens takes far less; iOS can restore the app without its history
 const LAST_TAB_KEY = "navLastTab";
+const OVERLAY = "overlay:"; // screen state names of open overlays
 
 const NavigationContext = createContext(null);
 
@@ -98,6 +99,10 @@ export function NavigationProvider({ seed = true, children }) {
     } else if (type === "REPLACE") {
       stack.entries[stack.index] = entry;
     } else {
+      // Left by back or swipe: its overlays don't open again when it is shown again
+      const left = stack.entries[stack.index]?.key;
+      const kept = left && screensRef.current.get(left);
+      if (kept) screensRef.current.set(left, Object.fromEntries(Object.entries(kept).filter(([name]) => !name.startsWith(OVERLAY))));
       const known = stack.entries.findIndex((e) => e?.key === entry.key);
       stack.index = known >= 0 ? known : browserEntry(entry.key)?.idx ?? Math.max(0, stack.index - 1);
       stack.entries[stack.index] = entry;
@@ -213,3 +218,9 @@ export function useScreenState(name, initial) {
   }), [name, writeScreen]);
   return [current.value, set];
 }
+
+/**
+ * `[open, setOpen]` of a named sheet (or dialog): not a history entry, but kept in screen state, so coming back
+ * to the screen opens it again when the user left it through a link inside it. Leaving by back or swipe doesn't.
+ */
+export const useSheetState = (name) => useScreenState(OVERLAY + name, false);

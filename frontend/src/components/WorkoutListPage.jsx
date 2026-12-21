@@ -2,7 +2,7 @@ import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { useNav } from "../contexts/NavigationContext";
+import { useNav, useSheetState } from "../contexts/NavigationContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { Button } from "./ui/button";
 import { LoadError } from "./ui/load-error";
@@ -301,7 +301,7 @@ export default function WorkoutListPage() {
   const navigate = useNavigate();
   const nav = useNav();
   const { toast } = useToast();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useSheetState("profile");
   const [isDark, setIsDark] = useState(() => {
     try {
       const saved = localStorage.getItem('theme');

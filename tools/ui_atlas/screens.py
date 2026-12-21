@@ -232,7 +232,7 @@ BACK = {
         ("tap", "css:main [role=tabpanel] [aria-label^='Start ']"), ("back", "t")], via=["/", "/log/:draftId"],
         xfail="07: selector segment kept in screen state (audit #2)")],
     "Logger - exercise screen": [F("Logger: exercise -> back -> workout, selector -> back, workout -> back -> Home", [
-        HOME, ("mark", "home"), *LOG_BENCH, ("scroll", 300), ("mark", "workout"), ("tap", "^bench press"), ("back", "workout"),
+        HOME, ("mark", "home"), *LOG_BENCH, ("scroll", 300), ("mark", "workout"), ("tap", "^bench press(?!.*actions)"), ("back", "workout"),
         ("tap", "add exercise"), ("back", "workout"), ("back", "home")],
         via=["/", "/workout/exercise-selector"])],
     "Workout summary": [F("Workout summary Done -> Home", [

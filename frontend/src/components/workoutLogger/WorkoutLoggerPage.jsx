@@ -12,7 +12,7 @@ import { useCancelWorkout } from '../../hooks/useCancelWorkout';
 import { useNavigate, useParams, Navigate } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
-import { useLayer } from "../../contexts/LayerContext";
+import { useLoggerStep } from "../../contexts/LayerContext"; // TEMP-06
 import useGoBack from '../../hooks/useGoBack';
 import { useNav } from '../../contexts/NavigationContext';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
@@ -457,7 +457,7 @@ function WorkoutLogger({ draftId, backTo }) {
     parkExercise();
     resetExerciseState();
   };
-  useLayer(onExerciseScreen, handleExerciseBack);
+  useLoggerStep(onExerciseScreen, handleExerciseBack); // TEMP-06: the exercise screen becomes a route
 
   // A superset moves on to the next active member after each log; a second tap of a double tap
   // would land on that member, so a log right after another is ignored there.

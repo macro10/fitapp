@@ -1,4 +1,5 @@
-// Open sheets, dialogs, menus and workout steps ("layers") are steps for back (docs/adr/0006).
+// TEMP-06: the logger's exercise screen ("layer") is a step for back until ticket 06 makes it a route.
+// Sheets, dialogs, menus and pickers are not layers any more (docs/adr/0009); ADR 0006 is superseded.
 //
 // Each open layer has one history entry above its page, at the same URL, with its depth in
 // `state.layer` (1 = first layer; the page itself has none). LayerProvider compares that depth with
@@ -8,7 +9,7 @@
 // Screens don't notice: below the provider `useLocation` gives the page's own location, and
 // navigating away takes the place of the layer entries.
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import {
   UNSAFE_LocationContext as LocationContext,
@@ -214,29 +215,16 @@ export function LayerProvider({ children }) {
 }
 
 /**
- * Makes something open a step for back, which calls `onClose`. Staying open after that refuses it.
- * Closing it any other way removes the step. Without a LayerProvider (tests) it does nothing.
+ * TEMP-06: makes the logger's exercise screen a step for back, which calls `onBack`. Only the logger uses it;
+ * ticket 06 makes its steps routes and removes this file. Overlays are never steps (ui/overlay-root).
+ * Without a LayerProvider (tests) it does nothing.
  */
-export function useLayer(open, onClose) {
+export function useLoggerStep(open, onBack) {
   const layers = useContext(LayerContext);
-  const closeRef = useRef(onClose);
-  useLayoutEffect(() => { closeRef.current = onClose; });
+  const closeRef = useRef(onBack);
+  useLayoutEffect(() => { closeRef.current = onBack; });
   useLayoutEffect(() => {
     if (!layers || !open) return undefined;
     return layers.add({ close: () => closeRef.current?.() });
   }, [layers, open]);
-}
-
-/** A Radix root (Dialog, AlertDialog, Popover, Select) that is a layer while it is open. */
-export function withLayer(Root) {
-  return function LayerRoot({ open: controlled, defaultOpen = false, onOpenChange, ...props }) {
-    const [own, setOwn] = useState(defaultOpen);
-    const open = controlled ?? own;
-    const change = useCallback((next) => {
-      setOwn(next);
-      onOpenChange?.(next);
-    }, [onOpenChange]);
-    useLayer(open, () => change(false));
-    return <Root {...props} open={open} onOpenChange={change} />;
-  };
 }

@@ -186,6 +186,22 @@ describe.each(ways)("leaving an open exercise by %s", (_way, back) => {
     expect(onTab()).toBe(true);
   });
 
+  test("a done exercise reopened from the workout goes back to the workout, then the tab", async () => {
+    await pick("Bench Press");
+    await click(button(/log set/i));
+    await click(button(/^done$/i));
+    expect(onWorkout()).toBe(true);
+    const workoutStep = stepsBelow();
+    await click(screen.getByText("Bench Press"));
+    expect(onExercise()).toBe(true);
+    expect(stepsBelow()).toBe(workoutStep + 1);
+    await back();
+    expect(onWorkout()).toBe(true);
+    expect(stepsBelow()).toBe(workoutStep);
+    await swipeBack();
+    expect(onTab()).toBe(true);
+  });
+
   test("keeps a new cardio exercise", async () => {
     await pick("Treadmill");
     expect(onWorkout()).toBe(false);
@@ -587,10 +603,11 @@ describe("ending the workout", () => {
 });
 
 describe("the How to sheet", () => {
+  // ADR 0009: an overlay is not a back step. Closing it keeps everything; back leaves the step with it closed.
   const sheet = () => screen.queryByRole("dialog", { name: "How to" });
   const closings = [
     ["its close button", () => click(button("Close"))],
-    ["back", swipeBack],
+    ["Escape", async () => { await act(async () => { fireEvent.keyDown(sheet(), { key: "Escape" }); }); }],
   ];
 
   test.each(closings)("closed by %s leaves sets, wheels and rest timer as they were", async (_way, close) => {
@@ -603,7 +620,7 @@ describe("the How to sheet", () => {
 
     await click(button("How to"));
     expect(sheet()).toBeInTheDocument();
-    expect(screen.getByText("Step of 1")).toBeInTheDocument();
+    expect(stepsBelow()).toBe(below); // opening it adds no back step
     await close();
 
     expect(sheet()).toBeNull();
@@ -615,6 +632,19 @@ describe("the How to sheet", () => {
     expect(listDrafts()[0].restTimerStart).toBe(restTimerStart);
   });
 
+  test("back with it open leaves the exercise screen, and it stays closed", async () => {
+    const sets = [{ id: "s1", reps: 8, weight: 100 }];
+    await resume({ current: { exercise: mockBench, sets, step: STEPS.LOG_SETS } });
+    await click(button("How to"));
+    expect(sheet()).toBeInTheDocument();
+
+    await swipeBack();
+
+    expect(onExercise()).toBe(false);
+    expect(sheet()).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   test("each superset member opens its own", async () => {
     const members = [mockBench, mockRow].map((exercise) => ({ exercise, sets: [], targetSets: null }));
     await resume({
@@ -622,20 +652,19 @@ describe("the How to sheet", () => {
     });
     await click(button("How to"));
     expect(within(sheet()).getByText("Bench Press")).toBeInTheDocument();
-    expect(screen.getByText("Step of 1")).toBeInTheDocument();
-    await swipeBack();
+    await click(button("Close"));
+    expect(onExercise()).toBe(true);
     await click(button("Log set 1")); // goes on to the next member
     await click(button("How to"));
     expect(within(sheet()).getByText("Barbell Row")).toBeInTheDocument();
-    expect(screen.getByText("Step of 2")).toBeInTheDocument();
   });
 
   test("is there for cardio too, and keeps what was entered", async () => {
     await pick("Treadmill");
     const form = screen.getByTestId("cardio-form").textContent;
     await click(button("How to"));
-    expect(screen.getByText("Step of 3")).toBeInTheDocument();
-    await swipeBack();
+    expect(sheet()).toBeInTheDocument();
+    await click(button("Close"));
     expect(sheet()).toBeNull();
     expect(screen.getByTestId("cardio-form")).toHaveTextContent(form, { normalizeWhitespace: false });
   });

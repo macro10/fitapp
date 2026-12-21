@@ -2,12 +2,32 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
+import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
+import { LayerProvider } from '../../../contexts/LayerContext';
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 import { getMuscleBalance, getMuscleGroup, getProfile, updateProfile } from '../../../api';
 
 jest.mock('../../../api', () => ({ getMuscleBalance: jest.fn(), getMuscleGroup: jest.fn(() => new Promise(() => {})), getProfile: jest.fn(), updateProfile: jest.fn() }));
 jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 
-const renderCard = () => render(<PreferencesProvider><MuscleBalanceCard /></PreferencesProvider>);
+const Workout = () => <h1>Workout {useParams().id}</h1>;
+const renderCard = () => {
+  window.history.replaceState(null, '', '/analytics');
+  return render(
+    <BrowserRouter>
+      <LayerProvider>
+        <NavigationProvider seed={false}>
+          <PreferencesProvider>
+            <Routes>
+              <Route path="/analytics" element={<MuscleBalanceCard />} />
+              <Route path="/workouts/:id" element={<Workout />} />
+            </Routes>
+          </PreferencesProvider>
+        </NavigationProvider>
+      </LayerProvider>
+    </BrowserRouter>
+  );
+};
 
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 16, 1));
@@ -167,5 +187,51 @@ describe('the body figure', () => {
     expect(screen.queryByRole('group', { name: 'Pick your figure' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await picker()).toBeInTheDocument();
+  });
+});
+
+describe('the muscle group sheet', () => {
+  const sheet = () => screen.queryByRole('dialog');
+  beforeEach(() => {
+    jest.useRealTimers();
+    mockGroups(GROUPS);
+    getMuscleGroup.mockResolvedValue({
+      weeks: [], exercises: [], also_worked_by: [],
+      last_trained: { workout_id: 7, workout_name: 'Push Day', workout_day: '2026-12-15' },
+    });
+  });
+
+  const wait = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  const back = () => act(async () => { window.history.back(); await wait(); });
+  const forward = () => act(async () => { window.history.forward(); await wait(); });
+
+  test('left through its last workout link, it is open again on return', async () => {
+    renderCard();
+    fireEvent.click((await rows())[0]);
+    fireEvent.click(await screen.findByRole('link', { name: /Push Day/ }));
+    expect(await screen.findByRole('heading', { name: 'Workout 7' })).toBeInTheDocument();
+    expect(sheet()).toBeNull();
+
+    await back();
+    expect(await screen.findByRole('link', { name: /Push Day/ })).toBeInTheDocument();
+    expect(sheet()).toBeInTheDocument();
+  });
+
+  test('closed after coming back, it stays closed on the next visit and return', async () => {
+    renderCard();
+    fireEvent.click((await rows())[0]);
+    fireEvent.click(await screen.findByRole('link', { name: /Push Day/ }));
+    await screen.findByRole('heading', { name: 'Workout 7' });
+    await back();
+    await screen.findByRole('link', { name: /Push Day/ });
+    fireEvent.keyDown(sheet(), { key: 'Escape' });
+    await wait();
+    expect(sheet()).toBeNull();
+
+    await forward();
+    expect(await screen.findByRole('heading', { name: 'Workout 7' })).toBeInTheDocument();
+    await back();
+    expect(await screen.findByRole('list', { name: 'Muscle groups' })).toBeInTheDocument();
+    expect(sheet()).toBeNull();
   });
 });
