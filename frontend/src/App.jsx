@@ -30,7 +30,7 @@ import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
 import FriendPage from "./components/friends/FriendPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
-import ScrollKeeper from "./components/ScrollKeeper";
+import { NavigationProvider } from "./contexts/NavigationContext";
 import PushKeeper from "./components/PushKeeper";
 import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
@@ -48,6 +48,12 @@ function RequireAuth({ children }) {
   return children;
 }
 
+/** Deep links get their parent below them only for a signed-in user. */
+function Navigation({ children }) {
+  const { isAuthenticated } = useAuth();
+  return <NavigationProvider seed={isAuthenticated}>{children}</NavigationProvider>;
+}
+
 function App() {
   return (
     <AuthProvider>
@@ -56,6 +62,7 @@ function App() {
         <ExerciseProvider>
           <Router>
            <LayerProvider>
+           <Navigation>
             <Routes>
               <Route
                 path="/"
@@ -216,9 +223,9 @@ function App() {
                 />
               )}
             </Routes>
-            <ScrollKeeper />
             <LeaveSummary />
             <PushKeeper />
+           </Navigation>
            </LayerProvider>
           </Router>
           <Toaster />

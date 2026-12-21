@@ -5,6 +5,7 @@ import Layout from '../Layout';
 import { newDraft, saveDraft } from '../../utils/workoutDrafts';
 import { clearKept } from '../../utils/keptPages';
 
+import { NavigationProvider, useNav } from '../../contexts/NavigationContext';
 const mockToast = jest.fn();
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
@@ -61,7 +62,7 @@ function Probe({ label }) {
 }
 
 const tree = (path = '/') => (
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<WorkoutListPage />} />
@@ -72,7 +73,7 @@ const tree = (path = '/') => (
         <Route path="/auth" element={<Probe label="auth" />} />
         <Route path="/body-weight" element={<Probe label="body-weight" />} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
 );
 const renderAt = (path = '/') => render(tree(path));
 
@@ -360,4 +361,27 @@ test('deleting the only workout focuses the page title', async () => {
   setCtx({ workouts: [] });
   view.rerender(tree());
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+});
+
+function AuthWithBack() {
+  const nav = useNav();
+  return <button type="button" onClick={() => nav.back()}>auth</button>;
+}
+
+test('logout leaves no back step to Home', async () => {
+  render(
+    <MemoryRouter initialEntries={['/analytics', '/']} initialIndex={1}><NavigationProvider seed={false}>
+      <Routes>
+        <Route path="/" element={<Layout />}>
+          <Route index element={<WorkoutListPage />} />
+          <Route path="analytics" element={<Probe label="progress" />} />
+        </Route>
+        <Route path="/auth" element={<AuthWithBack />} />
+      </Routes>
+    </NavigationProvider></MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Profile' })).getByRole('button', { name: 'Log out' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'auth' }));
+  expect(await screen.findByText('progress')).toBeInTheDocument();
 });

@@ -5,6 +5,7 @@ import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-rou
 import FinishSummaryPage from '../FinishSummaryPage';
 import { getCrewDay, getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 jest.mock('../../../api', () => ({
   getCrewDay: jest.fn(),
   getExerciseRecords: jest.fn(),
@@ -55,12 +56,12 @@ const recordsById = {
 const renderAt = (state = { durationMs: 47 * 60000 }) =>
   render(
     <StrictMode>
-      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state }]}>
+      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state }]}><NavigationProvider seed={false}>
         <Routes>
           <Route path="/" element={<div>home</div>} />
           <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
         </Routes>
-      </MemoryRouter>
+      </NavigationProvider></MemoryRouter>
     </StrictMode>
   );
 
@@ -325,12 +326,12 @@ describe('a Strength Goal reached by this workout', () => {
   };
   const renderReached = (reachedGoals) => render(
     <StrictMode>
-      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state: { durationMs: 47 * 60000, reachedGoals } }]}>
+      <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state: { durationMs: 47 * 60000, reachedGoals } }]}><NavigationProvider seed={false}>
         <Routes>
           <Route path="/goals/new" element={<GoalForm />} />
           <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
         </Routes>
-      </MemoryRouter>
+      </NavigationProvider></MemoryRouter>
     </StrictMode>
   );
   const block = () => screen.queryByRole('region', { name: 'Strength goals reached' });

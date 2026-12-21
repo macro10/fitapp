@@ -8,6 +8,7 @@ import { PreferencesProvider } from '../../contexts/PreferencesContext';
 import { getExerciseHistory, getMuscleGroup, getProfile } from '../../api';
 import { getDraft, listDrafts, newDraft, saveDraft } from '../../utils/workoutDrafts';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../api', () => ({
   getMuscleGroup: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -46,7 +47,7 @@ function Chrome() {
 const url = () => screen.getByTestId('url').textContent;
 
 const openSheet = (group = 'legs') => render(
-  <MemoryRouter initialEntries={['/', '/analytics']}>
+  <MemoryRouter initialEntries={['/', '/analytics']}><NavigationProvider seed={false}>
     <PreferencesProvider>
       <Chrome />
       <Routes>
@@ -56,7 +57,7 @@ const openSheet = (group = 'legs') => render(
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
       </Routes>
     </PreferencesProvider>
-  </MemoryRouter>
+  </NavigationProvider></MemoryRouter>
 );
 const tap = async (name) => fireEvent.click(await screen.findByRole('button', { name }));
 const pickSquat = () => tap(/^Squat/);

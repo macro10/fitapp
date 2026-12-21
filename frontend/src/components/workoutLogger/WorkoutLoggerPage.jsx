@@ -14,6 +14,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useLayer } from "../../contexts/LayerContext";
 import useGoBack from '../../hooks/useGoBack';
+import { useNav } from '../../contexts/NavigationContext';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
 import useLiveBests from '../../hooks/useLiveBests';
 import { rowPrKinds } from '../../utils/livePr';
@@ -92,6 +93,7 @@ function StoredWorkout({ draftId }) {
 
 function WorkoutLogger({ draftId, backTo }) {
   const navigate = useNavigate();
+  const nav = useNav();
   const goBack = useGoBack(backTo);
   const leaveDeleted = useGoBack("/", { steps: 2 }); // the workout's page is right below, and is gone too
   const { user } = useAuth();
@@ -191,7 +193,7 @@ function WorkoutLogger({ draftId, backTo }) {
 
   useEffect(() => {
     if (!user) {
-      navigate("/auth");
+      nav.replace("/auth");
       return;
     }
     // Load exercises from context (cache + revalidate)

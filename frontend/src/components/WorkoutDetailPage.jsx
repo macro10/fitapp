@@ -7,6 +7,7 @@ import { slidePage } from "../utils/pageMotion";
 import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
 import useWorkoutDetail from "../hooks/useWorkoutDetail";
 import useGoBack from "../hooks/useGoBack";
+import { useNav } from "../contexts/NavigationContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useExercises } from "../contexts/ExerciseContext";
@@ -49,6 +50,7 @@ export default function WorkoutDetailPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const navigate = useNavigate();
+  const nav = useNav();
   const goBack = useGoBack("/");
   const { toast } = useToast();
   const { user } = useAuth();
@@ -92,7 +94,7 @@ export default function WorkoutDetailPage() {
     try {
       await deleteWorkout(id);
       toast({ title: "Workout deleted", variant: "success", duration: 2000 });
-      if (mountedRef.current) navigate("/", { replace: true }); // user may have left already
+      if (mountedRef.current) nav.back({ fallback: "/" }); // user may have left already; replace would leave a dead step
     } catch (err) {
       if (mountedRef.current) setDeleting(false);
       console.error("Error deleting workout:", err);

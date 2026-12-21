@@ -1,9 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createWorkoutWithExercises } from "../api";
 import { toDateKey } from "../utils/bodyWeight";
-import { useNavigate } from "react-router-dom";
 import { slidePage } from "../utils/pageMotion";
 import { useExercises } from "../contexts/ExerciseContext";
+import { lastTabNow, useNav } from "../contexts/NavigationContext";
 import { toast } from "./use-toast";
 import { useWorkouts } from "../contexts/WorkoutContext";
 import {
@@ -133,10 +133,10 @@ export const generateWorkoutName = (workoutExercises, exerciseMap) => {
 const isOpen = (exercise, current) => current.step === STEPS.LOG_SETS
   && [current, ...(current.members || [])].some((m) => m.exercise?.id === exercise.id);
 
-// Load a draft by id, or start a fresh one under that id.
+// Load a draft by id, or start a fresh one under that id (keeping the tab it was started from).
 const loadDraft = (draftId) => {
   const saved = getDraft(draftId);
-  return saved ? withTemplateTitle({ ...newDraft(draftId), ...saved }) : newDraft(draftId);
+  return saved ? withTemplateTitle({ ...newDraft(draftId), ...saved }) : { ...newDraft(draftId), startTab: lastTabNow() };
 };
 
 // Saves under way, by draft id: the workout can be left and opened again before its save ends.
@@ -162,7 +162,7 @@ export const useWorkoutLogger = (draftId, { leave, leaveDeleted } = {}) => {
   const [conflict, setConflict] = useState(null); // the newest version, when it was changed elsewhere
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(() => savesUnderWay.has(draftId));
-  const navigate = useNavigate();
+  const nav = useNav();
   const mountedRef = useRef(true);
   useLayoutEffect(() => { // not useEffect: a page that is gone must be known at once
     mountedRef.current = true; // re-set: StrictMode runs cleanup + effect again on mount
@@ -183,7 +183,7 @@ export const useWorkoutLogger = (draftId, { leave, leaveDeleted } = {}) => {
       }
       const { path, state } = summary;
       // Checked again when the slide starts: the user may have left meanwhile
-      const open = () => { if (mountedRef.current) navigate(path, { replace: true, state }); };
+      const open = () => { if (mountedRef.current) nav.replace(path, { state }); };
       if (mountedRef.current) slidePage("forward", open);
     } catch (err) {
       if (editing) setDraft(loadDraft(draftId)); // what was sent, also if the save began before this page was opened
@@ -392,6 +392,7 @@ export const useWorkoutLogger = (draftId, { leave, leaveDeleted } = {}) => {
       return {
         path: `/workouts/${created.id}/summary`,
         state: {
+          startTab: draft.startTab, // Done returns there
           // a draft left and resumed days later has no meaningful duration
           durationMs: Number.isFinite(durationMs) && durationMs <= MAX_DURATION_MS ? durationMs : null,
           reachedGoals: created.reached_goals,

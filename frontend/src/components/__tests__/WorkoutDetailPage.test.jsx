@@ -7,6 +7,7 @@ import ScrollKeeper from '../ScrollKeeper';
 import { getWorkoutDetail, createTemplate, getExerciseRecords } from '../../api';
 import { getDraft } from '../../utils/workoutDrafts';
 
+import { NavigationProvider, useNav } from '../../contexts/NavigationContext';
 jest.mock('../../api', () => ({
   getWorkoutDetail: jest.fn(),
   createTemplate: jest.fn(),
@@ -58,14 +59,14 @@ const renderAt = (entries, index = entries.length - 1, home = <Probe label="home
   render(
     // StrictMode like the app: mount effects run twice in dev
     <StrictMode>
-    <MemoryRouter initialEntries={entries} initialIndex={index}>
+    <MemoryRouter initialEntries={entries} initialIndex={index}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/" element={home} />
         <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
         <Route path="/log/:draftId" element={<Probe label="logger" />} />
       </Routes>
       <ScrollKeeper />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
     </StrictMode>
   );
 
@@ -298,4 +299,20 @@ test('an own workout without PRs has no PR section and no set marks', async () =
   await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
   expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
   expect(screen.queryByText(', PR set')).not.toBeInTheDocument();
+});
+
+function HomeWithBack() {
+  const nav = useNav();
+  return <button type="button" onClick={() => nav.back()}>home</button>;
+}
+
+test('after delete there is no back step to the deleted workout', async () => {
+  mockDeleteWorkout.mockResolvedValue();
+  renderAt(['/', '/workouts/7'], 1, <HomeWithBack />);
+  fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /delete workout/i }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'home' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'home' })).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: /more actions/i })).not.toBeInTheDocument();
 });

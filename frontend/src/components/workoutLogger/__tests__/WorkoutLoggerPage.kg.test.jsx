@@ -7,6 +7,7 @@ import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft, savePick } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -35,14 +36,14 @@ jest.mock('../../../contexts/PreferencesContext', () => ({
 
 const renderAt = (path, state) =>
   render(
-    <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+    <MemoryRouter initialEntries={[{ pathname: path, state }]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
         <Route path="/workouts/:id/summary" element={<div>summary</div>} />
         <Route path="/" element={<div>home</div>} />
       </Routes>
       <Toaster />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const weightValue = () => screen.getByTestId('weight-value').textContent;
@@ -154,13 +155,13 @@ test('switching the preference mid-exercise keeps the started exercise in its un
 
   mockUnit = 'kg';
   rerender(
-    <MemoryRouter initialEntries={['/log/k']}>
+    <MemoryRouter initialEntries={['/log/k']}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
         <Route path="/workouts/:id/summary" element={<div>summary</div>} />
       </Routes>
       <Toaster />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
   fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
   expect(loggedSets()).toEqual(['10 × 45 lb', '10 × 45 lb']);
