@@ -102,7 +102,12 @@ def state_files(screens):
         r = s["route"]
         if r not in cache:
             cache[r] = closure(ENTRIES[r])
-        out[s["name"]] = (cache[r], tuple(s.get("files", ())))
+        files = set(cache[r])
+        for v in {v for f in s.get("back", ()) for v in f["via"]}:  # back flows pass these routes too
+            if v not in cache:
+                cache[v] = closure(ENTRIES[v])
+            files |= cache[v]
+        out[s["name"]] = (files, tuple(s.get("files", ())))
     return out
 
 

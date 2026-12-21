@@ -164,3 +164,118 @@ SCREENS = [
     S("Dev - components session history", "/dev/components", "/dev/components#session-history", steps=[("scroll", "#session-history")],
       themes=BOTH, storage={"devGallery": "1"}, expect="^session history$"),
 ]
+
+
+# Back checks (back.py): per state, flows that arrive by tapping from the parent, scroll, open a child and go back.
+# xfail = a known failure (reports/back-audit.md) and the ticket that fixes it.
+HOME, PROGRESS, FEED = ("goto", "/"), ("tap", "css:nav a[href='/analytics']"), ("tap", "css:nav a[href='/friends']")
+CARD = ("tap", "^open (back|legs|chest|arm)")
+FEED_ITEM = ("tap", "^(back|cardio|chest).*workout$")
+EXERCISE_LINK = ("tap", "css:main a[href^='/exercises/']")
+LOG_BENCH = [("tap", "^start workout$"), ("fill", "bench press"), ("tap", "^bench press"), ("tap", "^log set"),
+             ("tap", "^done$")]
+
+
+APP_SCREEN = r"^/(?!auth|invite/)"  # any screen behind login (backnot: back after logout must not land on one)
+SUMMARY_OR_LOG = r"^/workouts/\d+/summary|^/log"
+
+
+def F(name, steps, via=(), xfail=None):
+    return {"name": name, "steps": list(steps), "via": tuple(via), "xfail": xfail}
+
+
+BACK = {
+    "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
+                                                 ("back", "home")], via=["/workouts/:id"]),
+             F("Home: profile -> log out -> back leaves the app", [
+                 HOME, ("tap", "^open profile$"), ("tap", "^log out$"), ("at", "^/auth"),
+                 ("backnot", APP_SCREEN)], via=["/auth"])],
+    "Progress": [
+        F("Progress: weekly volume -> back", [HOME, PROGRESS, ("scroll", 300), ("mark", "p"),
+                                              ("tap", "^weekly volume$"), ("back", "p")],
+          via=["/", "/analytics/volume"]),
+        F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
+                                                                 ("scroll", 1200), ("mark", "p"),
+                                                                 ("tap", "css:section[aria-labelledby=best-lifts-title] li:last-child a[href^='/exercises/']"),
+                                                                 ("back", "p")], via=["/", "/exercises/:id"],
+          xfail="07: Progress comes back 320 px lower after Show more (found by ticket 02: scroll 1523 vs 1200)"),
+    ],
+    # Exercise detail has no child links: its own header Back must return to the opener where it was.
+    "Exercise detail - strength": [F("Exercise detail: header back -> workout", [
+        HOME, CARD, ("scroll", 300), ("mark", "w"), EXERCISE_LINK, ("scroll", 400), ("tapback", "^back$", "w")],
+        via=["/", "/workouts/:id"])],
+    "Feed": [
+        F("Feed: item -> friend workout -> back", [HOME, FEED, ("scroll", 800), ("mark", "f"),
+                                                   FEED_ITEM,
+                                                   ("scroll", 400), ("back", "f")],
+          via=["/", "/friends/workouts/:id"]),
+        F("Feed: comment on -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"),
+                                                         ("back", "f")], via=["/", "/friends/workouts/:id"],
+          xfail="07: scroll captured before child effects (audit #1)"),
+    ],
+    "Friend profile": [F("Friend profile: workout -> back", [
+        HOME, FEED, ("tap", "^maya$"), ("scroll", 300), ("mark", "fp"),
+        FEED_ITEM, ("back", "fp")],
+        via=["/", "/friends", "/friends/workouts/:id"])],
+    "Workout": [F("Workout: exercise -> back", [HOME, CARD, ("scroll", 300), ("mark", "w"), EXERCISE_LINK,
+                                                ("back", "w")], via=["/", "/exercises/:id"])],
+    "Recap": [F("Recap: week -> back", [HOME, PROGRESS, ("tap", "^earlier weeks"), ("mark", "r"),
+                                        ("tap", "css:main a[href^='/recap/']"), ("back", "r")],
+                via=["/", "/analytics", "/recap/:monday"]),
+              F("Recaps: show all -> week -> back", [HOME, PROGRESS, ("tap", "^earlier weeks"), ("tap", "^show all"),
+                                                    ("scroll", 1400), ("mark", "ra"),
+                                                    ("tap", "css:main li:last-child a[href^='/recap/']"), ("back", "ra")],
+                via=["/", "/analytics", "/recap/:monday"],
+                xfail="07: Show all expansion kept in screen state (audit #3)")],
+    "Exercise selector": [F("Exercise selector: Templates tab -> template -> back", [
+        HOME, ("tap", "^start workout$"), ("tap", "^templates$"), ("mark", "t"),
+        ("tap", "css:main [role=tabpanel] [aria-label^='Start ']"), ("back", "t")], via=["/", "/log/:draftId"],
+        xfail="07: selector segment kept in screen state (audit #2)")],
+    "Logger - exercise screen": [F("Logger: exercise -> back -> workout, selector -> back, workout -> back -> Home", [
+        HOME, ("mark", "home"), *LOG_BENCH, ("scroll", 300), ("mark", "workout"), ("tap", "^bench press"), ("back", "workout"),
+        ("tap", "add exercise"), ("back", "workout"), ("back", "home")],
+        via=["/", "/workout/exercise-selector"])],
+    "Workout summary": [F("Workout summary Done -> Home", [
+        HOME, ("mark", "home"), *LOG_BENCH, ("tap", "^finish"), ("tap?", "^(finish|yes|save workout)"), ("tap", "^done$"),
+        ("same", "home"), ("backnot", SUMMARY_OR_LOG)],
+        via=["/", "/workout/exercise-selector", "/log/:draftId", "/workouts/:id/summary"])],
+}
+BACK.update({
+    "Goals reached": [F("Goals reached: workout -> back", [
+        HOME, PROGRESS, ("tap", "^reached strength goals$"), ("mark", "g"), ("tap", "css:main a[href^='/workouts/']"),
+        ("back", "g")], via=["/", "/analytics", "/workouts/:id"])],
+    "Manage friends": [F("Manage friends: friend -> profile -> back", [
+        HOME, FEED, ("tap", "^manage friends$"), ("mark", "m"), ("tap", "css:main a[href^='/friends/people/']"),
+        ("back", "m")], via=["/", "/friends", "/friends/people/:id"])],
+})
+DETAIL_LEAF = "leaf: no child links; header Back covered by 'Exercise detail: header back -> workout'"
+BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
+    "Home - with draft": "covered by 'Home: card -> workout -> back'",
+    "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
+    "Weekly volume": "leaf: no child screen",
+    "Crew": "leaf: no child screen",
+    "Crew - propose challenge": "covered by Crew (same page, other mock)",
+    "Friend workout": "leaf: social mode has no exercise links",
+    "Own workout in feed (comments)": "covered by 'Workout: exercise -> back' (same exercise list)",
+    "Friend workout - not available": "leaf: message only",
+    "Sign in": "logged out: no child screen",
+    "Invite - logged out": "logged out: message only",
+    "Invite - invalid link": "leaf: message only",
+    "Log (redirect)": "redirect: no screen of its own",
+    "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Exercise detail - custom with note": DETAIL_LEAF,
+    "Exercise detail - bodyweight": DETAIL_LEAF,
+    "Exercise detail - cardio": DETAIL_LEAF,
+    "Exercise detail - never done": DETAIL_LEAF,
+    "Exercise detail - how to section": DETAIL_LEAF,
+    "Body weight": "leaf: no child screen",
+    "New goal": "form: the lift picker returns by replace, not a back step",
+    "Goal": "leaf: no child screen",
+    "Recap - last week": "covered by 'Recap: week -> back'",
+}
+for _s in SCREENS:
+    if _s["name"] in BACK:
+        _s["back"] = BACK[_s["name"]]
+    if _s["name"] in BACK_NA:
+        _s["back_na"] = BACK_NA[_s["name"]]
