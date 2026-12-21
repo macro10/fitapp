@@ -166,7 +166,11 @@ export function LayerProvider({ children }) {
   const type = useNavigationType();
   const { navigator: router } = navigation;
   const [tick, setTick] = useState(0);
-  const [layers] = useState(() => createLayerHistory(() => setTick((n) => n + 1)));
+  const [layers] = useState(() => {
+    const created = createLayerHistory(() => setTick((n) => n + 1));
+    created.track(router, location, type); // known before any child's effect navigates (they run first)
+    return created;
+  });
 
   useLayoutEffect(() => {
     layers.track(router, location, type); // also the first time: a redirect may follow at once

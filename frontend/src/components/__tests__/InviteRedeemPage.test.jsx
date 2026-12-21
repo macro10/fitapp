@@ -6,6 +6,7 @@ import { redeemInviteLink } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import { pendingInvite, keepPendingInvite } from '../../utils/inviteLink';
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../api', () => ({ redeemInviteLink: jest.fn() }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 
@@ -14,14 +15,14 @@ let auth;
 
 const renderAt = (path) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/invite/:token" element={<InviteRedeemPage />} />
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/friends" element={<div>friends page</div>} />
         <Route path="/" element={<div>home page</div>} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 beforeEach(() => {

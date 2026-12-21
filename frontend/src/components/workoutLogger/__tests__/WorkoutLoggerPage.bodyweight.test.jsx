@@ -9,6 +9,7 @@ import { getBodyWeightEntries, getExerciseHistory, saveBodyWeightEntry } from '.
 import { daysBefore, toDateKey } from '../../../utils/bodyWeight';
 import { formatShortDate } from '../../../utils/formatDate';
 
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -39,13 +40,13 @@ jest.mock('../../../contexts/PreferencesContext', () => ({
 
 const renderAt = (path) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
         <Route path="/body-weight" element={<div>body weight screen</div>} />
       </Routes>
       <Toaster />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const today = toDateKey(); // entries match the Workout Day (local date)

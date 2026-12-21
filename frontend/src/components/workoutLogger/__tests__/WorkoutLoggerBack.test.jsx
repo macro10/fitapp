@@ -11,6 +11,7 @@ import ExerciseSelectorPage from "../ExerciseSelectorPage";
 import FinishSummaryPage from "../FinishSummaryPage";
 import WorkoutLoggerPage from "../WorkoutLoggerPage";
 
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 const mockBench = { id: 1, name: "Bench Press", muscle_group: "chest", category: "strength", has_how_to: true };
 const mockRow = { id: 2, name: "Barbell Row", muscle_group: "back", category: "strength", has_how_to: true };
 const mockRun = { id: 3, name: "Treadmill", muscle_group: "legs", category: "cardio", has_how_to: true };
@@ -83,7 +84,7 @@ function Home() {
   return (
     <>
       <p>Home tab</p>
-      <button type="button" onClick={() => navigate("/progress", { state: { fromHome: true } })}>Progress</button>
+      <button type="button" onClick={() => navigate("/analytics", { state: { fromHome: true } })}>Progress</button>
     </>
   );
 }
@@ -102,11 +103,11 @@ function Tab() {
 
 const renderApp = async () => {
   render(
-    <BrowserRouter>
+    <BrowserRouter><NavigationProvider seed={false}>
       <LayerProvider>
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/progress" element={<Tab />} />
+          <Route path="/analytics" element={<Tab />} />
           <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
           <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
           <Route path="/exercises/:id" element={<p>Exercise page</p>} />
@@ -116,7 +117,7 @@ const renderApp = async () => {
         <LeaveSummary />
       </LayerProvider>
       <Toaster />
-    </BrowserRouter>
+    </NavigationProvider></BrowserRouter>
   );
   await settle();
 };
@@ -150,7 +151,7 @@ const stepsBelow = () => window.history.state.idx;
 beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
-  window.history.pushState(null, "", "/progress");
+  window.history.pushState(null, "", "/analytics");
   await renderApp();
 });
 
@@ -430,16 +431,13 @@ describe("ending the workout", () => {
     expect(listDrafts()).toEqual([]);
   });
 
-  describe.each([
-    ["Done", () => click(button(/^done/i))],
-    ["swipe", swipeBack],
-  ])("leaving the summary by %s goes Home", (_way, leave) => {
+  describe("leaving the summary by swipe goes Home", () => {
     beforeEach(() => { mockCreate.mockResolvedValue({ id: 7 }); });
 
     test("when the workout was started from another tab", async () => {
       await resume({ exercises: [benchDone] });
       await finish();
-      await leave();
+      await swipeBack();
       await settle();
       expect(onHome()).toBe(true);
       expect(stepsBelow()).toBe(0);
@@ -450,16 +448,51 @@ describe("ending the workout", () => {
       await click(button("Progress"));
       await resume({ exercises: [benchDone] });
       await finish();
-      await leave();
+      await swipeBack();
       await settle();
       expect(onHome()).toBe(true);
       expect(stepsBelow()).toBe(0);
     });
   });
 
+  describe("Done goes back to the start tab", () => {
+    beforeEach(() => { mockCreate.mockResolvedValue({ id: 7 }); });
+    const done = async () => { await click(button(/^done/i)); await settle(); };
+
+    test("Done from another tab", async () => {
+      await resume({ exercises: [benchDone] });
+      await finish();
+      await done();
+      expect(onTab()).toBe(true);
+      expect(stepsBelow()).toBe(0);
+    });
+
+    test("Done from another tab with Home below it", async () => {
+      await openDirectly("/");
+      await click(button("Progress"));
+      await resume({ exercises: [benchDone] });
+      await finish();
+      await done();
+      expect(onTab()).toBe(true);
+      expect(stepsBelow()).toBe(1);
+    });
+
+    test("Done after the workout was left and resumed from another tab", async () => {
+      await resume({ exercises: [benchDone], startTab: "/" });
+      await finish();
+      await done();
+      expect(onHome()).toBe(true);
+      expect(stepsBelow()).toBe(1); // Home is not below: it replaces the summary
+      await swipeBack();
+      await settle();
+      expect(onTab()).toBe(true); // the step below is the tab, not the summary or the logger
+    });
+  });
+
   test("Done goes Home when nothing is below the summary", async () => {
     mockCreate.mockResolvedValue({ id: 7 });
     saveDraft({ ...newDraft("d1"), exercises: [benchDone] });
+    sessionStorage.clear(); // no tab seen this session
     await openDirectly("/log/d1");
     await finish();
     await click(button(/^done/i));

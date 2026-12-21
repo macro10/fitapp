@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Dumbbell, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useNav } from "../contexts/NavigationContext";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
@@ -164,11 +164,11 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const { login, register, isAuthenticated } = useAuth();
-  const navigate = useNavigate();
+  const nav = useNav();
 
   useEffect(() => {
-    if (isAuthenticated) navigate(postAuthPath(), { replace: true });
-  }, [isAuthenticated, navigate]);
+    if (isAuthenticated) nav.replace(postAuthPath());
+  }, [isAuthenticated, nav]);
 
   const isLogin = mode === "login";
   const [invited] = useState(() => !!pendingInvite());
@@ -206,7 +206,7 @@ export default function AuthPage() {
     try {
       if (isLogin) await login(username.trim(), password);
       else await register(username.trim(), password, gender);
-      navigate(postAuthPath(), { replace: true });
+      nav.replace(postAuthPath());
     } catch (err) {
       if (err?.accountCreated) {
         // Registered but auto-login failed: send them to Login with the username kept.

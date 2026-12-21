@@ -4,6 +4,7 @@ import BodyWeightPage from '../BodyWeightPage';
 import WorkoutListPage from '../WorkoutListPage';
 import { Toaster } from '../ui/toaster';
 import { PreferencesProvider, usePreferences } from '../../contexts/PreferencesContext';
+import { NavigationProvider } from '../../contexts/NavigationContext';
 import {
   getProfile, updateProfile, getBodyWeightEntries, saveBodyWeightEntry, deleteBodyWeightEntry,
 } from '../../api';
@@ -29,7 +30,7 @@ afterAll(() => { delete global.ResizeObserver; });
 
 const renderPage = (path = '/body-weight') =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <PreferencesProvider>
         <Routes>
           <Route path="/" element={<WorkoutListPage />} />
@@ -37,7 +38,7 @@ const renderPage = (path = '/body-weight') =>
         </Routes>
         <Toaster />
       </PreferencesProvider>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 function UnitButtons() {
@@ -213,12 +214,12 @@ test('switching unit back and forth does not drift the input', async () => {
   getBodyWeightEntries.mockResolvedValue([{ id: 1, date: '2026-12-01', weight: 180, weight_unit: 'lb' }]);
   updateProfile.mockImplementation(async (p) => p);
   render(
-    <MemoryRouter initialEntries={['/body-weight']}>
+    <MemoryRouter initialEntries={['/body-weight']}><NavigationProvider seed={false}>
       <PreferencesProvider>
         <UnitButtons />
         <Routes><Route path="/body-weight" element={<BodyWeightPage />} /></Routes>
       </PreferencesProvider>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
   await waitFor(() => expect(weightInput()).toHaveValue(180));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'use kg' })));

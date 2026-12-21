@@ -7,6 +7,7 @@ import { newDraft, saveDraft, getDraft, draftFromTemplate, savePick } from '../.
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 import { swipeOpen, touchPhone } from '../../../test/swipe';
 
+import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -44,7 +45,7 @@ function Probe({ label }) {
 
 const renderAt = (path) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/" element={<Probe label="home" />} />
         <Route path="/analytics" element={<Probe label="progress" />} />
@@ -53,7 +54,7 @@ const renderAt = (path) =>
         <Route path="/workout/exercise-selector" element={<Probe label="selector" />} />
       </Routes>
       <Toaster />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const openDiscard = () => {
@@ -1726,12 +1727,12 @@ describe('cardio exercise', () => {
 test('tapping the exercise name opens its detail page; back resumes the exercise with its sets', () => {
   seed();
   render(
-    <MemoryRouter initialEntries={['/log/b']}>
+    <MemoryRouter initialEntries={['/log/b']}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
         <Route path="/exercises/:id" element={<Probe label="exercise" />} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
   fireEvent.click(within(screen.getByRole('heading', { name: 'Squat' })).getByRole('button', { name: 'Squat' }));
   expect(screen.getByText('exercise:2')).toBeInTheDocument();
@@ -1749,3 +1750,31 @@ function renderPick(path, exercise, { superset = false } = {}) {
   savePick(path.split('/').pop(), { exercise, superset });
   return renderAt(path);
 }
+
+function AuthWithBack() {
+  const nav = useNav();
+  return <button type="button" onClick={() => nav.back()}>auth</button>;
+}
+
+test('no-user redirect leaves no back step to the logger', async () => {
+  const user = mockAuthCtx.user;
+  saveDraft({ ...newDraft('d1'), exercises: [pe('x', 1)] });
+  const tree = () => (
+    <MemoryRouter initialEntries={['/analytics', '/log/d1']} initialIndex={1}><NavigationProvider seed={false}>
+      <Routes>
+        <Route path="/analytics" element={<Probe label="progress" />} />
+        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+        <Route path="/auth" element={<AuthWithBack />} />
+      </Routes>
+    </NavigationProvider></MemoryRouter>
+  );
+  try {
+    const view = render(tree());
+    mockAuthCtx.user = null; // logged out while the logger is open
+    view.rerender(tree());
+    fireEvent.click(await screen.findByRole('button', { name: 'auth' }));
+    expect(await screen.findByText('progress')).toBeInTheDocument();
+  } finally {
+    mockAuthCtx.user = user;
+  }
+});

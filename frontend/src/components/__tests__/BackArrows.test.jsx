@@ -11,6 +11,7 @@ import FriendWorkoutPage from "../friends/FriendWorkoutPage";
 import ReachedGoalsPage from "../goals/ReachedGoalsPage";
 import SetGoalPage from "../goals/SetGoalPage";
 
+import { NavigationProvider } from '../../contexts/NavigationContext';
 // Nothing ever loads: the arrow works before that
 jest.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: "token" }) }));
 jest.mock("../../api", () => new Proxy({}, {
@@ -47,13 +48,13 @@ describe.each([
   const open = async (start) => {
     window.history.pushState(null, "", start);
     render(
-      <BrowserRouter>
+      <BrowserRouter><NavigationProvider seed={false}>
         <Routes>
           <Route path="/start" element={<Link to={url}>Open</Link>} />
           <Route path={route} element={<Page />} />
           <Route path="*" element={<p>Elsewhere</p>} />
         </Routes>
-      </BrowserRouter>
+      </NavigationProvider></BrowserRouter>
     );
     await settle();
   };
