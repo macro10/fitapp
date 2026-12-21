@@ -128,7 +128,7 @@ fitapp/
 ## Key Features & UX Patterns
 
 ### Workout Logging Flow
-1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search)
+1. User taps "+" → ExerciseSelectorPage (filter by muscle group, search; inside a workout at `/log/:draftId/add`). Logger routes: workout `/log/:draftId`, exercise or cardio screen `/log/:draftId/exercise/:itemKey`; back from an exercise → workout → the tab it started from; resume lands on the workout (an open exercise always has a Continue row)
 2. Select exercise → ExerciseScreen (logged sets list, wheels, "Log set N", rest timer since last set, delete+Undo)
    - Bodyweight Exercise: wheel = "Added weight" (starts 0; legacy last session w/o body_weight_used not prefilled), "Using 195 lb (Dec 8)" line (entry on/before today) → `/body-weight` (draft kept); no entry on/before today → inline weigh-in card (`WeighInCard`, shared `BodyWeightWheels`, saved for local today; Save → "Using … (Today)", Skip hides it for that exercise in this draft, sessionStorage)
 3. Done → back to workout (zero sets adds nothing); ← keeps sets in progress
@@ -250,7 +250,9 @@ GET /api/analytics/recent-records/          # { records: [{ exercise_id, exercis
 - UI primitives in `components/ui/` follow shadcn/ui patterns
 - Feature components organized by domain (`analytics/`, `workoutLogger/`)
 - Custom hooks in `hooks/` for reusable logic
-- Context providers for global state (Auth, Workout, Exercise, Preferences)
+- Context providers for global state (Auth, Workout, Exercise, Preferences, Navigation)
+- Navigation (ADR 0009): `contexts/NavigationContext.jsx` owns history. Use `useNav()` (`go`, `replace`, `back({ fallback, to, steps })`), `useBack`, `Redirect`, `useScreenState(key, initial)` (in-page state per history entry: segments, Show all), `useSheetState(name)`; never `useNavigate`, `<Navigate>` or `window.history` (ESLint blocks them, `src/__tests__/lint.test.js`). Screens are back steps; sheets/dialogs/menus (`ui/overlay-root.jsx` `withOverlay`) are not. Redirects replace. Raw Radix Dialog/AlertDialog/Popover/Select only inside `components/ui/`. Lint with `npx eslint src --ext .js,.jsx`
+- Nav trace: 7 taps on the Profile sheet version line (or localStorage `navTrace=1`) → "Copy trace" row; `utils/navTrace.js`, last 300 events, kept in sessionStorage, invite tokens masked
 - Weight Unit: `PreferencesContext` loads `/api/profile/` after login (cached in localStorage `weightUnit`); `useWeightUnit()` → `'lb'|'kg'` (lb without provider). Every weight/volume display goes through `utils/weight.js` (`formatWeight`, `formatVolume`, `convertWeight`); wheel per-unit steps/defaults in `utils/setEntry.js` (kg: 1.25|2.5, start 20, max 500; lb: 2.5|5, 45, 1000). A started exercise keeps its unit if the preference changes
 - Shared formatting helpers live in `frontend/src/utils/` (e.g. `formatShortDate` in `formatDate.js`: ISO date → `"Nov 28"` for the current year, `"Nov 28, 2025"` otherwise, `''` for missing/invalid input)
 
@@ -292,6 +294,7 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 
 **Modifying the workout logger flow:**
 - Main orchestration: `hooks/useWorkoutLogger.js`
+- Routes + URL↔draft sync: `components/workoutLogger/WorkoutLoggerPage.jsx` (tests render through `testUtils/loggerRoutes.jsx`)
 - Exercise screen: `components/workoutLogger/ExerciseScreen.jsx` (shared `ui/top-bar`, `ui/bottom-action-bar`, `ui/undo-toast`)
 - Exercise selection: `components/workoutLogger/ExerciseSelectorPage.jsx`
 
@@ -300,11 +303,13 @@ REACT_APP_API_URL=http://127.0.0.1:8000
 - **Workout details are prefetched one request per workout** (`WorkoutContext.jsx`): grows with history
 - **No edit mode**: Can't modify completed workouts or individual sets after saving
 - **Exercise details**: Exercise images/instructions exist in data model but aren't displayed in UI (not on the exercise detail page either)
-- **Cardio screen** title doesn't link to the detail page (its in-progress fields aren't in the draft)
+- **Cardio screen** title doesn't link to the detail page (its in-progress fields are kept per item via useFormMemory, not in the draft)
 
 ## Testing
 
 Backend tests run on an in-memory SQLite DB (switch in `backend/settings/base.py` when argv is `manage.py test`; migration 0006 skips its GitHub exercise download via `POPULATE_EXERCISES_FROM_NETWORK = False`), so no Supabase/VPN/network needed and no `--keepdb`.
+
+UI atlas (`tools/ui_atlas/`, README): screenshots every page/sheet state plus back checks (open, back, same screen + scroll, no dead steps). `--changed <range>` runs only affected states, `--snapshot` restores the seeded DB.
 
 ```bash
 # Backend
