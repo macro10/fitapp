@@ -37,6 +37,7 @@ const show = async (goal) => {
   return view;
 };
 const button = (name) => screen.getByRole('button', { name });
+const radio = (name) => screen.getByRole('radio', { name });
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -122,9 +123,9 @@ test('loading, then an error with Retry', async () => {
 test('setup: the suggestion is picked, and saving shows the week', async () => {
   await show(noGoal({ suggested: 2 }));
   expect(screen.getByText(/You've averaged about 2 a week lately/)).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /days? a week$/ })).toHaveLength(7);
-  expect(button('2 days a week')).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(button('4 days a week'));
+  expect(screen.getAllByRole('radio', { name: /days? a week$/ })).toHaveLength(7);
+  expect(radio('2 days a week')).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(radio('4 days a week'));
   setHabitGoal.mockResolvedValue(goalOf({ days: 4 }));
   fireEvent.click(button('Aim for 4 a week'));
   expect(await screen.findByText("You're on track")).toBeInTheDocument();
@@ -136,7 +137,7 @@ test('setup without a history says nothing about an average and picks nothing', 
   await show(noGoal());
   expect(screen.queryByText(/averaged/)).not.toBeInTheDocument();
   expect(button('Set goal')).toBeDisabled();
-  fireEvent.click(button('1 day a week'));
+  fireEvent.click(radio('1 day a week'));
   expect(button('Aim for 1 a week')).toBeEnabled();
 });
 
@@ -183,13 +184,13 @@ test('works when the browser blocks localStorage', async () => {
 test('Edit changes the goal and shows the coming change in one line', async () => {
   await show(goalOf());
   fireEvent.click(button('Edit weekly goal'));
-  expect(button('3 days a week')).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(button('5 days a week'));
+  expect(radio('3 days a week')).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(radio('5 days a week'));
   setHabitGoal.mockResolvedValue(goalOf({ pending: { days_per_week: 5, starts_on: '2026-12-21' } }));
   fireEvent.click(button('Aim for 5 a week'));
   expect(await screen.findByText('5 a week from Monday')).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Edit weekly goal' }));
-  expect(button('5 days a week')).toHaveAttribute('aria-pressed', 'true');
+  expect(radio('5 days a week')).toHaveAttribute('aria-checked', 'true');
 });
 
 test('Remove goal: from Monday, and it can be taken back', async () => {
@@ -253,7 +254,7 @@ describe('focus after the dialog closes', () => {
   test('so does saving a change', async () => {
     await edit(goalOf());
     setHabitGoal.mockResolvedValue(goalOf({ pending: { days_per_week: 5, starts_on: '2026-12-21' } }));
-    fireEvent.click(button('5 days a week'));
+    fireEvent.click(radio('5 days a week'));
     fireEvent.click(button('Aim for 5 a week'));
     await waitFor(() => expect(button('Edit weekly goal')).toHaveFocus());
   });
@@ -262,7 +263,7 @@ describe('focus after the dialog closes', () => {
     await edit(goalOf());
     let fail;
     setHabitGoal.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
-    fireEvent.click(button('5 days a week'));
+    fireEvent.click(radio('5 days a week'));
     fireEvent.click(button('Aim for 5 a week'));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -342,7 +343,7 @@ describe('Break', () => {
     ]);
     expect(screen.getByText('Monday, Dec 21 to Sunday, Dec 27. Back on Monday, Dec 28.')).toBeInTheDocument();
     fireEvent.change(starts, { target: { value: '2026-12-28' } });
-    fireEvent.click(button('2 weeks'));
+    fireEvent.click(radio('2 weeks'));
     expect(screen.getByText('Monday, Dec 28 to Sunday, Jan 10. Back on Monday, Jan 11.')).toBeInTheDocument();
     planBreak.mockResolvedValue(goalOf({ brk: breakOf('2026-12-28', '2027-01-10', 2) }));
     fireEvent.click(button('Plan break'));
@@ -380,8 +381,8 @@ describe('Break', () => {
     await show(goalOf({ brk: coming }));
     edit();
     fireEvent.click(button('Change length'));
-    expect(button('2 weeks')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(button('1 week'));
+    expect(radio('2 weeks')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(radio('1 week'));
     changeBreak.mockResolvedValue(goalOf({ brk: breakOf('2026-12-21', '2026-12-27', 1) }));
     fireEvent.click(button('Save'));
     expect(await screen.findByText('Break from Dec 21 to Dec 27')).toBeInTheDocument();
@@ -415,7 +416,7 @@ describe('Break', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This Break is already over.');
     fireEvent.click(button('Change length'));
     expect(screen.queryByRole('button', { name: '1 week' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^\d weeks$/ })).toHaveLength(3);
+    expect(screen.getAllByRole('radio', { name: /^\d weeks$/ })).toHaveLength(3);
   });
 
   test('the last of four weeks has no other length', async () => {
@@ -448,29 +449,29 @@ describe('what was picked but not saved', () => {
   test('the goal is there on reopening, and gone once saved', async () => {
     await show(goalOf());
     await edit();
-    fireEvent.click(button('5 days a week'));
+    fireEvent.click(radio('5 days a week'));
     escape();
     await edit();
-    expect(button('5 days a week')).toHaveAttribute('aria-pressed', 'true');
+    expect(radio('5 days a week')).toHaveAttribute('aria-checked', 'true');
     setHabitGoal.mockResolvedValue(goalOf({ days: 2 })); // say it changed on another phone
     fireEvent.click(button('Aim for 5 a week'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await edit();
-    expect(button('2 days a week')).toHaveAttribute('aria-pressed', 'true');
+    expect(radio('2 days a week')).toHaveAttribute('aria-checked', 'true');
   });
 
   test('the Break is there on reopening, and gone once saved', async () => {
     const plan = async () => { await edit(); fireEvent.click(button('Taking time off?')); };
     await show(goalOf());
     await plan();
-    fireEvent.click(button('3 weeks'));
+    fireEvent.click(radio('3 weeks'));
     escape();
     await plan();
-    expect(button('3 weeks')).toHaveAttribute('aria-pressed', 'true');
+    expect(radio('3 weeks')).toHaveAttribute('aria-checked', 'true');
     planBreak.mockResolvedValue(goalOf()); // and cancelled on another phone
     fireEvent.click(button('Plan break'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await plan();
-    expect(button('1 week')).toHaveAttribute('aria-pressed', 'true');
+    expect(radio('1 week')).toHaveAttribute('aria-checked', 'true');
   });
 });

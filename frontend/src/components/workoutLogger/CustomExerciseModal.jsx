@@ -6,6 +6,7 @@
 // Exercise: its card (figure + % + caption + slider, default 100%) opens with a height animation.
 // "Uses a barbell" (strength, create and edit) sets equipment, so the exercise can earn Milestones; a
 // Bodyweight Exercise never does, so turning on one switch turns the other off.
+import { ChoiceGroup } from "../ui/choice-group";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -31,14 +32,6 @@ const GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
 const KINDS = [["strength", "Strength"], ["cardio", "Cardio"]];
 const SHARE_TICKS = Array.from({ length: (SHARE_MAX - SHARE_MIN) / SHARE_STEP + 1 }, (_, i) => SHARE_MIN + i * SHARE_STEP);
 const label = (g) => g.charAt(0).toUpperCase() + g.slice(1);
-const chipClass = (selected) =>
-  cn(
-    "h-11 rounded-xl border text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    selected
-      ? "border-primary bg-primary text-primary-foreground"
-      : "border-border bg-card text-foreground hover:bg-accent"
-  );
-
 // `editing` = an existing custom exercise: the sheet prefills it and becomes "Edit custom exercise".
 export default function CustomExerciseModal({ open, onClose, onCreate, initialName, editing, strengthOnly }) {
   const startName = ((editing ? editing.name : initialName) || "").trim();
@@ -149,20 +142,10 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                 <SectionLabel as="span" id="custom-exercise-kind" className="mb-0">
                   Kind
                 </SectionLabel>
-                <div role="radiogroup" aria-labelledby="custom-exercise-kind" className="grid grid-cols-2 gap-2">
-                  {KINDS.map(([value, text]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-checked={kind === value}
-                      onClick={() => change({ kind: value })}
-                      className={chipClass(kind === value)}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
+                <ChoiceGroup
+                  labelId="custom-exercise-kind" variant="chips" value={kind} onChange={(value) => change({ kind: value })}
+                  options={KINDS.map(([value, text]) => ({ value, label: text }))} groupClassName="grid grid-cols-2"
+                />
               </div>
             )}
 
@@ -171,23 +154,10 @@ export default function CustomExerciseModal({ open, onClose, onCreate, initialNa
                 <SectionLabel as="span" id="custom-exercise-group" className="mb-0">
                   Muscle group
                 </SectionLabel>
-                <div role="radiogroup" aria-labelledby="custom-exercise-group" className="grid grid-cols-3 gap-2">
-                  {GROUPS.map((g) => {
-                    const selected = group === g;
-                    return (
-                      <button
-                        key={g}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => change({ group: g })}
-                        className={chipClass(selected)}
-                      >
-                        {label(g)}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ChoiceGroup
+                  labelId="custom-exercise-group" variant="chips" value={group} onChange={(g) => change({ group: g })}
+                  options={GROUPS.map((g) => ({ value: g, label: label(g) }))} groupClassName="grid grid-cols-3"
+                />
               </div>
             )}
 

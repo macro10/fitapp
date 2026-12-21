@@ -46,9 +46,9 @@ test('a tap on the picture or a button swaps start and end', async () => {
   expect(screen.queryByAltText('Bench Press, end')).not.toBeInTheDocument();
   fireEvent.click(start);
   fireEvent.click(screen.getByAltText('Bench Press, end'));
-  fireEvent.click(screen.getByRole('button', { name: 'End' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'End' }));
   expect(screen.getByAltText('Bench Press, end')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'End' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('radio', { name: 'End' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('a picture that fails keeps its place, so the steps stay where they are', async () => {
@@ -56,12 +56,12 @@ test('a picture that fails keeps its place, so the steps stay where they are', a
   open();
   fireEvent.error(await screen.findByAltText('Bench Press, start'));
   expect(screen.getByText('Picture not available')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'End' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'End' }));
   expect(screen.queryByText('Picture not available')).not.toBeInTheDocument();
   fireEvent.error(screen.getByAltText('Bench Press, end'));
   expect(screen.getByText('Picture not available')).toBeInTheDocument();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'Picture' })).toHaveClass('invisible'); // out of use, space kept
+  expect(screen.getByRole('radiogroup', { name: 'Picture' })).toHaveClass('invisible'); // out of use, space kept
   expect(screen.getByText('Lie down.')).toBeInTheDocument();
 });
 

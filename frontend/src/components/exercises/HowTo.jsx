@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
 import { NOTE_MAX, howToFacts, howToPictures, howToSteps } from "../../utils/howTo";
 import { howToKey } from "../../utils/keptWorkouts";
 import { Button } from "../ui/button";
+import { ChoiceGroup } from "../ui/choice-group";
 import { SectionLabel } from "../ui/section-label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "../ui/sheet";
 
@@ -51,22 +52,15 @@ function Pictures({ pictures, name }) {
         ))}
       </div>
       {other && (
-        <div role="group" aria-label="Picture" className={cn("flex max-w-md gap-1 rounded-xl bg-muted p-1", noneLeft && "invisible")}>
-          {pictures.map((picture) => (
-            <button
-              key={picture.url}
-              type="button"
-              aria-pressed={picture === current}
-              onClick={() => setLabel(picture.label)}
-              className={cn(
-                "h-11 flex-1 rounded-lg text-sm font-medium", focusRing,
-                picture === current ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
-              )}
-            >
-              {picture.label}
-            </button>
-          ))}
-        </div>
+        <ChoiceGroup
+          label="Picture"
+          labelHidden
+          value={current.label}
+          onChange={setLabel}
+          options={pictures.map((picture) => ({ value: picture.label, label: picture.label }))}
+          className="max-w-md"
+          groupClassName={cn(noneLeft && "invisible")}
+        />
       )}
     </div>
   );
