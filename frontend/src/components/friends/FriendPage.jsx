@@ -13,7 +13,7 @@ import { toDateKey } from "../../utils/bodyWeight";
 import { friendWeeks } from "../../utils/friendWeeks";
 import { dropFriendPage, forgetFriend, friendFeedKey, friendPageKey } from "../../utils/keptFriends";
 import { keptSince } from "../../utils/keptPages";
-import { DayDots, DayLetters } from "../crew/DayDots";
+import { WeekDayLetters, WeekDays } from "../ui/week-days";
 import { ActionMenu } from "../ui/action-menu";
 import { Button } from "../ui/button";
 import { LoadError } from "../ui/load-error";
@@ -44,14 +44,14 @@ function Weeks({ weeks, today }) {
   return (
     <Card className="flex flex-col gap-3 rounded-2xl p-5">
       <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Last four weeks</h2>
-      <DayLetters days={rows[rows.length - 1].days} className="self-end" />
+      <WeekDayLetters days={rows[rows.length - 1].days} className="self-end" />
       <ul aria-label="Days trained" className="flex flex-col gap-3">
         {rows.map(({ key, label, days, text }) => (
           // With large text the dots go below the week
           <li key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span aria-hidden="true" className="text-sm text-muted-foreground num">{label}</span>
             <span data-testid="week-text" className="sr-only">{text}</span>
-            <DayDots days={days} className="ml-auto" />
+            <WeekDays size="sm" days={days} className="ml-auto" />
           </li>
         ))}
       </ul>

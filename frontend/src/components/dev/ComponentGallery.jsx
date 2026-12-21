@@ -5,7 +5,7 @@ import { useState } from "react";
 import { SectionLabel } from "../ui/section-label";
 import { StatTiles, workoutStatItems } from "../ui/stat-tiles";
 import { TrendChart } from "../ui/trend-chart";
-import { WeekDaysNext, WeekDayLetters } from "../ui/week-days-next";
+import { WeekDays, WeekDayLetters } from "../ui/week-days";
 import { PrRow, prRowProps } from "../ui/pr-row";
 import { ChoiceGroup } from "../ui/choice-group";
 import { convertWeight, formatWeight } from "../../utils/weight";
@@ -115,10 +115,10 @@ function WeekDaysSection() {
   return (
     <Section id="week-days" title="Week days">
       <div className="space-y-4">
-          <Variant title="md, today open"><WeekDaysNext label="This week" days={week("drdtfff")} /></Variant>
-          <Variant title="md, today done"><WeekDaysNext label="Today done" days={week("ddrTfff")} /></Variant>
-          <Variant title="md, past week, missed days"><WeekDaysNext label="Last week" days={week("dmdrdmr")} /></Variant>
-          <Variant title="md, on a break"><WeekDaysNext label="Break week" days={week("ddbbbbb")} /></Variant>
+          <Variant title="md, today open"><WeekDays label="This week" days={week("drdtfff")} /></Variant>
+          <Variant title="md, today done"><WeekDays label="Today done" days={week("ddrTfff")} /></Variant>
+          <Variant title="md, past week, missed days"><WeekDays label="Last week" days={week("dmdrdmr")} /></Variant>
+          <Variant title="md, on a break"><WeekDays label="Break week" days={week("ddbbbbb")} /></Variant>
           <Variant title="sm, crew rows">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
@@ -128,7 +128,7 @@ function WeekDaysSection() {
               {CREW.map((m) => (
                 <div key={m.name} className="flex items-center justify-between gap-3">
                   <span className="min-w-0 truncate text-sm">{m.name}</span>
-                  <WeekDaysNext size="sm" label={`${m.name} this week`} days={week(m.marks)} />
+                  <WeekDays size="sm" label={`${m.name} this week`} days={week(m.marks)} />
                 </div>
               ))}
             </div>

@@ -15,10 +15,11 @@ import { getBodyWeightEntries } from "../api";
 import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
+  Activity, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
 } from "lucide-react";
 import PrMark, { prChip } from "./ui/pr-mark";
 import { Stat } from "./ui/stat";
+import { WeekDays } from "./ui/week-days";
 import { SectionLabel } from "./ui/section-label";
 import MiniBodyMap from "./analytics/charts/MiniBodyMap";
 import { cn } from "../lib/utils";
@@ -86,33 +87,7 @@ function WeekHero({ workouts, today }) {
           />
         </div>
         <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
-        <ol className="mt-4 grid grid-cols-7 gap-1" aria-label="Days trained this week">
-          {activity.days.map((d) => (
-            <li
-              key={d.name}
-              data-testid="hero-day"
-              data-active={d.active}
-              aria-label={`${d.name}: ${d.active ? "trained" : d.isFuture ? "upcoming" : "rest"}`}
-              className="flex flex-col items-center gap-1.5"
-            >
-              <span className={cn("text-[0.6875rem] font-medium", d.isToday ? "text-foreground" : "text-muted-foreground")} aria-hidden>
-                {d.letter}
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full",
-                  d.active && "bg-primary text-primary-foreground",
-                  !d.active && d.isToday && "border border-primary",
-                  !d.active && !d.isToday && d.isFuture && "border border-dashed border-border",
-                  !d.active && !d.isToday && !d.isFuture && "bg-muted"
-                )}
-              >
-                {d.active && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <WeekDays days={activity.days} label="Days trained this week" className="mt-4" />
       </div>
     </section>
   );
