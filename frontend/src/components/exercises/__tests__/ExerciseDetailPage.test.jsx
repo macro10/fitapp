@@ -81,9 +81,9 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   const prs = screen.getAllByTestId('pr-row');
   expect(prs[0]).toHaveTextContent('Est. 1RM');
   expect(prs[0]).toHaveTextContent('Nov 28');
-  expect(prs[0]).toHaveTextContent('247 lb · prev 240 lb');
+  expect(prs[0]).toHaveTextContent('247 lb · prev, previous best 240 lb');
   expect(prs[1]).toHaveTextContent('Heaviest');
-  expect(prs[1]).toHaveTextContent('185 lb · prev 175 lb');
+  expect(prs[1]).toHaveTextContent('185 lb · prev, previous best 175 lb');
 
   const sessions = screen.getAllByTestId('session-row');
   expect(sessions[0]).toHaveTextContent('1 × 9 @ 190 lb, 2 × 8 @ 185 lb');
@@ -120,9 +120,9 @@ describe('bodyweight exercise', () => {
     expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
     const prs = screen.getAllByTestId('pr-row');
     expect(prs[0]).toHaveTextContent('Heaviest added');
-    expect(prs[0]).toHaveTextContent('25 lb · prev 10 lb');
+    expect(prs[0]).toHaveTextContent('25 lb · prev, previous best 10 lb');
     expect(prs[1]).toHaveTextContent('Most reps');
-    expect(prs[1]).toHaveTextContent('12 reps · prev 10 reps');
+    expect(prs[1]).toHaveTextContent('12 reps · prev, previous best 10 reps');
     const sessions = screen.getAllByTestId('session-row');
     expect(sessions[0]).toHaveTextContent('1 × 10 @ BW + 25 lb, 1 × 12 @ BW');
     expect(sessions[1]).toHaveTextContent('1 × 10 @ 195 lb'); // legacy row as logged
@@ -154,7 +154,7 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   renderAt('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
   expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112 kg');
-  expect(screen.getAllByTestId('pr-row')[1]).toHaveTextContent('83.9 kg · prev 79.4 kg');
+  expect(screen.getAllByTestId('pr-row')[1]).toHaveTextContent('83.9 kg · prev, previous best 79.4 kg');
   expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80 kg');
 });
 
@@ -178,9 +178,9 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
   renderAt('/exercises/7');
   const prs = await screen.findAllByTestId('pr-row');
   expect(prs[0]).toHaveTextContent('Fastest pace');
-  expect(prs[0]).toHaveTextContent('9:20/mi · prev 9:40/mi');
+  expect(prs[0]).toHaveTextContent('9:20/mi · prev, previous best 9:40/mi');
   expect(prs[1]).toHaveTextContent('Longest distance');
-  expect(prs[1]).toHaveTextContent('3.5 mi · prev 3.1 mi');
+  expect(prs[1]).toHaveTextContent('3.5 mi · prev, previous best 3.1 mi');
   expect(screen.getByRole('heading', { name: 'Distance per workout (mi)' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[0]).toHaveTextContent('28:00');

@@ -286,7 +286,7 @@ test('an own workout with a PR shows the PR section and marks the exact set', as
   renderAt(['/workouts/7']);
   const section = await screen.findByRole('region', { name: 'Personal records' });
   expect(within(section).getByText('1 PR')).toBeInTheDocument();
-  expect(within(section).getByTestId('pr-row')).toHaveTextContent(/Bench Press.*155 lb.*prev 150 lb/);
+  expect(within(section).getByTestId('pr-row')).toHaveTextContent(/Bench Press.*155 lb.*prev, previous best 150 lb/);
   const marks = screen.getAllByText(', PR set');
   expect(marks).toHaveLength(1);
   expect(marks[0].parentElement).toHaveTextContent(/155/);
