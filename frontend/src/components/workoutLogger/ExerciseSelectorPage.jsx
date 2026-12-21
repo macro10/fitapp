@@ -1,8 +1,8 @@
 // Exercise selector: sticky header (search, muscle chips, Exercises | Templates tabs),
 // Recent + A–Z exercise sections, templates tab, and custom exercise create/edit.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useScreenState } from "../../contexts/NavigationContext";
-import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNav, useScreenState } from "../../contexts/NavigationContext";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { slidePage } from "../../utils/pageMotion";
 import useGoBack from "../../hooks/useGoBack";
 import { Pencil, Plus, Search, X } from "lucide-react";
@@ -146,11 +146,13 @@ function SectionHeading({ children }) {
 
 export default function ExerciseSelectorPage() {
   const navigate = useNavigate();
+  const nav = useNav();
   // ?draft=<id> when adding to an existing draft; otherwise selecting starts a new draft
   const [searchParams] = useSearchParams();
-  const draftId = searchParams.get("draft");
+  const { draftId: workoutDraftId } = useParams(); // /log/:draftId/add: adding to that workout
+  const draftId = workoutDraftId ?? searchParams.get("draft");
   // opened from inside the workout, which is the page below this one
-  const fromWorkout = !!useLocation().state?.fromWorkout && !!draftId;
+  const fromWorkout = !!workoutDraftId;
   const [workoutGone] = useState(() => fromWorkout && !getDraft(draftId)); // finished or cancelled, then forward
   const goBack = useGoBack(draftId ? `/log/${encodeURIComponent(draftId)}` : "/");
   // ?superset=1: picking a superset partner; ?exclude=<ids> hides the superset's current members
@@ -234,8 +236,13 @@ export default function ExerciseSelectorPage() {
     const id = draftId || makeId();
     savePick(id, { exercise, superset: forSuperset });
     // either way back from the workout goes to the tab it was started from
-    if (fromWorkout) goBack();
-    else slidePage("forward", () => navigate(`/log/${encodeURIComponent(id)}`, { replace: true }));
+    if (fromWorkout && forSuperset) goBack(); // back to the exercise screen it joins
+    else if (fromWorkout) slidePage("forward", () => nav.replace(`/log/${encodeURIComponent(id)}/exercise/${encodeURIComponent(exercise.id)}`));
+    else slidePage("forward", () => {
+      // the selector step becomes the workout, with the picked exercise's screen over it
+      navigate(`/log/${encodeURIComponent(id)}`, { replace: true });
+      navigate(`/log/${encodeURIComponent(id)}/exercise/${encodeURIComponent(exercise.id)}`);
+    });
   };
 
   // Starting from a template creates a new draft with the template's exercises queued

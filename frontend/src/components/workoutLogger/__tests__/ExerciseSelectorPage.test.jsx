@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { NavigationProvider } from '../../../contexts/NavigationContext';
 import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router-dom';
 import ExerciseSelectorPage from '../ExerciseSelectorPage';
 import { Toaster } from '../../ui/toaster';
@@ -43,13 +44,15 @@ function LoggerProbe() {
 
 const renderAt = (path = '/workout/exercise-selector') =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
+        <Route path="/log/:draftId/add" element={<ExerciseSelectorPage />} />
         <Route path="/log/:draftId" element={<LoggerProbe />} />
+        <Route path="/log/:draftId/exercise/:itemKey" element={<LoggerProbe />} />
       </Routes>
       <Toaster />
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 
 const sectionRows = (name) =>

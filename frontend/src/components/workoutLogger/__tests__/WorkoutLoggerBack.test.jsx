@@ -1,7 +1,6 @@
-// Back inside a workout, with the browser's own history (docs/adr/0006).
+// Back inside a workout: logger screens are URLs (docs/adr/0009).
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
-import { LayerProvider } from "../../../contexts/LayerContext";
 import { STEPS } from "../../../constants/workout";
 import { DRAFTS_CHANGED_EVENT, listDrafts, newDraft, saveDraft } from "../../../utils/workoutDrafts";
 import LeaveSummary from "../../LeaveSummary";
@@ -104,18 +103,18 @@ function Tab() {
 const renderApp = async () => {
   render(
     <BrowserRouter><NavigationProvider seed={false}>
-      <LayerProvider>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/analytics" element={<Tab />} />
           <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
           <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+          <Route path="/log/:draftId/add" element={<ExerciseSelectorPage />} />
+          <Route path="/log/:draftId/exercise/:itemKey" element={<WorkoutLoggerPage />} />
           <Route path="/exercises/:id" element={<p>Exercise page</p>} />
           <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
           <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
         </Routes>
         <LeaveSummary />
-      </LayerProvider>
       <Toaster />
     </NavigationProvider></BrowserRouter>
   );
@@ -123,9 +122,13 @@ const renderApp = async () => {
 };
 const onTab = () => screen.queryByText("Progress tab") !== null;
 const onHome = () => screen.queryByText("Home tab") !== null;
-const onWorkout = () => /^\/log\//.test(window.location.pathname)
+const onWorkout = () => /^\/log\/[^/]+$/.test(window.location.pathname)
   && screen.queryByRole("button", { name: /add exercise/i }) !== null;
-const onExercise = () => screen.queryByRole("button", { name: /log set/i }) !== null;
+const onExercise = () => /^\/log\/[^/]+\/exercise\/[^/]+$/.test(window.location.pathname)
+  && screen.queryByRole("button", { name: /log set/i }) !== null;
+const onCardio = () => /^\/log\/[^/]+\/exercise\/[^/]+$/.test(window.location.pathname)
+  && screen.queryByRole("button", { name: /log set/i }) === null;
+const onAdd = () => /^\/log\/[^/]+\/add$/.test(window.location.pathname);
 const pick = async (name) => {
   await click(button("Start"));
   await click(screen.getByText(name));
@@ -135,6 +138,11 @@ const resume = async (draft) => {
   await click(button("Resume"));
 };
 
+// Decision (b): resume lands on the workout; the in-progress row's Continue (when there is one) reopens the exercise.
+const continueRow = async () => {
+  const row = screen.queryByRole("button", { name: /^continue /i });
+  if (row) await click(row);
+};
 // The page opened from outside the app, with nothing of the app below it
 const openDirectly = async (path) => {
   cleanup();
@@ -154,6 +162,8 @@ beforeEach(async () => {
   window.history.pushState(null, "", "/analytics");
   await renderApp();
 });
+
+const benchDoneEntry = { id: "e1", exercise: 1, sets: 1, reps_per_set: [8], weights_per_set: [100], weight_unit: "lb" };
 
 const ways = [
   ["swipe", swipeBack],
@@ -204,10 +214,54 @@ describe.each(ways)("leaving an open exercise by %s", (_way, back) => {
 
   test("keeps a new cardio exercise", async () => {
     await pick("Treadmill");
-    expect(onWorkout()).toBe(false);
+    expect(onCardio()).toBe(true);
     await back();
     expect(onWorkout()).toBe(true);
     expect(screen.getByText("Treadmill")).toBeInTheDocument();
+  });
+
+  const typeDuration = async (text) => {
+    await click(button("Type duration"));
+    const input = screen.getByPlaceholderText("mm:ss");
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    if (input.isConnected) fireEvent.blur(input);
+    await settle();
+  };
+  const forward = async () => {
+    act(() => window.history.forward());
+    await settle();
+  };
+
+  test("keeps a typed cardio duration after back, when its row is opened again", async () => {
+    await pick("Treadmill");
+    await typeDuration("25:00");
+    expect(screen.getByTestId("duration-value")).toHaveTextContent("25:00");
+    await back();
+    expect(onWorkout()).toBe(true);
+    await click(screen.getByText("Treadmill"));
+    expect(onCardio()).toBe(true);
+    expect(screen.getByTestId("duration-value")).toHaveTextContent("25:00");
+  });
+
+  test("forward after back opens the cardio screen again, with what was typed", async () => {
+    await pick("Treadmill");
+    await typeDuration("25:00");
+    await back();
+    expect(onWorkout()).toBe(true);
+    await forward();
+    expect(onCardio()).toBe(true);
+    expect(screen.getByTestId("duration-value")).toHaveTextContent("25:00");
+  });
+
+  test("forward after back opens the strength exercise again, with its sets", async () => {
+    await pick("Bench Press");
+    await click(button(/log set/i));
+    await back();
+    expect(onWorkout()).toBe(true);
+    await forward();
+    expect(onExercise()).toBe(true);
+    expect(button(/log set 2/i)).toBeInTheDocument();
   });
 
   test("puts a reopened exercise back, also when all its sets were deleted", async () => {
@@ -215,6 +269,8 @@ describe.each(ways)("leaving an open exercise by %s", (_way, back) => {
     await resume({
       current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS, returnIndex: 0, returnEntry: entry },
     });
+    expect(onWorkout()).toBe(true);
+    await click(screen.getByText("Bench Press"));
     expect(onExercise()).toBe(true);
     await back();
     expect(onWorkout()).toBe(true);
@@ -227,6 +283,8 @@ describe.each(ways)("leaving an open exercise by %s", (_way, back) => {
     await resume({
       current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS, members, active: 0, lastLogged: null },
     });
+    expect(onWorkout()).toBe(true);
+    await click(screen.getAllByText("Bench Press")[0]);
     expect(onExercise()).toBe(true);
     await back();
     expect(onWorkout()).toBe(true);
@@ -246,6 +304,37 @@ test("a reload with an exercise open keeps it, and back still goes to the workou
   expect(onWorkout()).toBe(true);
   await swipeBack();
   expect(onTab()).toBe(true);
+});
+
+test("resuming with an exercise open lands on the workout; opening it adds one step", async () => {
+  await resume({ current: { exercise: mockBench, sets: [{ id: "s1", reps: 8, weight: 100 }], step: STEPS.LOG_SETS } });
+  expect(onWorkout()).toBe(true);
+  expect(listDrafts()[0].current.sets).toHaveLength(1);
+  await click(screen.getByText("Bench Press"));
+  expect(window.location.pathname).toBe("/log/d1/exercise/1");
+  expect(onExercise()).toBe(true);
+  await swipeBack();
+  expect(onWorkout()).toBe(true);
+  await swipeBack();
+  expect(onTab()).toBe(true);
+});
+
+test("an exercise link opened directly has the workout below it", async () => {
+  saveDraft({ ...newDraft("d1"), current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS } });
+  await openDirectly("/log/d1/exercise/1");
+  expect(onExercise()).toBe(true);
+  await click(button(/back/i));
+  expect(onWorkout()).toBe(true);
+  expect(listDrafts()[0].queue.map((q) => q.exercise.id)).toEqual([1]);
+  await click(button(/back/i));
+  expect(onHome()).toBe(true);
+});
+
+test("an exercise link that is not open in the draft shows the workout", async () => {
+  saveDraft({ ...newDraft("d1"), exercises: [benchDoneEntry] });
+  await openDirectly("/log/d1/exercise/2");
+  expect(onWorkout()).toBe(true);
+  expect(window.location.pathname).toBe("/log/d1");
 });
 
 test("Done takes the step away", async () => {
@@ -280,7 +369,26 @@ const benchDone = { id: "e1", exercise: 1, sets: 1, reps_per_set: [8], weights_p
 const benchInProgress = {
   exercise: mockBench, sets: [{ id: "s1", reps: 8, weight: 100 }], step: STEPS.SELECT_EXERCISE, weightUnit: "lb",
 };
-const addExercise = () => click(button(/add exercise/i));
+const addExercise = async () => {
+  await click(button(/add exercise/i));
+  expect(onAdd()).toBe(true);
+};
+
+// Risk (ticket 06): the selector outside a workout replaces itself with the workout and pushes the exercise.
+describe("a pick from the selector outside a workout", () => {
+  const browserBack = async () => {
+    await act(async () => { window.history.back(); });
+    await settle();
+  };
+  test("opens the exercise; back goes to the workout, then the start tab", async () => {
+    await pick("Bench Press");
+    expect(onExercise()).toBe(true);
+    await browserBack();
+    expect(onWorkout()).toBe(true);
+    await browserBack();
+    expect(onTab()).toBe(true);
+  });
+});
 
 describe("leaving the workout", () => {
   test.each(ways)("by %s goes to the tab it was started from", async (_way, back) => {
@@ -371,11 +479,12 @@ describe("adding an exercise inside a workout", () => {
       expect(draft.pick).toBeUndefined();
       expect(draft.exercises.map((e) => e.exercise)).toEqual([1]);
       expect(draft.current.exercise.id).toBe(2);
-      expect(onExercise()).toBe(true);
     };
     opened();
+    expect(onWorkout()).toBe(true);
     await reload();
     opened();
+    expect(onWorkout()).toBe(true);
   });
 
   test("a kill at any moment neither loses the pick nor saves the open exercise twice", async () => {
@@ -399,7 +508,9 @@ describe("adding a superset partner", () => {
 
   test("a pick joins the open exercise and takes the selector off the stack", async () => {
     await resume({ current: open });
+    await click(screen.getByText("Bench Press"));
     await click(button(/superset/i));
+    expect(onAdd()).toBe(true);
     await click(screen.getByText("Barbell Row"));
     expect(onExercise()).toBe(true);
     expect(membersOf(listDrafts()[0])).toEqual([1, 2]);
@@ -411,7 +522,9 @@ describe("adding a superset partner", () => {
 
   test("back without a pick returns to the same exercise", async () => {
     await resume({ current: open });
+    await click(screen.getByText("Bench Press"));
     await click(button(/superset/i));
+    expect(onAdd()).toBe(true);
     await swipeBack();
     expect(onExercise()).toBe(true);
     expect(membersOf(listDrafts()[0])).toEqual([1]);
@@ -571,6 +684,7 @@ describe("ending the workout", () => {
       exercises: [{ ...benchDone, id: "e2", exercise: 2 }],
       current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS, targetSets: null, returnIndex: 0, returnEntry: benchDone },
     });
+    await continueRow();
     await click(button(/^done/i));
     expect(screen.getAllByText(/Bench Press removed/)[0]).toBeInTheDocument();
     await swipeBack();
@@ -613,6 +727,7 @@ describe("the How to sheet", () => {
   test.each(closings)("closed by %s leaves sets, wheels and rest timer as they were", async (_way, close) => {
     const sets = [{ id: "s1", reps: 8, weight: 100 }];
     await resume({ current: { exercise: mockBench, sets, step: STEPS.LOG_SETS }, restTimerStart: Date.now() - 60000 });
+    await continueRow(); // decision (b): resume lands on the workout
     await click(button("Increase weight by 5"));
     const weight = screen.getByTestId("weight-value").textContent;
     const { restTimerStart } = listDrafts()[0];
@@ -635,6 +750,7 @@ describe("the How to sheet", () => {
   test("back with it open leaves the exercise screen, and it stays closed", async () => {
     const sets = [{ id: "s1", reps: 8, weight: 100 }];
     await resume({ current: { exercise: mockBench, sets, step: STEPS.LOG_SETS } });
+    await continueRow(); // decision (b): resume lands on the workout
     await click(button("How to"));
     expect(sheet()).toBeInTheDocument();
 
@@ -650,6 +766,7 @@ describe("the How to sheet", () => {
     await resume({
       current: { exercise: mockBench, sets: [], step: STEPS.LOG_SETS, members, active: 0, lastLogged: null },
     });
+    await continueRow(); // decision (b): resume lands on the workout
     await click(button("How to"));
     expect(within(sheet()).getByText("Bench Press")).toBeInTheDocument();
     await click(button("Close"));

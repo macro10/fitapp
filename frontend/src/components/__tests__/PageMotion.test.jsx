@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { LayerProvider } from "../../contexts/LayerContext";
+import { NavigationProvider } from "../../contexts/NavigationContext";
 import { endSlide, slidePage } from "../../utils/pageMotion";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 import useGoBack from "../../hooks/useGoBack";
@@ -53,6 +53,7 @@ function Page({ name }) {
       <button onClick={() => navigate("/auth")}>log out</button>
       <button onClick={() => { navigate("/body-weight"); navigate("/goals/new"); }}>two at once</button>
       <Link to="/body-weight">weight</Link>
+      <button onClick={() => slidePage("forward", () => navigate("/body-weight"))}>slid by the page</button>
       <Link to="/analytics" state={{ fromHome: true }}>progress</Link>
       <button type="button" onClick={tapHomeTab}>home tab</button>
       <Link to="/old">redirected</Link>
@@ -82,7 +83,7 @@ function open(path = "/") {
   window.history.pushState(null, "", path);
   render(
     <BrowserRouter>
-      <LayerProvider>
+      <NavigationProvider>
         <Routes>
           <Route path="/" element={<Page name="Home" />} />
           <Route path="/analytics" element={<Page name="Progress" />} />
@@ -94,7 +95,7 @@ function open(path = "/") {
         </Routes>
         <ScrollKeeper />
         <LeaveSummary />
-      </LayerProvider>
+      </NavigationProvider>
     </BrowserRouter>
   );
 }
@@ -119,6 +120,13 @@ test("a tap to another page slides forward, with the new page's scroll set befor
   expect(slides[0]).toMatchObject({ skipped: false });
   await act(async () => slides[0].finish());
   expect(document.documentElement.dataset.slide).toBeUndefined();
+});
+
+test("a tap the page slides itself slides once, not again in the navigator", async () => {
+  open();
+  await tap("slid by the page");
+  expect(at()).toBe("Weight");
+  expect(slides).toMatchObject([{ direction: "forward", skipped: false, old: { page: "Home" }, next: { page: "Weight" } }]);
 });
 
 test("our back slides back and shows the page where it was left", async () => {

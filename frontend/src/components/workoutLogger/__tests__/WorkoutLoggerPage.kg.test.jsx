@@ -1,13 +1,13 @@
 // Logging in kg (Weight Unit preference) and old drafts without a unit.
 import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import WorkoutLoggerPage from '../WorkoutLoggerPage';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
 import { newDraft, saveDraft, getDraft, savePick } from '../../../utils/workoutDrafts';
 import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
 import { NavigationProvider } from '../../../contexts/NavigationContext';
+import { loggerRoutes } from '../../../testUtils/loggerRoutes';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -34,17 +34,21 @@ jest.mock('../../../contexts/PreferencesContext', () => ({
   usePreferences: () => ({ weightUnit: mockUnit, setWeightUnit: async () => true }),
 }));
 
-const renderAt = (path, state) =>
-  render(
-    <MemoryRouter initialEntries={[{ pathname: path, state }]}><NavigationProvider seed={false}>
-      <Routes>
-        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
-        <Route path="/workouts/:id/summary" element={<div>summary</div>} />
-        <Route path="/" element={<div>home</div>} />
-      </Routes>
-      <Toaster />
-    </NavigationProvider></MemoryRouter>
-  );
+const tree = (path, state) => (
+  <MemoryRouter initialEntries={[{ pathname: path, state }]}><NavigationProvider seed={false}>
+    <Routes>
+      {loggerRoutes()}
+      <Route path="/workouts/:id/summary" element={<div>summary</div>} />
+      <Route path="/" element={<div>home</div>} />
+    </Routes>
+    <Toaster />
+  </NavigationProvider></MemoryRouter>
+);
+// A draft with a current exercise opens on its exercise screen (as a reload there would).
+const renderAt = (path, state) => {
+  const key = getDraft(path.split('/').pop())?.current?.exercise?.id;
+  return render(tree(key ? `${path}/exercise/${key}` : path, state));
+};
 
 const weightValue = () => screen.getByTestId('weight-value').textContent;
 const loggedSets = () => screen.queryAllByTestId('logged-set').map((r) => r.textContent);
@@ -53,7 +57,7 @@ const stepRadios = () => within(screen.getByRole('radiogroup', { name: 'Weight s
 const startExercise = (exercise) => {
   saveDraft(newDraft('k'));
   savePick('k', { exercise, superset: false });
-  return renderAt('/log/k');
+  return renderAt(`/log/k/exercise/${exercise.id}`);
 };
 const finish = async () => {
   fireEvent.click(screen.getByRole('button', { name: /back to workout/i }));
@@ -154,15 +158,7 @@ test('switching the preference mid-exercise keeps the started exercise in its un
   expect(loggedSets()).toEqual(['10 × 45 lb']);
 
   mockUnit = 'kg';
-  rerender(
-    <MemoryRouter initialEntries={['/log/k']}><NavigationProvider seed={false}>
-      <Routes>
-        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
-        <Route path="/workouts/:id/summary" element={<div>summary</div>} />
-      </Routes>
-      <Toaster />
-    </NavigationProvider></MemoryRouter>
-  );
+  rerender(tree('/log/k'));
   fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
   expect(loggedSets()).toEqual(['10 × 45 lb', '10 × 45 lb']);
   expect(getDraft('k').current.weightUnit).toBe('lb');

@@ -92,7 +92,9 @@ SCREENS = [
       steps=[("click", "^custom exercise$")], expect="dialog:add custom exercise"),
     S("Exercise selector - edit custom exercise sheet", "/workout/exercise-selector",
       steps=[("search", "landmine"), ("wait", 600), ("click", "^edit landmine press")], expect="dialog:edit custom exercise"),
-    S("Logger - exercise screen", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
+    S("Logger - add exercise", "/log/:draftId/add", f"/log/{DRAFT_ID}", draft=True,
+      steps=[("click", "add exercise"), ("wait", 800)]),
+    S("Logger - exercise screen", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE),
     # Live PR: the draft's done bench (8 x 135) beats records mocked lower; history mocked empty
     # (the seeded bench sessions are heavier, so the real app rightly shows no mark here)
@@ -100,9 +102,9 @@ SCREENS = [
       mock=[("**/api/exercises/*/records/**", {"best_e1rm": {"value": 100}, "prs": [{"kind": "heaviest", "value": 100, "unit": "lb"}]}),
             ("**/api/exercises/*/history/**", [])],
       expect="img:^personal record$"),
-    S("Logger - how to sheet", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
+    S("Logger - how to sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^how to$")], expect="dialog:^how to$"),
-    S("Logger - exercise history sheet", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True,
+    S("Logger - exercise history sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^history$")], expect="dialog:history"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
@@ -224,20 +226,26 @@ BACK = {
                                                     ("scroll", 1400), ("mark", "ra"),
                                                     ("tap", "css:main li:last-child a[href^='/recap/']"), ("back", "ra")],
                 via=["/", "/analytics", "/recap/:monday"])],
-    "Exercise selector": [F("Exercise selector: Templates tab -> template -> back", [
-        HOME, ("tap", "^start workout$"), ("tap", "^templates$"), ("mark", "t"),
-        ("tap", "css:main [role=tabpanel] [aria-label^='Start ']"), ("back", "t")], via=["/", "/log/:draftId"],
-        xfail="06: selector as a route")],
+    # Starting a template replaces the selector: back from the workout goes to the tab it started from
+    "Exercise selector": [F("Exercise selector: Templates tab -> Start -> workout -> back -> Home", [
+        HOME, ("tap", "^start workout$"), ("tap", "^templates$"),
+        ("tap", "css:main [role=tabpanel] [aria-label^='Start ']"), ("at", r"^/log/[^/]+$"),
+        ("backnot", r"^/log/|^/workout/exercise-selector"), ("at", "^/$")],
+        via=["/", "/workout/exercise-selector", "/log/:draftId"])],
     "Logger - exercise screen": [F("Logger: exercise -> back -> workout, selector -> back, workout -> back -> Home", [
         HOME, ("mark", "home"), *LOG_BENCH, ("scroll", 300), ("mark", "workout"), ("tap", "^bench press(?!.*actions)"), ("back", "workout"),
         ("tap", "add exercise"), ("back", "workout"), ("back", "home")],
-        via=["/", "/workout/exercise-selector"])],
+        via=["/", "/workout/exercise-selector", "/log/:draftId/exercise/:itemKey", "/log/:draftId", "/log/:draftId/add"])],
     "Workout summary": [F("Workout summary Done -> Home", [
         HOME, ("mark", "home"), *LOG_BENCH, ("tap", "^finish"), ("tap?", "^(finish|yes|save workout)"), ("tap", "^done$"),
         ("same", "home"), ("backnot", SUMMARY_OR_LOG)],
-        via=["/", "/workout/exercise-selector", "/log/:draftId", "/workouts/:id/summary"])],
+        via=["/", "/workout/exercise-selector", "/log/:draftId/exercise/:itemKey", "/log/:draftId", "/workouts/:id/summary"])],
 }
 BACK.update({
+    "Logger - add exercise": [F("Logger: workout -> Add exercise -> back -> workout", [
+        HOME, *LOG_BENCH, ("scroll", 300), ("mark", "w"), ("tap", "add exercise"), ("at", r"^/log/[^/]+/add$"),
+        ("back", "w")],
+        via=["/", "/workout/exercise-selector", "/log/:draftId/exercise/:itemKey", "/log/:draftId", "/log/:draftId/add"])],
     "Goals reached": [F("Goals reached: workout -> back", [
         HOME, PROGRESS, ("tap", "^reached strength goals$"), ("mark", "g"), ("tap", "css:main a[href^='/workouts/']"),
         ("back", "g")], via=["/", "/analytics", "/workouts/:id"])],

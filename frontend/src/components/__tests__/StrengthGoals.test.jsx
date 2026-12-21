@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { NavigationProvider } from '../../contexts/NavigationContext';
 import StrengthGoalsCard from '../analytics/cards/StrengthGoalsCard';
 import ReachedGoalsPage from '../goals/ReachedGoalsPage';
 import SetGoalPage from '../goals/SetGoalPage';
@@ -48,7 +49,7 @@ const refused = (message) => ({ response: { status: 400, data: { error: { code: 
 
 const renderAt = (entry, history = ['/analytics']) =>
   render(
-    <MemoryRouter initialEntries={[...history, entry]}>
+    <MemoryRouter initialEntries={[...history, entry]}><NavigationProvider seed={false}>
       <Routes>
         <Route path="/analytics" element={<StrengthGoalsCard />} />
         <Route path="/goals/new" element={<SetGoalPage />} />
@@ -57,7 +58,7 @@ const renderAt = (entry, history = ['/analytics']) =>
         <Route path="/goals/:id" element={<SetGoalPage />} />
         <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
       </Routes>
-    </MemoryRouter>
+    </NavigationProvider></MemoryRouter>
   );
 const renderCard = () => renderAt('/analytics', []);
 const renderNew = (exercise = bench) => renderAt({ pathname: '/goals/new', state: { exercise } });

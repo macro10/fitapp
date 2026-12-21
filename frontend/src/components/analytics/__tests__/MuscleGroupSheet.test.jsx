@@ -1,7 +1,6 @@
 // The muscle group sheet, opened from the Muscle balance card's list or map.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import { LayerProvider } from '../../../contexts/LayerContext';
 import { NavigationProvider } from '../../../contexts/NavigationContext';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
@@ -33,11 +32,9 @@ const NEVER = {
 
 const renderCard = () => render(
   <BrowserRouter>
-    <LayerProvider>
       <NavigationProvider seed={false}>
         <PreferencesProvider><MuscleBalanceCard /></PreferencesProvider>
       </NavigationProvider>
-    </LayerProvider>
   </BrowserRouter>
 );
 const row = (name) => screen.findByRole('button', { name: new RegExp(`^${name}`) });

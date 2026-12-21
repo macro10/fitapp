@@ -8,6 +8,7 @@ import { PreferencesProvider } from '../../contexts/PreferencesContext';
 import { getExerciseHistory, getMuscleGroup, getProfile } from '../../api';
 import { getDraft, listDrafts, newDraft, saveDraft } from '../../utils/workoutDrafts';
 
+import { loggerRoutes } from '../../testUtils/loggerRoutes';
 import { NavigationProvider } from '../../contexts/NavigationContext';
 jest.mock('../../api', () => ({
   getMuscleGroup: jest.fn(),
@@ -53,8 +54,7 @@ const openSheet = (group = 'legs') => render(
       <Routes>
         <Route path="/" element={<div>home</div>} />
         <Route path="/analytics" element={<MuscleGroupSheet group={group} open onOpenChange={() => {}} />} />
-        <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
-        <Route path="/log/:draftId" element={<WorkoutLoggerPage />} />
+        {loggerRoutes()}
       </Routes>
     </PreferencesProvider>
   </NavigationProvider></MemoryRouter>
@@ -78,12 +78,15 @@ test.each([
   expect(url()).toBe(`/workout/exercise-selector?group=${group}`);
 });
 
-test('starts a workout with a pick from the group; back then goes to Progress, not to the selector', async () => {
+test('starts a workout with a pick from the group; back goes to its workout, then Progress, never the selector', async () => {
   openSheet();
   await tap('Start a legs workout');
   expect(screen.queryByRole('button', { name: /^Bench Press/ })).not.toBeInTheDocument();
   await pickSquat();
   expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
+  // The pick replaced the selector's entry with the workout (ADR 0009: back from an exercise is its workout).
+  fireEvent.click(screen.getByText('browser back'));
+  expect(url()).toMatch(/^\/log\/[^/]+$/);
   fireEvent.click(screen.getByText('browser back'));
   expect(url()).toBe('/analytics');
 });
