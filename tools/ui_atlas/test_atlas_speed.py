@@ -161,7 +161,8 @@ def test_real_range_selects_the_exercise_detail_states(rng):
     changed = affected.changed_paths(rng)
     assert changed == [C + "exercises/ExerciseDetailPage.jsx", C + "exercises/__tests__/ExerciseDetailPage.test.jsx"]
     picked = names(changed, affected.base_screens(rng))
-    assert picked == [s["name"] for s in SCREENS if s["route"] == "/exercises/:id"]
+    assert picked == [s["name"] for s in SCREENS if s["route"] == "/exercises/:id"  # or a back flow passes it
+                          or "/exercises/:id" in {v for f in s.get("back", ()) for v in f["via"]}]
 
 
 @pytest.mark.skipif(not _have("40005b4"), reason="commit not in this checkout")

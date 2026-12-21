@@ -39,3 +39,13 @@ literal `SheetTitle`/`DialogTitle`/`AlertDialogTitle` text, that no state covers
 1. Read `ui-atlas/index.md` first: path, how each state is reached, an accessibility outline, console errors, sideways scroll.
 2. Then look at the contact sheets (`sheets/NN.png`) for the states you care about (index gives the sheet number).
 3. Open a single `shots/*.png` only when you need the full page or detail.
+
+## Back checks
+
+Each state may have `back` flows (`BACK` in screens.py, logic in back.py): reach the page the way a user does (taps from Home),
+scroll, `mark` it, open a child, go back. On back the page must show the same URL, heading and scroll (within a few px),
+no skeletons, and add no history entry. `via` = other routes the flow passes; `--changed` picks the state when those change.
+`xfail="07: ..."` = a known failure (reports/back-audit.md) and the ticket that fixes it: reported as `expected-fail`, not a failure.
+Flows run before the shots, each in a fresh light touch context; workouts they create are deleted again.
+Overlay states (sheet/dialog/menu) check instead that Escape closes them and the page behind stays at its URL.
+index.md: per state `- back: pass|fail: ..|expected-fail (07..): ..` or `back: n/a`; head line counts; a `fail` puts the state in Failed.
