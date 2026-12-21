@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
-import { NavigationProvider, useNav, useScreenState, useLastTab, useTabScreen } from '../NavigationContext';
+import { BrowserRouter, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { StrictMode, useEffect } from 'react';
+import { NavigationProvider, useNav, useScreenState, useSheetState, useLastTab, useTabScreen } from '../NavigationContext';
+import LeaveSummary from '../../components/LeaveSummary';
 import { clearKept } from '../../utils/keptPages';
 import { parentOf } from '../../utils/navParents';
 
@@ -153,5 +154,113 @@ describe('scroll keeping', () => {
     await run(() => nav.go('/jumpy'));
     await run(() => nav.back({ slide: false }));
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 500);
+  });
+});
+
+// --- bn-08: seed guard, bad links, overlays after a reload, logout, LeaveSummary ---
+let browser; // the Router's navigate: a back or swipe by the browser, not by the app
+let at;
+function Browser() {
+  browser = useNavigate();
+  at = useLocation();
+  return null;
+}
+const openWith = (initialEntries, extra = null, { strict = false } = {}) => {
+  const tree = (
+    <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
+      <NavigationProvider>
+        <Probe />
+        <Browser />
+        {extra}
+        <Routes><Route path="*" element={null} /></Routes>
+      </NavigationProvider>
+    </MemoryRouter>
+  );
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+};
+const browserBack = async () => {
+  const before = at.key;
+  await run(() => browser(-1));
+  return at.key !== before; // false: nothing below
+};
+
+describe('seeding', () => {
+  it('puts one parent entry under a deep link, also under StrictMode', async () => {
+    openWith(['/body-weight'], null, { strict: true });
+    await run(() => {});
+    expect(where()).toBe('/body-weight');
+    expect(await browserBack()).toBe(true);
+    expect(where()).toBe('/');
+    expect(await browserBack()).toBe(false);
+  });
+
+  it('a link to an exercise that is not there leaves its workout once in history', async () => {
+    openWith(['/log/d1/exercise/nope']);
+    await run(() => {});
+    await run(() => nav.replace('/log/d1')); // the logger's bad-key redirect
+    expect(where()).toBe('/log/d1');
+    expect(await browserBack()).toBe(false); // the seeded workout itself: no second entry of it below
+  });
+});
+
+describe('overlays after a new load', () => {
+  function Sheet() {
+    const [open] = useSheetState('menu');
+    const [range] = useScreenState('range', '3M');
+    return <p data-testid="sheet">{open ? 'open' : 'closed'} {range}</p>;
+  }
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('a reload or a forward step back into the app keeps screen state but opens no sheet', async () => {
+    window.history.replaceState({ usr: null, key: 'k1', idx: 0, screen: { 'overlay:menu': true, range: '6M' } }, '', '/analytics');
+    render(<BrowserRouter><NavigationProvider><Sheet /></NavigationProvider></BrowserRouter>);
+    await run(() => {});
+    expect(screen.getByTestId('sheet').textContent).toBe('closed 6M');
+  });
+});
+
+describe('logout', () => {
+  it('forgets the last tab', async () => {
+    openWith(['/']);
+    await run(() => nav.go('/analytics'));
+    expect(lastTab).toBe('/analytics');
+    await run(() => clearKept());
+    expect(lastTab).toBe('/');
+    expect(sessionStorage.getItem('navLastTab')).toBeNull();
+  });
+  it('forgets screen state', async () => {
+    let setRange;
+    function Range() {
+      const [range, set] = useScreenState('range', '3M');
+      setRange = set;
+      return <p data-testid="range">{range}</p>;
+    }
+    openWith(['/'], <Range />);
+    await run(() => setRange('6M'));
+    await run(() => nav.go('/analytics'));
+    await run(() => clearKept());
+    await run(() => nav.back());
+    expect(where()).toBe('/');
+    expect(screen.getByTestId('range').textContent).toBe('3M');
+  });
+});
+
+describe('LeaveSummary', () => {
+  const toSummary = async () => {
+    openWith(['/analytics'], <LeaveSummary />);
+    await run(() => nav.go('/log/d1'));
+    await run(() => nav.replace('/workouts/9/summary'));
+  };
+
+  it('Done returns to the start tab', async () => {
+    await toSummary();
+    await run(() => nav.back({ to: '/analytics' }));
+    expect(where()).toBe('/analytics');
+  });
+
+  it('back or swipe off the summary shows Home', async () => {
+    await toSummary();
+    await browserBack();
+    expect(where()).toBe('/');
   });
 });

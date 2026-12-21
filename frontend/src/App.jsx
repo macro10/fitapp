@@ -1,9 +1,4 @@
-import { 
-  BrowserRouter as Router, 
-  Routes, 
-  Route, 
-  Navigate
-} from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import WorkoutListPage from "./components/WorkoutListPage";
 import WorkoutLoggerPage from "./components/workoutLogger/WorkoutLoggerPage";
 import AuthPage from "./components/AuthPage";
@@ -29,7 +24,7 @@ import FeedPage from "./components/friends/FeedPage";
 import InviteRedeemPage from "./components/friends/InviteRedeemPage";
 import FriendPage from "./components/friends/FriendPage";
 import FriendWorkoutPage from "./components/friends/FriendWorkoutPage";
-import { NavigationProvider } from "./contexts/NavigationContext";
+import { NavigationProvider, Redirect } from "./contexts/NavigationContext";
 import PushKeeper from "./components/PushKeeper";
 import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
@@ -42,7 +37,7 @@ const devGalleryOn = () => process.env.NODE_ENV !== "production" || localStorage
 function RequireAuth({ children }) {
   const { isAuthenticated } = useAuth();
   if (!isAuthenticated) {
-    return <Navigate to="/auth" replace />;
+    return <Redirect to="/auth" />;
   }
   return children;
 }
@@ -111,7 +106,7 @@ function App() {
               {/* handles logged-out itself: keeps the token through login / register */}
               <Route path="/invite/:token" element={<InviteRedeemPage />} />
               
-              <Route path="/log" element={<Navigate to="/" replace />} />
+              <Route path="/log" element={<Redirect to="/" />} />
               <Route
                 path="/log/:draftId"
                 element={

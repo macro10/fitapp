@@ -14,7 +14,6 @@ import { undoToast } from "./ui/undo-toast";
 import { toast } from "../hooks/use-toast";
 import { deleteBodyWeightEntry, getBodyWeightEntries, saveBodyWeightEntry } from "../api";
 import { useKeptData } from "../hooks/useKeptData";
-import useGoBack from "../hooks/useGoBack";
 import { getKept } from "../utils/keptPages";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 import { convertWeight, formatWeight, roundWeight } from "../utils/weight";
@@ -22,6 +21,7 @@ import { formatShortDate } from "../utils/formatDate";
 import {
   BODY_WEIGHT_KEY, WHEEL_RANGE, changeVs30DaysAgo, entryWeight, formatDayLabel, prefillWeight, sortNewestFirst, toDateKey, upsertEntry,
 } from "../utils/bodyWeight";
+import { useBack } from "../contexts/NavigationContext";
 
 const NO_ENTRIES = [];
 const MAX_WEIGHT = 9999.9; // backend: 5 digits, 1 decimal
@@ -50,7 +50,7 @@ function BodyWeightChart({ entries, unit }) {
 
 export default function BodyWeightPage() {
   const unit = useWeightUnit();
-  const goBack = useGoBack("/");
+  const goBack = useBack("/");
   const { data: entries = NO_ENTRIES, status, error: loadError, reload: load, setData: setEntries } = useKeptData(
     BODY_WEIGHT_KEY, async () => sortNewestFirst(await getBodyWeightEntries())
   );

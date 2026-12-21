@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { MANAGE_FRIENDS_PATH } from "../../constants/tabs";
@@ -17,6 +17,7 @@ import { FeedDays } from "./FeedItem";
 import FriendRequests from "./FriendRequests";
 import LoadMore from "./LoadMore";
 import ShareInvite from "./ShareInvite";
+import { useNav } from "../../contexts/NavigationContext";
 
 const CREW_WAIT_MS = 1500;
 
@@ -55,7 +56,7 @@ function FeedSkeleton() {
 
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
 export default function FeedPage() {
-  const navigate = useNavigate();
+  const nav = useNav();
   const { feed, status, error, reload, more } = useFeed(FEED_KEY, getFeed);
   const crew = useCrew();
   const friendRequests = useFriendRequests();
@@ -117,7 +118,7 @@ export default function FeedPage() {
           size="icon"
           className="h-[44px] w-[44px] shrink-0 rounded-full"
           aria-label="Manage friends"
-          onClick={() => navigate(MANAGE_FRIENDS_PATH)}
+          onClick={() => nav.go(MANAGE_FRIENDS_PATH)}
         >
           <UserPlusIcon className="h-[20px] w-[20px]" />
         </Button>

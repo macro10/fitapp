@@ -4,7 +4,6 @@ import { Trash2, X } from "lucide-react";
 import { deleteStrengthGoal, getReachedStrengthGoals } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
-import useGoBack from "../../hooks/useGoBack";
 import { REACHED_GOALS_KEY } from "../../utils/keptWorkouts";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatGoalTarget } from "../../utils/strengthGoal";
@@ -12,12 +11,13 @@ import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
 import { SessionHistory } from "../ui/session-history";
 import { LoadError } from "../ui/load-error";
+import { useBack } from "../../contexts/NavigationContext";
 
 const goalTarget = (goal, unit) => `${goal.exercise.name} ${formatGoalTarget(goal, unit)}`;
 
 export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
-  const goBack = useGoBack("/analytics");
+  const goBack = useBack("/analytics");
   const { data: goals, status, error, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);

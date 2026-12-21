@@ -22,11 +22,11 @@ import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
 import { useInviteLink } from "../../hooks/useInviteLink";
 import { useKeptData } from "../../hooks/useKeptData";
-import useGoBack from "../../hooks/useGoBack";
 import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
 import { LoadError } from "../ui/load-error";
 import { SectionLabel } from "../ui/section-label";
+import { useBack } from "../../contexts/NavigationContext";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -196,7 +196,7 @@ function InviteCard() {
 /** Manage friends (from the Feed's header): invite, add by exact username, answer requests, unfriend, cancel sent requests. */
 export default function FriendsPage() {
   const { toast } = useToast();
-  const goBack = useGoBack("/friends");
+  const goBack = useBack("/friends");
   const { data, status, error, reload } = useKeptData(FRIENDS_KEY, getFriends);
   const [busy, setBusy] = useState(() => new Set()); // keys of rows with an action in flight
   const [confirmUnfriend, setConfirmUnfriend] = useState(null);

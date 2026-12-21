@@ -1,6 +1,6 @@
 // The facts for one muscle group, opened from the Muscle balance card: sets per week, exercises, last workout.
-import { useScreenState } from "../../../contexts/NavigationContext";
-import { Link, useNavigate } from "react-router-dom";
+import { useScreenState, useNav } from "../../../contexts/NavigationContext";
+import { Link } from "react-router-dom";
 import { getMuscleGroup } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { useKeptData } from "../../../hooks/useKeptData";
@@ -156,11 +156,11 @@ function summary({ muscle_group: group, recent_sets, usual_sets, also_worked_by:
 
 /** Opens the selector filtered to the group, for the workout in progress (the resume bar's) if there is one. */
 function StartButton({ group }) {
-  const navigate = useNavigate();
+  const nav = useNav();
   const draft = useResumableDraft();
   const open = () => {
     const current = latestResumableDraft(); // it may have been finished in another tab just now
-    navigate(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
+    nav.go(`${START_WORKOUT_PATH}?${current ? `draft=${encodeURIComponent(current.id)}&` : ""}group=${group}`);
   };
   return (
     <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2 text-base font-semibold" onClick={open}>

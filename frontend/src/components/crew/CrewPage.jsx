@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { LogOutIcon } from "lucide-react";
 import { leaveCrew, renameCrew, startCrew } from "../../api";
 import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
-import useGoBack from "../../hooks/useGoBack";
 import { CREW_PRIVACY } from "../../utils/crew";
 import { Button } from "../ui/button";
 import { ConfirmSheet } from "../ui/sheet";
@@ -16,6 +14,7 @@ import CrewNameForm from "./CrewNameForm";
 import InviteFriends from "./InviteFriends";
 import ProposeChallenge from "./ProposeChallenge";
 import { LoadError } from "../ui/load-error";
+import { useBack, useNav } from "../../contexts/NavigationContext";
 
 const leaveText = (crew) =>
   crew.members.length === 1
@@ -24,7 +23,7 @@ const leaveText = (crew) =>
 
 function LeaveCrew({ crew, change }) {
   const { toast } = useToast();
-  const navigate = useNavigate();
+  const nav = useNav();
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const onPage = useRef(false);
@@ -38,7 +37,7 @@ function LeaveCrew({ crew, change }) {
     setLeaving(true);
     try {
       await change((today) => leaveCrew(today).then((overview) => {
-        if (onPage.current) navigate("/friends", { replace: true }); // the user may have left the page already
+        if (onPage.current) nav.replace("/friends"); // the user may have left the page already
         return overview;
       }));
     } catch {
@@ -72,7 +71,7 @@ function LeaveCrew({ crew, change }) {
 /** The user's Crew: its challenge, invite friends, rename, leave. Without one: start one, or answer an invitation. */
 export default function CrewPage() {
   const { toast } = useToast();
-  const goBack = useGoBack("/friends");
+  const goBack = useBack("/friends");
   const { data, status, reload, change } = useCrew();
   const main = useRef(null);
   const focusMain = () => main.current?.focus(); // what was pressed is gone

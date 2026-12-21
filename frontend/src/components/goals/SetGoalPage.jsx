@@ -2,15 +2,13 @@
 // state; /goals/:id edits the target and deadline (the lift is fixed) or removes the goal.
 // Weights are entered in the user's Weight Unit; an untouched weight is saved back as it was entered.
 import { useEffect, useState } from "react";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { slidePage } from "../../utils/pageMotion";
+import { useLocation, useParams } from "react-router-dom";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import {
   createStrengthGoal, deleteStrengthGoal, getStrengthGoal, getStrengthGoalBest, updateStrengthGoal,
 } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useFormMemory } from "../../hooks/useFormMemory";
-import useGoBack from "../../hooks/useGoBack";
 import { toDateKey } from "../../utils/bodyWeight";
 import { defaultStep, maxWeight } from "../../utils/setEntry";
 import { isBodyweight } from "../../utils/setLoad";
@@ -21,6 +19,7 @@ import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
 import { LoadError } from "../ui/load-error";
+import { Redirect, useBack, useNav } from "../../contexts/NavigationContext";
 
 const PICK_LIFT = "/workout/exercise-selector?for=goal";
 
@@ -92,7 +91,7 @@ function RemoveGoal({ onRemove, disabled }) {
 }
 
 function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
-  const navigate = useNavigate();
+  const nav = useNav();
   const bodyweight = isBodyweight(exercise);
   const [initial] = useState(() => {
     const target = goal
@@ -165,7 +164,7 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
           </div>
           {!goal && (
             <Button type="button" variant="ghost" className="h-11 shrink-0 font-semibold text-primary"
-              onClick={() => slidePage("forward", () => navigate(PICK_LIFT, { replace: true }))}>
+              onClick={() => nav.replace(PICK_LIFT, { slide: true })}>
               Change
             </Button>
           )}
@@ -218,7 +217,7 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
 export default function SetGoalPage() {
   const { id } = useParams();
   const location = useLocation();
-  const goBack = useGoBack("/analytics");
+  const goBack = useBack("/analytics");
   const unit = useWeightUnit();
   const picked = location.state?.exercise;
   const pickedId = picked?.id;
@@ -240,7 +239,7 @@ export default function SetGoalPage() {
     return () => { alive = false; };
   }, [id, pickedId, attempt]);
 
-  if (!id && !picked) return <Navigate to={PICK_LIFT} replace />;
+  if (!id && !picked) return <Redirect to={PICK_LIFT} />;
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">

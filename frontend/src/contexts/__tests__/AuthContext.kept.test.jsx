@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react';
 import api from '../../apiClient';
 import { getKept, keepPlace, placeOf, setKept } from '../../utils/keptPages';
+import { navTraceCount, resetNavTraceForTests, setNavTrace, traceNav } from '../../utils/navTrace';
 import { AuthProvider, useAuth } from '../AuthContext';
 
 jest.mock('../../apiClient', () => ({
@@ -29,4 +30,13 @@ test.each([
   await act(async () => { await action(); });
   expect(getKept('feed')).toBeUndefined();
   expect(placeOf('/friends')).toBe(0);
+});
+
+test('logging out clears the nav trace', async () => {
+  setNavTrace(true);
+  traceNav('tap', { what: 'x' });
+  expect(navTraceCount()).toBeGreaterThan(0);
+  await act(async () => { auth.logout(); });
+  expect(navTraceCount()).toBe(0);
+  resetNavTraceForTests();
 });

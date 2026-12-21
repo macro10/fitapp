@@ -16,7 +16,6 @@ import { getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
-import useGoBack from "../../hooks/useGoBack";
 import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { formatShortDate } from "../../utils/formatDate";
@@ -29,6 +28,7 @@ import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 import { LoadError } from "../ui/load-error";
+import { useBack } from "../../contexts/NavigationContext";
 
 
 // Records + recent sessions of exercise `id`; `reload` refetches both.
@@ -77,7 +77,7 @@ function ProgressChart({ data, label, unit, formatValue }) {
 export default function ExerciseDetailPage() {
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : null;
-  const goBack = useGoBack("/");
+  const goBack = useBack("/");
   const unit = useWeightUnit();
   const { exerciseMap, loadExercises } = useExercises();
   const exercise = id != null ? exerciseMap?.[id] : null;

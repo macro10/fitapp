@@ -7,7 +7,7 @@
 import { TAB_PATHS } from "../constants/tabs";
 
 const START_TIMEOUT = 100; // the browser is slow to take the first picture: go without motion
-const SHOW_TIMEOUT = 300; // the screen stands still until the new page is there. Both fit in useGoBack's wait
+const SHOW_TIMEOUT = 300; // the screen stands still until the new page is there. Both fit in nav.back's wait
 
 let current = null; // the slide under way
 let waiting = []; // afterSlide callbacks

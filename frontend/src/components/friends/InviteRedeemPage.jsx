@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Loader2, Link2Off, UserCheck, Users } from "lucide-react";
 import { redeemInviteLink } from "../../api";
 import { useAuth } from "../../contexts/AuthContext";
-import { useNav } from "../../contexts/NavigationContext";
+import { useNav, Redirect } from "../../contexts/NavigationContext";
 import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import { keepPendingInvite, clearPendingInvite } from "../../utils/inviteLink";
@@ -47,7 +47,7 @@ export default function InviteRedeemPage() {
     redeem();
   }, [isAuthenticated, token, redeem]);
 
-  if (!isAuthenticated) return <Navigate to="/auth" replace />;
+  if (!isAuthenticated) return <Redirect to="/auth" />;
 
   let body;
   if (failed) {

@@ -1,13 +1,14 @@
 import { useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { dropNotified } from "../utils/keptFriends";
 import { closeNotifications, refreshPush, resumePush } from "../utils/push";
+import { useNav } from "../contexts/NavigationContext";
 
 /** Notifications while the app is open: closes the shown ones, goes where a tapped one leads, keeps this device known. */
 export default function PushKeeper() {
   const { isAuthenticated, username } = useAuth();
-  const navigate = useNavigate();
+  const nav = useNav();
   const { pathname } = useLocation();
 
   useEffect(() => {
@@ -38,11 +39,11 @@ export default function PushKeeper() {
     const onMessage = ({ data }) => {
       if (data?.type !== "open") return;
       if (data.url === pathname) dropNotified(); // there already: show what is new
-      else navigate(data.url); // sw.js has checked that it's a path of the app
+      else nav.go(data.url); // sw.js has checked that it's a path of the app
     };
     worker.addEventListener("message", onMessage);
     return () => worker.removeEventListener("message", onMessage);
-  }, [navigate, pathname]);
+  }, [nav, pathname]);
 
   return null;
 }

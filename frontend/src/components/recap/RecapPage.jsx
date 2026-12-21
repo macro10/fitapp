@@ -2,7 +2,6 @@
 import { useParams } from "react-router-dom";
 import { getRecap } from "../../api";
 import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext";
-import useGoBack from "../../hooks/useGoBack";
 import { useKeptData } from "../../hooks/useKeptData";
 import { toDateKey } from "../../utils/bodyWeight";
 import { recapKey } from "../../utils/keptWorkouts";
@@ -10,6 +9,7 @@ import { weekDates } from "../../utils/recap";
 import { TopBar } from "../ui/top-bar";
 import { LoadError } from "../ui/load-error";
 import RecapWeek from "./RecapWeek";
+import { useBack } from "../../contexts/NavigationContext";
 
 /** The recap, or null when there is none for that week. */
 async function fetchRecap(monday) {
@@ -25,7 +25,7 @@ export default function RecapPage() {
   const { monday } = useParams();
   const unit = useWeightUnit();
   const { gender } = usePreferences();
-  const goBack = useGoBack("/analytics");
+  const goBack = useBack("/analytics");
   const { data: recap, status, error, reload } = useKeptData(recapKey(monday), () => fetchRecap(monday));
 
   return (

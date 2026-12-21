@@ -1,6 +1,5 @@
 import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNav, useSheetState } from "../contexts/NavigationContext";
 import { useWorkouts } from "../contexts/WorkoutContext";
@@ -300,7 +299,6 @@ function ChoiceSetting({ id, label, icon, options, value, onSave }) {
 export default function WorkoutListPage() {
   const { user, username, logout } = useAuth();
   const weightUnit = useWeightUnit();
-  const navigate = useNavigate();
   const nav = useNav();
   const { toast } = useToast();
   const [profileOpen, setProfileOpen] = useSheetState("profile");
@@ -357,8 +355,8 @@ export default function WorkoutListPage() {
   }, [workouts]);
 
   const openWorkout = useCallback((workoutId) => {
-    navigate(`/workouts/${workoutId}`);
-  }, [navigate]);
+    nav.go(`/workouts/${workoutId}`);
+  }, [nav]);
 
   const handleDeleteWorkout = useCallback(async (workoutId) => {
     const order = orderRef.current;
@@ -459,7 +457,7 @@ export default function WorkoutListPage() {
         isDark={isDark}
         onToggleDark={toggleDarkMode}
         onLogout={handleLogout}
-        onOpenBodyWeight={() => navigate("/body-weight")}
+        onOpenBodyWeight={() => nav.go("/body-weight")}
       />
     </div>
   );

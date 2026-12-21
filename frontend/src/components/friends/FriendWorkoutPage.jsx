@@ -4,7 +4,7 @@
 // Reactions: buttons on a friend's workout (none on your own), and everyone who can see it sees who reacted.
 // Comments: everyone who can see it reads and writes them (Comments.jsx).
 // 404 (deleted, or no longer friends) → "not available".
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { getFeedWorkout } from "../../api";
 import { Button } from "../ui/button";
@@ -13,7 +13,6 @@ import PerformedExerciseList from "../PerformedExerciseList";
 import { PersonName } from "./PersonName";
 import PrBadges from "./PrBadges";
 import { useKeptData } from "../../hooks/useKeptData";
-import useGoBack from "../../hooks/useGoBack";
 import { SectionLabel } from "../ui/section-label";
 import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
@@ -25,6 +24,7 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
 import { LoadError } from "../ui/load-error";
+import { useBack, useNav } from "../../contexts/NavigationContext";
 
 const FEED_PATH = "/friends";
 
@@ -92,8 +92,8 @@ export default function FriendWorkoutPage() {
   const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
-  const navigate = useNavigate();
-  const goBack = useGoBack(FEED_PATH);
+  const nav = useNav();
+  const goBack = useBack(FEED_PATH);
   const { data: workout, status, error, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
 
   const ready = Boolean(workout);
@@ -126,7 +126,7 @@ export default function FriendWorkoutPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               It may have been deleted, or you're no longer friends.
             </p>
-            <Button className="mt-6 h-11 rounded-xl" onClick={() => navigate(FEED_PATH, { replace: true })}>
+            <Button className="mt-6 h-11 rounded-xl" onClick={() => nav.replace(FEED_PATH)}>
               Back to Feed
             </Button>
           </div>
