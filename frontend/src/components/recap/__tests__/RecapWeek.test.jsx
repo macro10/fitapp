@@ -17,7 +17,7 @@ const show = (over, gender = "male") =>
 test("a quiet week shows only its lead and days", () => {
   show();
   expect(screen.getByText("1 day trained")).toBeInTheDocument();
-  expect(screen.getAllByRole("listitem").map((day) => day.getAttribute("aria-label")).slice(0, 2)).toEqual(["Monday, trained", "Tuesday"]);
+  expect(screen.getAllByRole("listitem").map((day) => day.getAttribute("aria-label")).slice(0, 2)).toEqual(["Monday, trained", "Tuesday, rest day"]);
   expect(screen.queryByText(/records|Goals reached|Muscles|streak|usually|Sets/)).toBeNull();
   expect(screen.queryByTestId("body-map")).toBeNull();
 });

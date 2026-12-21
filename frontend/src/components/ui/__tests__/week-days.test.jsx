@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { WeekDaysNext, WeekDayLetters, dayState } from "../week-days-next";
+import { WeekDays, WeekDayLetters, dayState } from "../week-days";
 
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const week = (marks) => [...marks].map((m, i) => ({
@@ -8,7 +8,7 @@ const week = (marks) => [...marks].map((m, i) => ({
 }));
 
 test("every day says its state in words", () => {
-  render(<WeekDaysNext label="This week" days={week("drmtfbf")} />);
+  render(<WeekDays label="This week" days={week("drmtfbf")} />);
   const days = within(screen.getByRole("list", { name: "This week" })).getAllByRole("listitem");
   expect(days.map((d) => d.getAttribute("aria-label"))).toEqual([
     "Monday, trained", "Tuesday, rest day", "Wednesday, no workout", "Thursday, today",
@@ -17,7 +17,7 @@ test("every day says its state in words", () => {
 });
 
 test("today done reads trained; sm hides letters, WeekDayLetters is for the eye only", () => {
-  const { container } = render(<><WeekDayLetters days={week("rrrtfff")} /><WeekDaysNext size="sm" label="Ging" days={week("ddrTfff")} /></>);
+  const { container } = render(<><WeekDayLetters days={week("rrrtfff")} /><WeekDays size="sm" label="Ging" days={week("ddrTfff")} /></>);
   expect(screen.getByRole("listitem", { name: "Thursday, today, trained" })).toBeInTheDocument();
   expect(within(screen.getByRole("list", { name: "Ging" })).queryByText("M")).toBeNull();
   expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent("MTWTFSS");

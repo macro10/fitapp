@@ -43,7 +43,7 @@ afterEach(() => jest.useRealTimers());
 test("shows each member's days, You first, and asks for the local date", async () => {
   api.getCrew.mockResolvedValue(overview({ crew: IRON }));
   open();
-  const rows = within(await screen.findByRole('list', { name: 'Days trained this week' })).getAllByRole('listitem');
+  const rows = [...(await screen.findByRole('list', { name: 'Days trained this week' })).children];
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent('You');
   expect(rows[0]).toHaveTextContent('trained Monday and Wednesday');

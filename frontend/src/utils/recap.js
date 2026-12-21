@@ -76,7 +76,7 @@ export function recapStats(recap, unit) {
     .map(([label, { value, usual }, text]) => ({ label, value: text(value), usual: usual ? text(usual) : null }));
 }
 
-/** The week's days, Mon-Sun, as DayDots takes them. A past week has no today. */
+/** The week's days, Mon-Sun, as WeekDays takes them. A past week has no today. */
 export function recapDays({ starts_on, ends_on, workout_days }, now = new Date()) {
   const today = toDateKey(now);
   const running = today >= starts_on && today <= ends_on;

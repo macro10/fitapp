@@ -53,7 +53,7 @@ test('on track: ring, words and the seven days', async () => {
   expect(screen.getByText("You're on track")).toBeInTheDocument();
   expect(screen.getByText("One more day by Sunday and you've hit your week.")).toBeInTheDocument();
   expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual([
-    'Monday, trained', 'Tuesday, trained', 'Wednesday, today', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+    'Monday, trained', 'Tuesday, trained', 'Wednesday, today', 'Thursday, upcoming', 'Friday, upcoming', 'Saturday, upcoming', 'Sunday, upcoming',
   ]);
 });
 

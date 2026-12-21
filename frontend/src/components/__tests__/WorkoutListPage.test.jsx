@@ -112,10 +112,10 @@ test('header greets the user; hero shows this week vs last week and the days tra
   expect(within(hero).getByTestId('hero-volume')).toHaveTextContent('22.1k');
   expect(within(hero).getByTestId('hero-delta')).toHaveTextContent('2 more than last week');
   // Mon, Thu, Sat trained
-  expect(within(hero).getAllByTestId('hero-day').map((d) => d.dataset.active)).toEqual(
+  expect(within(hero).getAllByRole('listitem').map((d) => String(/, trained$/.test(d.getAttribute('aria-label'))))).toEqual(
     ['true', 'false', 'false', 'true', 'false', 'true', 'false']
   );
-  expect(within(hero).getByLabelText('Saturday: trained')).toBeInTheDocument();
+  expect(within(hero).getByLabelText(/^Saturday, (today, )?trained$/)).toBeInTheDocument();
 });
 
 test('no hero in the empty state', () => {
