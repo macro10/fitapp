@@ -34,6 +34,11 @@ import ScrollKeeper from "./components/ScrollKeeper";
 import PushKeeper from "./components/PushKeeper";
 import LeaveSummary from "./components/LeaveSummary";
 import { Toaster } from "./components/ui/toaster";
+import { lazy, Suspense } from "react";
+
+// Dev-only component gallery: outside production, or with localStorage devGallery = "1" (UI atlas).
+const ComponentGallery = lazy(() => import("./components/dev/ComponentGallery"));
+const devGalleryOn = () => process.env.NODE_ENV !== "production" || localStorage.getItem("devGallery") === "1";
 
 function RequireAuth({ children }) {
   const { isAuthenticated } = useAuth();
@@ -198,6 +203,18 @@ function App() {
                   </RequireAuth>
                 }
               />
+              {devGalleryOn() && (
+                <Route
+                  path="/dev/components"
+                  element={
+                    <RequireAuth>
+                      <Suspense fallback={null}>
+                        <ComponentGallery />
+                      </Suspense>
+                    </RequireAuth>
+                  }
+                />
+              )}
             </Routes>
             <ScrollKeeper />
             <LeaveSummary />

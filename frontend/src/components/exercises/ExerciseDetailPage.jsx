@@ -5,11 +5,13 @@
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import PrMark from "../ui/pr-mark";
+import { PrRow, prRowProps } from "../ui/pr-row";
+import { TrendChart } from "../ui/trend-chart";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
+import { SessionHistory } from "../ui/session-history";
+import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
 import { getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
@@ -18,14 +20,14 @@ import useGoBack from "../../hooks/useGoBack";
 import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { formatShortDate } from "../../utils/formatDate";
-import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/weight";
-import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
+import { convertWeight, formatWeight } from "../../utils/weight";
+import { formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
 import { HowToSection } from "./HowTo";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
-import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 import { LoadError } from "../ui/load-error";
 
 
@@ -66,55 +68,10 @@ function currentBests(best, prsNewestFirst) {
   return out;
 }
 
-// Sessions grouped by their workout day, in the order given (newest first).
-function groupByDay(sessions) {
-  const groups = [];
-  for (const s of sessions) {
-    const last = groups[groups.length - 1];
-    if (last && last.day === s.workout_day) last.sessions.push(s);
-    else groups.push({ day: s.workout_day, sessions: [s] });
-  }
-  return groups;
-}
-
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
 
-function ProgressChart({ data, label, format }) {
-  return (
-    <div className="h-56 w-full rounded-xl border bg-card px-1 py-3" data-testid="progress-chart">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} strokeDasharray="10 10" stroke="rgba(148, 163, 184, 0.25)" />
-          <XAxis
-            dataKey="workout_day"
-            tickFormatter={(d) => formatShortDate(d)}
-            tick={{ fill: "#9CA3AF", fontSize: 12 }}
-            interval="preserveStartEnd"
-            minTickGap={28}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: "#9CA3AF", fontSize: 12 }}
-            width={42}
-            tickLine={false}
-            domain={["auto", "auto"]}
-            tickFormatter={(v) => format(v, false)}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: "rgba(24, 24, 27, 0.95)",
-              border: "1px solid rgba(148,163,184,0.2)",
-              borderRadius: "8px",
-              color: "#ffffff",
-            }}
-            labelFormatter={(d) => formatShortDate(d)}
-            formatter={(v) => [format(v, true), label]}
-          />
-          <Line isAnimationActive={false} type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={2.5} dot={{ r: 3 }} />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
+function ProgressChart({ data, label, unit, formatValue }) {
+  return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
 }
 
 export default function ExerciseDetailPage() {
@@ -147,13 +104,18 @@ export default function ExerciseDetailPage() {
     ? {
         data: series.map((p) => ({ ...p, value: convertDistance(p.value, records?.series_unit || "km", distanceUnit) })),
         label: "Distance",
-        format: (v, withUnit) => `${formatDistance(v)}${withUnit ? ` ${distanceUnit}` : ""}`,
+        unit: distanceUnit,
+        formatValue: (v) => `${formatDistance(v)} ${distanceUnit}`,
       }
     : {
         data: series.map((p) => ({ ...p, value: convertWeight(p.value, records?.series_unit || "lb", unit) })),
         label: "Est. 1RM",
-        format: (v, withUnit) => (withUnit ? formatWeight(v, unit) : formatWeightNumber(v, unit)),
+        unit,
+        formatValue: (v) => formatWeight(v, unit),
       };
+
+  const sessionRows = cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs);
+  const sessionMetrics = cardio ? cardioMetrics(sessions) : strengthMetrics(unit);
 
   const howTo = <HowToSection key={id} exercise={exercise} />;
 
@@ -231,7 +193,7 @@ export default function ExerciseDetailPage() {
             )}
 
             {chart.data.length > 0 && (cardio || best) && (
-              <Section title={cardio ? `Distance per workout (${distanceUnit})` : `Est. 1RM per workout (${unit})`}>
+              <Section title={cardio ? "Distance per workout" : "Est. 1RM per workout"}>
                 <ProgressChart {...chart} />
               </Section>
             )}
@@ -260,19 +222,13 @@ export default function ExerciseDetailPage() {
                     items={prs}
                     getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
                     renderItem={(pr) => (
-                      <div data-testid="pr-row" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5">
-                        <span className="min-w-0">
-                          <span className="flex items-center gap-1.5 text-sm font-medium">
-                            <PrMark iconClassName="h-3.5 w-3.5" />
-                            {PR_LABEL[pr.kind] || pr.kind}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">{formatShortDate(pr.workout_day)}</span>
-                        </span>
-                        <span className="text-sm tabular-nums">
-                          <span className="font-semibold">{prValue(pr, pr.value)}</span>
-                          <span className="text-muted-foreground"> · prev {prValue(pr, pr.previous_best)}</span>
-                        </span>
-                      </div>
+                      <PrRow
+                        data-testid="pr-row"
+                        mark
+                        sub={formatShortDate(pr.workout_day)}
+                        className="px-4 py-2.5"
+                        {...prRowProps(pr, unit)}
+                      />
                     )}
                   />
                 )}
@@ -280,25 +236,9 @@ export default function ExerciseDetailPage() {
             )}
 
             <Section title="Recent sessions">
-              <ShowAllList
-                aria-label="Recent sessions"
-                className={GROUP}
-                limit={6}
-                items={groupByDay(sessions)}
-                getKey={(g) => g.day}
-                renderItem={(g) => (
-                  <div data-testid="session-day" className="flex gap-3 px-4 py-2.5">
-                    <span className="w-14 shrink-0 pt-0.5 text-xs text-muted-foreground">{formatShortDate(g.day)}</span>
-                    <div className="min-w-0 flex-1">
-                      {g.sessions.map((s) => (
-                        <p key={s.id} data-testid="session-row" className="break-words text-sm tabular-nums">
-                          {isCardioEntry(s) ? formatCardioLine(s) : formatSessionSets(s, unit, exercise)}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              />
+              <div className={`${GROUP} px-4`}>
+                <SessionHistory compact label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics} />
+              </div>
             </Section>
           </>
         )}

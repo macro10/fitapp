@@ -13,23 +13,26 @@ const sessions = [
   { id: 1, date: `${year}-11-20T15:00:00Z`, workout_day: `${year}-11-20`, reps_per_set: [10], weights_per_set: [125] },
 ];
 
-it('shows a table of past sessions, newest first', () => {
+const S = '\u00a0';
+
+it('lists past sessions newest first, with a Top set / Volume switch', () => {
   render(<Harness exerciseName="Bench Press" sessions={sessions} />);
   const dialog = screen.getByRole('dialog');
   expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
-  const rows = within(dialog).getAllByRole('row').slice(1);
+  const rows = within(dialog).getAllByRole('listitem');
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getByText('Nov 28')).toBeInTheDocument();
-  expect(within(rows[0]).getByText('1 × 10 @ 135 lb, 1 × 8 @ 145 lb')).toBeInTheDocument();
-  expect(within(rows[0]).getByText('145')).toBeInTheDocument();
-  expect(within(rows[0]).getByText('2,510 lb')).toBeInTheDocument();
+  expect(within(rows[0]).getByText(`10 @ 135 · 8 @ 145 lb`)).toBeInTheDocument();
+  expect(within(rows[0]).getByText(`145 lb`)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('radio', { name: 'Volume' }));
+  expect(within(within(dialog).getAllByRole('listitem')[0]).getByText(`2,510 lb`)).toBeInTheDocument();
   expect(within(rows[1]).getByText('Nov 20')).toBeInTheDocument();
 });
 
 it('shows an empty state when the exercise was never done', () => {
   render(<Harness sessions={[]} />);
   expect(screen.getByTestId('history-empty')).toBeInTheDocument();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
 });
 
 it('shows loading / error states instead of the empty state', () => {
@@ -48,20 +51,16 @@ it('closes via the close button', () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('lists cardio sessions as date · duration · distance · pace (no volume)', () => {
+it('lists cardio sessions: distance, then duration · distance · pace (no volume)', () => {
   const cardioSessions = [
     { id: 4, date: `${year}-11-28T15:00:00Z`, workout_day: `${year}-11-28`, duration_sec: 1800, distance: '3.10', distance_unit: 'mi', sets: 0, reps_per_set: [], weights_per_set: [] },
     { id: 3, date: `${year}-11-20T15:00:00Z`, workout_day: `${year}-11-20`, duration_sec: 1200, distance: null, distance_unit: null, sets: 0, reps_per_set: [], weights_per_set: [] },
   ];
   render(<Harness exerciseName="Running" sessions={cardioSessions} />);
   const dialog = screen.getByRole('dialog');
-  const headers = within(dialog).getAllByRole('columnheader').map((h) => h.textContent);
-  expect(headers).toEqual(['Date', 'Duration', 'Distance', 'Pace']);
-  const rows = within(dialog).getAllByRole('row').slice(1);
-  expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
-    ['Nov 28', '30:00', '3.1 mi', '9:41/mi'],
-    ['Nov 20', '20:00', '—', '—'],
-  ]);
+  const rows = within(dialog).getAllByRole('listitem');
+  expect(rows.map((r) => r.textContent)).toEqual(["Nov 283.1\u00a0mi30:00 · 3.1\u00a0mi · 9:41/mi", "Nov 20—20:00"]);
+  expect(within(dialog).queryByRole('radiogroup')).not.toBeInTheDocument();
   expect(dialog).not.toHaveTextContent(/volume|0 lb/i);
 });
 
@@ -77,10 +76,9 @@ it('shows 7 sessions, then all of them after Show all', () => {
   }));
   render(<Harness exerciseName="Bench Press" sessions={many} />);
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getAllByRole('row')).toHaveLength(1 + 7);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Show all 9 sessions' }));
-  expect(within(dialog).getAllByRole('row')).toHaveLength(1 + 9);
-  expect(within(dialog).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(7);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Show all 9' }));
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(9);
 });
 
 it('shows a neutral error (no red)', () => {
@@ -91,7 +89,28 @@ it('shows a neutral error (no red)', () => {
 it('shows sets logged in the other unit with the preference in parens', () => {
   const kg = [{ id: 3, date: `${year}-11-28T15:00:00Z`, workout_day: `${year}-11-28`, reps_per_set: [8, 8, 8], weights_per_set: [100, 100, 100], weight_unit: 'kg' }];
   render(<Harness exerciseName="Bench Press" sessions={kg} />);
-  const row = within(screen.getByRole('dialog')).getAllByRole('row')[1];
-  expect(within(row).getByText('3 × 8 @ 100 kg (220.5 lb)')).toBeInTheDocument();
-  expect(within(row).getByText('220.5')).toBeInTheDocument();
+  const row = within(screen.getByRole('dialog')).getAllByRole('listitem')[0];
+  expect(within(row).getByText(`8 · 8 · 8 @ 100 kg (220.5 lb)`)).toBeInTheDocument();
+  expect(within(row).getByText(`220.5 lb`)).toBeInTheDocument();
+});
+
+it('marks PR sessions (records endpoint prs) with the gold PR mark; no prs = no marks', () => {
+  const { unmount } = render(<Harness exerciseName="Bench Press" sessions={sessions.map((s) => ({ ...s, workout_id: s.id * 10 }))}
+    prs={[{ workout_id: 20, kind: 'heaviest', value: 145, unit: 'lb' }]} />);
+  const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
+  expect(within(rows[0]).getByText('PR')).toBeInTheDocument();
+  expect(within(rows[1]).queryByText('PR')).not.toBeInTheDocument();
+  unmount();
+  render(<Harness exerciseName="Bench Press" sessions={sessions} prs={null} />);
+  expect(within(screen.getByRole('dialog')).queryByText('PR')).not.toBeInTheDocument();
+});
+
+it('keeps cardio-shaped rows of a strength exercise, with the cardio line', () => {
+  const cardio = { id: 3, date: `${year}-11-24T15:00:00Z`, workout_day: `${year}-11-24`, sets: 0, reps_per_set: [], weights_per_set: [],
+    duration_sec: 1800, distance: '5.00', distance_unit: 'km' };
+  render(<Harness exerciseName="Bench Press" exercise={{ id: 1, category: 'strength' }} sessions={[sessions[0], cardio, sessions[1]]} />);
+  const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
+  expect(rows).toHaveLength(3);
+  expect(within(rows[1]).getByText('Nov 24')).toBeInTheDocument();
+  expect(rows[1].textContent).toContain(`30:00 · 5${S}km`);
 });

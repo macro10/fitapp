@@ -26,6 +26,7 @@ import { forgetPlace } from "../../utils/keptPages";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
 import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
 import { formatVolumeFull } from "../../utils/weight";
+import { StatTiles, workoutStatItems } from "../ui/stat-tiles";
 import {
   compareCardio, compareVolume, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
@@ -88,15 +89,6 @@ function CrewDay({ day }) {
       <ProgressRing done={day.number} target={day.target} className="h-7 w-7 shrink-0" />
       <p className="min-w-0 flex-1 break-words font-semibold tabular-nums">{crewDayText(day)}</p>
     </section>
-  );
-}
-
-function Stat({ label, value }) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words text-lg font-semibold tabular-nums">{value}</dd>
-    </div>
   );
 }
 
@@ -224,12 +216,11 @@ export default function FinishSummaryPage() {
 
             {reachedGoals.length > 0 && <ReachedGoals goals={reachedGoals} unit={unit} />}
 
-            <dl className={`mt-6 grid gap-2 ${duration ? "grid-cols-2" : "grid-cols-3"}`}>
-              {duration && <Stat label="Duration" value={duration} />}
-              <Stat label="Volume" value={formatVolumeFull(stats.volume, unit)} />
-              <Stat label="Exercises" value={stats.exerciseCount} />
-              <Stat label="Sets" value={stats.setCount} />
-            </dl>
+            <StatTiles
+              label="Workout stats"
+              items={[duration && { label: "Duration", value: duration }, ...workoutStatItems(stats, unit)]}
+              className="mt-6"
+            />
 
             <WorkoutPrSection prs={prs} nameOf={nameOf} className="mt-6" />
 

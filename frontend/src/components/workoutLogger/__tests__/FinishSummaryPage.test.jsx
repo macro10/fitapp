@@ -76,7 +76,7 @@ beforeEach(() => {
   setWorkouts([saved, earlier, other, older]);
 });
 
-const stat = (label) => screen.getByText(label).nextSibling.textContent;
+const stat = (label) => screen.getByText(label).previousSibling.textContent.replace(/\u00A0/g, ' ');
 
 test('shows duration, volume, exercises and sets', async () => {
   renderAt();
@@ -92,7 +92,7 @@ test('shows duration, volume, exercises and sets', async () => {
 test('shows only the PR events of this workout from the records endpoint', async () => {
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lb']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lb']);
   expect(screen.getByText('New PR')).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith('1');
   expect(getExerciseRecords).toHaveBeenCalledWith('5');
@@ -106,7 +106,7 @@ test('one set earning both strength kinds shows Heaviest and Est. 1RM rows', asy
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lbEst. 1RM192.5 lb · prev 180.3 lb']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lbEst. 1RM192.5 lb · prev, previous best 180.3 lb']);
   expect(screen.getByText('2 new PRs')).toBeInTheDocument(); // one row per exercise, both kinds in it
 });
 
@@ -119,7 +119,7 @@ test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in 
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressMost reps12 reps · prev 10 repsHeaviest added25 kg · prev 20 kgEst. 1RM119.6 kg · prev 116.7 kg']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressMost reps12 reps · prev, previous best 10 repsHeaviest added25 kg · prev, previous best 20 kgEst. 1RM119.6 kg · prev, previous best 116.7 kg']);
 });
 
 test('PR weights shown in kg when the preference is kg', async () => {
@@ -131,7 +131,7 @@ test('PR weights shown in kg when the preference is kg', async () => {
   ));
   renderAt();
   const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest102.5 kg · prev 100 kgEst. 1RM119.6 kg · prev 116.7 kg']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest102.5 kg · prev, previous best 100 kgEst. 1RM119.6 kg · prev, previous best 116.7 kg']);
 });
 
 test('shows the volume change vs the most recent workout with the same name', async () => {
@@ -230,7 +230,7 @@ describe('superset grouping', () => {
     expect(stat('Exercises')).toBe('3');
     expect(stat('Volume')).toBe('5,000 lb');
     const prs = await screen.findAllByTestId('pr-row');
-    expect(prs.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev 160 lb']);
+    expect(prs.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lb']);
   });
 
   test('a workout without supersets lists each exercise on its own, no Superset label', async () => {
@@ -269,14 +269,14 @@ describe('cardio', () => {
   test('cardio PRs: longest distance', async () => {
     renderAt();
     const rows = await screen.findAllByTestId('pr-row');
-    expect(rows.map((r) => r.textContent)).toEqual(['RunningLongest distance5 km · prev 4.83 km']);
+    expect(rows.map((r) => r.textContent)).toEqual(['RunningLongest distance5 km · prev, previous best 4.83 km']);
   });
 
   test('cardio PRs: fastest pace', async () => {
     getExerciseRecords.mockImplementation(() => Promise.resolve(records([pr(20, 'pace', 360, 400, 'km')])));
     renderAt();
     const rows = await screen.findAllByTestId('pr-row');
-    expect(rows.map((r) => r.textContent)).toEqual(['RunningFastest pace6:00/km · prev 6:40/km']);
+    expect(rows.map((r) => r.textContent)).toEqual(['RunningFastest pace6:00/km · prev, previous best 6:40/km']);
   });
 
   test('cardio-only vs cardio-only compares total duration and distance, not volume', async () => {

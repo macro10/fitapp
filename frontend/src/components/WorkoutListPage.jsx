@@ -1,3 +1,4 @@
+import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -15,13 +16,13 @@ import { getBodyWeightEntries } from "../api";
 import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, Check, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
+  Activity, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
 } from "lucide-react";
 import PrMark, { prChip } from "./ui/pr-mark";
 import { Stat } from "./ui/stat";
+import { WeekDays } from "./ui/week-days";
 import { SectionLabel } from "./ui/section-label";
 import MiniBodyMap from "./analytics/charts/MiniBodyMap";
-import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import NotificationSettings from "./NotificationSettings";
@@ -86,33 +87,7 @@ function WeekHero({ workouts, today }) {
           />
         </div>
         <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
-        <ol className="mt-4 grid grid-cols-7 gap-1" aria-label="Days trained this week">
-          {activity.days.map((d) => (
-            <li
-              key={d.name}
-              data-testid="hero-day"
-              data-active={d.active}
-              aria-label={`${d.name}: ${d.active ? "trained" : d.isFuture ? "upcoming" : "rest"}`}
-              className="flex flex-col items-center gap-1.5"
-            >
-              <span className={cn("text-[0.6875rem] font-medium", d.isToday ? "text-foreground" : "text-muted-foreground")} aria-hidden>
-                {d.letter}
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full",
-                  d.active && "bg-primary text-primary-foreground",
-                  !d.active && d.isToday && "border border-primary",
-                  !d.active && !d.isToday && d.isFuture && "border border-dashed border-border",
-                  !d.active && !d.isToday && !d.isFuture && "bg-muted"
-                )}
-              >
-                {d.active && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <WeekDays days={activity.days} label="Days trained this week" className="mt-4" />
       </div>
     </section>
   );
@@ -310,24 +285,10 @@ function ChoiceSetting({ id, label, icon, options, value, onSave }) {
       label={label}
       labelId={id}
       control={
-        <div role="radiogroup" aria-labelledby={id} className="grid max-w-full auto-cols-fr grid-flow-col overflow-hidden rounded-md border">
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={value === option.value}
-              onClick={() => choose(option.value)}
-              className={cn(
-                "min-h-[44px] min-w-[44px] px-3 py-1 text-sm font-medium transition-colors [overflow-wrap:anywhere]",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                value === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <ChoiceGroup
+          labelId={id} value={value} onChange={choose} options={options}
+          groupClassName="max-w-full auto-cols-fr grid-flow-col grid-cols-none"
+        />
       }
     />
   );

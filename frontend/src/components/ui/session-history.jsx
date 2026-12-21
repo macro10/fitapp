@@ -1,0 +1,113 @@
+// The one dated-list look (logger history sheet, exercise sessions, body weight, recaps, ...):
+// an optional trend chart with a metric switch on top, then rows "date ... value" over a muted detail line.
+// rows (newest first): { id, date (ISO), dateLabel?, detail?, value?, prKinds?, metrics?: { [key]: number|null } };
+// a row without `value` shows the chosen metric (nothing when there are no metrics); `dateLabel` replaces the date
+// (week ranges, a goal's name); `to` makes the row a link. metrics: [{ key, label, unit, formatValue, zero? }].
+// onRowAction(row): trailing 44px button; rowActionLabel is a word ("Delete" -> "Delete Nov 27") or (row, date) => label.
+// When the action takes its row out, focus moves to the next row's action (or the previous one at the end).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ChevronRight, Trash2 } from "lucide-react";
+import { cn } from "../../lib/utils";
+import { formatShortDate } from "../../utils/formatDate";
+import { ChoiceGroup } from "./choice-group";
+import { ShowAllList } from "./show-all-list";
+import { TrendChart } from "./trend-chart";
+import PrMark from "./pr-mark";
+
+export function SessionHistory({
+  rows, metrics = [], compact = false, label = "History", limit = 7, emptyText,
+  onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className,
+}) {
+  const [key, setKey] = useState(metrics[0]?.key);
+  const listRef = useRef(null);
+  const actedOn = useRef(null);
+  const metric = metrics.find((m) => m.key === key) ?? metrics[0];
+  const data = useMemo(
+    () => (metric ? [...rows].reverse().filter((r) => r.metrics?.[metric.key] != null).map((r) => ({ x: r.date, value: r.metrics[metric.key] })) : []),
+    [rows, metric],
+  );
+
+  const shownCount = useRef(rows.length);
+  useEffect(() => {
+    const removed = rows.length < shownCount.current;
+    shownCount.current = rows.length;
+    const index = actedOn.current;
+    if (!removed || index == null) return;
+    actedOn.current = null;
+    // only when focus was lost with the row (on body), never taken from where the person moved it
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const buttons = listRef.current?.querySelectorAll("[data-row-action]") ?? [];
+    buttons[Math.min(index, buttons.length - 1)]?.focus();
+  }, [rows]);
+
+  if (!rows.length) return emptyText ? <p className="py-6 text-center text-sm text-muted-foreground">{emptyText}</p> : null;
+
+  const valueOf = (row) => {
+    if (row.value !== undefined) return row.value;
+    if (!metric) return null;
+    const v = row.metrics?.[metric.key];
+    return v == null ? "—" : metric.formatValue(v);
+  };
+
+  return (
+    <div className={cn("space-y-3", className)}>
+      {!compact && metric && (
+        <div className="space-y-2">
+          {metrics.length > 1 && (
+            <ChoiceGroup label={`${label} chart`} labelHidden size="sm" value={metric.key} onChange={setKey}
+              options={metrics.map((m) => ({ value: m.key, label: m.label }))} />
+          )}
+          <TrendChart data={data} label={metric.label} unit={metric.unit} formatValue={metric.formatValue} zero={metric.zero} height={chartHeight} />
+        </div>
+      )}
+      <div ref={listRef}>
+      <ShowAllList
+        items={rows}
+        limit={limit}
+        aria-label={label}
+        getKey={(row, i) => row.id ?? i}
+        className="divide-y"
+        renderItem={(row) => {
+          const date = row.dateLabel ?? formatShortDate(row.date);
+          const value = valueOf(row);
+          const body = (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", row.dateLabel == null && "whitespace-nowrap")}>
+                    {date}
+                    {row.prKinds?.length > 0 && <PrMark label="PR" className="text-xs" />}
+                  </span>
+                  {value != null && <span className="shrink-0 whitespace-nowrap text-sm tabular-nums">{value}</span>}
+                </div>
+                {row.detail != null && row.detail !== "" && (
+                  <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</div>
+                )}
+              </div>
+              {row.to && !onRowAction && <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />}
+            </>
+          );
+          const actionLabel = typeof rowActionLabel === "function" ? rowActionLabel(row, date) : `${rowActionLabel} ${date}`;
+          return (
+            <div data-testid="session-row" className={cn("flex items-center gap-2", !row.to && "py-2.5")}>
+              {row.to ? (
+                <Link to={row.to} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-md py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {body}
+                </Link>
+              ) : body}
+              {onRowAction && (
+                <button type="button" data-row-action disabled={actionDisabled}
+                  onClick={() => { actedOn.current = rows.indexOf(row); onRowAction(row); }} aria-label={actionLabel}
+                  className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <RowActionIcon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        }}
+      />
+      </div>
+    </div>
+  );
+}

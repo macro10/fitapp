@@ -7,7 +7,7 @@ import { ProgressRing } from "../ui/progress-ring";
 import { UserAvatar } from "../ui/user-avatar";
 import { PersonName } from "../friends/PersonName";
 import { CardChallenge } from "./Challenge";
-import { DayDots, DayLetters } from "./DayDots";
+import { WeekDayLetters, WeekDays } from "../ui/week-days";
 
 function MemberRow({ isYou, member, today }) {
   const days = crewWeekDays(member.trained_days, today);
@@ -25,7 +25,7 @@ function MemberRow({ isYou, member, today }) {
           )}
         </span>
         <span className="sr-only">{trainedText(days)}</span>
-        <DayDots days={days} className="ml-auto" />
+        <WeekDays size="sm" days={days} className="ml-auto" />
       </span>
     </li>
   );
@@ -72,7 +72,7 @@ export default function CrewWeek({ crew, today, challengeActions }) {
         <CardChallenge key={crew.challenge.id} challenge={crew.challenge} weekStartsOn={crew.week_starts_on} {...challengeActions} />
       )}
       <div className="flex flex-col gap-3">
-        <DayLetters days={crewWeekDays([], today)} className="self-end" />
+        <WeekDayLetters days={crewWeekDays([], today)} className="self-end" />
         <ul aria-label="Days trained this week" className="flex flex-col gap-3">
           {crew.members.map((member, i) => (
             <MemberRow key={member.user.id} isYou={i === 0} member={member} today={today} />

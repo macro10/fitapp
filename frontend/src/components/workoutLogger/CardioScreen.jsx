@@ -4,12 +4,12 @@
 import { useEffect, useRef, useState } from "react";
 import { History, Pencil } from "lucide-react";
 import { Button } from "../ui/button";
+import { ChoiceGroup } from "../ui/choice-group";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
 import { HowToButton } from "../exercises/HowTo";
 import { WheelPicker, WheelPickerWrapper } from "../ui/wheel-picker";
-import { cn } from "../../lib/utils";
 import {
   DISTANCE_UNITS,
   formatDistance,
@@ -92,7 +92,7 @@ const toUnit = (entry, fallback) => (DISTANCE_UNITS.includes(entry?.distance_uni
  */
 export function CardioScreen({
   exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack,
-  lastSessionLine = null, historySessions = [], historyLoading = false, historyError = false, onRetryHistory,
+  lastSessionLine = null, historySessions = [], historyPrs = null, historyLoading = false, historyError = false, onRetryHistory,
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [duration, setDurationState] = useState(() => toDuration(initial));
@@ -214,24 +214,14 @@ export function CardioScreen({
               placeholder="0.0"
               testId="distance-value"
             />
-            <div role="radiogroup" aria-label="Distance unit" className="flex overflow-hidden rounded-md border">
-              {DISTANCE_UNITS.map((u) => (
-                <button
-                  key={u}
-                  type="button"
-                  role="radio"
-                  aria-checked={unit === u}
-                  onClick={() => { touchDistance(); setUnit(u); }}
-                  className={cn(
-                    "h-11 min-w-[3rem] px-3 text-sm font-medium transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    unit === u ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
-                  )}
-                >
-                  {u}
-                </button>
-              ))}
-            </div>
+            <ChoiceGroup
+              label="Distance unit"
+              labelHidden
+              value={unit}
+              onChange={(u) => { touchDistance(); setUnit(u); }}
+              options={DISTANCE_UNITS.map((u) => ({ value: u, label: u }))}
+              groupClassName="flex"
+            />
           </div>
         </section>
 
@@ -267,7 +257,9 @@ export function CardioScreen({
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         exerciseName={exercise?.name}
+        exercise={exercise}
         sessions={historySessions}
+        prs={historyPrs}
         loading={historyLoading}
         error={historyError}
         onRetry={onRetryHistory}

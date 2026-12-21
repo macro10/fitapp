@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { StatTiles } from "../ui/stat-tiles";
 import { Link } from "react-router-dom";
 import { crewWeekWords } from "../../utils/crew";
-import { gainText, headlineText, trainedText } from "../../utils/feed";
+import { gainText, trainedText } from "../../utils/feed";
 import { besidesLead, leadWords, reachedTarget, recapDays, recapStats, recordGain } from "../../utils/recap";
+import { PrRow, prRowProps } from "../ui/pr-row";
 import MiniBodyMap from "../analytics/charts/MiniBodyMap";
 import { Card } from "../ui/card";
 import { ProgressRing } from "../ui/progress-ring";
@@ -19,17 +21,15 @@ function Part({ title, children }) {
   );
 }
 
-function ExerciseRow({ id, name, line, value, gain }) {
+function ExerciseRow({ id, name, value }) {
   return (
     <li>
       <Link to={`/exercises/${id}`} className={`flex min-h-[44px] items-center justify-between gap-3 py-1 ${focusRing}`}>
         <span className="min-w-0">
           <span className="block break-words text-sm font-medium">{name}</span>
-          {line && <span className="block text-xs text-muted-foreground">{line}</span>}
         </span>
         <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
-          <span className="block">{value}</span>
-          {gain && <span className="block text-xs font-medium text-primary">{gain}</span>}
+          {value}
         </span>
       </Link>
     </li>
@@ -89,33 +89,24 @@ export default function RecapWeek({ recap, unit, gender }) {
         </div>
         {recap.streak && <p className="mt-3 text-sm text-muted-foreground">{recap.streak.current}-week streak</p>}
         {stats.length > 0 && (
-          <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-4">
-            {stats.map(({ label, value, usual }) => (
-              <div key={label}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-                {usual && <dd className="text-xs text-muted-foreground">usually {usual}</dd>}
-              </div>
-            ))}
-          </dl>
+          <StatTiles
+            label="Week stats"
+            items={stats.map(({ label, value, usual }) => ({ label, value, note: usual && `usually ${usual}` }))}
+            className="mt-5"
+          />
         )}
       </Card>
       {records.length > 0 && (
         <Part title="More records">
           <ul>
-            {(allRecords ? records : records.slice(0, SHOWN_RECORDS)).map((record) => {
-              const { value, what } = headlineText(record, unit);
-              return (
-                <ExerciseRow
-                  key={`${record.exercise_id}-${record.kind}`}
-                  id={record.exercise_id}
-                  name={record.exercise_name}
-                  line={what}
-                  value={value}
-                  gain={gainText(recordGain(record), unit)}
-                />
-              );
-            })}
+            {(allRecords ? records : records.slice(0, SHOWN_RECORDS)).map((record) => (
+              <li key={`${record.exercise_id}-${record.kind}`}>
+                <Link to={`/exercises/${record.exercise_id}`} className={`block min-h-[44px] py-1.5 ${focusRing}`}>
+                  <span className="block break-words text-sm font-medium">{record.exercise_name}</span>
+                  <PrRow className="mt-0.5" {...prRowProps(record, unit)} />
+                </Link>
+              </li>
+            ))}
           </ul>
           {records.length > SHOWN_RECORDS && (
             // Same button as ui/show-all-list (that one wraps items in its own <li>s)

@@ -13,7 +13,7 @@ import { toDateKey } from "../../utils/bodyWeight";
 import { friendWeeks } from "../../utils/friendWeeks";
 import { dropFriendPage, forgetFriend, friendFeedKey, friendPageKey } from "../../utils/keptFriends";
 import { keptSince } from "../../utils/keptPages";
-import { DayDots, DayLetters } from "../crew/DayDots";
+import { WeekDayLetters, WeekDays } from "../ui/week-days";
 import { ActionMenu } from "../ui/action-menu";
 import { Button } from "../ui/button";
 import { LoadError } from "../ui/load-error";
@@ -21,6 +21,7 @@ import { Card } from "../ui/card";
 import { ConfirmSheet } from "../ui/sheet";
 import { Skeleton } from "../ui/skeleton";
 import { TopBar } from "../ui/top-bar";
+import { SessionHistory } from "../ui/session-history";
 import { FeedDays } from "./FeedItem";
 import LoadMore from "./LoadMore";
 import SharedLifts from "./SharedLifts";
@@ -44,17 +45,12 @@ function Weeks({ weeks, today }) {
   return (
     <Card className="flex flex-col gap-3 rounded-2xl p-5">
       <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Last four weeks</h2>
-      <DayLetters days={rows[rows.length - 1].days} className="self-end" />
-      <ul aria-label="Days trained" className="flex flex-col gap-3">
-        {rows.map(({ key, label, days, text }) => (
-          // With large text the dots go below the week
-          <li key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span aria-hidden="true" className="text-sm text-muted-foreground num">{label}</span>
-            <span data-testid="week-text" className="sr-only">{text}</span>
-            <DayDots days={days} className="ml-auto" />
-          </li>
-        ))}
-      </ul>
+      <WeekDayLetters days={rows[rows.length - 1].days} className="self-end" />
+      <SessionHistory compact label="Days trained" limit={rows.length}
+        rows={rows.map(({ key, label, days, text }) => ({
+          id: key, date: key, dateLabel: <span aria-hidden="true" className="font-normal text-muted-foreground num">{label}</span>,
+          value: <><span data-testid="week-text" className="sr-only">{text}</span><WeekDays size="sm" days={days} /></>,
+        }))} />
     </Card>
   );
 }

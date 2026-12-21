@@ -1,6 +1,5 @@
 // Reached Strength Goals (/goals/reached), newest first. Each opens the workout that reached it and can be removed.
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Trash2, X } from "lucide-react";
 import { deleteStrengthGoal, getReachedStrengthGoals } from "../../api";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
@@ -9,43 +8,12 @@ import useGoBack from "../../hooks/useGoBack";
 import { REACHED_GOALS_KEY } from "../../utils/keptWorkouts";
 import { formatShortDate } from "../../utils/formatDate";
 import { formatGoalTarget } from "../../utils/strengthGoal";
-import { Button } from "../ui/button";
 import { ConfirmSheet } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
+import { SessionHistory } from "../ui/session-history";
 import { LoadError } from "../ui/load-error";
 
-function ReachedGoal({ goal, unit, busy, onRemove }) {
-  const [asking, setAsking] = useState(false);
-  const target = `${goal.exercise.name} ${formatGoalTarget(goal, unit)}`;
-  return (
-    <li className="flex items-center gap-2">
-      <Link
-        to={`/workouts/${goal.workout_id}`}
-        className="min-w-0 flex-1 rounded-md py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="flex items-start justify-between gap-3 font-semibold">
-          <span className="line-clamp-2 min-w-0 break-words">{goal.exercise.name}</span>
-          <span className="shrink-0 whitespace-nowrap num">{formatGoalTarget(goal, unit)}</span>
-        </span>
-        <span className="block text-sm text-muted-foreground num">Reached {formatShortDate(goal.reached_on)}</span>
-      </Link>
-      <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0 text-muted-foreground" disabled={busy}
-        aria-label={`Remove ${target}`} onClick={() => setAsking(true)}>
-        <X className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      <ConfirmSheet
-        open={asking}
-        onOpenChange={setAsking}
-        title="Remove this goal?"
-        description={`${target} leaves this list. Your workouts stay as they are.`}
-        icon={Trash2}
-        confirmLabel="Remove"
-        cancelLabel="Keep goal"
-        onConfirm={onRemove}
-      />
-    </li>
-  );
-}
+const goalTarget = (goal, unit) => `${goal.exercise.name} ${formatGoalTarget(goal, unit)}`;
 
 export default function ReachedGoalsPage() {
   const unit = useWeightUnit();
@@ -53,6 +21,7 @@ export default function ReachedGoalsPage() {
   const { data: goals, status, error, reload, setData } = useKeptData(REACHED_GOALS_KEY, getReachedStrengthGoals);
   const [busy, setBusy] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
+  const [asking, setAsking] = useState(null);
 
   const remove = async (id) => {
     setBusy(true);
@@ -80,12 +49,34 @@ export default function ReachedGoalsPage() {
           <p className="py-10 text-center text-muted-foreground">Goals you reach are kept here.</p>
         )}
         {status === "ready" && goals.length > 0 && (
-          <ul className="divide-y rounded-2xl border bg-card pl-5 pr-2">
-            {goals.map((goal) => (
-              <ReachedGoal key={goal.id} goal={goal} unit={unit} busy={busy} onRemove={() => remove(goal.id)} />
-            ))}
-          </ul>
+          <SessionHistory
+            label="Reached goals"
+            className="rounded-2xl border bg-card pl-5 pr-2"
+            rows={goals.map((goal) => ({
+              id: goal.id,
+              date: goal.reached_on,
+              dateLabel: <span className="line-clamp-2 break-words font-semibold">{goal.exercise.name}</span>,
+              value: <span className="font-semibold">{formatGoalTarget(goal, unit)}</span>,
+              detail: `Reached ${formatShortDate(goal.reached_on)}`,
+              to: `/workouts/${goal.workout_id}`,
+              goal,
+            }))}
+            onRowAction={(row) => setAsking(row.goal)}
+            rowActionLabel={(row) => `Remove ${goalTarget(row.goal, unit)}`}
+            RowActionIcon={X}
+            actionDisabled={busy}
+          />
         )}
+        <ConfirmSheet
+          open={asking != null}
+          onOpenChange={(open) => !open && setAsking(null)}
+          title="Remove this goal?"
+          description={asking ? `${goalTarget(asking, unit)} leaves this list. Your workouts stay as they are.` : ""}
+          icon={Trash2}
+          confirmLabel="Remove"
+          cancelLabel="Keep goal"
+          onConfirm={() => remove(asking.id)}
+        />
         {removeFailed && <p role="alert" className="mt-3 text-sm">Couldn't remove the goal. Try again.</p>}
       </main>
     </div>

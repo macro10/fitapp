@@ -1,6 +1,5 @@
 // frontend/src/components/workoutLogger/ExerciseHistoryDialog.jsx
-import { useMemo, useState } from "react";
-import { Button } from "../ui/button";
+import { useMemo } from "react";
 import { LoadError } from "../ui/load-error";
 import { History } from "lucide-react";
 import {
@@ -10,30 +9,30 @@ import {
   SheetHeader,
   SheetTitle,
 } from "../ui/sheet";
-import { formatHistoryRows, HISTORY_ROW_LIMIT } from "../../utils/exerciseHistory";
+import { HISTORY_ROW_LIMIT } from "../../utils/exerciseHistory";
+import { isCardio, isCardioEntry } from "../../utils/cardio";
+import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
+import { SessionHistory } from "../ui/session-history";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 
 /**
- * Table of the user's past sessions of one exercise (newest first, last 20). Cardio sessions
- * (all rows cardio) show Date · Duration · Distance · Pace instead of sets/top set/volume.
+ * The user's past sessions of one exercise (newest first, last 20) as a SessionHistory: chart (Top set /
+ * Volume, cardio Distance) over rows. Cardio (a cardio exercise, or every row cardio) reads "30:00 · 5 km · 6:00/km";
+ * a cardio-shaped row of a strength exercise keeps that line too. `prs` (records endpoint) put the PR mark on
+ * their sessions; none (not loaded / failed) = no marks.
  */
-/** Sessions shown before "Show all". */
-const SHOWN_FIRST = 7;
-
-export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], loading = false, error = false, onRetry }) => {
+export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], prs = null, loading = false, error = false, onRetry }) => {
   const unit = useWeightUnit();
-  const rows = useMemo(() => formatHistoryRows(sessions, new Date(), unit, exercise), [sessions, unit, exercise]);
-  const cardio = rows.length > 0 && rows.every((r) => r.cardio);
-  const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? rows : rows.slice(0, SHOWN_FIRST);
-  // Closing folds the list again, so the next exercise opens with the first sessions only.
-  const handleOpenChange = (next) => {
-    if (!next) setShowAll(false);
-    onOpenChange?.(next);
-  };
+  const { rows, metrics } = useMemo(() => {
+    const list = (Array.isArray(sessions) ? sessions : []).slice(0, HISTORY_ROW_LIMIT);
+    const marks = Array.isArray(prs) ? prs : [];
+    if (isCardio(exercise) || (list.length > 0 && list.every(isCardioEntry))) return { rows: cardioRows(list, marks), metrics: cardioMetrics(list) };
+    const rows = list.map((s) => (isCardioEntry(s) ? cardioRows([s], marks)[0] : strengthRows([s], unit, exercise, marks)[0]));
+    return { rows, metrics: strengthMetrics(unit) };
+  }, [sessions, prs, unit, exercise]);
 
   return (
-    <Sheet open={open} onOpenChange={handleOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="max-h-[85dvh]">
         <SheetHeader>
           <SheetTitle className="[overflow-wrap:anywhere]">{exerciseName ? `${exerciseName} history` : "Exercise history"}</SheetTitle>
@@ -61,48 +60,12 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
           </div>
         ) : (
           <div className="min-h-0 overflow-auto -mx-5 px-5">
-            <table className="w-full text-sm">
-              <thead className="text-xs text-muted-foreground">
-                {cardio ? (
-                  <tr className="border-b">
-                    <th className="py-2 pr-2 text-left font-medium">Date</th>
-                    <th className="py-2 pr-2 text-right font-medium">Duration</th>
-                    <th className="py-2 pr-2 text-right font-medium">Distance</th>
-                    <th className="py-2 text-right font-medium">Pace</th>
-                  </tr>
-                ) : (
-                  <tr className="border-b">
-                    <th className="py-2 pr-2 text-left font-medium">Date</th>
-                    <th className="py-2 pr-2 text-left font-medium">Sets</th>
-                    <th className="py-2 pr-2 text-right font-medium">Top set</th>
-                    <th className="py-2 text-right font-medium">Volume</th>
-                  </tr>
-                )}
-              </thead>
-              <tbody>
-                {cardio && shown.map((row, i) => (
-                  <tr key={row.id ?? i} className="border-b last:border-0 align-top">
-                    <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{row.duration}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{row.distance}</td>
-                    <td className="py-2 text-right tabular-nums whitespace-nowrap">{row.pace}</td>
-                  </tr>
-                ))}
-                {!cardio && shown.map((row, i) => (
-                  <tr key={row.id ?? i} className="border-b last:border-0 align-top">
-                    <td className="py-2 pr-2 whitespace-nowrap">{row.date}</td>
-                    <td className="py-2 pr-2">{row.sets}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{row.topSet}</td>
-                    <td className="py-2 text-right tabular-nums">{row.volume}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!showAll && rows.length > SHOWN_FIRST && (
-              <Button variant="ghost" className="mt-2 h-11 w-full" onClick={() => setShowAll(true)}>
-                Show all {rows.length} sessions
-              </Button>
-            )}
+            <SessionHistory
+              key={exercise?.id ?? exerciseName}
+              rows={rows}
+              metrics={metrics}
+              label={exerciseName ? `${exerciseName} sessions` : "Sessions"}
+            />
           </div>
         )}
       </SheetContent>

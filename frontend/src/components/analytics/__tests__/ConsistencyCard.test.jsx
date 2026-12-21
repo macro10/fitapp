@@ -48,8 +48,8 @@ test('the average counts empty weeks, leaves out the current one and follows the
   expect(screen.getByText(/days a week, empty weeks included/)).toBeInTheDocument();
   expect(screen.getByText('Jun 22')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '3 months' }));
-  expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('radio', { name: '3 months' }));
+  expect(screen.getByRole('radio', { name: '3 months' })).toHaveAttribute('aria-checked', 'true');
   expect(await weekButtons()).toHaveLength(13);
   expect(screen.getByText('1.0')).toBeInTheDocument();
   expect(screen.getByText('Sep 21')).toBeInTheDocument();
