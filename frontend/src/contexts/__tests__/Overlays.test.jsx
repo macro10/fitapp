@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
-import { LayerProvider } from "../LayerContext";
 import { NavigationProvider, useSheetState } from "../NavigationContext";
 import { useFormMemory } from "../../hooks/useFormMemory";
 import { ConfirmSheet, Sheet, SheetContent, SheetTitle } from "../../components/ui/sheet";
@@ -58,7 +57,6 @@ function Page() {
 const Named = ({ name }) => <h1>{name}</h1>;
 const show = () => render(
   <BrowserRouter>
-    <LayerProvider>
       <NavigationProvider seed={false}>
         <Routes>
           <Route path="/" element={<Named name="Start" />} />
@@ -66,7 +64,6 @@ const show = () => render(
           <Route path="/body-weight" element={<Named name="Body weight page" />} />
         </Routes>
       </NavigationProvider>
-    </LayerProvider>
   </BrowserRouter>,
 );
 

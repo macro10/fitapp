@@ -78,7 +78,7 @@ export default function WorkoutDetailPage() {
   }, [id, user]);
   const handleEdit = () => {
     if (!isEdited) startEdit(workout, user);
-    slidePage("forward", () => navigate(`/log/${editDraftId(id)}`));
+    navigate(`/log/${editDraftId(id)}`); // the navigator slides it forward
   };
 
   const repeatingRef = useRef(false);

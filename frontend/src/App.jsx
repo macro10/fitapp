@@ -14,7 +14,6 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
 import { ExerciseProvider } from "./contexts/ExerciseContext";
-import { LayerProvider } from "./contexts/LayerContext";
 import ExerciseSelectorPage from "./components/workoutLogger/ExerciseSelectorPage";
 import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import BodyWeightPage from "./components/BodyWeightPage";
@@ -61,7 +60,6 @@ function App() {
       <WorkoutProvider>
         <ExerciseProvider>
           <Router>
-           <LayerProvider>
            <Navigation>
             <Routes>
               <Route
@@ -116,6 +114,22 @@ function App() {
               <Route path="/log" element={<Navigate to="/" replace />} />
               <Route
                 path="/log/:draftId"
+                element={
+                  <RequireAuth>
+                    <WorkoutLoggerPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/log/:draftId/add"
+                element={
+                  <RequireAuth>
+                    <ExerciseSelectorPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/log/:draftId/exercise/:itemKey"
                 element={
                   <RequireAuth>
                     <WorkoutLoggerPage />
@@ -226,7 +240,6 @@ function App() {
             <LeaveSummary />
             <PushKeeper />
            </Navigation>
-           </LayerProvider>
           </Router>
           <Toaster />
         </ExerciseProvider>

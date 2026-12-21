@@ -40,6 +40,8 @@ ENTRIES = {
     "/invite/:token": [C + "friends/InviteRedeemPage.jsx"],
     "/log": [C + "WorkoutListPage.jsx", C + "Layout.jsx"],  # redirects to /
     "/log/:draftId": [C + "workoutLogger/WorkoutLoggerPage.jsx"],
+    "/log/:draftId/add": [C + "workoutLogger/ExerciseSelectorPage.jsx"],
+    "/log/:draftId/exercise/:itemKey": [C + "workoutLogger/WorkoutLoggerPage.jsx"],
     "/recap": [C + "recap/RecapsPage.jsx"],
     "/recap/:monday": [C + "recap/RecapPage.jsx"],
     "/workout/exercise-selector": [C + "workoutLogger/ExerciseSelectorPage.jsx"],

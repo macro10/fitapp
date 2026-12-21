@@ -111,9 +111,8 @@ def test_check_flow_rejects_unknown_mark():
         back.check_flow({"name": "x", "steps": [("goto", "/"), ("back", "home")]})
 
 
-def test_only_known_failure_is_the_templates_tab_for_ticket_06():
-    xfail = [(f["name"].lower(), f["xfail"]) for s, f in flows() if f.get("xfail")]
-    assert len(xfail) == 1 and "templates" in xfail[0][0] and xfail[0][1] == "06: selector as a route"
+def test_no_known_failures_left():
+    assert [f["name"] for s, f in flows() if f.get("xfail")] == []
 
 
 def test_a_tap_target_is_uncovered_before_the_mark():

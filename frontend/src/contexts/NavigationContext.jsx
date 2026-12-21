@@ -1,8 +1,8 @@
 import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { UNSAFE_NavigationContext as RouterNavigation, useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { getKept, keepPlace, placeOf, setKept, subscribeKept } from "../utils/keptPages";
 import { parentOf } from "../utils/navParents";
-import { slidePage } from "../utils/pageMotion";
+import { insideSlide, keepOrder, opensForward, pageShown, slidePage } from "../utils/pageMotion";
 import { TAB_PATHS } from "../constants/tabs";
 
 // The one navigation module (back-nav spec): screens are history entries, and only this file moves through history.
@@ -63,7 +63,8 @@ export function ScrollKeeper() {
  * (off while logged out: the auth redirect replaces the screen anyway).
  */
 export function NavigationProvider({ seed = true, children }) {
-  const navigate = useNavigate();
+  const navigate = useNavigate(); // the Router's own: go() decides about the slide itself
+  const router = useContext(RouterNavigation);
   const location = useLocation();
   const type = useNavigationType();
   const locationRef = useRef(location);
@@ -120,15 +121,28 @@ export function NavigationProvider({ seed = true, children }) {
     }
   }, [location.key, location.pathname, type]);
 
+  // After the effects of everything inside (ScrollKeeper's too): the new page is there, its slide can run
+  useLayoutEffect(() => {
+    pageShown(type);
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => () => clearTimeout(waitingRef.current), []);
 
   const go = useCallback((to, { state, slide = false } = {}) => {
     const step = () => navigate(to, { state });
-    if (slide) slidePage("forward", step);
-    else step();
+    const path = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
+    if (insideSlide()) step();
+    else if (slide || opensForward(locationRef.current.pathname, path)) slidePage("forward", step);
+    else {
+      keepOrder();
+      step();
+    }
   }, [navigate]);
 
-  const replace = useCallback((to, { state } = {}) => navigate(to, { replace: true, state }), [navigate]);
+  const replace = useCallback((to, { state } = {}) => {
+    keepOrder();
+    navigate(to, { replace: true, state });
+  }, [navigate]);
 
   /**
    * One step back, or `fallback` / the route table's parent (replacing) when nothing of the app is below.
@@ -182,10 +196,32 @@ export function NavigationProvider({ seed = true, children }) {
     () => ({ go, replace, back, lastTab, readScreen, writeScreen }),
     [go, replace, back, lastTab, readScreen, writeScreen]
   );
+  // What the pages navigate with: a tap on a link to a page further in slides forward, like go()
+  const pageRouter = useMemo(() => {
+    const { navigator } = router;
+    return {
+      ...router,
+      navigator: {
+        createHref: (to) => navigator.createHref(to),
+        encodeLocation: navigator.encodeLocation && ((to) => navigator.encodeLocation(to)),
+        push: (to, ...rest) => {
+          const step = () => navigator.push(to, ...rest);
+          const path = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
+          if (!insideSlide() && opensForward(locationRef.current.pathname, path)) slidePage("forward", step);
+          else step();
+        },
+        replace: (...args) => navigator.replace(...args),
+        go: (delta) => navigator.go(delta),
+      },
+    };
+  }, [router]);
+
   return (
     <NavigationContext.Provider value={value}>
-      <ScrollKeeper />
-      {ready ? children : null}
+      <RouterNavigation.Provider value={pageRouter}>
+        <ScrollKeeper />
+        {ready ? children : null}
+      </RouterNavigation.Provider>
     </NavigationContext.Provider>
   );
 }

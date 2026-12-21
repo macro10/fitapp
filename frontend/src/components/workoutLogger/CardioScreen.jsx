@@ -2,6 +2,7 @@
 // optional distance with a mi/km toggle, live pace, and one Save button. No sets list,
 // reps/weight wheels, rest timer or "+ Superset".
 import { useEffect, useRef, useState } from "react";
+import { useFormMemory } from "../../hooks/useFormMemory";
 import { History, Pencil } from "lucide-react";
 import { Button } from "../ui/button";
 import { ChoiceGroup } from "../ui/choice-group";
@@ -91,26 +92,32 @@ const toUnit = (entry, fallback) => (DISTANCE_UNITS.includes(entry?.distance_uni
  * `lastSessionLine` / `historySessions` (+ loading/error) feed the last-session line and History sheet.
  */
 export function CardioScreen({
-  exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack,
+  exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack, memoryKey = null,
   lastSessionLine = null, historySessions = [], historyPrs = null, historyLoading = false, historyError = false, onRetryHistory,
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [duration, setDurationState] = useState(() => toDuration(initial));
-  const [distance, setDistanceState] = useState(() => toDistance(initial));
-  const [unit, setUnitState] = useState(() => toUnit(initial, defaultUnit));
+  // What was entered before leaving by back (memoryKey: the draft item), shown on return until saved.
+  const [memory, keep, { forget }] = useFormMemory(memoryKey ?? "cardio", {});
+  const kept = memoryKey ? memory : {};
+  const [duration, setDurationState] = useState(() => ("duration" in kept ? kept.duration : toDuration(initial)));
+  const [distance, setDistanceState] = useState(() => ("distance" in kept ? kept.distance : toDistance(initial)));
+  const [unit, setUnitState] = useState(() => ("distance" in kept ? kept.unit : toUnit(initial, defaultUnit)));
 
   // A late prefill fills only what the user hasn't started editing: duration, and distance+unit
   // as one (a prefilled km distance must not land under a unit the user picked).
-  const touchedRef = useRef({ duration: false, distance: false });
+  const touchedRef = useRef({ duration: "duration" in kept, distance: "distance" in kept });
   const touchDuration = () => { touchedRef.current.duration = true; };
   const touchDistance = () => { touchedRef.current.distance = true; };
-  const touch = (setter, current, mark) => (value) => {
-    if (value !== current) mark();
+  const touch = (setter, current, mark, kept) => (value) => {
+    if (value !== current) {
+      mark();
+      if (memoryKey) keep(kept(value));
+    }
     setter(value);
   };
-  const setDuration = touch(setDurationState, duration, touchDuration);
-  const setDistance = touch(setDistanceState, distance, touchDistance);
-  const setUnit = touch(setUnitState, unit, touchDistance);
+  const setDuration = touch(setDurationState, duration, touchDuration, (v) => ({ duration: v }));
+  const setDistance = touch(setDistanceState, distance, touchDistance, (v) => ({ distance: v, unit }));
+  const setUnit = touch(setUnitState, unit, touchDistance, (v) => ({ distance, unit: v }));
 
   const initDuration = initial?.duration_sec;
   const initDistance = initial?.distance;
@@ -140,6 +147,7 @@ export function CardioScreen({
   };
 
   const handleSave = () => {
+    forget();
     if (duration <= 0) return onClear();
     onSave({
       duration_sec: duration,

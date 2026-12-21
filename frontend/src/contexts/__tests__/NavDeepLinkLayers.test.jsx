@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { LayerProvider } from "../LayerContext";
 import { NavigationProvider, useNav } from "../NavigationContext";
 import { Sheet, SheetContent, SheetTitle } from "../../components/ui/sheet";
 
@@ -26,14 +25,12 @@ function Workout({ load }) {
 
 const app = (load) => (
   <BrowserRouter>
-    <LayerProvider>
       <NavigationProvider seed>
         <Routes>
           <Route path="/" element={<p>home page</p>} />
           <Route path="/workouts/:id" element={<Workout load={load} />} />
         </Routes>
       </NavigationProvider>
-    </LayerProvider>
   </BrowserRouter>
 );
 

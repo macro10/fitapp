@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
 import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
-import { LayerProvider } from '../../../contexts/LayerContext';
 import { NavigationProvider } from '../../../contexts/NavigationContext';
 import { getMuscleBalance, getMuscleGroup, getProfile, updateProfile } from '../../../api';
 
@@ -15,7 +14,6 @@ const renderCard = () => {
   window.history.replaceState(null, '', '/analytics');
   return render(
     <BrowserRouter>
-      <LayerProvider>
         <NavigationProvider seed={false}>
           <PreferencesProvider>
             <Routes>
@@ -24,7 +22,6 @@ const renderCard = () => {
             </Routes>
           </PreferencesProvider>
         </NavigationProvider>
-      </LayerProvider>
     </BrowserRouter>
   );
 };

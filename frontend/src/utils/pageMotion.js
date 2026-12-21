@@ -53,7 +53,12 @@ export function slidePage(direction, navigate) {
   slide.go = () => {
     if (slide.left) return;
     slide.left = true;
-    navigate();
+    slide.navigating = true;
+    try {
+      navigate();
+    } finally {
+      slide.navigating = false;
+    }
   };
   current = slide;
 
@@ -84,6 +89,9 @@ export function afterSlide(callback) {
   waiting.push(callback);
   return () => { waiting = waiting.filter((c) => c !== callback); };
 }
+
+/** True while a slide's own navigation runs: a navigation made inside it is already part of that slide. */
+export const insideSlide = () => !!current?.navigating;
 
 /** Before a navigation without a slide: one that is still waiting for its picture goes first. */
 export function keepOrder() {

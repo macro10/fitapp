@@ -11,4 +11,4 @@ Supersedes ADR 0006. That ADR turned every sheet, dialog, menu and picker into a
 
 - A sheet that has a link inside it (Profile → Body weight) uses `useSheetState(name)`: it reopens when the user comes back through that link, but not after back or a swipe.
 - Typed values survive an accidental back through `useFormMemory`.
-- The logger's exercise screen stays a step through `useLoggerStep` (TEMP-06) until ticket 06 makes it a route.
+- The logger's exercise screen was a step through `useLoggerStep` (TEMP-06) until ticket 06 made it a route (`/log/:draftId/exercise/:itemKey`).

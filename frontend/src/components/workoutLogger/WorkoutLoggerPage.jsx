@@ -12,7 +12,6 @@ import { useCancelWorkout } from '../../hooks/useCancelWorkout';
 import { useNavigate, useParams, Navigate } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
-import { useLoggerStep } from "../../contexts/LayerContext"; // TEMP-06
 import useGoBack from '../../hooks/useGoBack';
 import { useNav } from '../../contexts/NavigationContext';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
@@ -94,6 +93,8 @@ function StoredWorkout({ draftId }) {
 function WorkoutLogger({ draftId, backTo }) {
   const navigate = useNavigate();
   const nav = useNav();
+  const { itemKey } = useParams(); // set on the exercise screen's route
+  const workoutPath = `/log/${encodeURIComponent(draftId)}`;
   const goBack = useGoBack(backTo);
   const leaveDeleted = useGoBack("/", { steps: 2 }); // the workout's page is right below, and is gone too
   const { user } = useAuth();
@@ -200,14 +201,14 @@ function WorkoutLogger({ draftId, backTo }) {
     loadExercises().catch(() => {});
   }, [user, navigate, loadExercises]);
 
-  // An exercise (or superset) stepped out of (←) with sets logged; resumable from the workout screen.
+  // An exercise (or superset) stepped out of (←) with sets logged; finishing the workout saves it.
   const inProgress = currentExercise && loggedSetCount > 0 ? currentExercise : null;
   const isMember = (id) => members.some((m) => m.exercise?.id === id);
 
   // The in-progress exercise shows in its own row, not again in the queue.
   const visibleQueue = queue
     .map((item, index) => ({ item, index }))
-    .filter(({ item }) => !inProgress || !isMember(item.exercise?.id));
+    .filter(({ item }) => !currentExercise || !isMember(item.exercise?.id));
 
   // The reopened entry of an exercise that is open, if it was in the workout already.
   const reopenedEntry = (id) => [returnEntry ?? []].flat().find((e) => e.exercise === id);
@@ -296,12 +297,12 @@ function WorkoutLogger({ draftId, backTo }) {
   // The selector on top of this workout: it stores the pick in the draft and goes back here.
   const openSelector = (params = "") => {
     keepDraft();
-    navigate(`/workout/exercise-selector?draft=${encodeURIComponent(draftId)}${params}`, { state: { fromWorkout: true } });
+    nav.go(`${workoutPath}/add${params}`);
   };
   // "+ Superset": pick a partner, hiding exercises already in this superset.
   const openSupersetPicker = () => {
     const exclude = members.map((m) => m.exercise?.id).filter((id) => id != null).join(",");
-    openSelector(`&superset=1&exclude=${encodeURIComponent(exclude)}`);
+    openSelector(`?superset=1&exclude=${encodeURIComponent(exclude)}`);
   };
 
   // The exercise's detail page; the draft (incl. the open exercise and its sets) is kept so
@@ -309,7 +310,7 @@ function WorkoutLogger({ draftId, backTo }) {
   const openExerciseDetails = (exerciseId) => {
     undoSetRef.current?.dismiss(); // a set-delete Undo can't outlive the logger
     keepDraft();
-    navigate(`/exercises/${exerciseId}`);
+    nav.go(`/exercises/${exerciseId}`);
   };
 
   // Reopen a completed exercise (or a whole superset, from any of its members) to amend it: it
@@ -444,7 +445,7 @@ function WorkoutLogger({ draftId, backTo }) {
   const openBodyWeight = () => {
     undoSetRef.current?.dismiss();
     keepDraft();
-    navigate('/body-weight');
+    nav.go('/body-weight');
   };
 
   // ← and swipe: back to the workout, where the exercise stays: in progress with its sets, or waiting
@@ -457,7 +458,50 @@ function WorkoutLogger({ draftId, backTo }) {
     parkExercise();
     resetExerciseState();
   };
-  useLoggerStep(onExerciseScreen, handleExerciseBack); // TEMP-06: the exercise screen becomes a route
+
+  // The exercise screen is a route over the workout (ADR 0009); the draft says what is open, the URL whether it shows.
+  // Its key is the exercise's id (a superset's: its first member's).
+  const openKey = onExerciseScreen ? String(members[0]?.exercise?.id ?? currentExercise.id) : null;
+  const showExercise = openKey != null && itemKey === openKey;
+  const exercisePath = (key) => `${workoutPath}/exercise/${encodeURIComponent(key)}`;
+  const [openAsked, setOpenAsked] = useState(0); // a tap on the workout screen that opens an exercise
+  const askOpen = () => setOpenAsked((n) => n + 1);
+  const leaveExercise = () => nav.back({ fallback: workoutPath });
+  // Forward (or a link) to an item of this draft opens it, as a tap on its row would.
+  const openByKey = (key) => {
+    const id = Number(key);
+    if (currentExercise && String(members[0]?.exercise?.id ?? currentExercise.id) === key) {
+      setStep(STEPS.LOG_SETS);
+      return true;
+    }
+    const queued = visibleQueue.find((q) => q.item.exercise?.id === id);
+    if (queued) {
+      const groupId = queued.item.superset_group;
+      const group = groupId != null ? visibleQueue.filter((q) => q.item.superset_group === groupId) : [];
+      if (group.length > 1) startQueuedSuperset(group.map((q) => q.item));
+      else startExercise(queued.item.exercise);
+      return true;
+    }
+    const index = workoutExercises.findIndex((e) => e.exercise === id);
+    if (index < 0 || !exerciseMap?.[id]) return false;
+    openCompleted(index);
+    return true;
+  };
+  const shownRef = useRef({ itemKey, openKey, openAsked });
+  useEffect(() => {
+    const last = shownRef.current;
+    shownRef.current = { itemKey, openKey, openAsked };
+    if (isSaving || pick) return; // a pick waiting to be opened decides first
+    if (itemKey) {
+      if (openKey) {
+        if (openKey !== itemKey) nav.replace(exercisePath(openKey));
+      } else if (last.itemKey && last.openKey) leaveExercise(); // closed here (Done)
+      else if (!openByKey(itemKey)) nav.replace(workoutPath); // a link to an exercise not in the draft
+    } else if (openKey) {
+      if (last.itemKey) handleExerciseBack(); // left by back or swipe
+      else if (openAsked !== last.openAsked) nav.go(exercisePath(openKey));
+    }
+  }, [itemKey, openKey, openAsked, isSaving, pick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A superset moves on to the next active member after each log; a second tap of a double tap
   // would land on that member, so a log right after another is ignored there.
@@ -495,7 +539,7 @@ function WorkoutLogger({ draftId, backTo }) {
   // Cardio: one entry per open, saved straight into the workout (never "in progress"). A new
   // entry is prefilled from the last session of the exercise (an entry of it already in this
   // workout, else the newest past session with a cardio entry); a reopened one shows its values.
-  if (onExerciseScreen && isCardio(currentExercise)) {
+  if (showExercise && isCardio(currentExercise)) {
     const reopened = returnEntry && !Array.isArray(returnEntry) && returnIndex != null ? returnEntry : null;
     const prefill = reopened ? null : [
       ...workoutExercises.filter((e) => e.exercise === currentExercise.id).reverse(),
@@ -505,6 +549,7 @@ function WorkoutLogger({ draftId, backTo }) {
       <CardioScreen
         key={currentExercise.id}
         exercise={currentExercise}
+        memoryKey={`cardio:${draftId}:${currentExercise.id}:${reopened?.id ?? "new"}`}
         initial={reopened ?? prefill}
         defaultUnit={getLastDistanceUnit()}
         isUpdate={!!reopened}
@@ -520,12 +565,12 @@ function WorkoutLogger({ draftId, backTo }) {
           resetExerciseState();
         }}
         onClear={closeEmptyExercise}
-        onBack={handleExerciseBack}
+        onBack={leaveExercise}
       />
     );
   }
 
-  if (onExerciseScreen) {
+  if (showExercise) {
     return (
       <ExerciseScreen
         // fresh screen state (wheels, edit, Undo) per superset member
@@ -546,7 +591,7 @@ function WorkoutLogger({ draftId, backTo }) {
         onRemoveSet={removeSetAtIndex}
         onRestoreSet={(set, index) => insertSetAt(set, index, currentExercise.id)}
         onDone={handleExerciseDone}
-        onBack={handleExerciseBack}
+        onBack={leaveExercise}
         onOpenDetails={() => openExerciseDetails(currentExercise.id)}
         bodyWeightEntry={bodyWeightOfOpen(currentExercise)}
         onOpenBodyWeight={openBodyWeight}
@@ -585,7 +630,7 @@ function WorkoutLogger({ draftId, backTo }) {
       exerciseMap={exerciseMap}
       liveBests={liveBestsById}
       workoutExercises={workoutExercises}
-      inProgress={inProgress}
+      inProgress={currentExercise || null} // listed even without sets, so it can always be reopened
       inProgressName={members.map((m) => m.exercise?.name).join(" · ")}
       inProgressMembers={isSuperset ? members.map((m) => ({
         name: m.exercise?.name, sets: m.sets, weightUnit: m.weightUnit, bodyweight: isBodyweight(m.exercise) && !!bodyWeightOfOpen(m.exercise),
@@ -598,10 +643,10 @@ function WorkoutLogger({ draftId, backTo }) {
       inProgressIndex={returnIndex}
       adjustInProgressIndex={adjustReturnIndex}
       visibleQueue={visibleQueue}
-      onOpenCompleted={openCompleted}
-      onResume={() => setStep(STEPS.LOG_SETS)}
-      onStartQueued={startExercise}
-      onStartQueuedSuperset={startQueuedSuperset}
+      onOpenCompleted={(...args) => { askOpen(); openCompleted(...args); }}
+      onResume={() => { askOpen(); setStep(STEPS.LOG_SETS); }}
+      onStartQueued={(exercise) => { askOpen(); startExercise(exercise); }}
+      onStartQueuedSuperset={(items) => { askOpen(); startQueuedSuperset(items); }}
       removeExerciseAtIndex={removeExerciseAtIndex}
       removeExercisesByIds={removeExercisesByIds}
       insertExerciseAt={insertExerciseAt}
@@ -769,6 +814,7 @@ function WorkoutScreen({
         ? formatSetSummary(m.sets.map((x) => x.reps), m.sets.map((x) => x.weight), m.sets.length, unit, m.weightUnit, { bodyweight: m.bodyweight, other: true })
         : "0 sets",
     })),
+    ariaNote: inProgressSets.length ? undefined : "no sets yet",
     onOpen: onResume,
   };
   // Queued template exercises; a template superset (2+ queued members) is one card at its first member.
