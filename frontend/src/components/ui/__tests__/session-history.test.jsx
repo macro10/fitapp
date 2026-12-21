@@ -1,0 +1,83 @@
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { SessionHistory } from '../session-history';
+
+const rows = Array.from({ length: 9 }, (_, i) => ({
+  id: i, date: `2026-11-${String(28 - i).padStart(2, '0')}`, detail: `detail ${i}`, metrics: { a: 100 + i, b: 1000 + i }, prKinds: i === 0 ? ['heaviest'] : [],
+}));
+const metrics = [
+  { key: 'a', label: 'Top set', unit: 'lb', formatValue: (v) => `${v} lb` },
+  { key: 'b', label: 'Volume', unit: 'lb', formatValue: (v) => `${v} vol` },
+];
+
+it('rows show date, value of the chosen metric and the detail line', () => {
+  render(<SessionHistory rows={rows} metrics={metrics} label="Bench history" />);
+  const items = screen.getAllByRole('listitem');
+  expect(within(items[0]).getByText('Nov 28')).toBeInTheDocument();
+  expect(within(items[0]).getByText('100 lb')).toBeInTheDocument();
+  expect(within(items[0]).getByText('detail 0')).toBeInTheDocument();
+  expect(within(items[0]).getByTestId('pr-trophy')).toBeInTheDocument();
+  expect(within(items[1]).queryByTestId('pr-trophy')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Volume' }));
+  expect(within(screen.getAllByRole('listitem')[0]).getByText('1000 vol')).toBeInTheDocument();
+});
+
+it('shows 7, then all', () => {
+  render(<SessionHistory rows={rows} metrics={metrics} />);
+  expect(screen.getAllByRole('listitem')).toHaveLength(7);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 9' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(9);
+});
+
+it('compact: no chart, no switch; explicit value and dateLabel win', () => {
+  render(<SessionHistory compact metrics={metrics} rows={[{ id: 1, date: '2026-11-28', dateLabel: 'Nov 24 – 30', value: '180 lb' }]} />);
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  expect(screen.getByText('Nov 24 – 30')).toBeInTheDocument();
+  expect(screen.getByText('180 lb')).toBeInTheDocument();
+});
+
+it('one metric: no switch', () => {
+  render(<SessionHistory rows={rows} metrics={metrics.slice(0, 1)} />);
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+});
+
+it('row action names the row', () => {
+  const onRowAction = jest.fn();
+  render(<SessionHistory compact rows={rows.slice(0, 2)} onRowAction={onRowAction} rowActionLabel="Delete" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Nov 27' }));
+  expect(onRowAction).toHaveBeenCalledWith(rows[1]);
+});
+
+it('empty text when no rows', () => {
+  render(<SessionHistory rows={[]} emptyText="Nothing yet" />);
+  expect(screen.getByText('Nothing yet')).toBeInTheDocument();
+});
+
+describe('link rows, titles, actions', () => {
+  const { MemoryRouter } = require('react-router-dom');
+  const { useState } = require('react');
+
+  it('a row with `to` is a link and dateLabel is its title; no value without metrics', () => {
+    render(<MemoryRouter><SessionHistory rows={[{ id: 1, date: '2026-11-23', dateLabel: 'Nov 23 – 29', detail: '2 workouts', to: '/recaps/2026-11-23' }]} /></MemoryRouter>);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', '/recaps/2026-11-23');
+    expect(link).toHaveTextContent('Nov 23 – 292 workouts');
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
+  });
+
+  it('rowActionLabel can be a function and actionDisabled disables the action', () => {
+    render(<SessionHistory rows={rows.slice(0, 1)} onRowAction={() => {}} actionDisabled rowActionLabel={(r, d) => `Remove ${d} #${r.id}`} />);
+    expect(screen.getByRole('button', { name: 'Remove Nov 28 #0' })).toBeDisabled();
+  });
+
+  it('after the action takes its row out, focus moves to the next row action', () => {
+    function List() {
+      const [items, setItems] = useState(rows.slice(0, 3));
+      return <SessionHistory rows={items} onRowAction={(r) => setItems((p) => p.filter((x) => x.id !== r.id))} />;
+    }
+    render(<List />);
+    const first = screen.getByRole('button', { name: 'Delete Nov 28' });
+    first.focus();
+    fireEvent.click(first);
+    expect(screen.getByRole('button', { name: 'Delete Nov 27' })).toHaveFocus();
+  });
+});

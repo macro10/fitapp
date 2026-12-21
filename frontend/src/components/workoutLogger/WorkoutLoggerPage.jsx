@@ -508,6 +508,7 @@ function WorkoutLogger({ draftId, backTo }) {
         isUpdate={!!reopened}
         lastSessionLine={formatLastSession(historySessions.find(isCardioEntry))}
         historySessions={historySessions}
+        historyPrs={currentExercise ? liveBestsById[currentExercise.id]?.prs ?? null : null}
         historyLoading={historyLoading}
         historyError={historyError}
         onRetryHistory={reloadHistory}
@@ -552,6 +553,7 @@ function WorkoutLogger({ draftId, backTo }) {
         restTimerStart={restTimerStart}
         lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
+        historyPrs={currentExercise ? liveBestsById[currentExercise.id]?.prs ?? null : null}
         lastSession={historySessions[0]}
         liveBests={currentExercise ? liveBestsById[currentExercise.id] ?? null : null}
         unit={memberUnit}

@@ -1650,8 +1650,7 @@ describe('cardio exercise', () => {
     expect(await screen.findByTestId('last-session-line')).toHaveTextContent('Last: 30:00 · 5 km · 6:00/km · Nov 28');
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     const sheet = screen.getByRole('dialog');
-    const cells = [...within(sheet).getAllByRole('row')[2].querySelectorAll('td')].map((td) => td.textContent);
-    expect(cells).toContain('30:00 · 5 km · 6:00/km');
+    expect(sheet.textContent.replace(/\u00a0/g, ' ')).toMatch(/30:00 · 5 km · 6:00\/km/);
   });
 
   test('adding the same cardio exercise again creates a second entry', async () => {

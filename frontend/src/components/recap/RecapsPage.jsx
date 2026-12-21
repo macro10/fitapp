@@ -1,6 +1,4 @@
 // Earlier weeks (/recap): the weeks with a workout, newest first. Each opens its recap.
-import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
 import { getRecaps } from "../../api";
 import useGoBack from "../../hooks/useGoBack";
 import { LoadError } from "../ui/load-error";
@@ -9,8 +7,10 @@ import { toDateKey } from "../../utils/bodyWeight";
 import { RECAPS_KEY } from "../../utils/keptWorkouts";
 import { recapPath, weekDates } from "../../utils/recap";
 import { TopBar } from "../ui/top-bar";
+import { SessionHistory } from "../ui/session-history";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const DAYS_METRIC = [{ key: "days", label: "Days trained", unit: "", formatValue: (n) => `${count(n, "day")} trained`, zero: true }];
 
 export default function RecapsPage() {
   const goBack = useGoBack("/analytics");
@@ -30,24 +30,19 @@ export default function RecapsPage() {
           <p className="py-10 text-center text-muted-foreground">Weeks you train in are kept here.</p>
         )}
         {status === "ready" && weeks.length > 0 && (
-          <ul className="divide-y rounded-2xl border bg-card px-5">
-            {weeks.map((week) => (
-              <li key={week.starts_on}>
-                <Link
-                  to={recapPath(week.starts_on)}
-                  className="flex min-h-[44px] items-center justify-between gap-3 rounded-md py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span>
-                    <span className="block font-semibold num">{weekDates(week.starts_on)}</span>
-                    <span className="block text-sm text-muted-foreground num">
-                      {count(week.trained_days, "day")} trained · {count(week.workouts, "workout")}{!week.finished && " · so far"}
-                    </span>
-                  </span>
-                  <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <SessionHistory
+            label="Your weeks"
+            className="rounded-2xl border bg-card px-5 py-3"
+            metrics={DAYS_METRIC}
+            rows={weeks.map((week) => ({
+              id: week.starts_on,
+              date: week.starts_on,
+              dateLabel: weekDates(week.starts_on),
+              to: recapPath(week.starts_on),
+              detail: `${count(week.workouts, "workout")}${week.finished ? "" : " · so far"}`,
+              metrics: { days: week.trained_days },
+            }))}
+          />
         )}
       </main>
     </div>

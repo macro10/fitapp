@@ -1,4 +1,4 @@
-import { formatSessionSets, percentTable, plateStep } from '../exerciseDetail';
+import { percentTable, plateStep } from '../exerciseDetail';
 
 test('plate step is 0.5 in both units', () => {
   expect(plateStep('lb')).toBe(0.5);
@@ -25,13 +25,6 @@ test('% table in kg: converted from lb then rounded to 0.5 kg', () => {
 test('% table empty without a positive 1RM', () => {
   expect(percentTable(null)).toEqual([]);
   expect(percentTable(0)).toEqual([]);
-});
-
-test('session sets: sets × reps @ weight, in the user unit', () => {
-  const s = { sets: 4, reps_per_set: [8, 8, 8, 6], weights_per_set: [100, 100, 100, 110], weight_unit: 'kg' };
-  expect(formatSessionSets(s, 'kg')).toBe('3 × 8 @ 100 kg, 1 × 6 @ 110 kg');
-  expect(formatSessionSets({ ...s, weight_unit: 'lb', weights_per_set: [135, 135, 135, 135] }, 'lb')).toBe('3 × 8 @ 135 lb, 1 × 6 @ 135 lb');
-  expect(formatSessionSets({ sets: 2, reps_per_set: [10, 10], weights_per_set: [0, 0] }, 'lb')).toBe('2 × 10');
 });
 
 test('PR values: weight converted from lb, distance and pace in their unit', () => {

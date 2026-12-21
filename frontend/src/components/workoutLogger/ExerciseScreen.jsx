@@ -328,6 +328,8 @@ export function ExerciseScreen({
   lastSessionLine = null,
   lastSession = null,
   historySessions = [],
+  // Records endpoint PRs of this exercise (History sheet marks), null = none
+  historyPrs = null,
   // Live PR bests of this exercise (utils/livePr.js), null = no marks
   liveBests = null,
   historyLoading = false,
@@ -612,6 +614,7 @@ export function ExerciseScreen({
         exerciseName={exercise?.name}
         exercise={exercise}
         sessions={historySessions}
+        prs={historyPrs}
         loading={historyLoading}
         error={historyError}
         onRetry={onRetryHistory}
