@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
 import { Button } from "../ui/button";
+import { ChoiceGroup } from "../ui/choice-group";
 import { TopBar } from "../ui/top-bar";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { SwipeableRow } from "../ui/swipeable-row";
@@ -198,24 +199,15 @@ function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
         </Button>
       </div>
       <div className="flex flex-col items-center gap-1">
-        <div role="radiogroup" aria-label="Weight step" className="flex overflow-hidden rounded-md border">
-          {weightSteps(unit).map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={step === s}
-              onClick={() => chooseStep(s)}
-              className={cn(
-                "h-11 min-w-[2.75rem] px-2 text-sm font-medium num transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                step === s ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
-              )}
-            >
-              {fmt(s)}
-            </button>
-          ))}
-        </div>
+        <ChoiceGroup
+          label="Weight step"
+          labelHidden
+          size="md"
+          value={step}
+          onChange={chooseStep}
+          options={weightSteps(unit).map((s) => ({ value: s, label: <span className="num">{fmt(s)}</span>, ariaLabel: fmt(s) }))}
+          groupClassName="flex"
+        />
         <OtherUnitHint weight={value.weight} unit={unit} />
       </div>
     </div>

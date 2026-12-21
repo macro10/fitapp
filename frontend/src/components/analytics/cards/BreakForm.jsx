@@ -3,7 +3,7 @@ import { useFormMemory } from "../../../hooks/useFormMemory";
 import { useSubmit } from "../../../hooks/useSubmit";
 import { breakDatesText, breakErrorText, breakStarts, weekCount } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
-import NumberChoice from "./NumberChoice";
+import { ChoiceGroup } from "../../ui/choice-group";
 
 /**
  * Plan a Break (start and length), or with `current` change the length of that one.
@@ -36,9 +36,9 @@ export default function BreakForm({ today, current, lengths, onSave, onSaving, o
       )}
       <div className="flex flex-col gap-1.5">
         <span aria-hidden="true" className="text-sm font-medium">Weeks</span>
-        <NumberChoice
-          label="Weeks" options={lengths} value={weeks} onChange={(n) => change({ weeks: n })} optionLabel={weekCount} disabled={saving}
-          className="grid-cols-4"
+        <ChoiceGroup
+          label="Weeks" labelHidden variant="chips" size="lg" value={weeks} onChange={(n) => change({ weeks: n })} disabled={saving}
+          options={lengths.map((n) => ({ value: n, label: String(n), ariaLabel: weekCount(n) }))} groupClassName="grid grid-cols-4 gap-1.5"
         />
       </div>
       <p aria-live="polite" className="text-[15px] leading-[21px] text-muted-foreground">{breakDatesText(startsOn, weeks)}</p>

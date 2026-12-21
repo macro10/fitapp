@@ -1,6 +1,7 @@
 // "Consistency" on Progress: days trained per week over 3 or 6 months, empty weeks included.
 // Days, not workouts, so a bar and the Habit Goal always agree.
 // The average covers full weeks only; `goal` (days a week, optional) adds the dashed goal line.
+import { ChoiceGroup } from "../../ui/choice-group";
 import { Link } from "react-router-dom";
 import { getWeeklyFrequencyAnalytics } from "../../../api";
 import { useKeptData, useKeptState } from "../../../hooks/useKeptData";
@@ -19,23 +20,11 @@ const MAX_WEEKS = 26;
 
 function RangeSwitch({ value, onChange }) {
   return (
-    <div className="flex rounded-xl bg-muted p-0.5">
-      {RANGES.map(({ weeks, label, name }) => (
-        <button
-          key={weeks}
-          type="button"
-          aria-label={name}
-          aria-pressed={weeks === value}
-          onClick={() => onChange(weeks)}
-          className={cn(
-            "h-11 min-w-[48px] rounded-[10px] text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            weeks === value ? "bg-background text-foreground" : "text-muted-foreground"
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <ChoiceGroup
+      label="Range" labelHidden size="sm" value={value} onChange={onChange}
+      options={RANGES.map(({ weeks, label, name }) => ({ value: weeks, label, ariaLabel: name }))}
+      groupClassName="auto-cols-fr grid-flow-col grid-cols-none"
+    />
   );
 }
 

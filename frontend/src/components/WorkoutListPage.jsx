@@ -1,3 +1,4 @@
+import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -22,7 +23,6 @@ import { Stat } from "./ui/stat";
 import { WeekDays } from "./ui/week-days";
 import { SectionLabel } from "./ui/section-label";
 import MiniBodyMap from "./analytics/charts/MiniBodyMap";
-import { cn } from "../lib/utils";
 import { useToast } from "../hooks/use-toast";
 import DraftWorkoutList from "./DraftWorkoutList";
 import NotificationSettings from "./NotificationSettings";
@@ -285,24 +285,10 @@ function ChoiceSetting({ id, label, icon, options, value, onSave }) {
       label={label}
       labelId={id}
       control={
-        <div role="radiogroup" aria-labelledby={id} className="grid max-w-full auto-cols-fr grid-flow-col overflow-hidden rounded-md border">
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={value === option.value}
-              onClick={() => choose(option.value)}
-              className={cn(
-                "min-h-[44px] min-w-[44px] px-3 py-1 text-sm font-medium transition-colors [overflow-wrap:anywhere]",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                value === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/50"
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <ChoiceGroup
+          labelId={id} value={value} onChange={choose} options={options}
+          groupClassName="max-w-full auto-cols-fr grid-flow-col grid-cols-none"
+        />
       }
     />
   );

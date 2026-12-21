@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { proposeChallenge } from "../../api";
 import { useToast } from "../../hooks/use-toast";
 import { crewErrorText } from "../../utils/crew";
 import { CHALLENGE_GROUPS, challengeUnit, nextAmount, weekName, weekText } from "../../utils/crewChallenge";
 import { Button } from "../ui/button";
+import { ChoiceGroup } from "../ui/choice-group";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, sheetButtonClass } from "../ui/sheet";
 import { SectionLabel } from "../ui/section-label";
 
@@ -12,19 +13,6 @@ const KINDS = [
   { kind: "days", name: "Days for everyone", about: "Each person in it trains this many days." },
   { kind: "sets", name: "Sets together", about: "Everyone's sets for one muscle group add up." },
 ];
-const optionClass =
-  "relative flex min-h-[44px] cursor-pointer border transition-colors hover:bg-accent " +
-  "focus-within:ring-2 focus-within:ring-ring";
-
-function Option({ name, checked, onChoose, className, children }) {
-  return (
-    <label className={`${optionClass} ${checked ? "border-primary bg-primary/10" : "border-border"} ${className}`}>
-      <input type="radio" name={name} checked={checked} onChange={onChoose} className="sr-only" />
-      {children}
-    </label>
-  );
-}
-
 function AmountStepper({ kind, amount, muscleGroup, onChange }) {
   const step = (direction, label, Icon) => {
     const next = nextAmount(kind, amount, direction);
@@ -52,6 +40,7 @@ function AmountStepper({ kind, amount, muscleGroup, onChange }) {
 /** "Propose a challenge" and its sheet. Stays on the page without a week to propose for, so the sheet can close. */
 export default function ProposeChallenge({ crew, change, reload }) {
   const { toast } = useToast();
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState("days");
   const [amounts, setAmounts] = useState({ days: 3, sets: 100 });
@@ -106,30 +95,27 @@ export default function ProposeChallenge({ crew, change, reload }) {
             <SheetDescription>{week.current && weekText(week.current, crew.week_starts_on)}</SheetDescription>
           </SheetHeader>
           <form onSubmit={submit} className="flex flex-col gap-4 px-0.5">
-            <fieldset className="flex min-w-0 flex-col gap-2">
-              <SectionLabel as="legend">Kind of challenge</SectionLabel>
-              {KINDS.map((option) => (
-                <Option
-                  key={option.kind} name="challenge-kind" checked={kind === option.kind}
-                  onChoose={() => setKind(option.kind)} className="flex-col rounded-xl px-4 py-3"
-                >
-                  <span className="font-medium">{option.name}</span>{" "}
-                  <span className="text-sm text-muted-foreground">{option.about}</span>
-                </Option>
-              ))}
-            </fieldset>
+            <div>
+              <SectionLabel as="p" id={`${formId}-kind`}>Kind of challenge</SectionLabel>
+              <ChoiceGroup
+                labelId={`${formId}-kind`}
+                value={kind}
+                onChange={setKind}
+                options={KINDS.map((option) => ({ value: option.kind, label: option.name, description: option.about }))}
+                groupClassName="grid-cols-1 rounded-xl [&>button]:items-start [&>button]:px-4 [&>button]:py-3 [&>button]:text-left"
+              />
+            </div>
             {kind === "sets" && (
-              <fieldset className="flex min-w-0 flex-wrap gap-2">
-                <SectionLabel as="legend">Muscle group</SectionLabel>
-                {CHALLENGE_GROUPS.map((group) => (
-                  <Option
-                    key={group} name="challenge-group" checked={muscleGroup === group}
-                    onChoose={() => setMuscleGroup(group)} className="items-center rounded-full px-4 text-sm font-medium capitalize"
-                  >
-                    {group}
-                  </Option>
-                ))}
-              </fieldset>
+              <div>
+                <SectionLabel as="p" id={`${formId}-group`}>Muscle group</SectionLabel>
+                <ChoiceGroup
+                  labelId={`${formId}-group`}
+                  variant="chips"
+                  value={muscleGroup}
+                  onChange={setMuscleGroup}
+                  options={CHALLENGE_GROUPS.map((group) => ({ value: group, label: <span className="capitalize">{group}</span>, ariaLabel: group }))}
+                />
+              </div>
             )}
             <div>
               <SectionLabel as="p" aria-hidden="true">Target</SectionLabel>

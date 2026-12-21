@@ -1,9 +1,9 @@
 import { useFormMemory } from "../../../hooks/useFormMemory";
 import { useSubmit } from "../../../hooks/useSubmit";
 import { Button } from "../../ui/button";
-import NumberChoice from "./NumberChoice";
+import { ChoiceGroup } from "../../ui/choice-group";
 
-const OPTIONS = [1, 2, 3, 4, 5, 6, 7];
+const OPTIONS = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: String(n), ariaLabel: `${n} ${n === 1 ? "day" : "days"} a week` }));
 
 const Plain = ({ children }) => children;
 
@@ -24,10 +24,9 @@ export default function HabitGoalPicker({ initial, onSave, onRemove, onSaving, d
   return (
     <div className="flex flex-col gap-3">
       {/* Two rows where seven would be too narrow */}
-      <NumberChoice
-        label="Days a week" options={OPTIONS} value={days} onChange={(n) => change({ days: n })} disabled={busy}
-        optionLabel={(n) => `${n} ${n === 1 ? "day" : "days"} a week`}
-        className="grid-cols-4 min-[375px]:grid-cols-7"
+      <ChoiceGroup
+        label="Days a week" labelHidden variant="chips" size="lg" options={OPTIONS} value={days}
+        onChange={(n) => change({ days: n })} disabled={busy} groupClassName="grid grid-cols-4 gap-1.5 min-[375px]:grid-cols-7"
       />
       <Actions>
         {error && <p role="alert" className="text-sm leading-5 text-muted-foreground">Couldn't save. Please try again.</p>}
