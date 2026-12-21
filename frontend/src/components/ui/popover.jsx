@@ -4,7 +4,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover"
 import { cn } from "../../lib/utils"
 import { withOverlay } from "./overlay-root"
 
-const Popover = withOverlay(PopoverPrimitive.Root)
+const Popover = withOverlay(PopoverPrimitive.Root, "Popover")
 
 const PopoverTrigger = PopoverPrimitive.Trigger
 

@@ -5,7 +5,7 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react"
 import { cn } from "../../lib/utils"
 import { withOverlay } from "./overlay-root"
 
-const Select = withOverlay(SelectPrimitive.Root)
+const Select = withOverlay(SelectPrimitive.Root, "Select")
 
 const SelectGroup = SelectPrimitive.Group
 

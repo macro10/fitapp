@@ -7,7 +7,7 @@ import { X } from "lucide-react"
 import { cn } from "../../lib/utils"
 import { withOverlay } from "./overlay-root"
 
-const Dialog = withOverlay(DialogPrimitive.Root)
+const Dialog = withOverlay(DialogPrimitive.Root, "Dialog")
 
 const DialogTrigger = DialogPrimitive.Trigger
 

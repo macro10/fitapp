@@ -33,6 +33,8 @@ SCREENS = [
     # Home
     S("Home", "/", themes=BOTH),
     S("Home - profile sheet", "/", steps=[("click", "open profile")], themes=BOTH, expect="dialog:^profile$"),
+    S("Home - profile sheet, nav trace on", "/", storage={"navTrace": "1"}, steps=[("click", "open profile")], themes=BOTH,
+      expect="dialog:^profile$"),
     S("Home - workout actions menu", "/", steps=[("click", "^more actions for")], expect="menu:^more actions for"),
     S("Home - delete workout confirm", "/", steps=[("click", "^more actions for"), ("click", "delete workout")],
       expect="alertdialog:^delete “"),

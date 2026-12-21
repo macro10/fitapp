@@ -47,7 +47,7 @@ const closeCircleClass =
 
 /* ----------------------------- general sheet ----------------------------- */
 
-const Sheet = withOverlay(DialogPrimitive.Root)
+const Sheet = withOverlay(DialogPrimitive.Root, "Sheet")
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
