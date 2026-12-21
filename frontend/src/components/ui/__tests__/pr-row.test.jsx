@@ -1,0 +1,20 @@
+import { render, screen } from "@testing-library/react";
+import { PrRow, prRowProps } from "../pr-row";
+
+test("builds texts from a PR in the viewer's unit", () => {
+  expect(prRowProps({ kind: "heaviest", value: 225, previous_best: 215, unit: "lb" }, "lb"))
+    .toEqual({ label: "Heaviest", value: "225 lb", prev: "215 lb" });
+  expect(prRowProps({ kind: "reps", value: 15, previous_best: null, unit: "reps" })).toEqual({ label: "Most reps", value: "15 reps", prev: null });
+  expect(prRowProps({ kind: "e1rm", value: null, previous_best: null, unit: "lb" }).value).toBeNull();
+  expect(prRowProps({ kind: "heaviest", value: 220.46, previous_best: null, unit: "lb" }, "kg").value).toBe("100 kg");
+});
+
+test("reads label, value and previous best; the trophy is optional", () => {
+  const { container, rerender } = render(<PrRow mark label="Heaviest" sub="Bench Press" value="225 lb" prev="215 lb" />);
+  expect(container).toHaveTextContent("HeaviestBench Press225 lb · prev, previous best 215 lb");
+  expect(screen.getByText("225 lb")).toBeInTheDocument();
+  const withMark = container.querySelectorAll("svg").length;
+  rerender(<PrRow label="Heaviest" value="225 lb" />);
+  expect(container.querySelectorAll("svg").length).toBeLessThan(withMark || 1);
+  expect(container).not.toHaveTextContent("prev");
+});

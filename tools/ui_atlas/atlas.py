@@ -123,6 +123,9 @@ def run_steps(page, steps):
             page.keyboard.press(step[1])
         elif kind == "wait":
             page.wait_for_timeout(step[1])
+        elif kind == "scroll":  # ("scroll", "#css-selector"): put that element at the top of the view
+            page.locator(step[1]).first.evaluate("el => el.scrollIntoView({block: 'start'})")
+            page.wait_for_timeout(300)
 
 
 def check_expect(page, expect):
@@ -169,6 +172,8 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
                  f"localStorage.setItem('username','{user}');")
     if state.get("draft"):
         init += f"localStorage.setItem('workoutDrafts', {json.dumps(draft_json(ids))});"
+    for key, value in state.get("storage", {}).items():
+        init += f"localStorage.setItem({json.dumps(key)}, {json.dumps(value)});"
     ctx.add_init_script(init)
     page = ctx.new_page()
     errors = []
