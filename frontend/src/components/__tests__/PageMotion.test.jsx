@@ -4,7 +4,7 @@ import { NavigationProvider, useLastTab, useNav } from "../../contexts/Navigatio
 import { endSlide, slidePage } from "../../utils/pageMotion";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 import LeaveSummary from "../LeaveSummary";
-import ScrollKeeper from "../ScrollKeeper";
+import { ScrollKeeper } from "../../contexts/NavigationContext";
 
 // The browser's part: takes its picture a moment later, then runs the callback and waits for it.
 let slides;
