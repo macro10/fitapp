@@ -15,9 +15,40 @@ const MUTED = "hsl(var(--muted-foreground))";
 const NUM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 /** A y tick: the number alone ("185", "5.3", "12,450"; "31.2k" when the chart is in thousands); the unit is the caption. */
-export const plainTick = (v, thousands = false) => (thousands ? `${NUM.format(v / 1000)}k` : NUM.format(v));
+export const plainTick = (v, thousands = false) => (thousands && v !== 0 ? `${NUM.format(v / 1000)}k` : NUM.format(v));
+
+const STEPS = [1, 2, 2.5, 5, 10];
+const clean = (v) => +v.toFixed(10); // float noise: 0.1 * 3 -> 0.3
+
+/** Even, rounded y ticks covering every value (nulls ignored); `zero` starts the axis at 0. */
+export function niceScale(values, { zero = false, count = 4 } = {}) {
+  const nums = values.filter((v) => v != null && Number.isFinite(v));
+  if (!nums.length) return { ticks: [0, 1], domain: [0, 1] };
+  let lo = Math.min(...nums);
+  let hi = Math.max(...nums);
+  if (zero) lo = Math.min(0, lo);
+  if (lo === hi) {
+    const pad = Math.abs(hi) * 0.05 || 1;
+    hi += pad;
+    if (!(zero && lo === 0)) lo -= pad;
+  }
+  const raw = (hi - lo) / (count - 1);
+  const e = 10 ** Math.floor(Math.log10(raw));
+  const step = clean(STEPS.find((m) => m * e >= raw) * e);
+  const first = Math.floor(clean(lo / step));
+  const last = Math.ceil(clean(hi / step));
+  const ticks = [];
+  for (let i = first; i <= last; i += 1) ticks.push(clean(i * step));
+  return { ticks, domain: [ticks[0], ticks[ticks.length - 1]] };
+}
 
 const fromTo = (first, last, fmt) => (first === last ? fmt(first) : `from ${fmt(first)} to ${fmt(last)}`);
+
+function secondaryPart(data, label, formatValue) {
+  const known = data.filter((d) => d.secondary != null);
+  if (!known.length) return null;
+  return `${label} ${fromTo(known[0].secondary, known[known.length - 1].secondary, formatValue)}`;
+}
 
 export function trendSummary(data, { label, formatValue, formatX = formatShortDate, average, secondaryLabel }) {
   if (!data.length) return `${label}: no entries yet`;
@@ -30,7 +61,7 @@ export function trendSummary(data, { label, formatValue, formatX = formatShortDa
   return [
     `${label}: ${n}, ${span}, ${change}, best ${formatValue(best)}`,
     average != null && `average ${formatValue(average)}`,
-    secondaryLabel && `${secondaryLabel} ${fromTo(first.secondary, last.secondary, formatValue)}`,
+    secondaryLabel && secondaryPart(data, secondaryLabel, formatValue),
   ].filter(Boolean).join(", ");
 }
 
@@ -44,8 +75,8 @@ function Key({ color, children }) {
 }
 
 export function TrendChart({
-  data, label, unit, formatValue, formatTick = plainTick, formatX = formatShortDate, average, secondary,
-  height = 224, loading, empty, className,
+  data, label, unit, formatValue, formatTick = plainTick, formatX = formatShortDate, formatTooltipX, average, secondary,
+  zero = false, height = 224, loading, empty, className,
 }) {
   const style = { height };
   if (loading) return <div role="status" aria-label={`Loading ${label}`} style={style} className={cn(BOX, "animate-pulse bg-muted", className)} />;
@@ -59,7 +90,9 @@ export function TrendChart({
   const lastIndex = data.length - 1;
   // recharts calls these with (value, index): pass the value alone (formatShortDate's 2nd argument is `now`)
   const xTick = (v) => formatX(v);
-  const thousands = Math.max(...data.map((d) => d.value)) >= 10000; // every tick in k, never "32k" over "16,000"
+  const tooltipX = formatTooltipX ? (v) => formatTooltipX(v) : xTick;
+  const { ticks, domain } = niceScale([...data.flatMap((d) => [d.value, d.secondary]), average], { zero });
+  const thousands = Math.max(...ticks) >= 10000; // every tick in k, never "32k" over "16,000"
   const yTick = (v) => formatTick(v, thousands);
   const dot = (p) => (p.index === lastIndex ? <circle key="last" cx={p.cx} cy={p.cy} r={4} fill={PRIMARY} /> : <g key={p.index} />);
   const summary = trendSummary(data, { label, formatValue, formatX, average, secondaryLabel: secondary?.label });
@@ -85,13 +118,13 @@ export function TrendChart({
               <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="x" tickFormatter={xTick} tick={TICK} interval="preserveStartEnd" minTickGap={28}
                 tickLine={false} axisLine={false} tickMargin={10} padding={{ left: 14, right: 6 }} />
-              <YAxis tick={TICK} width={44} tickLine={false} axisLine={false} domain={["auto", "auto"]} tickFormatter={yTick} />
+              <YAxis tick={TICK} width={44} tickLine={false} axisLine={false} domain={domain} ticks={ticks} interval={0} tickFormatter={yTick} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8,
                   color: "hsl(var(--popover-foreground))",
                 }}
-                labelFormatter={xTick}
+                labelFormatter={tooltipX}
                 formatter={(v, key) => [formatValue(v), key === "secondary" ? secondary.label : label]}
               />
               {average != null && (

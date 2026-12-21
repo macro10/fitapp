@@ -5,8 +5,8 @@
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import PrMark from "../ui/pr-mark";
+import { TrendChart } from "../ui/trend-chart";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
@@ -18,7 +18,7 @@ import useGoBack from "../../hooks/useGoBack";
 import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { formatShortDate } from "../../utils/formatDate";
-import { convertWeight, formatWeight, formatWeightNumber } from "../../utils/weight";
+import { convertWeight, formatWeight } from "../../utils/weight";
 import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
@@ -79,42 +79,8 @@ function groupByDay(sessions) {
 
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
 
-function ProgressChart({ data, label, format }) {
-  return (
-    <div className="h-56 w-full rounded-xl border bg-card px-1 py-3" data-testid="progress-chart">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} strokeDasharray="10 10" stroke="rgba(148, 163, 184, 0.25)" />
-          <XAxis
-            dataKey="workout_day"
-            tickFormatter={(d) => formatShortDate(d)}
-            tick={{ fill: "#9CA3AF", fontSize: 12 }}
-            interval="preserveStartEnd"
-            minTickGap={28}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: "#9CA3AF", fontSize: 12 }}
-            width={42}
-            tickLine={false}
-            domain={["auto", "auto"]}
-            tickFormatter={(v) => format(v, false)}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: "rgba(24, 24, 27, 0.95)",
-              border: "1px solid rgba(148,163,184,0.2)",
-              borderRadius: "8px",
-              color: "#ffffff",
-            }}
-            labelFormatter={(d) => formatShortDate(d)}
-            formatter={(v) => [format(v, true), label]}
-          />
-          <Line isAnimationActive={false} type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={2.5} dot={{ r: 3 }} />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
+function ProgressChart({ data, label, unit, formatValue }) {
+  return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
 }
 
 export default function ExerciseDetailPage() {
@@ -147,12 +113,14 @@ export default function ExerciseDetailPage() {
     ? {
         data: series.map((p) => ({ ...p, value: convertDistance(p.value, records?.series_unit || "km", distanceUnit) })),
         label: "Distance",
-        format: (v, withUnit) => `${formatDistance(v)}${withUnit ? ` ${distanceUnit}` : ""}`,
+        unit: distanceUnit,
+        formatValue: (v) => `${formatDistance(v)} ${distanceUnit}`,
       }
     : {
         data: series.map((p) => ({ ...p, value: convertWeight(p.value, records?.series_unit || "lb", unit) })),
         label: "Est. 1RM",
-        format: (v, withUnit) => (withUnit ? formatWeight(v, unit) : formatWeightNumber(v, unit)),
+        unit,
+        formatValue: (v) => formatWeight(v, unit),
       };
 
   const howTo = <HowToSection key={id} exercise={exercise} />;

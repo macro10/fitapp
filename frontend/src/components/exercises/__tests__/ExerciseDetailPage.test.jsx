@@ -88,7 +88,7 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   const sessions = screen.getAllByTestId('session-row');
   expect(sessions[0]).toHaveTextContent('1 × 9 @ 190 lb, 2 × 8 @ 185 lb');
   expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4 lb');
-  expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1);
 });
 
@@ -117,7 +117,7 @@ describe('bodyweight exercise', () => {
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('248 lb');
     expect(screen.getByText(/10 × BW \+ 25 lb \(load 186 lb\) · Nov 28/)).toBeInTheDocument();
     expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%248 lb');
-    expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
     const prs = screen.getAllByTestId('pr-row');
     expect(prs[0]).toHaveTextContent('Heaviest added');
     expect(prs[0]).toHaveTextContent('25 lb · prev 10 lb');
@@ -182,7 +182,7 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
   expect(prs[1]).toHaveTextContent('Longest distance');
   expect(prs[1]).toHaveTextContent('3.5 mi · prev 3.1 mi');
   expect(screen.getByRole('heading', { name: 'Distance per workout (mi)' })).toBeInTheDocument();
-  expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[0]).toHaveTextContent('28:00');
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
   expect(screen.queryByTestId('best-e1rm')).not.toBeInTheDocument();
@@ -205,7 +205,7 @@ test('done but no eligible set: sessions only, no headline, % table or chart', a
   expect(screen.getByTestId('no-e1rm')).toBeInTheDocument();
   expect(screen.queryByTestId('best-e1rm')).not.toBeInTheDocument();
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('progress-chart')).not.toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /^(Est\. 1RM|Distance): / })).not.toBeInTheDocument();
   expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
 });
 
