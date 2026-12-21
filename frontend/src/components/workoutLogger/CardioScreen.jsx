@@ -92,7 +92,7 @@ const toUnit = (entry, fallback) => (DISTANCE_UNITS.includes(entry?.distance_uni
  */
 export function CardioScreen({
   exercise, initial = null, defaultUnit = "mi", isUpdate = false, onSave, onClear, onBack,
-  lastSessionLine = null, historySessions = [], historyLoading = false, historyError = false, onRetryHistory,
+  lastSessionLine = null, historySessions = [], historyPrs = null, historyLoading = false, historyError = false, onRetryHistory,
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [duration, setDurationState] = useState(() => toDuration(initial));
@@ -257,7 +257,9 @@ export function CardioScreen({
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         exerciseName={exercise?.name}
+        exercise={exercise}
         sessions={historySessions}
+        prs={historyPrs}
         loading={historyLoading}
         error={historyError}
         onRetry={onRetryHistory}

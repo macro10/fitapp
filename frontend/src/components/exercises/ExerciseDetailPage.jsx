@@ -10,6 +10,8 @@ import { TrendChart } from "../ui/trend-chart";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
+import { SessionHistory } from "../ui/session-history";
+import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
 import { getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
@@ -19,13 +21,13 @@ import { exerciseKey } from "../../utils/keptWorkouts";
 import { TopBar } from "../ui/top-bar";
 import { formatShortDate } from "../../utils/formatDate";
 import { convertWeight, formatWeight } from "../../utils/weight";
-import { formatCardioLine, formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
+import { formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
 import { HowToSection } from "./HowTo";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
-import { formatBestSet, formatPrValue, formatSessionSets, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 import { LoadError } from "../ui/load-error";
 
 
@@ -64,17 +66,6 @@ function currentBests(best, prsNewestFirst) {
     out.push(pr);
   }
   return out;
-}
-
-// Sessions grouped by their workout day, in the order given (newest first).
-function groupByDay(sessions) {
-  const groups = [];
-  for (const s of sessions) {
-    const last = groups[groups.length - 1];
-    if (last && last.day === s.workout_day) last.sessions.push(s);
-    else groups.push({ day: s.workout_day, sessions: [s] });
-  }
-  return groups;
 }
 
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
@@ -122,6 +113,9 @@ export default function ExerciseDetailPage() {
         unit,
         formatValue: (v) => formatWeight(v, unit),
       };
+
+  const sessionRows = cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs);
+  const sessionMetrics = cardio ? cardioMetrics(sessions) : strengthMetrics(unit);
 
   const howTo = <HowToSection key={id} exercise={exercise} />;
 
@@ -242,25 +236,9 @@ export default function ExerciseDetailPage() {
             )}
 
             <Section title="Recent sessions">
-              <ShowAllList
-                aria-label="Recent sessions"
-                className={GROUP}
-                limit={6}
-                items={groupByDay(sessions)}
-                getKey={(g) => g.day}
-                renderItem={(g) => (
-                  <div data-testid="session-day" className="flex gap-3 px-4 py-2.5">
-                    <span className="w-14 shrink-0 pt-0.5 text-xs text-muted-foreground">{formatShortDate(g.day)}</span>
-                    <div className="min-w-0 flex-1">
-                      {g.sessions.map((s) => (
-                        <p key={s.id} data-testid="session-row" className="break-words text-sm tabular-nums">
-                          {isCardioEntry(s) ? formatCardioLine(s) : formatSessionSets(s, unit, exercise)}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              />
+              <div className={`${GROUP} px-4`}>
+                <SessionHistory compact label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics} />
+              </div>
             </Section>
           </>
         )}

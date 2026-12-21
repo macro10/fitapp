@@ -74,8 +74,9 @@ describe("the list", () => {
       { starts_on: MONDAY, finished: true, trained_days: 1, workouts: 1 },
     ]);
     open("/recap");
-    expect(await screen.findByText("3 days trained · 4 workouts · so far")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("1 day trained · 1 workout"));
+    expect(await screen.findByText("4 workouts · so far")).toBeInTheDocument();
+    expect(screen.getByText("3 days trained")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("1 workout"));
     expect(await screen.findByText(weekDates(MONDAY))).toBeInTheDocument();
     expect(getRecap).toHaveBeenCalledWith(MONDAY, toDateKey());
   });

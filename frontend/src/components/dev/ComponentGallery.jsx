@@ -8,6 +8,7 @@ import { TrendChart } from "../ui/trend-chart";
 import { WeekDays, WeekDayLetters } from "../ui/week-days";
 import { PrRow, prRowProps } from "../ui/pr-row";
 import { ChoiceGroup } from "../ui/choice-group";
+import { SessionHistory } from "../ui/session-history";
 import { convertWeight, formatWeight } from "../../utils/weight";
 
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -166,6 +167,39 @@ function PrRowSection() {
   );
 }
 
+const SESSIONS = [
+  ["2026-12-18", "5 · 5 · 5 @ 185 lb", 185, 2775, ["heaviest"]], ["2026-12-15", "8 · 8 · 6 @ 165 lb", 165, 3630, []],
+  ["2026-12-11", "6 @ 175 · 10 · 10 @ 155 lb", 175, 4150, []], ["2026-12-08", "10 · 10 · 10 @ 150 lb", 150, 4500, []],
+  ["2026-12-04", "8 · 8 · 8 @ 155 lb", 155, 3720, []], ["2026-12-01", "12 · 10 · 10 @ BW + 25 lb", null, null, []],
+  ["2026-11-27", "5 · 5 @ 170 lb", 170, 1700, []], ["2026-11-24", "8 · 8 @ 150 lb", 150, 2400, []],
+].map(([date, detail, top, volume, prKinds]) => ({ id: date, date, detail, prKinds, metrics: { top, volume } }));
+const SESSION_METRICS = [
+  { key: "top", label: "Top set", unit: "lb", formatValue: (v) => formatWeight(v, "lb") },
+  { key: "volume", label: "Volume", unit: "lb", formatValue: (v) => formatWeight(v, "lb") },
+];
+
+function SessionHistorySection() {
+  const [entries, setEntries] = useState(SESSIONS.slice(0, 4).map((r, i) => ({ id: r.id, date: r.date, value: formatWeight(180 - i, "lb") })));
+  return (
+    <Section id="session-history" title="Session history">
+      <Variant title="Chart + metric switch, PR mark, Show all after 7">
+        <div className="rounded-xl border bg-card px-3 py-3">
+          <SessionHistory label="Bench Press history" rows={SESSIONS} metrics={SESSION_METRICS} />
+        </div>
+      </Variant>
+      <Variant title="Compact with Delete (body weight)">
+        <SessionHistory compact label="Gallery entries" className="rounded-xl border bg-card px-3" rows={entries}
+          onRowAction={(row) => setEntries((p) => p.filter((e) => e.id !== row.id))} emptyText="All deleted." />
+      </Variant>
+      <Variant title="Link rows with titles (recaps, goals)">
+        <SessionHistory compact label="Gallery weeks" className="rounded-xl border bg-card px-3"
+          rows={[{ id: 1, date: "2026-12-14", dateLabel: "Dec 14 – 20", detail: "4 workouts · so far", value: "3 days trained", to: "/recaps" },
+            { id: 2, date: "2026-12-07", dateLabel: "Barbell Incline Bench Press (Close Grip)", detail: "Reached Dec 9", value: "225 lb × 5", to: "/goals/reached" }]} />
+      </Variant>
+    </Section>
+  );
+}
+
 const MUSCLES = ["All", "Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Cardio"].map((m) => ({ value: m.toLowerCase(), label: m }));
 
 function ChoiceGroupSection() {
@@ -199,6 +233,7 @@ export default function ComponentGallery() {
       <WeekDaysSection />
       <PrRowSection />
       <ChoiceGroupSection />
+      <SessionHistorySection />
     </main>
   );
 }

@@ -3,9 +3,10 @@
 // opens the native picker; one entry per day, so a date that already has one is replaced), "change vs 30 days ago", an all-time chart, and the list with delete + Undo.
 // Entries are stored in the unit entered (ADR 0002) and shown in the user's Weight Unit.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, Scale, Trash2Icon } from "lucide-react";
+import { CalendarDays, ChevronDown, Scale } from "lucide-react";
 import { TopBar } from "./ui/top-bar";
 import { TrendChart } from "./ui/trend-chart";
+import { SessionHistory } from "./ui/session-history";
 import { Button } from "./ui/button";
 import { LoadError } from "./ui/load-error";
 import { BodyWeightWheels, toReadout } from "./BodyWeightWheels";
@@ -219,20 +220,9 @@ export default function BodyWeightPage() {
             )}
             <section aria-label="Entries">
               <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">History</h2>
-              <ul className="divide-y rounded-xl border bg-card">
-                {entries.map((e) => (
-                  <li key={e.id} className="flex min-h-[3rem] items-center justify-between gap-2 pl-3 pr-1">
-                    <span className="text-sm">{formatShortDate(e.date)}</span>
-                    <span className="flex items-center gap-1">
-                      <span className="font-semibold tabular-nums">{formatWeight(e.weight, unit, e.weight_unit)}</span>
-                      <Button variant="ghost" size="icon" className="h-11 w-11 text-muted-foreground"
-                        aria-label={`Delete ${formatShortDate(e.date)} entry`} onClick={() => remove(e)}>
-                        <Trash2Icon className="h-4 w-4" />
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <SessionHistory compact label="Body weight entries" className="rounded-xl border bg-card px-3"
+                rows={entries.map((e) => ({ id: e.id, date: e.date, value: formatWeight(e.weight, unit, e.weight_unit), entry: e }))}
+                onRowAction={(row) => remove(row.entry)} rowActionLabel={(row, date) => `Delete ${date} entry`} />
             </section>
           </>
         )}

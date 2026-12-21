@@ -86,8 +86,8 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   expect(prs[1]).toHaveTextContent('185 lb · prev, previous best 175 lb');
 
   const sessions = screen.getAllByTestId('session-row');
-  expect(sessions[0]).toHaveTextContent('1 × 9 @ 190 lb, 2 × 8 @ 185 lb');
-  expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4 lb');
+  expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185 lb');
+  expect(sessions[1]).toHaveTextContent('5 · 5 @ 80 kg (176.4 lb)');
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1);
 });
@@ -124,8 +124,8 @@ describe('bodyweight exercise', () => {
     expect(prs[1]).toHaveTextContent('Most reps');
     expect(prs[1]).toHaveTextContent('12 reps · prev, previous best 10 reps');
     const sessions = screen.getAllByTestId('session-row');
-    expect(sessions[0]).toHaveTextContent('1 × 10 @ BW + 25 lb, 1 × 12 @ BW');
-    expect(sessions[1]).toHaveTextContent('1 × 10 @ 195 lb'); // legacy row as logged
+    expect(sessions[0]).toHaveTextContent('10 @ BW + 25 lb · 12 @ BW');
+    expect(sessions[1]).toHaveTextContent('10 @ 195 lb'); // legacy row as logged
   });
 
   test('only high-rep sets: no-1RM hint without "weighted"', async () => {
@@ -155,7 +155,7 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
   expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112 kg');
   expect(screen.getAllByTestId('pr-row')[1]).toHaveTextContent('83.9 kg · prev, previous best 79.4 kg');
-  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80 kg');
+  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('5 · 5 @ 80 kg');
 });
 
 test('cardio: distance/pace PRs, distance chart, sessions, no % table', async () => {
@@ -201,7 +201,7 @@ test('done but no eligible set: sessions only, no headline, % table or chart', a
     [{ id: 1, workout_id: 5, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', sets: 2, reps_per_set: [20, 15], weights_per_set: [0, 0], weight_unit: 'lb' }]
   );
   renderAt('/exercises/3');
-  expect(await screen.findByTestId('session-row')).toHaveTextContent('1 × 20, 1 × 15');
+  expect(await screen.findByTestId('session-row')).toHaveTextContent('20 · 15');
   expect(screen.getByTestId('no-e1rm')).toBeInTheDocument();
   expect(screen.queryByTestId('best-e1rm')).not.toBeInTheDocument();
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
@@ -346,15 +346,14 @@ describe('layout (ui-polish 05)', () => {
     expect(stats[1]).toHaveTextContent('205 lb');
   });
 
-  test('sessions are grouped by date: one date label for sessions of the same day', async () => {
+  test('sessions: one row per session, same-day sessions each dated', async () => {
     const sameDay = { ...benchSessions[1], id: 201, workout_id: 21, workout_day: '2026-11-28' };
     mockApi(benchRecords, [benchSessions[0], sameDay, benchSessions[1]]);
     renderAt('/exercises/1');
     const list = await screen.findByRole('list', { name: 'Recent sessions' });
-    const days = within(list).getAllByTestId('session-day');
-    expect(days).toHaveLength(2);
-    expect(within(days[0]).getAllByTestId('session-row')).toHaveLength(2);
-    expect(within(days[0]).getByText('Nov 28')).toBeInTheDocument();
+    const rows = within(list).getAllByTestId('session-row');
+    expect(rows).toHaveLength(3);
+    expect(within(list).getAllByText('Nov 28')).toHaveLength(2);
   });
 
   test('percentages are a grid of cells, the chart label names its unit', async () => {

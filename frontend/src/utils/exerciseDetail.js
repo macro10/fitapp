@@ -1,8 +1,7 @@
 // Pure helpers for the exercise detail page (/exercises/:id).
-import { groupSets } from './workoutDetail';
 import { formatDistance, formatDuration } from './cardio';
 import { convertWeight, formatWeight, snapToStep } from './weight';
-import { formatSet, formatSetWeight, isBodyweight, loggedWeight, setLoad } from './setLoad';
+import { formatSet, isBodyweight, setLoad } from './setLoad';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
 
@@ -20,20 +19,6 @@ export function percentTable(e1rmLb, unit = 'lb') {
   return PERCENTS.map((percent) => ({ percent, weight: snapToStep((value * percent) / 100, step) }));
 }
 
-/**
- * A strength session as "3 × 8 @ 135 lb, 1 × 6 @ 145 lb" (sets × reps @ weight; consecutive equal
- * sets grouped; weight 0 → just "3 × 10"), in `unit`.
- */
-export function formatSessionSets(session, unit = 'lb', exercise = null, options = {}) {
-  return groupSets(session)
-    .map(({ reps, count, index }) => {
-      const shown = formatSetWeight(exercise, session, index, unit, options);
-      // weight 0 reads "3 × 10" (a bodyweight row still reads "@ BW")
-      const w = shown && (loggedWeight(session, index) || shown.startsWith('BW')) ? ` @ ${shown}` : '';
-      return `${count} × ${reps}${w}`;
-    })
-    .join(', ');
-}
 
 /**
  * The best est. 1RM set (records `best_e1rm.set`) in `unit`: "9 × 190 lb"; a bodyweight set with a
