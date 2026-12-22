@@ -400,6 +400,22 @@ describe('tappable 03: records open their workout', () => {
     expect(within(region).getByRole('link', { name: /Est\. 1RM/ })).toHaveAttribute('href', '/workouts/30');
     expect(within(region).getByRole('link', { name: /Heaviest/ })).toHaveAttribute('href', '/workouts/20');
   });
+  test('each record link covers its whole tile, above the content (a tap anywhere on the tile opens it)', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    await screen.findByTestId('best-e1rm');
+    const links = [
+      ...within(screen.getByRole('region', { name: 'Current bests' })).getAllByRole('link'),
+      ...within(screen.getByRole('list', { name: 'Personal records' })).getAllByRole('link'),
+    ];
+    expect(links.length).toBeGreaterThan(0);
+    for (const a of links) {
+      // The link is its own box over the tile, not an empty inline anchor (zero size: a real tap can't target it).
+      expect(a).toHaveClass('absolute', 'inset-0', 'z-10');
+      expect(a.parentElement).toHaveClass('relative');
+      expect(a.parentElement.firstElementChild).not.toBe(a);
+    }
+  });
 });
 
 test('tappable 03: PR row -> workout -> back lands on the exercise page', async () => {

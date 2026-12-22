@@ -166,3 +166,17 @@ def test_a_tap_aid_around_real_buttons_is_ok_and_a_lone_aid_is_a_stray():
               <rect width="10" height="10"/></g></svg>
               <svg width="50" height="50" data-click data-tap-aid aria-label="Lone"><rect width="10" height="10"/></svg>"""
     assert _strays_in(html) == ["Lone"]
+
+
+def test_a_tap_aid_next_to_its_real_buttons_is_ok():
+    # e.g. the How to picture: a tap on it is a shortcut for the picture buttons below it.
+    html = """<div><div style="width:50px;height:50px" data-click data-tap-aid aria-label="Picture"></div>
+              <div><button>Start</button><button>End</button></div></div>
+              <div><div style="width:50px;height:50px" data-click data-tap-aid aria-label="Alone"></div></div>"""
+    assert _strays_in(html) == ["Alone"]
+
+
+def test_the_dev_gallery_shows_skeletons_by_design():
+    assert tap.back_skeletons(2, [], "http://localhost:8071/dev/components") == 0
+    assert tap.back_skeletons(2, [], "http://localhost:8071/dev/components?x=1#a") == 0
+    assert tap.back_skeletons(2, [], "http://localhost:8071/exercises/3") == 2
