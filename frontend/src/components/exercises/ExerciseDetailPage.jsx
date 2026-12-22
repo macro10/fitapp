@@ -26,10 +26,13 @@ import { isBodyweight } from "../../utils/setLoad";
 import { HowToSection } from "./HowTo";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
-import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { allTimeLine, compactPercents, currentE1rmNote, formatPrValue, PR_LABEL } from "../../utils/exerciseDetail";
+import { currentE1rmStat } from "../../utils/statDetail";
+import { StatDetailSheet } from "../ui/stat-detail-sheet";
+import { toDateKey } from "../../utils/bodyWeight";
 import { LoadError } from "../ui/load-error";
-import { pressClass, SurfaceLink } from "../ui/link-card";
-import { useBack } from "../../contexts/NavigationContext";
+import { LinkRow, pressClass, SurfaceLink } from "../ui/link-card";
+import { useBack, useSheetState } from "../../contexts/NavigationContext";
 
 
 // Records + recent sessions of exercise `id`; `reload` refetches both.
@@ -37,7 +40,7 @@ function useExerciseDetail(id) {
   const { data, status, error, reload } = useKeptData(exerciseKey(id), async () => {
     if (id == null) return null;
     try {
-      const [records, sessions] = await Promise.all([getExerciseRecords(id), getExerciseHistory(id)]);
+      const [records, sessions] = await Promise.all([getExerciseRecords(id, toDateKey()), getExerciseHistory(id)]);
       return { records: records || {}, sessions: Array.isArray(sessions) ? sessions : [] };
     } catch (err) {
       if (err?.response?.status === 404) return null;
@@ -102,7 +105,11 @@ export default function ExerciseDetailPage() {
 
   const cardio = exercise ? isCardio(exercise) : records?.series_unit === "km";
   const bodyweight = isBodyweight(exercise); // header: small share figure + "70% of body weight"
-  const best = records?.best_e1rm || null;
+  const best = records?.best_e1rm || null; // All-time Est. 1RM
+  // Current Est. 1RM: the headline and the base of the percentages (kept data from before it existed has only the best)
+  const current = records?.current_e1rm || best;
+  const allTime = allTimeLine(best, current, unit);
+  const [e1rmOpen, setE1rmOpen] = useSheetState("stat:e1rm");
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
   const bests = currentBests(best, prs);
@@ -171,18 +178,21 @@ export default function ExerciseDetailPage() {
           <section className="mt-4" aria-label="Current bests">
             <SectionLabel>Current bests</SectionLabel>
             <div className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border bg-card px-4 py-4">
-              {!cardio && best && (
-                <BestLink className="col-span-2" workoutId={best.workout_id} label={`Est. 1RM, ${formatShortDate(best.workout_day)}`}>
-                <Stat
-                  className="col-span-2"
-                  size="lg"
-                  data-testid="current-best"
-                  valueProps={{ "data-testid": "best-e1rm" }}
-                  value={formatWeight(best.value, unit, best.unit || "lb")}
-                  label="Est. 1RM"
-                  note={`${formatBestSet(best.set, exercise, unit)}${formatShortDate(best.workout_day) ? ` · ${formatShortDate(best.workout_day)}` : ""}`}
-                />
-                </BestLink>
+              {!cardio && current && (
+                <div className="col-span-2 -mx-4 -mt-4" data-testid="current-best">
+                <LinkRow
+                  className="rounded-t-xl"
+                  afterRound="after:rounded-t-xl"
+                  onOpen={() => setE1rmOpen(true)}
+                  aria-label={`Current Est. 1RM, ${formatWeight(current.value, unit, current.unit || "lb")}`}
+                  aria-haspopup="dialog"
+                  title={<span data-testid="best-e1rm" className="text-3xl font-bold leading-tight tabular-nums">{formatWeight(current.value, unit, current.unit || "lb")}</span>}
+                >
+                  <p className="mt-0.5 text-xs text-muted-foreground">Current Est. 1RM{best && !allTime ? " · All-time best" : ""}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{currentE1rmNote(current, exercise, unit)}</p>
+                  {allTime && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="all-time-e1rm">{allTime}</p>}
+                </LinkRow>
+                </div>
               )}
               {bests.map((pr) => (
                 <BestLink key={pr.kind} workoutId={pr.workout_id} label={`${PR_LABEL[pr.kind] || pr.kind}, ${formatShortDate(pr.workout_day)}`}>
@@ -194,7 +204,23 @@ export default function ExerciseDetailPage() {
                 />
                 </BestLink>
               ))}
+              {!cardio && current && (
+                <div className="col-span-2 border-t pt-3">
+                  <p className="text-xs text-muted-foreground">Percentages of Est. 1RM ({unit})</p>
+                  <ul className="mt-1 grid grid-cols-5 gap-1 text-center tabular-nums" aria-label="Percentages of Current Est. 1RM" data-testid="percent-grid">
+                    {compactPercents(current.value, unit).map((row) => (
+                      <li key={row.percent} className="min-w-0" data-testid="percent-row">
+                        <span className="block text-xs text-muted-foreground">{row.percent}%</span>
+                        <span className="block break-words text-sm font-semibold">{row.weight}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
+            {!cardio && current && (
+              <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit)} />
+            )}
           </section>
         )}
 
@@ -211,19 +237,6 @@ export default function ExerciseDetailPage() {
             {chart.data.length > 0 && (cardio || best) && (
               <Section title={cardio ? "Distance per workout" : "Est. 1RM per workout"}>
                 <ProgressChart {...chart} />
-              </Section>
-            )}
-
-            {!cardio && best && (
-              <Section title="Percentages of est. 1RM" aria-label="Percentage table">
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" data-testid="percent-grid">
-                  {percentTable(best.value, unit).map((row) => (
-                    <div key={row.percent} className="rounded-lg border bg-card px-2 py-1.5 text-center tabular-nums" data-testid="percent-row">
-                      <p className="text-xs text-muted-foreground">{row.percent}%</p>
-                      <p className="break-words text-sm font-semibold">{formatWeight(row.weight, unit)}</p>
-                    </div>
-                  ))}
-                </div>
               </Section>
             )}
 

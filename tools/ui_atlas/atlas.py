@@ -53,6 +53,8 @@ def resolve_ids(base, tok):
     tries.update({
         "bench": lambda: by["Barbell Bench Press - Medium Grip"],
         "custom": lambda: by["Landmine Press"],
+        "stale": lambda: by["Dumbbell Bench Press"],
+        "old": lambda: by["Dumbbell Flyes"],
         "pull": lambda: next(e["id"] for e in ex if e.get("body_weight_share") and "ull" in e["name"]),
         "run": lambda: next(e["id"] for e in ex if e["category"] == "cardio"),
         "never": lambda: next(e["id"] for e in sorted(ex, key=lambda e: e["name"])

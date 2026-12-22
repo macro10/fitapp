@@ -145,3 +145,36 @@ describe('weeks from the weekly-frequency endpoint', () => {
     expect(stat.items[0].value).toBe('4.4k lb');
   });
 });
+
+describe('currentE1rmStat (exercise-page 01)', () => {
+  const { currentE1rmStat } = require('../statDetail');
+  const best = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, workout_day: '2025-12-26' };
+  const current = { value: 177, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, workout_day: '2026-12-15', basis: 'recent' };
+
+  test('value, meaning, the full table on the current number, rows to both workouts', () => {
+    const stat = currentE1rmStat(current, best, null, 'lb');
+    expect(stat.title).toBe('Current Est. 1RM');
+    expect(stat.value).toBe('177 lb');
+    expect(stat.meaning).toMatch(/last 90 days/);
+    expect(stat.meaning).toMatch(/Epley/);
+    expect(stat.table).toHaveLength(11);
+    expect(stat.table[0]).toEqual({ label: '100%', value: '177 lb' });
+    expect(stat.table[10]).toEqual({ label: '50%', value: '88.5 lb' });
+    expect(stat.items.map((i) => [i.to, i.detail, i.value])).toEqual([
+      ['/workouts/50', 'Current · 8 × 140 lb', '177 lb'],
+      ['/workouts/5', 'All-time · 6 × 150 lb', '180 lb'],
+    ]);
+  });
+  test('current is the all-time best: one row', () => {
+    const stat = currentE1rmStat({ ...best, basis: 'recent' }, best, null, 'lb');
+    expect(stat.items.map((i) => [i.to, i.detail])).toEqual([['/workouts/5', 'Current and all-time · 6 × 150 lb']]);
+  });
+  test('nothing in the last 90 days: says so', () => {
+    const stat = currentE1rmStat({ ...current, basis: 'latest' }, best, null, 'lb');
+    expect(stat.meaning).toMatch(/latest session/);
+    expect(stat.items[0].detail).toMatch(/^Last trained · /);
+  });
+  test('no current number: null', () => {
+    expect(currentE1rmStat(null, best)).toBeNull();
+  });
+});

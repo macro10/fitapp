@@ -1,5 +1,6 @@
 // Stat Detail sheet: what one stat on a card means, in a fixed order: value + unit, meaning, trend,
-// items (rows that link to their pages), comparison, action. An empty part is left out.
+// table (optional `table` [{ label, value }] + `tableLabel`, e.g. percentages), items (rows that link to their pages),
+// comparison, action. An empty part is left out.
 // Props come from an adapter in utils/statDetail.js; `loading`/`error` + `onRetry` stand in for items
 // fetched on open. Open state: the card's `useSheetState("stat:<name>")`, so it reopens on the way back from a row,
 // scrolled as it was left (screen state "overlay:stat-scroll:<name>", `name` defaults to the title).
@@ -30,7 +31,7 @@ function Items({ items, itemsLabel, loading, error, onRetry }) {
 
 export function StatDetailSheet({
   open, onOpenChange, title, value, unit, meaning, trend, items, itemsLabel = "History", comparison, action,
-  loading = false, error = null, onRetry, name = title,
+  table, tableLabel = "Table", loading = false, error = null, onRetry, name = title,
 }) {
   const showItems = loading || error || items?.length > 0;
   const [body, setBody] = useState(null);
@@ -62,6 +63,16 @@ export function StatDetailSheet({
           {meaning && <p data-section="meaning" className="text-sm leading-5 text-muted-foreground">{meaning}</p>}
           {trend?.data?.length > 0 && (
             <div data-section="trend"><TrendChart height={176} {...trend} /></div>
+          )}
+          {table?.length > 0 && (
+            <ul data-section="table" aria-label={tableLabel} className="grid grid-cols-2 gap-x-6 text-sm tabular-nums">
+              {table.map((row) => (
+                <li key={row.label} data-testid="table-row" className="flex justify-between border-b py-2">
+                  <span className="text-muted-foreground">{row.label}</span>
+                  <span className="font-medium text-foreground">{row.value}</span>
+                </li>
+              ))}
+            </ul>
           )}
           {showItems && (
             <section data-section="items" aria-label={itemsLabel}>
