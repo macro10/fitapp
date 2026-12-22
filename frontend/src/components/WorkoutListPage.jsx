@@ -1,3 +1,6 @@
+import { homeWeekStat } from "../utils/statDetail";
+import { StatDetailSheet } from "./ui/stat-detail-sheet";
+import { LinkCard } from "./ui/link-card";
 import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useAuth } from "../contexts/AuthContext";
@@ -65,14 +68,14 @@ function weekDeltaText({ count, lastCount }) {
 function WeekHero({ workouts, today }) {
   const unit = useWeightUnit();
   const activity = useMemo(() => weekActivity(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [open, setOpen] = useSheetState("stat:home-week");
   return (
-    <section
-      aria-label="This week at a glance"
-      data-testid="week-hero"
-      className="mb-6 rounded-2xl border bg-card p-5 shadow-card"
-    >
-      <div>
-        <SectionLabel as="div">This week</SectionLabel>
+    <section aria-label="This week at a glance" data-testid="week-hero" className="mb-6">
+      <LinkCard
+        className="items-start p-5"
+        title={<SectionLabel as="span" className="block">This week</SectionLabel>}
+        onOpen={() => setOpen(true)}
+      >
         <div className="flex flex-wrap items-end gap-x-7 gap-y-3">
           <Stat
             size="lg"
@@ -89,7 +92,8 @@ function WeekHero({ workouts, today }) {
         </div>
         <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
         <WeekDays days={activity.days} label="Days trained this week" className="mt-4" />
-      </div>
+      </LinkCard>
+      <StatDetailSheet open={open} onOpenChange={setOpen} {...homeWeekStat(workouts, new Date(), unit)} />
     </section>
   );
 }
@@ -119,7 +123,7 @@ function dayColumn(workoutDay) {
  * Row in a week's grouped list: day column, name + Cardio chip + PR badge, stats line, mini body map, ⋯.
  * Swipe or ⋯ → delete.
  */
-const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) {
+const WorkoutRow = memo(function WorkoutRow({ workout, now, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
   const hasCardio = workoutHasCardio(workout);
@@ -133,60 +137,64 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onOpen, onDelete }) 
 
   return (
     <li data-testid="workout-row">
-      <SwipeableRow onDelete={() => setConfirmOpen(true)}>
-        <div className="flex items-center bg-card pr-1">
-          <button
-            type="button"
-            className="flex min-h-[4.5rem] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={() => onOpen(workout.id)}
-            data-open-workout={workout.id}
-            aria-label={`Open ${name}`}
-            aria-describedby={[`${id}-day`, `${id}-stats`, hasCardio && `${id}-cardio`, prs > 0 && `${id}-prs`].filter(Boolean).join(" ")}
-          >
-            <span className="flex w-10 shrink-0 flex-col items-center leading-none" data-testid="workout-day" aria-hidden>
-              <span className="text-[0.6875rem] font-medium text-muted-foreground">{weekday}</span>
-              <span className="mt-1 text-xl font-semibold tabular-nums">{day}</span>
-            </span>
-            <span id={`${id}-day`} className="sr-only">{relativeDay(workout.workout_day, now)}</span>
-            <span className="min-w-0 flex-1">
-              <span className="line-clamp-2 break-words text-sm font-medium" data-testid="workout-name">{name}</span>
-              <span id={`${id}-stats`} className="mt-0.5 block text-xs text-muted-foreground tabular-nums" data-testid="workout-row-stats">
-                {rowStatsText(workout, unit)}
+      <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-2xl">
+        <LinkCard
+          chevron={false}
+          to={`/workouts/${workout.id}`}
+          data-open-workout={workout.id}
+          aria-labelledby={`${id}-name`}
+          aria-describedby={[`${id}-day`, `${id}-stats`, hasCardio && `${id}-cardio`, prs > 0 && `${id}-prs`].filter(Boolean).join(" ")}
+          className="gap-1 px-3 py-2.5 pr-1"
+          linkClassName="flex min-h-[3.25rem] items-center gap-3 whitespace-normal font-normal"
+          actions={(
+            <ActionMenu
+              label={`More actions for ${name}`}
+              items={[{ label: "Delete workout", icon: Trash2Icon, destructive: true, onSelect: () => setConfirmOpen(true) }]}
+            />
+          )}
+          title={(
+            <>
+              <span className="flex w-10 shrink-0 flex-col items-center leading-none" data-testid="workout-day" aria-hidden>
+                <span className="text-[0.6875rem] font-medium text-muted-foreground">{weekday}</span>
+                <span className="mt-1 text-xl font-semibold tabular-nums">{day}</span>
               </span>
-              {(hasCardio || prs > 0) && (
-                <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                  {hasCardio && (
-                    <span
-                      id={`${id}-cardio`}
-                      data-testid="cardio-chip"
-                      className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground"
-                    >
-                      Cardio
-                    </span>
-                  )}
-                  {prs > 0 && (
-                    <span
-                      id={`${id}-prs`}
-                      data-testid="pr-badge"
-                      className={`${prChip} shrink-0`}
-                    >
-                      <PrMark label={prs === 1 ? "1 PR" : `${prs} PRs`} />
-                    </span>
-                  )}
+              <span id={`${id}-day`} className="sr-only">{relativeDay(workout.workout_day, now)}</span>
+              <span className="min-w-0 flex-1">
+                <span id={`${id}-name`} className="line-clamp-2 break-words text-sm font-medium" data-testid="workout-name">{name}</span>
+                <span id={`${id}-stats`} className="mt-0.5 block text-xs text-muted-foreground tabular-nums" data-testid="workout-row-stats">
+                  {rowStatsText(workout, unit)}
+                </span>
+                {(hasCardio || prs > 0) && (
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {hasCardio && (
+                      <span
+                        id={`${id}-cardio`}
+                        data-testid="cardio-chip"
+                        className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground"
+                      >
+                        Cardio
+                      </span>
+                    )}
+                    {prs > 0 && (
+                      <span
+                        id={`${id}-prs`}
+                        data-testid="pr-badge"
+                        className={`${prChip} shrink-0`}
+                      >
+                        <PrMark label={prs === 1 ? "1 PR" : `${prs} PRs`} />
+                      </span>
+                    )}
+                  </span>
+                )}
+              </span>
+              {showMap && (
+                <span className="shrink-0" data-testid="workout-body-map" aria-hidden>
+                  <MiniBodyMap gender={gender} muscles={muscles} className="h-11 w-9" />
                 </span>
               )}
-            </span>
-            {showMap && (
-              <span className="shrink-0" data-testid="workout-body-map" aria-hidden>
-                <MiniBodyMap gender={gender} muscles={muscles} className="h-11 w-9" />
-              </span>
-            )}
-          </button>
-          <ActionMenu
-            label={`More actions for ${name}`}
-            items={[{ label: "Delete workout", icon: Trash2Icon, destructive: true, onSelect: () => setConfirmOpen(true) }]}
-          />
-        </div>
+            </>
+          )}
+        />
       </SwipeableRow>
       <DeleteWorkoutDialog
         open={confirmOpen}
@@ -354,9 +362,6 @@ export default function WorkoutListPage() {
     }, 0);
   }, [workouts]);
 
-  const openWorkout = useCallback((workoutId) => {
-    nav.go(`/workouts/${workoutId}`);
-  }, [nav]);
 
   const handleDeleteWorkout = useCallback(async (workoutId) => {
     const order = orderRef.current;
@@ -411,9 +416,9 @@ export default function WorkoutListPage() {
             <SectionLabel className="px-1 tabular-nums">
               {g.label === "This week" ? g.label : weekHeaderText(g, weightUnit)}
             </SectionLabel>
-            <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-card">
+            <ul className="space-y-2">
               {g.workouts.map((w) => (
-                <WorkoutRow key={w.id} workout={w} now={now} onOpen={openWorkout} onDelete={handleDeleteWorkout} />
+                <WorkoutRow key={w.id} workout={w} now={now} onDelete={handleDeleteWorkout} />
               ))}
             </ul>
           </section>

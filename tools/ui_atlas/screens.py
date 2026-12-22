@@ -48,11 +48,15 @@ SCREENS = [
                                                              ("click", "^more actions for")], expect="menu:^more actions for"),
     S("Template picker - delete template confirm", "/", steps=[("click", "start workout"), ("click", "^templates$"),
       ("click", "^more actions for"), ("click", "delete")], expect="alertdialog:^delete template"),
+    S("Home - week stat sheet", "/", steps=[("click", "^this week")], themes=BOTH, expect="dialog:^this week"),
     S("Home - API error", "/", mock=[("**/api/workouts/**", 500)]),
     # Progress
     S("Progress", "/analytics", themes=BOTH),
-    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest")], expect="dialog:^chest"),
-    S("Progress - habit goal dialog", "/analytics", steps=[("click", "weekly goal|days a week|habit")], expect="dialog:how many days"),
+    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest(?!,)")], expect="dialog:^chest"),
+    S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
+    S("Progress - weekly goal stat sheet", "/analytics", steps=[("click", "^weekly goal")], themes=BOTH, expect="dialog:^streak"),
+    S("Progress - consistency stat sheet", "/analytics", steps=[("click", "days a week, empty weeks")], themes=BOTH, expect="dialog:average"),
+    S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
     S("Weekly volume", "/analytics/volume", themes=BOTH),
     # Friends
@@ -167,13 +171,15 @@ SCREENS = [
       themes=BOTH, storage={"devGallery": "1"}, expect="^choice group$"),
     S("Dev - components session history", "/dev/components", "/dev/components#session-history", steps=[("scroll", "#session-history")],
       themes=BOTH, storage={"devGallery": "1"}, expect="^session history$"),
+    S("Dev - components cards", "/dev/components", "/dev/components#cards", steps=[("scroll", "#cards")],
+      themes=BOTH, storage={"devGallery": "1"}, expect="^cards$"),
 ]
 
 
 # Back checks (back.py): per state, flows that arrive by tapping from the parent, scroll, open a child and go back.
 # xfail = a known failure (reports/back-audit.md) and the ticket that fixes it.
 HOME, PROGRESS, FEED = ("goto", "/"), ("tap", "css:nav a[href='/analytics']"), ("tap", "css:nav a[href='/friends']")
-CARD = ("tap", "^open (back|legs|chest|arm)")
+CARD = ("tap", "^(back|legs|chest|arm)")
 FEED_ITEM = ("tap", "^(back|cardio|chest).*workout$")
 EXERCISE_LINK = ("tap", "css:main a[href^='/exercises/']")
 LOG_BENCH = [("tap", "^start workout$"), ("fill", "bench press"), ("tap", "^bench press"), ("tap", "^log set"),

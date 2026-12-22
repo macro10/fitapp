@@ -1,10 +1,10 @@
 // "Best lifts" on Progress: the Heaviest Lift of each exercise, then bodyweight and cardio bests.
 // Each row opens its exercise.
-import { Link } from "react-router-dom";
 import { getBestLifts } from "../../../api";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { useKeptData } from "../../../hooks/useKeptData";
 import { useScreenState } from "../../../contexts/NavigationContext";
+import { LinkRow } from "../../ui/link-card";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatDistance, formatPace } from "../../../utils/cardio";
@@ -43,34 +43,39 @@ function BestRow({ best }) {
   const unit = useWeightUnit();
   const { entry } = best; // cardio only
   return (
-    <Link
+    <LinkRow
       to={`/exercises/${best.exercise_id}`}
-      className={cn("-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3", focusRing)}
-    >
-      <span className="min-w-0">
-        <span className="block break-words text-[15px] font-medium leading-5">{best.exercise_name}</span>{" "}
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">
-          {relativeDay(best.workout_day)}{" "}
-          {best.is_new && <span className={cn(pill, "bg-primary/10 text-primary")}>New</span>}
-          {best.is_new && best.milestone && " "}
-          {best.milestone && <Milestone {...best.milestone} />}
-        </span>
-      </span>
-      {(best.is_new || best.milestone) && " "}
-      <span className="shrink-0 whitespace-nowrap text-right num">
-        <span className="block text-[15px] font-semibold leading-5">
-          {entry ? `${formatDistance(entry.distance)} ${entry.distance_unit}` : setText(best, unit)}
-        </span>
-        {entry && (
-          <>
-            {" "}
-            <span className="block text-[13px] leading-[18px] text-muted-foreground">
-              {formatPace(entry.duration_sec, entry.distance, entry.distance_unit)}
+      className="-mx-2 rounded-lg px-2 py-3"
+      afterRound="after:rounded-lg"
+      linkClassName="flex items-center gap-3 whitespace-normal font-normal"
+      title={(
+        <>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words text-[15px] font-medium leading-5">{best.exercise_name}</span>{" "}
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">
+              {relativeDay(best.workout_day)}{" "}
+              {best.is_new && <span className={cn(pill, "bg-primary/10 text-primary")}>New</span>}
+              {best.is_new && best.milestone && " "}
+              {best.milestone && <Milestone {...best.milestone} />}
             </span>
-          </>
-        )}
-      </span>
-    </Link>
+          </span>
+          {(best.is_new || best.milestone) && " "}
+          <span className="shrink-0 whitespace-nowrap text-right num">
+            <span className="block text-[15px] font-semibold leading-5">
+              {entry ? `${formatDistance(entry.distance)} ${entry.distance_unit}` : setText(best, unit)}
+            </span>
+            {entry && (
+              <>
+                {" "}
+                <span className="block text-[13px] leading-[18px] text-muted-foreground">
+                  {formatPace(entry.duration_sec, entry.distance, entry.distance_unit)}
+                </span>
+              </>
+            )}
+          </span>
+        </>
+      )}
+    />
   );
 }
 

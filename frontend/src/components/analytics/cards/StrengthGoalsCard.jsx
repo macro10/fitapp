@@ -1,9 +1,10 @@
 // "Strength goals" on Progress: up to three goals, each with its best set and a bar from the best
 // when the goal was set to the target, its Lift Trend and when the target may be reached. A goal opens its form;
 // without goals, a short invitation. "Reached" opens the goals already reached, when there are any.
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getReachedStrengthGoals, getStrengthGoals } from "../../../api";
+import { getExerciseHistory, getReachedStrengthGoals, getStrengthGoals } from "../../../api";
+import { useSheetState } from "../../../contexts/NavigationContext";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { useKeptData } from "../../../hooks/useKeptData";
 import { REACHED_GOALS_KEY, STRENGTH_GOALS_KEY } from "../../../utils/keptWorkouts";
@@ -13,6 +14,8 @@ import { formatShortDate } from "../../../utils/formatDate";
 import { formatBest, formatGoalTarget, formatOutlook, MAX_GOALS, TREND_LABELS } from "../../../utils/strengthGoal";
 import { Button } from "../../ui/button";
 import LiftTrendLine from "../charts/LiftTrendLine";
+import { StatDetailSheet } from "../../ui/stat-detail-sheet";
+import { strengthGoalStat } from "../../../utils/statDetail";
 
 const LINK = "inline-flex min-h-[44px] shrink-0 items-center rounded-md text-[15px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const TITLE = "text-lg font-semibold leading-6 tracking-normal md:text-lg";
@@ -22,11 +25,29 @@ function GoalRow({ goal, unit, today }) {
   const trend = TREND_LABELS[goal.trend];
   const trendColor = goal.trend === "rising" ? "text-primary" : "text-muted-foreground";
   const outlook = formatOutlook(goal);
+  // the Stat Detail sheet; its sessions load on first open (Retry on failure)
+  const [open, setOpen] = useSheetState(`stat:strength-goal-${goal.id}`);
+  const [history, setHistory] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const exerciseId = goal.exercise.id;
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      const sessions = await getExerciseHistory(exerciseId);
+      setHistory(Array.isArray(sessions) ? sessions : []);
+    } catch {
+      setFailed(true);
+    }
+  }, [exerciseId]);
+  useEffect(() => {
+    if (open && history == null) load();
+  }, [open, history, load]);
   return (
     <li>
-      <Link
-        to={`/goals/${goal.id}`}
-        className="flex flex-col gap-2.5 rounded-md py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full flex-col gap-2.5 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {/* name + target, then best + deadline: a long deadline never squeezes the name */}
         <span className="block">
@@ -59,7 +80,15 @@ function GoalRow({ goal, unit, today }) {
           <span className={cn("font-medium", trendColor)}>{trend}</span>
           {outlook && <span className="num">{outlook}</span>}
         </span>
-      </Link>
+      </button>
+      <StatDetailSheet
+        open={open}
+        onOpenChange={setOpen}
+        {...strengthGoalStat(goal, history, unit)}
+        loading={open && history == null && !failed}
+        error={failed}
+        onRetry={load}
+      />
     </li>
   );
 }

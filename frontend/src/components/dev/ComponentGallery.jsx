@@ -9,6 +9,11 @@ import { WeekDays, WeekDayLetters } from "../ui/week-days";
 import { PrRow, prRowProps } from "../ui/pr-row";
 import { ChoiceGroup } from "../ui/choice-group";
 import { SessionHistory } from "../ui/session-history";
+import { LinkCard, LinkRow } from "../ui/link-card";
+import { InfoCard } from "../ui/card";
+import { Button } from "../ui/button";
+import { StatDetailSheet } from "../ui/stat-detail-sheet";
+import { MoreHorizontal } from "lucide-react";
 import { convertWeight, formatWeight } from "../../utils/weight";
 
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -221,6 +226,83 @@ function ChoiceGroupSection() {
   );
 }
 
+// Three card kinds (ui-conventions rule 12): Link Card / Link Row open a page, Info Card never does,
+// an Action Card is an Info Card whose buttons are the only targets.
+function MoreButton() {
+  return (
+    <Button type="button" variant="ghost" size="icon" aria-label="More actions">
+      <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+    </Button>
+  );
+}
+
+function CardsSection() {
+  return (
+    <Section id="cards" title="Cards">
+      <Variant title="Link Card (chevron)">
+        <LinkCard to="/" title="Chest and Back Workout">
+          <p className="text-sm text-muted-foreground">Tue, Dec 1 · 5 exercises · 18 sets</p>
+        </LinkCard>
+      </Variant>
+      <Variant title="Link Card, no chevron, with an inline action">
+        <LinkCard to="/" title="Legs Workout" chevron={false} actions={<MoreButton />}>
+          <p className="text-sm text-muted-foreground">Yesterday · 4 exercises · 14 sets</p>
+        </LinkCard>
+      </Variant>
+      <Variant title="Link Rows in a list (chevron / no chevron / action)">
+        <div className="divide-y overflow-hidden rounded-2xl border bg-card">
+          <LinkRow to="/" title="Bench Press"><p className="text-sm text-muted-foreground">3 × 8 @ 185 lb</p></LinkRow>
+          <LinkRow to="/" title="Barbell Row" chevron={false}><p className="text-sm text-muted-foreground">3 × 10 @ 135 lb</p></LinkRow>
+          <LinkRow to="/" title="Overhead Press" actions={<MoreButton />}><p className="text-sm text-muted-foreground">4 × 6 @ 95 lb</p></LinkRow>
+        </div>
+      </Variant>
+      <Variant title="Info Card (never tappable)">
+        <InfoCard className="rounded-2xl px-5 py-4">
+          <p className="font-semibold">This week</p>
+          <p className="text-sm text-muted-foreground">3 workouts · 12,450 lb volume</p>
+        </InfoCard>
+      </Variant>
+      <Variant title="Action Card (Info Card with buttons)">
+        <InfoCard className="space-y-3 rounded-2xl px-5 py-4">
+          <p className="font-semibold">Weekly goal</p>
+          <p className="text-sm text-muted-foreground">Set how many days a week you want to train.</p>
+          <Button type="button" className="min-h-[44px] w-full">Set a goal</Button>
+        </InfoCard>
+      </Variant>
+    </Section>
+  );
+}
+
+const STAT_FULL = {
+  title: "This week",
+  value: "3",
+  unit: "workouts",
+  meaning: "Workouts logged since Monday.",
+  trend: { label: "Workouts per week", unit: "", data: [{ x: "2026-11-30", value: 2 }, { x: "2026-12-07", value: 4 }, { x: "2026-12-14", value: 3 }], formatValue: (v) => `${v}` },
+  comparison: "1 more than last week",
+};
+
+function StatDetailVariant({ label, ...props }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Variant title={label}>
+      <Button type="button" variant="outline" className="min-h-[44px] w-full" onClick={() => setOpen(true)}>Open: {label}</Button>
+      <StatDetailSheet open={open} onOpenChange={setOpen} {...props} />
+    </Variant>
+  );
+}
+
+function StatDetailSection() {
+  return (
+    <Section id="stat-detail" title="Stat detail sheet">
+      <StatDetailVariant label="Full" {...STAT_FULL} />
+      <StatDetailVariant label="Value and meaning only" {...{ ...STAT_FULL, trend: undefined, comparison: undefined }} />
+      <StatDetailVariant label="Loading" {...STAT_FULL} loading />
+      <StatDetailVariant label="Error" {...STAT_FULL} error onRetry={() => {}} />
+    </Section>
+  );
+}
+
 export default function ComponentGallery() {
   return (
     <main className="mx-auto max-w-2xl space-y-8 px-4 pb-24 pt-6">
@@ -234,6 +316,8 @@ export default function ComponentGallery() {
       <PrRowSection />
       <ChoiceGroupSection />
       <SessionHistorySection />
+      <CardsSection />
+      <StatDetailSection />
     </main>
   );
 }

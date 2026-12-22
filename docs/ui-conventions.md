@@ -75,3 +75,19 @@ Never gold backgrounds, cards, borders, headings, buttons or large text; a PR ch
 is neutral text on a barely-there tint (`prChip`). At most the PR items on a screen
 are gold; names, values and headings beside them stay neutral.
 - Best example: "Home" card "2 PRs" chip; "Workout summary" PR section.
+
+## 12. Three card kinds
+A card's look says whether it can be tapped, and the same look always behaves
+the same (ADR 0010):
+- **Link Card / Link Row** (`ui/link-card.jsx`): the whole surface is one link,
+  named by its title, with the shared press feedback (`pressClass`) and a chevron
+  (`chevron={false}` only where a list makes the chevron noise; the press stays).
+  It opens an existing page or the stat detail sheet, never a new leaf page.
+- **Info Card** (`ui/card.jsx` InfoCard, `Card` is its alias): facts only, no
+  press, hover or chevron; never tappable. Lint blocks `onClick` on it.
+- **Action Card**: an Info Card whose buttons are the only targets.
+Inner actions of a Link Card (menu, Kudos) go in its `actions` slot: 44 px,
+above the link, they never open the card. Don't build stretched links by hand
+(lint blocks `after:inset-0` / `absolute inset-0` on links outside `components/ui`).
+Badges and chips are never tappable and have no hover.
+- Best example: "Dev - components cards".

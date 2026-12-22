@@ -59,3 +59,25 @@ test("the app's own code has no lint errors", () => {
   const errors = results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`));
   expect(errors).toEqual([]);
 });
+
+// Three card kinds (ui-conventions rule 12): only LinkCard / LinkRow make a card tappable.
+const cardFixtures = {
+  "onClick on a Card": 'import { Card } from "./ui/card";\nexport default function A() { return <Card onClick={() => {}} />; }\n',
+  "onClick on an InfoCard": 'import { InfoCard } from "./ui/card";\nexport default function A() { return <InfoCard onClick={() => {}} />; }\n',
+  "a stretched link (after:inset-0)": 'import { Link } from "react-router-dom";\nexport default function A() { return <Link to="/" className="after:absolute after:inset-0">Go</Link>; }\n',
+  "a stretched link (absolute inset-0) in cn()": 'import { Link } from "react-router-dom";\nimport { cn } from "../lib/utils";\nexport default function A() { return <Link to="/" className={cn("absolute inset-0 z-10")}>Go</Link>; }\n',
+  "a stretched <a>": 'export default function A() { return <a href="/x" className="text-sm after:absolute after:inset-0">Go</a>; }\n',
+};
+
+test.each(Object.entries(cardFixtures))("%s in a page is an error", (_, code) => {
+  expect(errorsIn("components/SomePage.jsx", code)).not.toHaveLength(0);
+});
+
+test.each(Object.entries(cardFixtures))("%s in components/ui is allowed", (_, code) => {
+  expect(errorsIn("components/ui/link-card.jsx", code)).toEqual([]);
+});
+
+test("a link's enlarged tap area (after:-inset-2) and a full-cover input are not stretched links", () => {
+  const code = 'import { Link } from "react-router-dom";\nexport default function A() { return <><Link to="/" className="relative after:absolute after:-inset-2">Noah</Link><input className="absolute inset-0 opacity-0" /></>; }\n';
+  expect(errorsIn("components/SomePage.jsx", code)).toEqual([]);
+});

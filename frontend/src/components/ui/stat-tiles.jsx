@@ -4,6 +4,7 @@
 import { cn } from "../../lib/utils";
 import { formatVolumeFull } from "../../utils/weight";
 import { Stat } from "./stat";
+import { InfoCard } from "./card";
 
 export function StatTiles({ items, label = "Stats", className }) {
   const shown = items.filter(Boolean);
@@ -12,8 +13,10 @@ export function StatTiles({ items, label = "Stats", className }) {
   return (
     <ul role="list" aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {shown.map((item) => (
-        <li key={item.label} className={cn("grow rounded-xl border bg-card px-3 py-2.5", basis)}>
-          <Stat size="sm" value={<TileValue value={item.value} />} label={item.label} note={item.note} />
+        <li key={item.label} className={cn("grow", basis)}>
+          <InfoCard className="h-full rounded-xl px-3 py-2.5">
+            <Stat size="sm" value={<TileValue value={item.value} />} label={item.label} note={item.note} />
+          </InfoCard>
         </li>
       ))}
     </ul>

@@ -1,6 +1,6 @@
 import { useScreenState } from "../../contexts/NavigationContext";
 import { StatTiles } from "../ui/stat-tiles";
-import { Link } from "react-router-dom";
+import { LinkCard, LinkRow } from "../ui/link-card";
 import { crewWeekWords } from "../../utils/crew";
 import { gainText, trainedText } from "../../utils/feed";
 import { besidesLead, leadWords, reachedTarget, recapDays, recapStats, recordGain } from "../../utils/recap";
@@ -10,7 +10,6 @@ import { Card } from "../ui/card";
 import { ProgressRing } from "../ui/progress-ring";
 import { WeekDays } from "../ui/week-days";
 
-const focusRing = "rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function Part({ title, children }) {
   return (
@@ -24,14 +23,18 @@ function Part({ title, children }) {
 function ExerciseRow({ id, name, value }) {
   return (
     <li>
-      <Link to={`/exercises/${id}`} className={`flex min-h-[44px] items-center justify-between gap-3 py-1 ${focusRing}`}>
-        <span className="min-w-0">
-          <span className="block break-words text-sm font-medium">{name}</span>
-        </span>
-        <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
-          {value}
-        </span>
-      </Link>
+      <LinkRow
+        to={`/exercises/${id}`}
+        className="-mx-2 px-2 py-1"
+        afterRound="after:rounded-md"
+        linkClassName="flex items-center justify-between gap-3 whitespace-normal font-normal"
+        title={(
+          <>
+            <span className="min-w-0 break-words text-sm font-medium">{name}</span>
+            <span className="shrink-0 text-right text-sm font-semibold tabular-nums">{value}</span>
+          </>
+        )}
+      />
     </li>
   );
 }
@@ -49,9 +52,13 @@ function Lead({ lead, unit }) {
         {gain && <span className="font-medium tabular-nums text-primary">{gain}</span>}
       </p>
       {line && (
-        <Link to={`/exercises/${exerciseId}`} className={`-mb-2 flex min-h-[44px] items-center text-muted-foreground ${focusRing}`}>
-          <span className="min-w-0 break-words">{line}</span>
-        </Link>
+        <LinkRow
+          to={`/exercises/${exerciseId}`}
+          className="-mx-2 -mb-2 px-2 py-0"
+          afterRound="after:rounded-md"
+          linkClassName="whitespace-normal break-words font-normal text-muted-foreground"
+          title={line}
+        />
       )}
     </div>
   );
@@ -61,14 +68,17 @@ function Lead({ lead, unit }) {
 function CrewLine({ crew }) {
   const { count, line } = crewWeekWords({ ...crew, counts_you: true });
   return (
-    <Card className="flex items-center gap-4 rounded-2xl px-5 py-4">
-      <ProgressRing done={crew.trained_days} target={crew.target} className="h-[44px] w-[44px] shrink-0" />
-      <div className="min-w-0">
-        <h2 className="break-words text-sm font-medium tracking-normal md:text-sm">{crew.name}</h2>
-        <p className="text-sm text-muted-foreground">{count}</p>
-        {line && <p className="text-sm text-muted-foreground">{line}</p>}
-      </div>
-    </Card>
+    <LinkCard
+      to="/friends/crew"
+      title={crew.name}
+      titleAs="h2"
+      leading={<ProgressRing done={crew.trained_days} target={crew.target} className="h-[44px] w-[44px] shrink-0" />}
+      className="gap-4"
+      linkClassName="text-sm font-medium md:text-sm"
+    >
+      <p className="text-sm text-muted-foreground">{count}</p>
+      {line && <p className="text-sm text-muted-foreground">{line}</p>}
+    </LinkCard>
   );
 }
 
@@ -101,10 +111,15 @@ export default function RecapWeek({ recap, unit, gender }) {
           <ul>
             {(allRecords ? records : records.slice(0, SHOWN_RECORDS)).map((record) => (
               <li key={`${record.exercise_id}-${record.kind}`}>
-                <Link to={`/exercises/${record.exercise_id}`} className={`block min-h-[44px] py-1.5 ${focusRing}`}>
-                  <span className="block break-words text-sm font-medium">{record.exercise_name}</span>
+                <LinkRow
+                  to={`/exercises/${record.exercise_id}`}
+                  className="-mx-2 px-2 py-1.5"
+                  afterRound="after:rounded-md"
+                  linkClassName="whitespace-normal break-words text-sm font-medium"
+                  title={record.exercise_name}
+                >
                   <PrRow className="mt-0.5" {...prRowProps(record, unit)} />
-                </Link>
+                </LinkRow>
               </li>
             ))}
           </ul>

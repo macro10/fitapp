@@ -28,6 +28,7 @@ import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
 import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
 import { LoadError } from "../ui/load-error";
+import { pressClass, SurfaceLink } from "../ui/link-card";
 import { useBack } from "../../contexts/NavigationContext";
 
 
@@ -72,6 +73,18 @@ const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
 
 function ProgressChart({ data, label, unit, formatValue }) {
   return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
+}
+
+// A record (current best or PR row) opens the workout it was set in (tappable 03). The link is its own box over
+// the whole tile (absolute inset-0 z-10), so a tap anywhere on the tile, and the atlas's click, hits it.
+function BestLink({ workoutId, label, className = "", children }) {
+  if (workoutId == null) return <div className={className}>{children}</div>;
+  return (
+    <div className={`relative rounded-lg ${pressClass} ${className}`}>
+      {children}
+      <SurfaceLink to={`/workouts/${workoutId}`} aria-label={label} className="absolute inset-0 z-10 rounded-lg after:rounded-lg" />
+    </div>
+  );
 }
 
 export default function ExerciseDetailPage() {
@@ -159,6 +172,7 @@ export default function ExerciseDetailPage() {
             <SectionLabel>Current bests</SectionLabel>
             <div className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border bg-card px-4 py-4">
               {!cardio && best && (
+                <BestLink className="col-span-2" workoutId={best.workout_id} label={`Est. 1RM, ${formatShortDate(best.workout_day)}`}>
                 <Stat
                   className="col-span-2"
                   size="lg"
@@ -168,15 +182,17 @@ export default function ExerciseDetailPage() {
                   label="Est. 1RM"
                   note={`${formatBestSet(best.set, exercise, unit)}${formatShortDate(best.workout_day) ? ` · ${formatShortDate(best.workout_day)}` : ""}`}
                 />
+                </BestLink>
               )}
               {bests.map((pr) => (
+                <BestLink key={pr.kind} workoutId={pr.workout_id} label={`${PR_LABEL[pr.kind] || pr.kind}, ${formatShortDate(pr.workout_day)}`}>
                 <Stat
-                  key={pr.kind}
                   data-testid="current-best"
                   value={prValue(pr, pr.value)}
                   label={PR_LABEL[pr.kind] || pr.kind}
                   note={formatShortDate(pr.workout_day)}
                 />
+                </BestLink>
               ))}
             </div>
           </section>
@@ -223,13 +239,15 @@ export default function ExerciseDetailPage() {
                     items={prs}
                     getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
                     renderItem={(pr) => (
-                      <PrRow
-                        data-testid="pr-row"
-                        mark
-                        sub={formatShortDate(pr.workout_day)}
-                        className="px-4 py-2.5"
-                        {...prRowProps(pr, unit)}
-                      />
+                      <BestLink workoutId={pr.workout_id} label={`${PR_LABEL[pr.kind] || pr.kind} PR, ${formatShortDate(pr.workout_day)}`}>
+                        <PrRow
+                          data-testid="pr-row"
+                          mark
+                          sub={formatShortDate(pr.workout_day)}
+                          className="px-4 py-2.5"
+                          {...prRowProps(pr, unit)}
+                        />
+                      </BestLink>
                     )}
                   />
                 )}

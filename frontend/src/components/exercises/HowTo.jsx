@@ -36,6 +36,7 @@ function Pictures({ pictures, name }) {
       {/* A tap on the picture is a shortcut for the buttons below */}
       <div
         className={cn(pictureBox, other && !noneLeft && "cursor-pointer")}
+        {...(other && !noneLeft ? { "data-tap-aid": "" } : {})}
         onClick={() => other && !noneLeft && setLabel(other.label)}
       >
         {failed.includes(current.url) && (

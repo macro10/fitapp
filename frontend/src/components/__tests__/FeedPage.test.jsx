@@ -122,6 +122,22 @@ test('a friend\'s name opens their page, in a post and in a line; your own opens
   });
 });
 
+test("the author header is its own way to their page, outside the card's link; others named in the card are text", async () => {
+  const latest_comment = { user: { id: 3, username: 'Ging' }, text: 'Nice', created_at: '2026-12-08T16:00:00Z' };
+  getFeed.mockResolvedValue(page([item(1, { headline: bench, comment_count: 1, latest_comment }), item(2)]));
+  renderPage();
+  const items = await screen.findAllByTestId('feed-item');
+  items.forEach((i) => {
+    const name = within(i).getByRole('link', { name: 'noah_b' });
+    expect(name).not.toHaveAttribute('tabindex', '-1'); // its own tab stop
+    expect(name.parentElement.closest('a')).toBeNull();
+    expect(name.className).toMatch(/after:absolute/); // tap area >= 44 px: post 16 + 20 + 10, line 12 + 20 + 12
+    expect(name.className).toMatch(/after:-top-4 after:-bottom-2\.5|after:-top-3 after:-bottom-3/);
+  });
+  expect(within(items[0]).queryByRole('link', { name: 'Ging' })).toBeNull();
+  expect(within(screen.getByTestId('latest-comment')).getByText('Ging').closest('a')).toBe(screen.getByTestId('latest-comment'));
+});
+
 test('own workouts are by "You"', async () => {
   getFeed.mockResolvedValue(page([
     item(1, { user: me, is_own: true, headline: bench }), item(2, { user: me, is_own: true }),

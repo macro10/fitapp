@@ -2,13 +2,15 @@ import * as React from "react"
 
 import { cn } from "../../lib/utils"
 
-const Card = React.forwardRef(({ className, ...props }, ref) => (
+// Info Card: shows facts, never tappable (ui-conventions rule 12). Card is its alias.
+const InfoCard = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("rounded-lg border bg-card text-card-foreground shadow-card", className)}
+    className={cn("rounded-lg border bg-card text-card-foreground", className)}
     {...props} />
 ))
-Card.displayName = "Card"
+InfoCard.displayName = "InfoCard"
+const Card = InfoCard
 
 const CardHeader = React.forwardRef(({ className, ...props }, ref) => (
   <div
@@ -47,4 +49,4 @@ const CardFooter = React.forwardRef(({ className, ...props }, ref) => (
 ))
 CardFooter.displayName = "CardFooter"
 
-export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }
+export { Card, InfoCard, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }

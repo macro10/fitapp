@@ -37,7 +37,8 @@ const renderCard = () => render(
       </NavigationProvider>
   </BrowserRouter>
 );
-const row = (name) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
+// List rows only: the map's buttons are named "Legs, Above" too
+const row = async (name) => within(await screen.findByRole('list', { name: 'Muscle groups' })).getByRole('button', { name: new RegExp(`^${name}`) });
 const openSheet = async (name) => {
   fireEvent.click(await row(name));
   return within(screen.getByRole('dialog', { name: name.toLowerCase() }));

@@ -13,6 +13,7 @@ jest.mock('../../api', () => ({
   ...jest.requireActual('../../api'),
   getRecapCard: jest.fn(async () => null),
   getBodyWeightEntries: jest.fn(async () => []),
+  getSocialBadge: async () => ({ incoming_requests: 0, new_kudos: 0 }),
 }));
 const { getBodyWeightEntries } = jest.requireMock('../../api');
 
@@ -58,7 +59,8 @@ const setCtx = (over = {}) => {
 
 function Probe({ label }) {
   const { id } = useParams();
-  return <div>{label}{id ? `:${id}` : ''}</div>;
+  const { back } = useNav();
+  return <div><span>{label}{id ? `:${id}` : ''}</span><button type="button" onClick={() => back({ slide: false })}>Back</button></div>;
 }
 
 const tree = (path = '/') => (
@@ -119,6 +121,18 @@ test('header greets the user; hero shows this week vs last week and the days tra
   expect(within(hero).getByLabelText(/^Saturday, (today, )?trained$/)).toBeInTheDocument();
 });
 
+test('the hero opens the This week sheet: a workout opens its page, back reopens the sheet', async () => {
+  renderAt('/');
+  fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+  const sheet = await screen.findByRole('dialog');
+  expect(sheet).toHaveTextContent('This week');
+  expect(sheet).toHaveTextContent(/3\s*workouts/);
+  fireEvent.click(within(sheet).getAllByRole('link').find((a) => a.getAttribute('href') === '/workouts/2'));
+  expect(await screen.findByText('detail:2')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('This week');
+});
+
 test('no hero in the empty state', () => {
   setCtx({ workouts: [] });
   renderAt();
@@ -142,7 +156,7 @@ test('rows show a day column and "N exercises · N sets · volume"; end-of-list 
   // old cached data without counts: volume only
   expect(within(rows[3]).getByTestId('workout-row-stats').textContent).toBe('5.0k lb');
   expect(within(rows[3]).getByTestId('workout-day')).toHaveTextContent('THU26');
-  const open = screen.getByRole('button', { name: 'Open Arm Workout' });
+  const open = screen.getByRole('link', { name: 'Arm Workout' });
   expect(open).toHaveAccessibleDescription('Today 3 exercises · 12 sets · 1.9k lb 2 PRs');
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
 });
@@ -173,12 +187,13 @@ test('one Resume entry on Home: the draft list, no bottom resume bar', () => {
     exercises: [{ id: 'x', exercise: 1, sets: 1, reps_per_set: [10], weights_per_set: [100] }] });
   renderAt();
   expect(screen.queryByTestId('resume-bar')).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Resume Leg Day' })).toHaveLength(1);
+  expect(screen.getAllByRole('link', { name: 'Resume Leg Day' })).toHaveLength(1);
 });
 
 test('tapping a row opens the workout detail page; no inline accordion', () => {
   renderAt();
-  fireEvent.click(screen.getByRole('button', { name: 'Open Leg Workout' }));
+  expect(screen.getByRole('link', { name: 'Leg Workout' })).toHaveAttribute('href', '/workouts/3');
+  fireEvent.click(screen.getByRole('link', { name: 'Leg Workout' }));
   expect(screen.getByText('detail:3')).toBeInTheDocument();
 });
 
@@ -339,8 +354,8 @@ test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () =>
 });
 
 test.each([
-  [2, /^Open Chest and Arms/], // next row
-  [4, /^Open Leg Workout/], // last row: the previous one
+  [2, /^Chest and Arms/], // next row
+  [4, /^Leg Workout/], // last row: the previous one
 ])('after deleting workout %s, focus goes to the row beside it', async (id, target) => {
   const view = renderAt();
   const row = screen.getAllByTestId('workout-row').find((r) => r.querySelector(`[data-open-workout="${id}"]`));
@@ -349,7 +364,7 @@ test.each([
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
   setCtx({ workouts: workouts.filter((w) => w.id !== id) });
   view.rerender(tree());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: target })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: target })));
 });
 
 test('deleting the only workout focuses the page title', async () => {

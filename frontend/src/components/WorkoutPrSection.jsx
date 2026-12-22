@@ -1,10 +1,12 @@
 // A workout's Personal Records (records endpoint PR events of that workout), shown on the finish
 // summary and the own workout page: one card per exercise, its kinds under it, value and previous best.
+import { InfoCard } from "./ui/card";
 import { useEffect, useState } from "react";
 import PrMark from "./ui/pr-mark";
 import { getExerciseRecords } from "../api";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 import { PrRow, prRowProps } from "./ui/pr-row";
+import { LinkCard } from "./ui/link-card";
 
 export const exerciseIdOf = (pe) =>
   pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
@@ -48,16 +50,18 @@ export function workoutPRs(performed, recordsById, workoutId) {
 function groupByExercise(prs) {
   const groups = [];
   prs.forEach((pr) => {
+    const exerciseId = pr.exerciseId ?? pr.exercise_id;
     const last = groups[groups.length - 1];
-    if (last && last.exerciseId === pr.exerciseId) last.items.push(pr);
-    else groups.push({ exerciseId: pr.exerciseId, items: [pr] });
+    if (last && last.exerciseId === exerciseId) last.items.push(pr);
+    else groups.push({ exerciseId, items: [pr] });
   });
   return groups;
 }
 
 const newPrs = (n) => (n === 1 ? "New PR" : `${n} new PRs`);
 
-export default function WorkoutPrSection({ prs, nameOf, className, heading = newPrs }) {
+// `linked` (own workout): each card opens its exercise detail page.
+export default function WorkoutPrSection({ prs, nameOf, className, heading = newPrs, linked = false }) {
   const unit = useWeightUnit();
   if (!prs.length) return null;
   return (
@@ -67,16 +71,22 @@ export default function WorkoutPrSection({ prs, nameOf, className, heading = new
         {heading(prs.length)}
       </h2>
       <ul className="space-y-2">
-        {groupByExercise(prs).map(({ exerciseId, items }) => (
-          <li
-            key={exerciseId}
-            data-testid="pr-row"
-            className="rounded-xl border bg-card px-4 py-3"
-          >
-            <span className="block break-words font-semibold">{nameOf(exerciseId)}</span>
-            {items.map((pr) => (
-              <PrRow key={pr.kind} className="mt-1" {...prRowProps(pr, unit)} />
-            ))}
+        {groupByExercise(prs).map(({ exerciseId, items }) => linked ? (
+          <li key={exerciseId} data-testid="pr-row">
+            <LinkCard to={`/exercises/${exerciseId}`} title={nameOf(exerciseId)} className="rounded-xl px-4 py-3" afterRound="after:rounded-xl">
+              {items.map((pr) => (
+                <PrRow key={pr.kind} className="mt-1" {...prRowProps(pr, unit)} />
+              ))}
+            </LinkCard>
+          </li>
+        ) : (
+          <li key={exerciseId} data-testid="pr-row">
+            <InfoCard className="rounded-xl px-4 py-3">
+              <span className="block break-words font-semibold">{nameOf(exerciseId)}</span>
+              {items.map((pr) => (
+                <PrRow key={pr.kind} className="mt-1" {...prRowProps(pr, unit)} />
+              ))}
+            </InfoCard>
           </li>
         ))}
       </ul>

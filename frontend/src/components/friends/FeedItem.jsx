@@ -19,11 +19,14 @@ import { AvatarLink, PersonName } from "./PersonName";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 import { SectionLabel } from "../ui/section-label";
 import PrMark from "../ui/pr-mark";
+import { pressClass, pressSelfClass, SurfaceLink } from "../ui/link-card";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
 
-const linkStyle =
-  "transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+const linkStyle = cn(
+  pressSelfClass,
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+);
 
 /** "12 sets"; '' for none, so a 0 never shows. */
 const counted = (n, word) => (n > 0 ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
@@ -43,13 +46,9 @@ const partIds = (id) => PARTS.map((part) => `${id}-${part}`).join(" ");
 /** The workout's name, a link over the whole item. */
 function WorkoutLink({ item, id }) {
   return (
-    <Link
-      to={friendWorkoutPath(item.workout_id)}
-      aria-labelledby={partIds(id)}
-      className="text-muted-foreground focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-    >
+    <SurfaceLink to={friendWorkoutPath(item.workout_id)} aria-labelledby={partIds(id)} className="text-muted-foreground focus-visible:after:ring-inset">
       <span id={`${id}-workout`}>{workoutName(item)}</span>
-    </Link>
+    </SurfaceLink>
   );
 }
 
@@ -158,14 +157,14 @@ function Post({ item, linkPeople }) {
 
   return (
     <>
-      <div className="relative px-4 pb-1 pt-4 transition-colors hover:bg-muted/40">
+      <div className={cn("relative px-4 pb-1 pt-4", pressClass)}>
         <WithBodyMap muscles={item.muscles}>
           <div className="flex items-center gap-3">
             <AvatarLink user={item.user} isFriend={linkPeople && !item.is_own}>
               <UserAvatar user={item.user} className="h-9 w-9" />
             </AvatarLink>
             <div className="min-w-0 flex-1 break-words text-sm">
-              <div id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-4 after:bottom-0 after:right-0" /></div>
+              <div id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-4 after:-bottom-2.5 after:right-0" /></div>
               <div><WorkoutLink item={item} id={id} /></div>
             </div>
           </div>
@@ -189,14 +188,14 @@ function Post({ item, linkPeople }) {
 function Line({ item, linkPeople }) {
   const id = useId();
   return (
-    <div className="relative flex min-h-[44px] items-center gap-3 px-4 py-2 text-sm transition-colors hover:bg-muted/40">
+    <div className={cn("relative flex min-h-[44px] items-center gap-3 px-4 py-2 text-sm", pressClass)}>
       <AvatarLink user={item.user} isFriend={linkPeople && !item.is_own}>
         <UserAvatar user={item.user} className="h-7 w-7 text-xs" />
       </AvatarLink>
       {/* With large text the size goes below the name */}
       <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 flex-1 basis-24 break-words">
-          <span id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-3 after:bottom-0 after:right-0" /></span>{" "}
+          <span id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-3 after:-bottom-3 after:right-0" /></span>{" "}
           <WorkoutLink item={item} id={id} />
         </span>{" "}
         <span id={`${id}-stats`} className="text-xs text-muted-foreground num">
