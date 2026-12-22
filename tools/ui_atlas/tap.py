@@ -9,6 +9,7 @@ by role + name pattern (digits as #), a press container and the tap surface insi
 state (the rest are listed as "not tapped"), and names that sound destructive are never tapped. Any element with a
 React onClick that isn't a button, link or tap surface fails, once per page (sheet-open states don't repeat it).
 """
+from urllib.parse import urlparse
 import re
 from collections import Counter
 
@@ -53,7 +54,9 @@ OK_CLICK = ("a,button,input,select,textarea,label,summary,[data-tap],[role=butto
             "[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=switch],[role=radio],"
             "[role=checkbox],[role=slider],"
             # A pointer aid (e.g. BodyMap near-tap) is fine only around real buttons that keyboard/SR users get.
-            "[data-tap-aid]:has([role=button])")
+            "[data-tap-aid]:has([role=button]),"
+            # ... or next to them (e.g. the How to picture, a shortcut for the picture buttons below it).
+            "[data-tap-aid]:has(~ * button),[data-tap-aid]:has(~ * [role=button])")
 
 # Visible elements whose React props carry an onClick but which aren't buttons, links or tap surfaces.
 STRAYS = """ok => {
@@ -182,9 +185,16 @@ def find(page, cand):
     return None
 
 
-def back_skeletons(most, mocks):
-    """Placeholders after back count only where the page had an answer to keep: a mocked error has none, it asks again."""
-    return 0 if any(status >= 400 for _, status in mocks) else most
+SKELETON_DEMO_PATHS = ("/dev/components",)
+
+
+def back_skeletons(most, mocks, url=""):
+    """Placeholders after back count only where the page had an answer to keep: a mocked error has none, it asks again.
+    The dev gallery (/dev/components) shows skeleton demos by design."""
+    path = urlparse(url).path.rstrip("/")
+    if path in SKELETON_DEMO_PATHS or any(status >= 400 for _, status in mocks):
+        return 0
+    return most
 
 
 def tap_one(page, cand, mocks=()):
@@ -213,7 +223,7 @@ def tap_one(page, cand, mocks=()):
         page.keyboard.press("Escape")
     most = back.skeletons(page)
     page.wait_for_timeout(500)
-    return [f"back after {did}: {p}" for p in back_problems(mark, {**back.snap(page), "skeletons": back_skeletons(most, mocks)})]
+    return [f"back after {did}: {p}" for p in back_problems(mark, {**back.snap(page), "skeletons": back_skeletons(most, mocks, page.url)})]
 
 
 def summary(passed, probs, skipped=(), capped=()):

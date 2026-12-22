@@ -75,13 +75,14 @@ function ProgressChart({ data, label, unit, formatValue }) {
   return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
 }
 
-// A record (current best or PR row) opens the workout it was set in (tappable 03).
+// A record (current best or PR row) opens the workout it was set in (tappable 03). The link is its own box over
+// the whole tile (absolute inset-0 z-10), so a tap anywhere on the tile, and the atlas's click, hits it.
 function BestLink({ workoutId, label, className = "", children }) {
   if (workoutId == null) return <div className={className}>{children}</div>;
   return (
     <div className={`relative rounded-lg ${pressClass} ${className}`}>
       {children}
-      <SurfaceLink to={`/workouts/${workoutId}`} aria-label={label} className="after:rounded-lg" />
+      <SurfaceLink to={`/workouts/${workoutId}`} aria-label={label} className="absolute inset-0 z-10 rounded-lg after:rounded-lg" />
     </div>
   );
 }
