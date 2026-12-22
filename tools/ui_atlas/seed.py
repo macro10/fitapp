@@ -61,6 +61,9 @@ def exercises(api):
         "lat": pick("Wide-Grip Lat Pulldown"),
         "pull": next(e for e in ex if e.get("body_weight_share") and "ull" in e["name"]),
         "run": next(e for e in ex if e["category"] == "cardio"),
+        # Exercise detail: all-time best a year old + recent lower sets / last session over 90 days ago
+        "stale": pick("Dumbbell Bench Press"),
+        "old": pick("Dumbbell Flyes"),
     }
 
 
@@ -79,14 +82,28 @@ def workout(api, days_ago, rows):
     return api("post", "workouts/", {"name": name, "workout_day": d.isoformat(), "date": f"{d}T16:00:00Z", "performed_exercises": pes})
 
 
+# "stale best": Est. 1RM 180 lb a year ago (6 x 150), an 11-month gap, then four recent sessions up to 177.3 lb (8 x 140),
+# riding on the weekly bench workouts so no training day is added
+STALE_RECENT = {3: [(135, 8)] * 3, 2: [(140, 7)] * 3, 1: [(140, 8), (140, 8), (140, 7)], 0: [(140, 8), (140, 8), (140, 7)]}
+
+
+def seed_exercise_detail(a, ex):
+    workout(a, 368, [(ex["stale"], [(145, 6)] * 3)])
+    workout(a, 361, [(ex["stale"], [(150, 6), (150, 5), (145, 6)])])
+    workout(a, 130, [(ex["old"], [(35, 10)] * 3)])  # "no recent set": nothing in the last 90 days
+    workout(a, 123, [(ex["old"], [(40, 8), (40, 8), (35, 10)])])
+
+
 def seed_main(a, ex, custom):
+    seed_exercise_detail(a, ex)
     for week in range(9):  # body weight, weekly, before the workouts so bodyweight rows get a snapshot
         a("post", "body-weight/", {"date": (TODAY - dt.timedelta(days=7 * week + 1)).isoformat(),
                                    "weight": str(182 - week * 0.6), "weight_unit": "lb"})
     for week in range(8, -1, -1):  # 8 weeks back to this week, 3 sessions a week
         base = 8 - week  # progression
         d0 = 7 * week + 5
-        workout(a, d0, [(ex["bench"], [(155 + 5 * base, 8)] * 3), (ex["row"], [(135 + 5 * base, 8)] * 3)])
+        workout(a, d0, [(ex["bench"], [(155 + 5 * base, 8)] * 3), (ex["row"], [(135 + 5 * base, 8)] * 3),
+                        *([(ex["stale"], STALE_RECENT[week])] if week in STALE_RECENT else [])])
         if d0 - 2 >= 0:
             workout(a, d0 - 2, [(ex["squat"], [(185 + 10 * base, 5)] * 4),
                                 (ex["run"], {"duration_sec": 1200 + 60 * base, "distance": f"{3 + base * 0.1:.2f}",

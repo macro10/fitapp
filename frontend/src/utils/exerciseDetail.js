@@ -2,6 +2,7 @@
 import { formatDistance, formatDuration } from './cardio';
 import { convertWeight, formatWeight, snapToStep } from './weight';
 import { formatSet, isBodyweight, setLoad } from './setLoad';
+import { formatShortDate, parseDay } from './formatDate';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
 
@@ -19,6 +20,42 @@ export function percentTable(e1rmLb, unit = 'lb') {
   return PERCENTS.map((percent) => ({ percent, weight: snapToStep((value * percent) / 100, step) }));
 }
 
+/** The page's compact row: the same weights as the full table, for these percents only. */
+export const COMPACT_PERCENTS = [100, 90, 80, 70, 60];
+export function compactPercents(e1rmLb, unit = 'lb') {
+  return percentTable(e1rmLb, unit).filter((row) => COMPACT_PERCENTS.includes(row.percent));
+}
+
+/** A workout day as "Dec 2025"; '' for a missing or invalid day. */
+export function formatMonthYear(day) {
+  const d = day ? parseDay(day) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+/**
+ * The line under the Current Est. 1RM: "All-time 180 lb · Dec 2025". null when the All-time Est. 1RM
+ * shows the same number (to 0.1 in `unit`), or either is missing.
+ */
+export function allTimeLine(best, current, unit = 'lb') {
+  if (!best || !current) return null;
+  const shown = (r) => Math.round(convertWeight(r.value, r.unit || 'lb', unit) * 10);
+  if (shown(best) === shown(current)) return null;
+  const when = formatMonthYear(best.workout_day);
+  return `All-time ${formatWeight(best.value, unit, best.unit || 'lb')}${when ? ` · ${when}` : ''}`;
+}
+
+/**
+ * The note under the Current Est. 1RM: its set and day ("8 × 140 lb · Dec 15"); when nothing was logged in
+ * the last 90 days (basis "latest") it leads with the day: "Last trained Dec 26, 2025 · 9 × 140 lb".
+ */
+export function currentE1rmNote(current, exercise = null, unit = 'lb', now = new Date()) {
+  if (!current) return '';
+  const set = formatBestSet(current.set, exercise, unit);
+  const day = formatShortDate(current.workout_day, now);
+  const parts = current.basis === 'latest' ? [day && `Last trained ${day}`, set] : [set, day];
+  return parts.filter(Boolean).join(' · ');
+}
 
 /**
  * The best est. 1RM set (records `best_e1rm.set`) in `unit`: "9 × 190 lb"; a bodyweight set with a

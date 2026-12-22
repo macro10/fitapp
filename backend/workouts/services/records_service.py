@@ -13,7 +13,12 @@ Kinds: strength `heaviest` + `e1rm`; a Bodyweight Exercise `reps` (most reps in 
 added weight, only rows with a Body Weight Used and added > 0) + `e1rm` (on load), never `heaviest`. Rows
 without a Body Weight Used still count for `reps` and `e1rm` (on logged weight). Cardio `distance` + `pace`.
 """
-from ..models import KG_PER_LB, PerformedExercise, to_lb
+from datetime import date, timedelta
+
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+
+from ..models import FALLBACK_ZONE, KG_PER_LB, PerformedExercise, to_lb
 from .performed_exercise_service import body_weight_share, logged_weight, set_load_lb
 
 E1RM_MAX_REPS = 12
@@ -114,8 +119,51 @@ def _e1rm_set(best):
                                        'body_weight_used', 'body_weight_used_unit')}
 
 
-def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
-    """Records from one user's performed exercises of one exercise (any order)."""
+CURRENT_E1RM_DAYS = 90
+
+
+def new_york_today():
+    return timezone.now().astimezone(FALLBACK_ZONE).date()
+
+
+TODAY_MIN, TODAY_MAX = date(2000, 1, 1), date(2100, 12, 31)
+
+
+def parse_today(raw):
+    """
+    The client's local date from `?today=`. None (the caller then uses New York's date) when it is
+    missing, not a date, or outside 2000-2100: date arithmetic must never overflow on it.
+    """
+    try:
+        today = parse_date(raw or '')
+    except ValueError:
+        return None
+    return today if today and TODAY_MIN <= today <= TODAY_MAX else None
+
+
+def current_e1rm(e1rms, today):
+    """
+    Current Est. 1RM from per-workout bests in workout order: the best among workouts whose
+    workout_day lies in the 90 days ending `today` (today and the 89 days before it; basis "recent"),
+    the newest of equal bests; else the latest workout's (basis "latest"). None without any.
+    A workout_day one day after `today` still counts: the client can be a day ahead of the date
+    the server knows.
+    """
+    if not e1rms:
+        return None
+    since = today - timedelta(days=CURRENT_E1RM_DAYS - 1)
+    until = today + timedelta(days=1)
+    recent = [e for e in e1rms if e['workout_day'] and since <= e['workout_day'] <= until]
+    if recent:
+        return {**max(reversed(recent), key=lambda e: e['value']), 'basis': 'recent'}
+    return {**e1rms[-1], 'basis': 'latest'}
+
+
+def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False, today=None):
+    """
+    Records from one user's performed exercises of one exercise (any order). `today` (the client's
+    local date, default New York's) decides the Current Est. 1RM.
+    """
     by_workout = {}
     for pe in sorted(performed_exercises, key=lambda row: row.id):
         bests = by_workout.get(pe.workout_id)
@@ -124,7 +172,7 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
         bests.add(pe)
     ordered = sorted(by_workout.values(), key=lambda b: (b.workout.date, b.workout.id))
 
-    prs, series = [], []
+    prs, series, e1rms = [], [], []
     best_e1rm = None
     prev_heaviest = prev_reps = prev_added = prev_e1rm = prev_km = prev_spk = None
     for b in ordered:
@@ -150,15 +198,16 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
             if prev_e1rm is not None and beats_weight(cur, prev_e1rm):
                 prs.append({**_event(b, 'e1rm', cur, prev_e1rm, 'lb'), 'set': _e1rm_set(b.e1rm)})
             prev_e1rm = cur if prev_e1rm is None else max(prev_e1rm, cur)
+            e1rms.append({
+                'value': cur,
+                'unit': 'lb',
+                'set': _e1rm_set(b.e1rm),
+                'workout_id': w.id,
+                'date': w.date,
+                'workout_day': w.workout_day,
+            })
             if best_e1rm is None or cur > best_e1rm['value']:
-                best_e1rm = {
-                    'value': cur,
-                    'unit': 'lb',
-                    'set': _e1rm_set(b.e1rm),
-                    'workout_id': w.id,
-                    'date': w.date,
-                    'workout_day': w.workout_day,
-                }
+                best_e1rm = e1rms[-1]
         # Cardio: compared at display precision in the unit of this workout's best entry
         # (distance 2 dp, pace whole seconds per unit)
         if b.dist is not None:
@@ -188,6 +237,7 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
 
     return {
         'best_e1rm': best_e1rm,
+        'current_e1rm': current_e1rm(e1rms, today or new_york_today()),
         'prs': prs,
         'series': series,
         'series_unit': 'km' if is_cardio else 'lb',
@@ -196,12 +246,13 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False):
 
 class RecordsService:
     @staticmethod
-    def get_exercise_records(user, exercise):
+    def get_exercise_records(user, exercise, today=None):
         rows = (
             PerformedExercise.objects.filter(workout__user=user, exercise_id=exercise.id)
             .select_related('workout', 'exercise')
         )
         is_cardio = exercise.category == 'cardio'
         result = compute_records(rows, is_cardio=is_cardio,
-                                 is_bodyweight=not is_cardio and exercise.body_weight_share is not None)
+                                 is_bodyweight=not is_cardio and exercise.body_weight_share is not None,
+                                 today=today)
         return {'exercise_id': exercise.id, **result}

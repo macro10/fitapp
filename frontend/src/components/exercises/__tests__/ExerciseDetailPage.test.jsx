@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ExerciseDetailPage from '../ExerciseDetailPage';
 import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
@@ -75,9 +75,10 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   expect(screen.getByText(/9 × 190 lb · Nov 28/)).toBeInTheDocument();
 
   const rows = screen.getAllByTestId('percent-row');
-  expect(rows).toHaveLength(11);
-  expect(rows[0]).toHaveTextContent('100%247 lb');
-  expect(rows[10]).toHaveTextContent('50%123.5 lb');
+  // exercise-page 01: one compact row (the full table is in the Stat Detail sheet), unit in the caption.
+  expect(rows).toHaveLength(5);
+  expect(rows[0]).toHaveTextContent('100%247');
+  expect(rows[4]).toHaveTextContent('60%');
 
   const prs = screen.getAllByTestId('pr-row');
   expect(prs[0]).toHaveTextContent('Est. 1RM');
@@ -90,7 +91,7 @@ test('strength: headline, % table, PR list newest first, recent sessions', async
   expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185 lb');
   expect(sessions[1]).toHaveTextContent('5 · 5 @ 80 kg (176.4 lb)');
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
-  expect(getExerciseRecords).toHaveBeenCalledWith(1);
+  expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)); // today, for the 90-day window
 });
 
 describe('bodyweight exercise', () => {
@@ -117,7 +118,7 @@ describe('bodyweight exercise', () => {
     renderAt('/exercises/4');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('248 lb');
     expect(screen.getByText(/10 × BW \+ 25 lb \(load 186 lb\) · Nov 28/)).toBeInTheDocument();
-    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%248 lb');
+    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%248');
     expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance): / })).toBeInTheDocument();
     const prs = screen.getAllByTestId('pr-row');
     expect(prs[0]).toHaveTextContent('Heaviest added');
@@ -154,7 +155,7 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   mockApi(benchRecords, benchSessions);
   renderAt('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
-  expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112 kg');
+  expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%112');
   expect(screen.getAllByTestId('pr-row')[1]).toHaveTextContent('83.9 kg · prev, previous best 79.4 kg');
   expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('5 · 5 @ 80 kg');
 });
@@ -327,7 +328,7 @@ describe('layout (ui-polish 05)', () => {
     const bests = await screen.findByRole('region', { name: 'Current bests' });
     const stats = within(bests).getAllByTestId('current-best');
     expect(stats.map((s) => s.textContent)).toEqual([
-      expect.stringMatching(/^247 lbEst\. 1RM/),
+      expect.stringMatching(/^247 lbCurrent Est\. 1RM/),
       expect.stringMatching(/^185 lbHeaviest/),
     ]);
     expect(within(bests).getByTestId('best-e1rm')).toHaveTextContent('247 lb');
@@ -392,12 +393,12 @@ describe('tappable 03: records open their workout', () => {
     await screen.findByTestId('best-e1rm');
     expect(hrefs(screen.getByRole('list', { name: 'Personal records' }))).toEqual(['/workouts/30', '/workouts/20']);
   });
-  test('Current bests: Est. 1RM and Heaviest open their workout', async () => {
+  test('Current bests: Heaviest opens its workout, Est. 1RM opens its Stat Detail sheet', async () => {
     mockApi(benchRecords, benchSessions);
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
     const region = screen.getByRole('region', { name: 'Current bests' });
-    expect(within(region).getByRole('link', { name: /Est\. 1RM/ })).toHaveAttribute('href', '/workouts/30');
+    expect(within(region).getByRole('button', { name: /^Current Est\. 1RM/ })).toHaveAttribute('aria-haspopup', 'dialog');
     expect(within(region).getByRole('link', { name: /Heaviest/ })).toHaveAttribute('href', '/workouts/20');
   });
   test('each record link covers its whole tile, above the content (a tap anywhere on the tile opens it)', async () => {
@@ -437,4 +438,117 @@ test('tappable 03: PR row -> workout -> back lands on the exercise page', async 
   fireEvent.click(await screen.findByRole('button', { name: 'workout back' }));
   expect(await screen.findByTestId('best-e1rm')).toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Personal records' })).toBeInTheDocument();
+});
+
+describe('Current Est. 1RM (exercise-page 01)', () => {
+  const allTimeBest = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, date: '2025-12-26T18:00:00Z', workout_day: '2025-12-26' };
+  const recent = { value: 177, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, date: '2026-12-15T18:00:00Z', workout_day: '2026-12-15', basis: 'recent' };
+  const stale = { ...benchRecords, best_e1rm: allTimeBest, current_e1rm: recent };
+  const withNav = (path) =>
+    render(
+      <MemoryRouter initialEntries={[path]}><NavigationProvider seed={false}>
+        <Routes>
+          <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
+          <Route path="/workouts/:id" element={<div>workout</div>} />
+        </Routes>
+      </NavigationProvider></MemoryRouter>
+    );
+
+  test('headline is the current number, the all-time best a second line, percentages based on the current one', async () => {
+    mockApi(stale, benchSessions);
+    renderAt('/exercises/1');
+    expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('177 lb');
+    expect(screen.getByTestId('all-time-e1rm')).toHaveTextContent('All-time 180 lb · Dec 2025');
+    expect(screen.getAllByTestId('current-best')[0]).toHaveTextContent('8 × 140 lb');
+    expect(screen.queryByText(/All-time best/)).not.toBeInTheDocument();
+    const cells = screen.getAllByTestId('percent-row').map((c) => c.textContent);
+    expect(cells).toEqual(['100%177', '90%159.5', '80%141.5', '70%124', '60%106']);
+    expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+  });
+
+  test('current equals all-time: no second line, a quiet "All-time best" label', async () => {
+    mockApi({ ...benchRecords, current_e1rm: { ...benchRecords.best_e1rm, basis: 'recent' } }, benchSessions);
+    renderAt('/exercises/1');
+    expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
+    expect(screen.queryByTestId('all-time-e1rm')).not.toBeInTheDocument();
+    expect(screen.getByText(/All-time best/)).toBeInTheDocument();
+  });
+
+  test('nothing in the last 90 days: the latest session\'s number with "Last trained"', async () => {
+    mockApi({ ...stale, current_e1rm: { ...recent, basis: 'latest', workout_day: '2026-03-01' } }, benchSessions);
+    renderAt('/exercises/1');
+    expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('177 lb');
+    expect(screen.getAllByTestId('current-best')[0]).toHaveTextContent(/Last trained Mar 1/);
+  });
+
+  test('kept data without current_e1rm: the best stands in', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
+    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('100%247');
+  });
+
+  test('tapping the headline opens the Stat Detail sheet: full table, rows to both workouts; closing returns', async () => {
+    mockApi(stale, benchSessions);
+    withNav('/exercises/1');
+    const opener = await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(opener);
+    const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    const table = within(sheet).getAllByTestId('table-row').map((r) => r.textContent);
+    expect(table).toHaveLength(11);
+    expect(table[0]).toBe('100%177 lb');
+    expect(table[10]).toBe('50%88.5 lb');
+    expect(within(sheet).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/50', '/workouts/5']);
+    expect(within(sheet).getByText(/last 90 days/)).toBeInTheDocument();
+  });
+
+  function NavBack() {
+    const { back } = useNav();
+    return <button type="button" onClick={() => back()}>Nav back</button>;
+  }
+  const withBack = () =>
+    render(
+      <MemoryRouter initialEntries={['/home', '/exercises/1']}><NavigationProvider seed={false}>
+        <Routes>
+          <Route path="/home" element={<div>home screen</div>} />
+          <Route path="/exercises/:id" element={<><ExerciseDetailPage /><NavBack /></>} />
+        </Routes>
+      </NavigationProvider></MemoryRouter>
+    );
+  const headline = () => screen.getByRole('button', { name: /^Current Est\. 1RM, 177 lb/ });
+
+  test('closing the sheet stays on the exercise page with focus back on the headline', async () => {
+    mockApi(stale, benchSessions);
+    withBack();
+    (await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ })).focus();
+    fireEvent.click(headline());
+    const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(headline()).toHaveFocus());
+    expect(screen.getByTestId('best-e1rm')).toHaveTextContent('177 lb');
+    expect(screen.queryByText('home screen')).not.toBeInTheDocument();
+    // the sheet left no history entry behind: one back leaves the page
+    fireEvent.click(screen.getByRole('button', { name: 'Nav back' }));
+    expect(await screen.findByText('home screen')).toBeInTheDocument();
+  });
+
+  test('back with the sheet open leaves the screen in one step (ADR 0009: a sheet is no back step)', async () => {
+    mockApi(stale, benchSessions);
+    withBack();
+    fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ }));
+    await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Nav back', hidden: true }));
+    expect(await screen.findByText('home screen')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('cardio has no Est. 1RM headline', async () => {
+    mockApi({ exercise_id: 7, best_e1rm: null, current_e1rm: null, prs: [], series: [{ workout_id: 1, workout_day: '2026-11-01', value: 5 }], series_unit: 'km' }, []);
+    renderAt('/exercises/7');
+    await screen.findByRole('heading', { name: 'Distance per workout' });
+    expect(screen.queryByRole('button', { name: /Current Est/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
+  });
 });
