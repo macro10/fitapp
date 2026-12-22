@@ -1,4 +1,5 @@
 // "Lifts you both do" on a friend's page: each one's best logged set, side by side. Nothing says who is ahead.
+import { pressSelfClass } from "../ui/link-card";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
@@ -40,7 +41,7 @@ function Lift({ lift: { exercise, yours, theirs }, username, unit }) {
       <Link
         to={`/exercises/${exercise.id}`}
         aria-label={`${exercise.name}: you ${you.spoken}, ${username} ${them.spoken}`}
-        className="-mx-2 flex min-h-[44px] flex-col justify-center gap-1 rounded-lg px-2 py-2 hover:bg-muted/50"
+        className={`-mx-2 flex min-h-[44px] flex-col justify-center gap-1 rounded-lg px-2 py-2 ${pressSelfClass}`}
       >
         <span className="text-[0.9375rem] font-medium leading-5 [overflow-wrap:anywhere]">{exercise.name}</span>
         {/* Two equal columns; one below the other on a narrow screen or with large text */}

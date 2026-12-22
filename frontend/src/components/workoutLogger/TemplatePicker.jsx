@@ -6,6 +6,7 @@ import { getTemplates, deleteTemplate } from "../../api";
 import { useToast } from "../../hooks/use-toast";
 import { ConfirmSheet } from "../ui/sheet";
 import { SwipeableRow } from "../ui/swipeable-row";
+import { LinkRow } from "../ui/link-card";
 import { ActionMenu } from "../ui/action-menu";
 import { SectionLabel } from "../ui/section-label";
 
@@ -33,31 +34,34 @@ function TemplateRow({ template, onPick, onDelete }) {
   return (
     <li data-testid="template-row">
       <SwipeableRow onDelete={onDelete} actionLabel={`Delete template ${template.name}`}>
-        <div className="flex items-center bg-card pr-1">
-          <button
-            type="button"
-            onClick={() => onPick(template)}
-            className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left"
-            aria-label={`Start ${template.name}`}
-          >
-            <LayoutList className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-2">
-                <span className="truncate font-medium">{template.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground num">
-                  {count} {count === 1 ? "exercise" : "exercises"}
+        <LinkRow
+          onOpen={() => onPick(template)}
+          aria-label={`Start ${template.name}`}
+          className="gap-1 bg-card py-2 pl-4 pr-1"
+          linkClassName="flex min-h-[2.5rem] items-center gap-3 whitespace-normal font-normal"
+          actions={(
+            <ActionMenu
+              label={`More actions for ${template.name}`}
+              items={[{ label: "Delete template", icon: Trash2Icon, destructive: true, onSelect: onDelete }]}
+            />
+          )}
+          title={(
+            <>
+              <LayoutList className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate font-medium">{template.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground num">
+                    {count} {count === 1 ? "exercise" : "exercises"}
+                  </span>
                 </span>
+                {preview && (
+                  <span className="block truncate text-sm text-muted-foreground">{preview}</span>
+                )}
               </span>
-              {preview && (
-                <span className="block truncate text-sm text-muted-foreground">{preview}</span>
-              )}
-            </span>
-          </button>
-          <ActionMenu
-            label={`More actions for ${template.name}`}
-            items={[{ label: "Delete template", icon: Trash2Icon, destructive: true, onSelect: onDelete }]}
-          />
-        </div>
+            </>
+          )}
+        />
       </SwipeableRow>
     </li>
   );

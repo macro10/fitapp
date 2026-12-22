@@ -42,7 +42,7 @@ test('newest draft is a Resume banner; the rest collapse under "N more drafts"',
   renderHome();
   const cards = screen.getAllByTestId('draft-card');
   expect(cards).toHaveLength(1);
-  expect(within(cards[0]).getByRole('button', { name: /resume chest workout/i })).toHaveTextContent('Resume Chest Workout · 23m');
+  expect(within(cards[0]).getByRole('link', { name: /resume chest workout/i })).toHaveTextContent('Resume Chest Workout · 23m');
   expect(within(cards[0]).getByText(/3 exercises/)).toBeInTheDocument();
   expect(screen.queryByText('Leg Workout')).not.toBeInTheDocument();
 
@@ -61,7 +61,7 @@ test('the banner is the most recently updated draft (same one as the resume bar)
   saveDraft({ ...newDraft('a', new Date('2026-12-01T10:00:00Z')), name: 'Leg Workout', exercises: [ex('a')] }, new Date('2026-12-01T11:59:00Z'));
   saveDraft({ ...newDraft('b', new Date('2026-12-01T11:00:00Z')), name: 'Back Workout', exercises: [ex('b')] }, new Date('2026-12-01T11:30:00Z'));
   renderHome();
-  expect(screen.getByRole('button', { name: /resume leg workout/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /resume leg workout/i })).toBeInTheDocument();
 });
 
 test('an extra (collapsed) draft is resumable once expanded', () => {
@@ -69,7 +69,7 @@ test('an extra (collapsed) draft is resumable once expanded', () => {
   saveDraft({ ...newDraft('b', new Date('2026-12-02T10:00:00Z')), name: 'Chest Workout', exercises: [ex('b')] });
   renderHome();
   fireEvent.click(screen.getByRole('button', { name: /1 more draft/i }));
-  fireEvent.click(screen.getByRole('button', { name: /resume leg workout/i }));
+  fireEvent.click(screen.getByRole('link', { name: /resume leg workout/i }));
   expect(screen.getByText('logger page a')).toBeInTheDocument();
 });
 
@@ -88,7 +88,8 @@ test('migrated legacy draft shows as a card', () => {
 test('tapping a card opens that draft in the logger', () => {
   saveDraft({ ...newDraft('abc'), name: 'Leg Workout', exercises: [ex('a')] });
   renderHome();
-  fireEvent.click(screen.getByRole('button', { name: /resume leg workout/i }));
+  expect(screen.getByRole('link', { name: /resume leg workout/i })).toHaveAttribute('href', '/log/abc');
+  fireEvent.click(screen.getByRole('link', { name: /resume leg workout/i }));
   expect(screen.getByText('logger page abc')).toBeInTheDocument();
 });
 

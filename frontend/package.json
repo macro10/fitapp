@@ -136,30 +136,6 @@
       },
       {
         "files": [
-          "src/components/friends/FeedItem.jsx",
-          "src/components/recap/RecapCard.jsx",
-          "src/components/crew/CrewWeek.jsx"
-        ],
-        "rules": {
-          "no-restricted-syntax": [
-            "error",
-            {
-              "selector": "MemberExpression[object.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
-              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
-            },
-            {
-              "selector": "MemberExpression[object.property.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
-              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
-            },
-            {
-              "selector": "JSXIdentifier[name='TEMP_02_REMOVE_THIS_OVERRIDE']",
-              "message": "TEMP-02: ticket 02 migrates these to LinkCard and deletes this override"
-            }
-          ]
-        }
-      },
-      {
-        "files": [
           "src/contexts/NavigationContext.jsx",
           "src/utils/navTrace.js",
           "src/**/__tests__/**",

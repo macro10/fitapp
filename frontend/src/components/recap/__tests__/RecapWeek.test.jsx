@@ -70,3 +70,14 @@ test("the Crew's week is quiet, without who trained", () => {
   expect(screen.getByText("12 of 12 days")).toBeInTheDocument();
   expect(screen.getByText("Target met · 3-week streak")).toBeInTheDocument();
 });
+
+test("every row that opens an exercise is a LinkRow: press feedback and a chevron", () => {
+  const { container } = show({ lead: { kind: "record", record }, records: [record, squat] });
+  const links = [...container.querySelectorAll('a[href^="/exercises/"]')];
+  expect(links.map((a) => a.textContent)).toEqual(expect.arrayContaining(["Bench Press, heaviest yet", "Squat"]));
+  links.forEach((a) => {
+    const surface = a.closest(".relative");
+    expect(surface.className).toMatch(/surface-link:active/);
+    expect(surface.querySelector('[data-chevron][aria-hidden="true"]')).toBeInTheDocument();
+  });
+});
