@@ -167,6 +167,8 @@ SCREENS = [
       themes=BOTH, storage={"devGallery": "1"}, expect="^choice group$"),
     S("Dev - components session history", "/dev/components", "/dev/components#session-history", steps=[("scroll", "#session-history")],
       themes=BOTH, storage={"devGallery": "1"}, expect="^session history$"),
+    S("Dev - components cards", "/dev/components", "/dev/components#cards", steps=[("scroll", "#cards")],
+      themes=BOTH, storage={"devGallery": "1"}, expect="^cards$"),
 ]
 
 

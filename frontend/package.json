@@ -85,6 +85,18 @@
         {
           "selector": "MemberExpression[object.property.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
           "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
+        },
+        {
+          "selector": "JSXOpeningElement[name.name=/^(Card|InfoCard)$/] > JSXAttribute[name.name='onClick']",
+          "message": "Only LinkCard / LinkRow (components/ui/link-card) make a card tappable: ui-conventions rule 12."
+        },
+        {
+          "selector": "JSXOpeningElement[name.name=/^(Link|NavLink|a)$/] > JSXAttribute[name.name='className'] Literal[value=/after:inset-0|(^| )absolute (.* )?inset-0( |$)/]",
+          "message": "Only LinkCard / LinkRow (components/ui/link-card) make a card tappable: ui-conventions rule 12."
+        },
+        {
+          "selector": "JSXOpeningElement[name.name=/^(Link|NavLink|a)$/] > JSXAttribute[name.name='className'] TemplateElement[value.raw=/after:inset-0|(^| )absolute (.* )?inset-0( |$)/]",
+          "message": "Only LinkCard / LinkRow (components/ui/link-card) make a card tappable: ui-conventions rule 12."
         }
       ]
     },
@@ -107,6 +119,41 @@
                   "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
                 }
               ]
+            }
+          ],
+          "no-restricted-syntax": [
+            "error",
+            {
+              "selector": "MemberExpression[object.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
+              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
+            },
+            {
+              "selector": "MemberExpression[object.property.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
+              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
+            }
+          ]
+        }
+      },
+      {
+        "files": [
+          "src/components/friends/FeedItem.jsx",
+          "src/components/recap/RecapCard.jsx",
+          "src/components/crew/CrewWeek.jsx"
+        ],
+        "rules": {
+          "no-restricted-syntax": [
+            "error",
+            {
+              "selector": "MemberExpression[object.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
+              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
+            },
+            {
+              "selector": "MemberExpression[object.property.name='history'][property.name=/^(back|forward|go|pushState|replaceState)$/]",
+              "message": "Use useNav / useBack / Redirect from contexts/NavigationContext: it owns history."
+            },
+            {
+              "selector": "JSXIdentifier[name='TEMP_02_REMOVE_THIS_OVERRIDE']",
+              "message": "TEMP-02: ticket 02 migrates these to LinkCard and deletes this override"
             }
           ]
         }
