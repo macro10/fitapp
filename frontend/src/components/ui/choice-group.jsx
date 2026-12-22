@@ -1,5 +1,6 @@
 // One single choice (radio semantics, arrow keys move and choose): variant "segmented" (joined boxes, lb | kg)
 // or "chips" (separate pills, muscle filters). Both wrap when there is no room (320 px, 200% text).
+// Option `disabled`: shown muted with aria-disabled, cannot be chosen, arrow keys skip it (still focusable by a tap).
 // `labelId`: name it by a label already on screen instead of its own; option `ariaLabel`: what a screen reader says;
 // `groupClassName`: layout of the radios (columns, a scroll row), merged over the default; `groupRef`: the radiogroup element.
 import { useId, useRef } from "react";
@@ -20,7 +21,10 @@ export function ChoiceGroup({
 
   const onKeyDown = (e, i) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    let next = step ? (i + step + options.length) % options.length : e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : null;
+    const n = options.length;
+    const all = options.map((_, k) => k);
+    const order = step ? all.map((k) => (i + step * (k + 1) + n * n) % n) : e.key === "Home" ? all : e.key === "End" ? all.reverse() : [];
+    const next = order.find((k) => !options[k].disabled);
     if (next == null || disabled) return;
     e.preventDefault();
     refs.current[next]?.focus();
@@ -51,8 +55,9 @@ export function ChoiceGroup({
               aria-checked={on}
               aria-label={option.ariaLabel}
               disabled={disabled}
+              aria-disabled={option.disabled || undefined}
               tabIndex={i === focusIndex ? 0 : -1}
-              onClick={() => onChange(option.value)}
+              onClick={() => !option.disabled && onChange(option.value)}
               onKeyDown={(e) => onKeyDown(e, i)}
               className={cn(
                 "flex min-w-[44px] flex-col items-center justify-center py-1.5 font-medium transition-colors [overflow-wrap:anywhere]",
@@ -60,7 +65,8 @@ export function ChoiceGroup({
                 SIZE[size],
                 chips ? "rounded-full border" : "",
                 on ? "bg-primary text-primary-foreground" : chips ? "bg-card text-foreground hover:bg-accent/50" : "bg-card text-muted-foreground hover:bg-accent/50",
-                on && chips && "border-primary"
+                on && chips && "border-primary",
+                option.disabled && "cursor-default opacity-50 hover:bg-card"
               )}
             >
               <span>{option.label}</span>
