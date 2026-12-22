@@ -1,6 +1,7 @@
 // Pure helpers for the exercise detail page (/exercises/:id).
 import { formatDistance, formatDuration } from './cardio';
-import { convertWeight, formatWeight, snapToStep } from './weight';
+import { convertWeight, formatWeight, formatWeightNumber, snapToStep } from './weight';
+import { glueUnits } from './sessionHistory';
 import { formatSet, isBodyweight, setLoad } from './setLoad';
 import { formatShortDate, parseDay } from './formatDate';
 
@@ -11,13 +12,17 @@ export const plateStep = () => 0.5;
 
 /**
  * % table of an estimated 1RM given in lb: [{ percent, weight }] from 100% down to 50% in 5% steps,
- * each weight converted to `unit` and rounded to 0.5. [] when the 1RM isn't a positive number.
+ * each weight converted to `unit` and rounded to 0.5; the 100% row is the number itself as the headline
+ * shows it (177.3, not 177.5). [] when the 1RM isn't a positive number.
  */
 export function percentTable(e1rmLb, unit = 'lb') {
   const value = convertWeight(e1rmLb, 'lb', unit);
   if (!Number.isFinite(value) || value <= 0) return [];
   const step = plateStep(unit);
-  return PERCENTS.map((percent) => ({ percent, weight: snapToStep((value * percent) / 100, step) }));
+  return PERCENTS.map((percent) => ({
+    percent,
+    weight: percent === 100 ? Number(formatWeightNumber(value, unit)) : snapToStep((value * percent) / 100, step),
+  }));
 }
 
 /** The page's compact row: the same weights as the full table, for these percents only. */
@@ -96,4 +101,29 @@ export function formatPrValue(pr, v, unit = 'lb') {
   if (pr?.kind === 'distance') return `${formatDistance(v)} ${pr.unit}`;
   if (pr?.kind === 'pace') return `${formatDuration(v)}/${pr.unit}`;
   return formatWeight(v, unit, pr?.unit || 'lb');
+}
+
+/**
+ * The page's session rows (utils/sessionHistory rows of `sessions`): each opens its workout, and a strength
+ * row's right side says what its number is: that session's Est. 1RM from the records `series`
+ * ("Est. 1RM 177 lb"), or its top set when it has none ("Top 140 lb"). Cardio rows keep their value.
+ * The series has one value per workout: when a workout has the exercise twice, only its first row is labelled.
+ */
+export function linkSessionRows(rows, sessions, { series = [], seriesUnit = 'lb', unit = 'lb', cardio = false } = {}) {
+  const workoutOf = new Map((sessions || []).map((s) => [s.id, s.workout_id]));
+  const e1rmOf = new Map((series || []).map((p) => [p.workout_id, p.value]));
+  const labelled = new Set();
+  return (rows || []).map((row) => {
+    const workoutId = workoutOf.get(row.id);
+    const linked = workoutId == null ? row : { ...row, to: `/workouts/${workoutId}` };
+    if (cardio) return linked;
+    if (workoutId != null && labelled.has(workoutId)) return { ...linked, value: null };
+    labelled.add(workoutId);
+    const e1rm = e1rmOf.get(workoutId);
+    const top = row.metrics?.top;
+    const value = e1rm != null
+      ? `Est. 1RM ${glueUnits(formatWeight(e1rm, unit, seriesUnit))}`
+      : top != null ? `Top ${glueUnits(formatWeight(top, unit))}` : null;
+    return { ...linked, value };
+  });
 }
