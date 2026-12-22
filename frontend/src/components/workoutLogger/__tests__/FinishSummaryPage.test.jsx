@@ -5,7 +5,11 @@ import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-rou
 import FinishSummaryPage from '../FinishSummaryPage';
 import { getCrewDay, getExerciseRecords, getWorkoutDetail, createTemplate } from '../../../api';
 
-import { NavigationProvider } from '../../../contexts/NavigationContext';
+import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
+const BackStub = ({ label }) => {
+  const { back } = useNav();
+  return <button type="button" onClick={() => back({ slide: false })}>{label}</button>;
+};
 jest.mock('../../../api', () => ({
   getCrewDay: jest.fn(),
   getExerciseRecords: jest.fn(),
@@ -60,6 +64,7 @@ const renderAt = (state = { durationMs: 47 * 60000 }) =>
         <Routes>
           <Route path="/" element={<div>home</div>} />
           <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
+          <Route path="/friends/crew" element={<BackStub label="crew page" />} />
         </Routes>
       </NavigationProvider></MemoryRouter>
     </StrictMode>
@@ -329,6 +334,8 @@ describe('a Strength Goal reached by this workout', () => {
       <MemoryRouter initialEntries={[{ pathname: '/workouts/20/summary', state: { durationMs: 47 * 60000, reachedGoals } }]}><NavigationProvider seed={false}>
         <Routes>
           <Route path="/goals/new" element={<GoalForm />} />
+          <Route path="/goals/reached" element={<BackStub label="reached goals page" />} />
+          <Route path="/" element={<div>home</div>} />
           <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
         </Routes>
       </NavigationProvider></MemoryRouter>
@@ -347,6 +354,33 @@ describe('a Strength Goal reached by this workout', () => {
     await screen.findAllByTestId('pr-row');
     expect(block()).not.toBeInTheDocument();
     expect(stat('Duration')).toBe('47 min'); // the rest of the state stays
+  });
+
+  test('the whole banner opens the reached goals (tappable 03)', async () => {
+    renderReached([goal]);
+    await screen.findAllByTestId('pr-row');
+    fireEvent.click(screen.getByRole('link', { name: /You did it: Bench Press/ }));
+    expect(await screen.findByText('reached goals page')).toBeInTheDocument();
+  });
+
+  test('two goals: one banner, one link to the reached goals, with a chevron', async () => {
+    const squat = { id: 4, exercise: { id: 5, name: 'Squat', muscle_group: 'legs', category: 'strength', body_weight_share: null }, weight: 315, weight_unit: 'lb', reps: 3 };
+    renderReached([goal, squat]);
+    await screen.findAllByTestId('pr-row');
+    const links = within(block()).getAllByRole('link').filter((a) => a.getAttribute('href') === '/goals/reached');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAccessibleName(expect.stringMatching(/Bench Press.*Squat/));
+    expect(block().querySelector('[data-chevron]')).not.toBeNull();
+    expect(within(block()).getAllByRole('link', { name: /Set the next one/ })).toHaveLength(2);
+  });
+
+  test('banner -> reached goals -> back lands on the summary, not Home', async () => {
+    renderReached([goal]);
+    await screen.findAllByTestId('pr-row');
+    fireEvent.click(screen.getByRole('link', { name: /You did it: Bench Press/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'reached goals page' }));
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.queryByText('home')).not.toBeInTheDocument();
   });
 
   test('nothing is shown without one', async () => {
@@ -372,6 +406,23 @@ describe('the Crew day', () => {
     expect((await card()).textContent).toBe(words);
     expect(getCrewDay).toHaveBeenCalledWith(20, expect.stringMatching(/^\d{4}-\d\d-\d\d$/));
     expect(isBefore(await card(), loggedExercises())).toBe(true);
+  });
+
+  test('the card opens the Crew page (tappable 03)', async () => {
+    getCrewDay.mockResolvedValue(crewDay(10));
+    renderAt();
+    const link = (await card()).querySelector('a');
+    expect(link).toHaveAttribute('href', '/friends/crew');
+    expect(link).toHaveAccessibleName('Day 10 of 12 for Iron Crew');
+  });
+
+  test('crew card -> Crew page -> back lands on the summary, not Home', async () => {
+    getCrewDay.mockResolvedValue(crewDay(10));
+    renderAt();
+    fireEvent.click((await card()).querySelector('a'));
+    fireEvent.click(await screen.findByRole('button', { name: 'crew page' }));
+    expect(await card()).toBeInTheDocument();
+    expect(screen.queryByText('home')).not.toBeInTheDocument();
   });
 
   test('nothing when the day already counted, while loading, or when it fails', async () => {

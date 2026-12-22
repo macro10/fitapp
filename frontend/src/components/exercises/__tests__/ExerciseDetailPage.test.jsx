@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ExerciseDetailPage from '../ExerciseDetailPage';
+import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
 import PerformedExerciseList from '../../PerformedExerciseList';
 import { getExerciseHistory, getExerciseRecords } from '../../../api';
 
@@ -381,4 +382,43 @@ describe('layout (ui-polish 05)', () => {
     ]);
     expect(screen.getByRole('heading', { name: 'Distance per workout' })).toBeInTheDocument();
   });
+});
+
+describe('tappable 03: records open their workout', () => {
+  const hrefs = (region) => within(region).getAllByRole('link').map((a) => a.getAttribute('href'));
+  test('PR rows open the workout they were set in, newest first', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    await screen.findByTestId('best-e1rm');
+    expect(hrefs(screen.getByRole('list', { name: 'Personal records' }))).toEqual(['/workouts/30', '/workouts/20']);
+  });
+  test('Current bests: Est. 1RM and Heaviest open their workout', async () => {
+    mockApi(benchRecords, benchSessions);
+    renderAt('/exercises/1');
+    await screen.findByTestId('best-e1rm');
+    const region = screen.getByRole('region', { name: 'Current bests' });
+    expect(within(region).getByRole('link', { name: /Est\. 1RM/ })).toHaveAttribute('href', '/workouts/30');
+    expect(within(region).getByRole('link', { name: /Heaviest/ })).toHaveAttribute('href', '/workouts/20');
+  });
+});
+
+test('tappable 03: PR row -> workout -> back lands on the exercise page', async () => {
+  mockApi(benchRecords, benchSessions);
+  const WorkoutStub = () => {
+    const { back } = useNav();
+    return <button type="button" onClick={() => back({ slide: false })}>workout back</button>;
+  };
+  render(
+    <MemoryRouter initialEntries={['/exercises/1']}><NavigationProvider seed={false}>
+      <Routes>
+        <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
+        <Route path="/workouts/:id" element={<WorkoutStub />} />
+      </Routes>
+    </NavigationProvider></MemoryRouter>
+  );
+  await screen.findByTestId('best-e1rm');
+  fireEvent.click(within(screen.getByRole('list', { name: 'Personal records' })).getAllByRole('link')[0]);
+  fireEvent.click(await screen.findByRole('button', { name: 'workout back' }));
+  expect(await screen.findByTestId('best-e1rm')).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Personal records' })).toBeInTheDocument();
 });
