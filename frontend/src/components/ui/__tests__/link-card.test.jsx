@@ -93,3 +93,20 @@ describe.each([['LinkCard', LinkCard], ['LinkRow', LinkRow]])('%s with onOpen', 
     expect(onOpen).not.toHaveBeenCalled();
   });
 });
+
+describe.each([['LinkCard', LinkCard], ['LinkRow', LinkRow]])('%s tap marker (atlas tap check)', (_, Surface) => {
+  it('a link surface is marked data-tap="link"', () => {
+    at(<Surface to="/workouts/7" title="Chest Workout" />);
+    expect(screen.getByRole('link', { name: 'Chest Workout' })).toHaveAttribute('data-tap', 'link');
+  });
+
+  it('an onOpen surface is marked data-tap="open"', () => {
+    at(<Surface onOpen={() => {}} title="This week" />);
+    expect(screen.getByRole('button', { name: 'This week' })).toHaveAttribute('data-tap', 'open');
+  });
+
+  it('an inline action is not marked', () => {
+    at(<Surface to="/workouts/7" title="Chest Workout"><button type="button">Kudos</button></Surface>);
+    expect(screen.getByRole('button', { name: 'Kudos' })).not.toHaveAttribute('data-tap');
+  });
+});

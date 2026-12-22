@@ -125,7 +125,7 @@ def classify(path):
             return NONE if is_test(path) else "map"
         return ALL
     if path.startswith("tools/ui_atlas/"):
-        return ALL if path.rpartition("/")[2] in ("atlas.py", "seed.py") else NONE
+        return ALL if path.rpartition("/")[2] in ("atlas.py", "seed.py", "tap.py", "back.py") else NONE
     if path.startswith("backend/"):
         return NONE if re.search(r"(^|/)tests?(/|\.py$|_)", path) or path.endswith(".md") else ALL
     return NONE
@@ -155,11 +155,12 @@ def git(*args):
     return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout
 
 
-def changed_paths(rng):
-    """`A..B` = committed changes (`A...B`: since their merge-base); a single rev = that rev vs the working tree, untracked files included."""
+def changed_paths(rng, worktree=True):
+    """`A..B` = committed changes (`A...B`: since their merge-base); a single rev = that rev vs the working tree.
+    Uncommitted work (git diff HEAD, untracked files) is always included unless worktree=False."""
     paths = git("diff", "--name-only", rng).split()
-    if ".." not in rng:
-        paths += git("ls-files", "--others", "--exclude-standard").split()
+    if worktree:
+        paths += git("diff", "--name-only", "HEAD").split() + git("ls-files", "--others", "--exclude-standard").split()
     return sorted(set(paths))
 
 
