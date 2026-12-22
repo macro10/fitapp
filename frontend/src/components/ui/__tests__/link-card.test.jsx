@@ -21,6 +21,13 @@ describe.each([['LinkCard', LinkCard], ['LinkRow', LinkRow]])('%s', (_, Surface)
     expect(screen.getByText('Workout page')).toBeInTheDocument();
   });
 
+  it('titleAs wraps the link in a heading named by the title', () => {
+    at(<Surface to="/workouts/7" title="Your week" titleAs="h2" />);
+    const heading = screen.getByRole('heading', { level: 2, name: 'Your week' });
+    expect(heading).toContainElement(screen.getByRole('link', { name: 'Your week' }));
+    expect(heading).toHaveClass('tracking-normal'); // not the global tight heading tracking
+  });
+
   it('an inline action fires without navigating', () => {
     const onMore = jest.fn();
     at(<Surface to="/workouts/7" title="Chest Workout" actions={<button type="button" onClick={onMore}>More actions</button>} />);

@@ -11,6 +11,6 @@ Users expect many cards to be tappable, but a custom leaf page or modal for ever
 ## Consequences
 
 - `ui/link-card.jsx` (LinkCard, LinkRow, `pressClass`) is the only way to make a card tappable; `ui/card.jsx` InfoCard (Card is its alias) drops its shadow and is never tappable.
-- Lint blocks `onClick` on Card/InfoCard and hand-made stretched links outside `components/ui`. Feed Item, Recap Card and Crew Week still use hand-made stretched links under a TEMP-02 override; ticket 02 migrates them and deletes it.
+- Lint blocks `onClick` on Card/InfoCard and hand-made stretched links outside `components/ui`.
 - Badges lose their hover colours: nothing that isn't tappable reacts to the pointer.
 - Rule 12 in docs/ui-conventions.md; gallery section "Dev - components cards".

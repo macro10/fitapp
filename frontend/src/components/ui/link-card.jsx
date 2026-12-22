@@ -9,19 +9,31 @@ import { cn } from "../../lib/utils"
 export const pressClass =
   "transition-colors [&:has(.surface-link:active)]:bg-muted/60 [@media(hover:hover)]:[&:has(.surface-link:hover)]:bg-muted/40"
 
+// The same feedback for a link that is itself the whole surface (no stretched link inside it), e.g. a Feed comment line.
+export const pressSelfClass = "transition-colors active:bg-muted/60 [@media(hover:hover)]:hover:bg-muted/40"
+
+const stretched = "surface-link focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring"
+
+// The stretched link alone, for a surface whose layout Surface can't hold (Feed Item: the title sits mid-card and the
+// link is named by several parts). Its parent needs `relative` and `pressClass`.
+export function SurfaceLink({ className, ...props }) {
+  return <Link className={cn(stretched, className)} {...props} />
+}
+
 // The whole surface is one link (`to`) or one button (`onOpen`, e.g. a sheet),
-// named by its title; `actions` sit above it.
-function Surface({ to, onOpen, title, children, actions, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
+// named by its title; `actions` sit above it. `titleAs` ("h2", "h3") wraps the
+// link in that heading, so the page keeps its heading levels.
+function Surface({ to, onOpen, title, titleAs: Title, children, actions, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
   const opener = cn(
-    "surface-link block truncate font-semibold text-foreground focus-visible:outline-none",
-    "after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring",
+    stretched,
+    "block truncate font-semibold text-foreground",
     afterRound,
     linkClassName,
   )
   return (
     <div className={cn("relative flex items-center gap-3", pressClass, className)}>
       <div className="min-w-0 flex-1">
-        {onOpen ? (
+        {wrap(Title, onOpen ? (
           <button type="button" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>
             {title}
           </button>
@@ -29,7 +41,7 @@ function Surface({ to, onOpen, title, children, actions, chevron = true, classNa
           <Link to={to} className={opener} {...linkProps}>
             {title}
           </Link>
-        )}
+        ))}
         {children}
       </div>
       {actions && (
@@ -41,6 +53,8 @@ function Surface({ to, onOpen, title, children, actions, chevron = true, classNa
     </div>
   )
 }
+
+const wrap = (Title, opener) => (Title ? <Title className="min-w-0 tracking-normal">{opener}</Title> : opener)
 
 export function LinkCard({ className, ...props }) {
   return (

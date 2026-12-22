@@ -18,6 +18,7 @@ beforeEach(() => { dismissRecap.mockReset(); mockToast.mockReset(); });
 test("says the lead and opens the week's recap", () => {
   show();
   expect(screen.getByRole("link", { name: "Your week" })).toHaveAttribute("href", "/recap/2026-12-14");
+  expect(screen.getByRole("heading", { level: 2, name: "Your week" })).toBeInTheDocument();
   expect(screen.getByText("3 days trained")).toBeInTheDocument();
 });
 
