@@ -13,6 +13,7 @@ jest.mock('../../api', () => ({
   ...jest.requireActual('../../api'),
   getRecapCard: jest.fn(async () => null),
   getBodyWeightEntries: jest.fn(async () => []),
+  getSocialBadge: async () => ({ incoming_requests: 0, new_kudos: 0 }),
 }));
 const { getBodyWeightEntries } = jest.requireMock('../../api');
 
@@ -58,7 +59,8 @@ const setCtx = (over = {}) => {
 
 function Probe({ label }) {
   const { id } = useParams();
-  return <div>{label}{id ? `:${id}` : ''}</div>;
+  const { back } = useNav();
+  return <div><span>{label}{id ? `:${id}` : ''}</span><button type="button" onClick={() => back({ slide: false })}>Back</button></div>;
 }
 
 const tree = (path = '/') => (
@@ -117,6 +119,18 @@ test('header greets the user; hero shows this week vs last week and the days tra
     ['true', 'false', 'false', 'true', 'false', 'true', 'false']
   );
   expect(within(hero).getByLabelText(/^Saturday, (today, )?trained$/)).toBeInTheDocument();
+});
+
+test('the hero opens the This week sheet: a workout opens its page, back reopens the sheet', async () => {
+  renderAt('/');
+  fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+  const sheet = await screen.findByRole('dialog');
+  expect(sheet).toHaveTextContent('This week');
+  expect(sheet).toHaveTextContent(/3\s*workouts/);
+  fireEvent.click(within(sheet).getAllByRole('link').find((a) => a.getAttribute('href') === '/workouts/2'));
+  expect(await screen.findByText('detail:2')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('This week');
 });
 
 test('no hero in the empty state', () => {

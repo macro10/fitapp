@@ -1,19 +1,19 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { NavigationProvider } from '../../contexts/NavigationContext';
+import { NavigationProvider, useNav } from '../../contexts/NavigationContext';
 import StrengthGoalsCard from '../analytics/cards/StrengthGoalsCard';
 import ReachedGoalsPage from '../goals/ReachedGoalsPage';
 import SetGoalPage from '../goals/SetGoalPage';
 import ExerciseSelectorPage from '../workoutLogger/ExerciseSelectorPage';
 import {
-  createStrengthGoal, deleteStrengthGoal, getStrengthGoalBest, getStrengthGoal, getStrengthGoals, updateStrengthGoal, getReachedStrengthGoals,
+  createStrengthGoal, deleteStrengthGoal, getStrengthGoalBest, getStrengthGoal, getStrengthGoals, updateStrengthGoal, getReachedStrengthGoals, getExerciseHistory,
 } from '../../api';
 import { clearKept } from '../../utils/keptPages';
 
 jest.mock('../../api', () => ({
   createStrengthGoal: jest.fn(), deleteStrengthGoal: jest.fn(), getStrengthGoalBest: jest.fn(),
   getStrengthGoal: jest.fn(), getStrengthGoals: jest.fn(), updateStrengthGoal: jest.fn(),
-  getReachedStrengthGoals: jest.fn(),
+  getReachedStrengthGoals: jest.fn(), getExerciseHistory: jest.fn(),
 }));
 
 let mockUnit = 'lb';
@@ -47,6 +47,11 @@ const goal = (extra = {}) => ({
 });
 const refused = (message) => ({ response: { status: 400, data: { error: { code: 'x', message } } } });
 
+const WorkoutStub = () => {
+  const { back } = useNav();
+  return <div>workout view<button type="button" onClick={() => back({ slide: false })}>Back</button></div>;
+};
+
 const renderAt = (entry, history = ['/analytics']) =>
   render(
     <MemoryRouter initialEntries={[...history, entry]}><NavigationProvider seed={false}>
@@ -54,7 +59,7 @@ const renderAt = (entry, history = ['/analytics']) =>
         <Route path="/analytics" element={<StrengthGoalsCard />} />
         <Route path="/goals/new" element={<SetGoalPage />} />
         <Route path="/goals/reached" element={<ReachedGoalsPage />} />
-        <Route path="/workouts/:id" element={<div>workout view</div>} />
+        <Route path="/workouts/:id" element={<WorkoutStub />} />
         <Route path="/goals/:id" element={<SetGoalPage />} />
         <Route path="/workout/exercise-selector" element={<ExerciseSelectorPage />} />
       </Routes>
@@ -76,6 +81,24 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('Strength goals on Progress', () => {
+  test('a goal opens its Stat Detail sheet: sessions open their workout, Edit goal its form', async () => {
+    getStrengthGoals.mockResolvedValue([goal()]);
+    getExerciseHistory.mockResolvedValue([{
+      id: 11, workout_id: 5, date: '2026-12-08T10:00:00Z', workout_day: '2026-12-08', sets: 1, reps_per_set: [5],
+      weights_per_set: [205], weight_unit: 'lb', body_weight_used: null, body_weight_used_unit: null,
+    }]);
+    renderCard();
+    fireEvent.click(await screen.findByRole('button', { name: /Bench Press/ }));
+    const sheet = await screen.findByRole('dialog');
+    expect(getExerciseHistory).toHaveBeenCalledWith(1);
+    expect(within(sheet).getByRole('link', { name: 'Edit goal' })).toHaveAttribute('href', '/goals/7');
+    await waitFor(() => expect(within(sheet).getAllByRole('link').some((a) => a.getAttribute('href') === '/workouts/5')).toBe(true));
+    fireEvent.click(within(sheet).getAllByRole('link').find((a) => a.getAttribute('href') === '/workouts/5'));
+    expect(await screen.findByText('workout view')).toBeInTheDocument();
+    click('Back');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Bench Press');
+  });
+
   test('each goal shows its best set, target, deadline and bar', async () => {
     getStrengthGoals.mockResolvedValue([
       goal({ deadline: '2027-03-01' }),
@@ -89,7 +112,7 @@ describe('Strength goals on Progress', () => {
     expect(rows[0]).toHaveTextContent('Bench Press225 lb × 5Best 205 lb × 5goal by Mar 1, 2027');
     expect(within(rows[0]).getByRole('progressbar', { name: 'Bench Press progress' })).toHaveAttribute('aria-valuenow', '46');
     expect(rows[1]).toHaveTextContent('Pull Up+45 lb × 5Best BW + 25 lb × 5goal');
-    expect(within(rows[1]).getByRole('link')).toHaveAttribute('href', '/goals/8');
+    expect(within(rows[1]).getByRole('button', { name: /Pull Up/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add goal' })).toBeInTheDocument();
   });
 

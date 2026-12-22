@@ -1,3 +1,6 @@
+import { homeWeekStat } from "../utils/statDetail";
+import { StatDetailSheet } from "./ui/stat-detail-sheet";
+import { LinkCard } from "./ui/link-card";
 import { ChoiceGroup } from "./ui/choice-group";
 import { useEffect, useRef, useState, useCallback, memo, useMemo, useId } from "react";
 import { useAuth } from "../contexts/AuthContext";
@@ -8,7 +11,6 @@ import { LoadError } from "./ui/load-error";
 import { Switch } from "./ui/switch";
 import { Skeleton } from "./ui/skeleton";
 import { SwipeableRow } from "./ui/swipeable-row";
-import { LinkCard } from "./ui/link-card";
 import { ActionMenu } from "./ui/action-menu";
 import { ConfirmSheet, Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { VersionLine } from "./NavTrace";
@@ -66,14 +68,14 @@ function weekDeltaText({ count, lastCount }) {
 function WeekHero({ workouts, today }) {
   const unit = useWeightUnit();
   const activity = useMemo(() => weekActivity(workouts, new Date()), [workouts, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [open, setOpen] = useSheetState("stat:home-week");
   return (
-    <section
-      aria-label="This week at a glance"
-      data-testid="week-hero"
-      className="mb-6 rounded-2xl border bg-card p-5 shadow-card"
-    >
-      <div>
-        <SectionLabel as="div">This week</SectionLabel>
+    <section aria-label="This week at a glance" data-testid="week-hero" className="mb-6">
+      <LinkCard
+        className="items-start p-5"
+        title={<SectionLabel as="span" className="block">This week</SectionLabel>}
+        onOpen={() => setOpen(true)}
+      >
         <div className="flex flex-wrap items-end gap-x-7 gap-y-3">
           <Stat
             size="lg"
@@ -90,7 +92,8 @@ function WeekHero({ workouts, today }) {
         </div>
         <div className="mt-3 text-sm text-muted-foreground" data-testid="hero-delta">{weekDeltaText(activity)}</div>
         <WeekDays days={activity.days} label="Days trained this week" className="mt-4" />
-      </div>
+      </LinkCard>
+      <StatDetailSheet open={open} onOpenChange={setOpen} {...homeWeekStat(workouts, new Date(), unit)} />
     </section>
   );
 }
