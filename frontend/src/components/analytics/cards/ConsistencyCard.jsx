@@ -1,11 +1,14 @@
 // "Consistency" on Progress: days trained per week over 3 or 6 months, empty weeks included.
 // Days, not workouts, so a bar and the Habit Goal always agree.
 // The average covers full weeks only; `goal` (days a week, optional) adds the dashed goal line.
+import { consistencyStat } from "../../../utils/statDetail";
+import { StatDetailSheet } from "../../ui/stat-detail-sheet";
+import { LinkRow } from "../../ui/link-card";
 import { ChoiceGroup } from "../../ui/choice-group";
 import { Link } from "react-router-dom";
 import { getWeeklyFrequencyAnalytics } from "../../../api";
 import { useKeptData } from "../../../hooks/useKeptData";
-import { useScreenState } from "../../../contexts/NavigationContext";
+import { useScreenState, useSheetState } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { daysBefore, toDateKey } from "../../../utils/bodyWeight";
 import { weekStart } from "../../../utils/workoutWeeks";
@@ -29,25 +32,41 @@ function RangeSwitch({ value, onChange }) {
   );
 }
 
-function Average({ weeks }) {
+function Average({ weeks, onOpen }) {
   const full = weeks.slice(0, -1); // the last week is still in progress
   if (!full.length) {
     return <p className="text-sm leading-5 text-muted-foreground">Your average shows after your first full week.</p>;
   }
   const average = full.reduce((sum, w) => sum + w.dayCount, 0) / full.length;
   return (
-    <p className="text-sm leading-5 text-muted-foreground">
-      <span className="text-2xl font-semibold text-foreground num">{average.toFixed(1)}</span>{" "}
-      days a week, empty weeks included
-    </p>
+    <LinkRow
+      className="-mx-2 rounded-md px-2 py-0"
+      linkClassName="font-normal"
+      onOpen={onOpen}
+      title={
+        <span className="text-sm leading-5 text-muted-foreground">
+          <span className="text-2xl font-semibold text-foreground num">{average.toFixed(1)}</span>{" "}
+          days a week, empty weeks included
+        </span>
+      }
+    />
   );
 }
 
+const fetchWeeks = async () => {
+  const start = daysBefore(toDateKey(weekStart(new Date())), (MAX_WEEKS - 1) * 7);
+  return (await getWeeklyFrequencyAnalytics(start, toDateKey())).weekly_frequency;
+};
+
+/** The last 26 weeks of days trained (oldest first, this week last), kept under "consistency". */
+export function useConsistencyWeeks(options) {
+  return useKeptData("consistency", fetchWeeks, options);
+}
+
 export default function ConsistencyCard({ goal = null }) {
-  const { data: allWeeks = [], status, reload } = useKeptData("consistency", async () => {
-    const start = daysBefore(toDateKey(weekStart(new Date())), (MAX_WEEKS - 1) * 7);
-    return (await getWeeklyFrequencyAnalytics(start, toDateKey())).weekly_frequency;
-  }, { refreshOnVisible: true }); // a page reopened on another day must show that day's week
+  // a page reopened on another day must show that day's week
+  const { data: allWeeks = [], status, reload } = useConsistencyWeeks({ refreshOnVisible: true });
+  const [open, setOpen] = useSheetState("stat:consistency");
   const [range, setRange] = useScreenState("consistency-range", MAX_WEEKS);
 
   if (status === "loading") {
@@ -74,7 +93,8 @@ export default function ConsistencyCard({ goal = null }) {
       )}
       {hasWeeks && (
         <>
-          <Average weeks={weeks} />
+          <Average weeks={weeks} onOpen={() => setOpen(true)} />
+          <StatDetailSheet open={open} onOpenChange={setOpen} {...consistencyStat(weeks)} />
           <ConsistencyChart key={`${range} ${weeks[weeks.length - 1].week}`} weeks={weeks} goal={goal} />
           <Link
             to="/analytics/volume"

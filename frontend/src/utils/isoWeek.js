@@ -7,6 +7,9 @@ function weekRange(week) {
   return { start: startOfISOWeek(day), end: endOfISOWeek(day) };
 }
 
+/** Its Monday as a day key: "2026-12-14". */
+export const weekMonday = (week) => format(weekRange(week).start, 'yyyy-MM-dd');
+
 /** Its Monday: "Dec 14". */
 export const formatWeekStart = (week) => format(weekRange(week).start, 'MMM d');
 

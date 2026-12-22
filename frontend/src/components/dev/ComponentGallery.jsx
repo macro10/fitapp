@@ -12,6 +12,7 @@ import { SessionHistory } from "../ui/session-history";
 import { LinkCard, LinkRow } from "../ui/link-card";
 import { InfoCard } from "../ui/card";
 import { Button } from "../ui/button";
+import { StatDetailSheet } from "../ui/stat-detail-sheet";
 import { MoreHorizontal } from "lucide-react";
 import { convertWeight, formatWeight } from "../../utils/weight";
 
@@ -272,6 +273,36 @@ function CardsSection() {
   );
 }
 
+const STAT_FULL = {
+  title: "This week",
+  value: "3",
+  unit: "workouts",
+  meaning: "Workouts logged since Monday.",
+  trend: { label: "Workouts per week", unit: "", data: [{ x: "2026-11-30", value: 2 }, { x: "2026-12-07", value: 4 }, { x: "2026-12-14", value: 3 }], formatValue: (v) => `${v}` },
+  comparison: "1 more than last week",
+};
+
+function StatDetailVariant({ label, ...props }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Variant title={label}>
+      <Button type="button" variant="outline" className="min-h-[44px] w-full" onClick={() => setOpen(true)}>Open: {label}</Button>
+      <StatDetailSheet open={open} onOpenChange={setOpen} {...props} />
+    </Variant>
+  );
+}
+
+function StatDetailSection() {
+  return (
+    <Section id="stat-detail" title="Stat detail sheet">
+      <StatDetailVariant label="Full" {...STAT_FULL} />
+      <StatDetailVariant label="Value and meaning only" {...{ ...STAT_FULL, trend: undefined, comparison: undefined }} />
+      <StatDetailVariant label="Loading" {...STAT_FULL} loading />
+      <StatDetailVariant label="Error" {...STAT_FULL} error onRetry={() => {}} />
+    </Section>
+  );
+}
+
 export default function ComponentGallery() {
   return (
     <main className="mx-auto max-w-2xl space-y-8 px-4 pb-24 pt-6">
@@ -286,6 +317,7 @@ export default function ComponentGallery() {
       <ChoiceGroupSection />
       <SessionHistorySection />
       <CardsSection />
+      <StatDetailSection />
     </main>
   );
 }

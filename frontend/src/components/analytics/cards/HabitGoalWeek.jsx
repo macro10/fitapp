@@ -1,6 +1,10 @@
+import { StatDetailSheet } from "../../ui/stat-detail-sheet";
+import { LinkCard } from "../../ui/link-card";
+import { useConsistencyWeeks } from "./ConsistencyCard";
+import { weeklyGoalStat } from "../../../utils/statDetail";
+import { useSheetState } from "../../../contexts/NavigationContext";
 import { breakText, goalWeekDays, pendingText, streakFacts, weekWords } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
 import { ProgressRing } from "../../ui/progress-ring";
 import { WeekDays } from "../../ui/week-days";
 
@@ -38,17 +42,26 @@ export default function HabitGoalWeek({ goal, today, onEdit }) {
   const { title, line } = weekWords(goal, days);
   const onBreak = goal.week.status === "break";
   const notes = [pendingText(goal.pending), goal.break && !onBreak && breakText(goal.break, today)].filter(Boolean);
+  // the Streak's Stat Detail sheet; its weeks are Consistency's (fetched once it opens)
+  const [open, setOpen] = useSheetState("stat:weekly-goal");
+  const { data: weeks, status, reload } = useConsistencyWeeks({ when: open });
+  const edit = (
+    <Button
+      type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
+      className="-my-2.5 -mr-1 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
+    >
+      Edit
+    </Button>
+  );
   return (
-    <Card className="flex flex-col gap-4 rounded-2xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Weekly goal</h2>
-        <Button
-          type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
-          className="-my-2.5 -mr-1 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
-        >
-          Edit
-        </Button>
-      </div>
+    <>
+    <LinkCard
+      className="items-start p-5"
+      title={<span className="text-[17px] leading-6">Weekly goal</span>}
+      onOpen={() => setOpen(true)}
+      actions={edit}
+    >
+      <div className="mt-4 flex flex-col gap-4">
       <div className="flex items-center gap-5">
         <Ring done={goal.week.done} target={goal.days_per_week} />
         <div className="min-w-0">
@@ -59,6 +72,16 @@ export default function HabitGoalWeek({ goal, today, onEdit }) {
       <WeekDays days={days} label="Days trained this week" />
       {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
       <StreakRow streak={goal.streak} />
-    </Card>
+      </div>
+    </LinkCard>
+    <StatDetailSheet
+      open={open}
+      onOpenChange={setOpen}
+      {...weeklyGoalStat(goal, weeks || [])}
+      loading={open && !weeks && status !== "error"}
+      error={open && !weeks && status === "error"}
+      onRetry={reload}
+    />
+    </>
   );
 }
