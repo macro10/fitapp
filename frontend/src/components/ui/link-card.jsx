@@ -17,7 +17,7 @@ const stretched = "surface-link focus-visible:outline-none after:absolute after:
 // The stretched link alone, for a surface whose layout Surface can't hold (Feed Item: the title sits mid-card and the
 // link is named by several parts). Its parent needs `relative` and `pressClass`.
 export function SurfaceLink({ className, ...props }) {
-  return <Link className={cn(stretched, className)} {...props} />
+  return <Link data-tap="link" className={cn(stretched, className)} {...props} />
 }
 
 // The whole surface is one link (`to`) or one button (`onOpen`, e.g. a sheet),
@@ -36,11 +36,11 @@ function Surface({ to, onOpen, title, titleAs: Title, children, actions, leading
       {leading}
       <div className="min-w-0 flex-1">
         {wrap(Title, onOpen ? (
-          <button type="button" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>
+          <button type="button" data-tap="open" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>
             {title}
           </button>
         ) : (
-          <Link to={to} className={opener} {...linkProps}>
+          <Link to={to} data-tap="link" className={opener} {...linkProps}>
             {title}
           </Link>
         ))}

@@ -49,3 +49,24 @@ no skeletons, and add no history entry. `via` = other routes the flow passes; `-
 Flows run before the shots, each in a fresh light touch context; workouts they create are deleted again.
 Overlay states (sheet/dialog/menu) check instead that Escape closes them and the page behind stays at its URL.
 index.md: per state `- back: pass|fail: ..|expected-fail (07..): ..` or `back: n/a`; head line counts; a `fail` puts the state in Failed.
+
+## Tap check
+
+After the back flows, every state runs a tap check (`tap.py`; skip with `--no-tap`). Candidates are the tappable-looking
+elements of the screen (or of the top open sheet): `[data-tap]` (LinkCard/LinkRow set `link` or `open`), surfaces with a
+`[data-chevron]`, and the shared press class. Up to 8 per state, deduped by role + name (digits count as one), destructive
+names skipped; a press container and the SurfaceLink inside it count once; candidates over the cap are listed as
+`(not tapped: N: ...)`. One browser context per state; the state is opened again (goto + steps) before each tap. A tap
+must open a page, open a sheet, or change the screen because of it (an action): the text is sampled twice ~300 ms apart
+before the tap and lines that changed by themselves (timers, relative times) are ignored.
+After a page, history back must return to the same screen and scroll; after a sheet, Escape must close it (sheets are no
+history entries, ADR 0009). A React `onClick` on anything that is not a link, button, `role` element or `[data-tap]` is a
+stray and fails (overlay roots, backdrops and `.recharts-wrapper` internals exempt; elements inside sheets are
+checked), reported once per page, not again in each sheet-open state. index.md gets one line per state: `- tap: pass N | fail: <name>: <why> (skipped: ...)`; a failed state
+is listed as `<label> (tap)`.
+
+`--changed <range>` always adds uncommitted work (`git diff HEAD` + untracked files) to the range.
+
+Runtime (Dec 22, Home 15 states / Progress 11, --snapshot, both themes): before (new context per tap) ~14 s/state with
+tap vs ~6 without; after (one context per state) Home 10.1 s/state (152 s), Progress 11.3 s/state (124 s), Home
+--no-tap 5.5 s/state (82 s). Changes to `tap.py` or `back.py` select all states in `--changed`.

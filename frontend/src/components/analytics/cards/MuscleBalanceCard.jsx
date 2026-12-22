@@ -33,7 +33,7 @@ function stateLabel({ state, last_trained, recent_sets }) {
 }
 
 /** The body map; both figures to pick from until the user has chosen one. */
-function Figure({ fills, outlined, onPick }) {
+function Figure({ fills, labels, outlined, onPick }) {
   const { gender, setGender, loadFailed, reload } = usePreferences();
   const [saveFailed, setSaveFailed] = useState(false);
   const area = useRef(null);
@@ -46,7 +46,7 @@ function Figure({ fills, outlined, onPick }) {
 
   let content;
   if (gender) {
-    content = <BodyMap gender={gender} fills={fills} outlined={outlined} onPick={onPick} />;
+    content = <BodyMap gender={gender} fills={fills} labels={labels} outlined={outlined} onPick={onPick} />;
   } else if (gender === null) {
     content = (
       <div role="group" aria-labelledby="pick-figure" className="space-y-2">
@@ -103,6 +103,7 @@ function Balance({ groups }) {
     <>
       <Figure
         fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
+        labels={Object.fromEntries(groups.map((g) => [g.muscle_group, `${nameOf(g)}, ${stateLabel(g)}`]))}
         outlined={open ? picked : null}
         onPick={(group) => show(group, { map: true })}
       />

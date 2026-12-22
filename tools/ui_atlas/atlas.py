@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import back  # noqa: E402
+import tap  # noqa: E402
 from screens import DRAFT_ID, SCREENS  # noqa: E402
 
 PASSWORD = "demo-Pass-123"
@@ -198,6 +199,66 @@ def run_back(browser, base, state, width, tokens, ids):
     return out
 
 
+def open_state(page, state, ids):
+    """Open the state's path and run its steps; returns the path."""
+    path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
+    page.goto(path, wait_until="load", timeout=20000)
+    try:
+        page.wait_for_load_state("networkidle", timeout=6000)
+    except Exception:
+        pass  # polling or retrying pages never go idle
+    page.wait_for_timeout(700)
+    run_steps(page, state["steps"])
+    return path
+
+
+SEEN_STRAYS = {}  # state path -> strays already reported (tap.new_strays)
+
+
+def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
+    """(index line, failed?) of the state's tap check (tap.py): one context per state, the state opened again
+    (goto + steps) before collecting and before each tap."""
+    ctx = new_context(browser, base, state, "light", width, tokens, ids, has_touch=True)
+    pages = []
+
+    def fresh():
+        if not pages:
+            page = ctx.new_page()
+            for glob, status in state.get("mock", []):
+                page.route(glob, fail_with(status))
+            pages.append(page)
+        page = pages[0]
+        if page.url.startswith("http"):
+            page.evaluate("sessionStorage.clear()")
+        open_state(page, state, ids)
+        page.wait_for_timeout(600)
+        return page
+
+    def guarded(fn):
+        try:
+            return fn(fresh())
+        except Exception as e:
+            if pages:
+                pages.pop().close()
+            return [f"{type(e).__name__}: {str(e).splitlines()[0][:120]}"]
+
+    try:
+        found = {}
+        got = guarded(lambda page: found.update(c=tap.collect(page)) or tap.strays(page))
+        probs = tap.new_strays(seen, state["path"], got) if "c" in found else got
+        targets, skipped, capped = tap.pick(found.get("c", []))
+        passed = 0
+        for c in targets:
+            p = guarded(lambda page: tap.tap_one(page, c, state.get("mock", [])))
+            if p:
+                probs.append(f"{c['name'] or c['role']}: {'; '.join(p)}")
+            else:
+                passed += 1
+        return tap.summary(passed, probs, skipped, capped), bool(probs)
+    finally:
+        ctx.close()
+
+
 def capture(browser, base, state, theme, width, tokens, ids, png):
     ctx = new_context(browser, base, state, theme, width, tokens, ids)
     page = ctx.new_page()
@@ -208,15 +269,7 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
         page.route(glob, fail_with(status))
     info = {"errors": errors, "error": None, "box": None}
     try:
-        path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
-        info["path"] = path
-        page.goto(path, wait_until="load", timeout=20000)
-        try:
-            page.wait_for_load_state("networkidle", timeout=6000)
-        except Exception:
-            pass  # polling or retrying pages never go idle
-        page.wait_for_timeout(700)
-        run_steps(page, state["steps"])
+        info["path"] = open_state(page, state, ids)
         page.wait_for_timeout(600)
         if state.get("expect"):
             check_expect(page, state["expect"])
@@ -284,6 +337,7 @@ def main():
     ap.add_argument("--width", type=int, default=390)
     ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
                     "working tree); see affected.py")
+    ap.add_argument("--no-tap", action="store_true", help="skip the tap check (tap.py)")
     ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
                     "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
@@ -323,6 +377,10 @@ def main():
                 backs[s["name"]] = run_back(browser, base, s, a.width, tokens, ids)
                 for name, _, text in backs[s["name"]]:
                     print(f"back {name}: {text}")
+        taps = {}
+        for s in ([] if a.no_tap else states):
+            taps[s["name"]] = run_tap(browser, base, s, a.width, tokens, ids)
+            print(f"{s['name']}: {taps[s['name']][0]}")
         k = 0
         for s in states:
             for theme in (themes if a.any_theme else [t for t in s["themes"] if t in themes]):
@@ -364,6 +422,10 @@ def main():
                             failed.append(label + " (back)")
                     if not results:
                         md.append(f"- back: n/a ({back.na_reason(s) or 'NO REASON GIVEN'})")
+                    if s["name"] in taps:
+                        md.append(f"- {taps[s['name']][0]}")
+                        if taps[s["name"]][1]:
+                            failed.append(label + " (tap)")
                 if info.get("sideways", 0) > 0:
                     md.append(f"- SIDEWAYS SCROLL: {info['sideways']} px wider than the viewport")
                 if theme == s["themes"][0] and info.get("outline"):

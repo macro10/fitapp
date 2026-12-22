@@ -52,7 +52,7 @@ SCREENS = [
     S("Home - API error", "/", mock=[("**/api/workouts/**", 500)]),
     # Progress
     S("Progress", "/analytics", themes=BOTH),
-    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest")], expect="dialog:^chest"),
+    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest(?!,)")], expect="dialog:^chest"),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
     S("Progress - weekly goal stat sheet", "/analytics", steps=[("click", "^weekly goal")], themes=BOTH, expect="dialog:^streak"),
     S("Progress - consistency stat sheet", "/analytics", steps=[("click", "days a week, empty weeks")], themes=BOTH, expect="dialog:average"),

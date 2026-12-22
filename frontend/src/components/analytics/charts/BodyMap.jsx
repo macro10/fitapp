@@ -1,5 +1,5 @@
 // The user's body figure, front and back, with each muscle group in its own color.
-// Decorative: the list under it says the same in words.
+// The list under it says the same in words; on the map each muscle group is a button too (with `labels`).
 import { useEffect, useRef } from "react";
 import { BODY_FIGURES } from "./bodyFigures";
 
@@ -33,20 +33,49 @@ function groupNear(area, x, y) {
   return null;
 }
 
-/** One side of a figure. `view`: front | back; `fills`: { [muscle group]: fill class }; `outlined`: a muscle group */
-export function BodyFigure({ gender, view, fills, outlined, className }) {
+/**
+ * One side of a figure. `view`: front | back; `fills`: { [muscle group]: fill class }; `outlined`: a muscle group.
+ * `labels`: { [muscle group]: accessible name } makes each group a button (Enter/Space: `onPick`); `skip`: groups
+ * already a button on the other side, so each group is one stop for the keyboard. Without labels it is decorative.
+ */
+export function BodyFigure({ gender, view, fills, outlined, className, labels, skip = [], onPick, onClick }) {
   const figure = BODY_FIGURES[gender];
+  const key = (group) => (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    onPick(group);
+  };
+  // A click on the button itself (screen reader, keyboard): that group, not the nearest muscle to the point.
+  const click = (group) => (e) => {
+    e.stopPropagation();
+    onPick(group);
+  };
+  const button = (group) =>
+    labels?.[group] && !skip.includes(group)
+      ? { role: "button", tabIndex: 0, "aria-label": labels[group], onKeyDown: key(group), onClick: click(group), className: "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" }
+      : { "aria-hidden": labels ? "true" : undefined };
+  // The near-tap aid only where this view has a tappable group; otherwise a tap here would do nothing.
+  const tappable = Boolean(labels) && Object.keys(figure[view]).some((group) => labels[group] && !skip.includes(group));
+  const aid = onClick && tappable;
   return (
-    <svg viewBox="0 0 100 218" aria-hidden="true" className={className}>
+    <svg
+      viewBox="0 0 100 218"
+      {...(labels ? { role: "group", "aria-label": view === "front" ? "Front" : "Back" } : { "aria-hidden": "true" })}
+      onClick={aid ? onClick : undefined}
+      {...(aid ? { "data-tap-aid": "" } : {})}
+      className={className}
+    >
       <ellipse cx="50" cy="15" rx={HEAD_WIDTH[gender]} ry={figure.headRy} className="fill-muted" />
       <Mirrored>
         <path d={figure.silhouette} className="fill-muted" />
       </Mirrored>
-      <Mirrored>
-        {Object.entries(figure[view]).flatMap(([group, paths]) =>
-          paths.map((d) => <path key={d} data-group={group} d={d} className={fills[group]} />)
-        )}
-      </Mirrored>
+      {Object.entries(figure[view]).map(([group, paths]) => (
+        <g key={group} {...button(group)}>
+          <Mirrored>
+            {paths.map((d) => <path key={d} data-group={group} d={d} className={fills[group]} />)}
+          </Mirrored>
+        </g>
+      ))}
       {outlined && (
         <Mirrored>
           {(figure[view][outlined] ?? []).map((d) => (
@@ -72,8 +101,8 @@ function showOutlined(area) {
   document.scrollingElement?.scrollBy?.({ top, behavior: calm ? "auto" : "smooth" });
 }
 
-/** `onPick(group)`: a tap on or near a muscle, for pointers only: the list does the same for everyone. */
-export default function BodyMap({ gender, fills, outlined, onPick }) {
+/** `onPick(group)`: a tap on or near a muscle, or Enter/Space on one; `labels`: each group's accessible name. */
+export default function BodyMap({ gender, fills, outlined, labels, onPick }) {
   const area = useRef(null);
   useEffect(() => {
     if (outlined) showOutlined(area.current);
@@ -82,11 +111,11 @@ export default function BodyMap({ gender, fills, outlined, onPick }) {
     const group = groupNear(e.currentTarget, e.clientX, e.clientY);
     if (group) onPick(group);
   };
-  const figure = { gender, fills, outlined, className: "min-w-0 max-w-[136px] flex-1" };
+  const figure = { gender, fills, outlined, labels, onPick, onClick: pick, className: "min-w-0 max-w-[136px] flex-1" };
   return (
-    <div ref={area} onClick={pick} className="flex cursor-pointer justify-center gap-2">
+    <div ref={area} className="flex cursor-pointer justify-center gap-2">
       <BodyFigure view="front" {...figure} />
-      <BodyFigure view="back" {...figure} />
+      <BodyFigure view="back" {...figure} skip={Object.keys(BODY_FIGURES[gender].front)} />
     </div>
   );
 }

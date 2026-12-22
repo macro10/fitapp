@@ -67,6 +67,20 @@ test('every group says in words how it compares; the map is decorative', async (
   expect(fills('legs')).not.toEqual(fills('back'));
 });
 
+test('the near-tap on a figure is marked as a pointer aid around its group buttons', async () => {
+  mockGroups(GROUPS);
+  renderCard();
+  await rows();
+  const figures = [screen.getByRole('group', { name: 'Front' }), screen.getByRole('group', { name: 'Back' })];
+  // An aid only on a figure with tappable groups; a figure without any gets no tap handler at all.
+  figures.forEach((svg) => {
+    const buttons = within(svg).queryAllByRole('button').length;
+    if (buttons) expect(svg).toHaveAttribute('data-tap-aid');
+    else expect(svg).not.toHaveAttribute('data-tap-aid');
+  });
+  expect(within(figures[0]).getAllByRole('button').length).toBeGreaterThan(0);
+});
+
 test('a week without strength training claims nothing: dates, in the neutral color', async () => {
   mockGroups([group('chest', 'resting', 0, 8, '2026-12-08'), group('arms', 'resting', 0, 2), ...NEVER.slice(2)]);
   const { container } = renderCard();
@@ -185,6 +199,30 @@ describe('the body figure', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await picker()).toBeInTheDocument();
   });
+});
+
+test('the map: each group one button, named as in the list; Enter opens its sheet', async () => {
+  mockGroups(GROUPS);
+  renderCard();
+  await rows();
+  const front = screen.getByRole('group', { name: 'Front' });
+  const back = screen.getByRole('group', { name: 'Back' });
+  expect(within(front).getByRole('button', { name: 'Chest, Above' })).toHaveAttribute('tabindex', '0');
+  const named = [...within(front).queryAllByRole('button'), ...within(back).queryAllByRole('button')].map((b) => b.getAttribute('aria-label'));
+  expect(new Set(named).size).toBe(named.length);
+  fireEvent.keyDown(within(front).getByRole('button', { name: 'Legs, Less' }), { key: 'Enter' });
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});
+
+test('the map: a click on a group button (screen reader, keyboard) picks that group', async () => {
+  mockGroups(GROUPS);
+  renderCard();
+  await rows();
+  getMuscleGroup.mockClear();
+  fireEvent.click(within(screen.getByRole('group', { name: 'Front' })).getByRole('button', { name: 'Legs, Less' }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  expect(getMuscleGroup).toHaveBeenCalledTimes(1);
+  expect(String(getMuscleGroup.mock.calls[0][0])).toMatch(/legs/i);
 });
 
 describe('the muscle group sheet', () => {
