@@ -23,15 +23,17 @@ export function SurfaceLink({ className, ...props }) {
 // The whole surface is one link (`to`) or one button (`onOpen`, e.g. a sheet),
 // named by its title; `actions` sit above it. `titleAs` ("h2", "h3") wraps the
 // link in that heading, so the page keeps its heading levels.
-function Surface({ to, onOpen, title, titleAs: Title, children, actions, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
+// `leading` (e.g. a Progress Ring) sits before the title.
+function Surface({ to, onOpen, title, titleAs: Title, children, actions, leading, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
   const opener = cn(
     stretched,
-    "block truncate font-semibold text-foreground",
+    "block break-words font-semibold text-foreground",
     afterRound,
     linkClassName,
   )
   return (
     <div className={cn("relative flex items-center gap-3", pressClass, className)}>
+      {leading}
       <div className="min-w-0 flex-1">
         {wrap(Title, onOpen ? (
           <button type="button" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>

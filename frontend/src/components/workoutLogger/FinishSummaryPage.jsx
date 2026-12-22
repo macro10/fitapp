@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useLastTab, useNav } from "../../contexts/NavigationContext";
-import { BookmarkPlus, CheckCircle2, TrendingDown, TrendingUp } from "lucide-react";
+import { BookmarkPlus, CheckCircle2, ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import { getCrewDay, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
 import { useExercises } from "../../contexts/ExerciseContext";
@@ -17,6 +17,7 @@ import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { ProgressRing } from "../ui/progress-ring";
+import { pressClass, SurfaceLink } from "../ui/link-card";
 import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
 import WorkoutPrSection, { useRecords, workoutPRs } from "../WorkoutPrSection";
@@ -84,10 +85,13 @@ function CrewDay({ day }) {
   return (
     <section
       aria-label="Crew"
-      className="mt-6 flex items-center gap-3 rounded-xl border bg-card px-4 py-3 motion-safe:animate-in motion-safe:fade-in-0"
+      className={`relative mt-6 flex items-center gap-3 rounded-xl border bg-card px-4 py-3 motion-safe:animate-in motion-safe:fade-in-0 ${pressClass}`}
     >
       <ProgressRing done={day.number} target={day.target} className="h-7 w-7 shrink-0" />
-      <p className="min-w-0 flex-1 break-words font-semibold tabular-nums">{crewDayText(day)}</p>
+      <SurfaceLink to="/friends/crew" className="min-w-0 flex-1 break-words font-semibold tabular-nums after:rounded-xl">
+        {crewDayText(day)}
+      </SurfaceLink>
+      <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
     </section>
   );
 }
@@ -106,23 +110,39 @@ function useReachedGoals() {
   return goals;
 }
 
+const GoalWords = ({ goal, unit }) => (
+  <>You did it: {goal.exercise.name} <span className="whitespace-nowrap num">{formatGoalTarget(goal, unit)}</span></>
+);
+
 function ReachedGoals({ goals, unit }) {
   return (
     <section
       aria-label="Strength goals reached"
-      className="mt-6 rounded-2xl border border-primary/40 bg-primary/10 px-5 pb-1 pt-4 text-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-500"
+      className={`relative mt-6 rounded-2xl border border-primary/40 bg-primary/10 px-10 pb-1 pt-4 text-center ${pressClass} motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-500`}
     >
+      <ChevronRight data-chevron aria-hidden="true" className="absolute right-4 top-5 h-5 w-5 text-muted-foreground" />
       <ul>
-        {goals.map((goal) => (
+        {goals.map((goal, i) => (
           <li key={goal.id}>
             <p className="break-words text-lg font-semibold leading-6">
-              You did it: {goal.exercise.name} <span className="whitespace-nowrap num">{formatGoalTarget(goal, unit)}</span>
+              {i === 0 ? (
+                // One link per banner (it opens all reached goals), named by every goal.
+                <SurfaceLink
+                  to="/goals/reached"
+                  className="after:rounded-2xl"
+                  aria-label={goals.length > 1 ? goals.map((g) => `You did it: ${g.exercise.name} ${formatGoalTarget(g, unit)}`).join(", ") : undefined}
+                >
+                  <GoalWords goal={goal} unit={unit} />
+                </SurfaceLink>
+              ) : (
+                <GoalWords goal={goal} unit={unit} />
+              )}
             </p>
             <Link
               to="/goals/new"
               state={{ exercise: goal.exercise }}
               aria-label={`Set the next one for ${goal.exercise.name}`}
-              className="inline-flex min-h-[44px] items-center rounded-md px-2 text-[15px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative z-10 inline-flex min-h-[44px] items-center rounded-md px-2 text-[15px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Set the next one
             </Link>
@@ -226,7 +246,7 @@ export default function FinishSummaryPage() {
               className="mt-6"
             />
 
-            <WorkoutPrSection prs={prs} nameOf={nameOf} className="mt-6" />
+            <WorkoutPrSection prs={prs} nameOf={nameOf} className="mt-6" linked />
 
             <section className="mt-6 rounded-xl border bg-card px-4 py-3" aria-label="Compared with last time">
               {comparison || cardioComparison ? (

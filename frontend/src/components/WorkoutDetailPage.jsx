@@ -176,7 +176,7 @@ export default function WorkoutDetailPage() {
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
               <>
-                <WorkoutPrSection prs={prs} nameOf={nameOf} heading={prsHeading} className="mt-4" />
+                <WorkoutPrSection prs={prs} nameOf={nameOf} heading={prsHeading} className="mt-4" linked />
                 <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className="mt-4" />
               </>
             )}

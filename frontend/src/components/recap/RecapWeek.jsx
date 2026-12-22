@@ -1,6 +1,6 @@
 import { useScreenState } from "../../contexts/NavigationContext";
 import { StatTiles } from "../ui/stat-tiles";
-import { LinkRow } from "../ui/link-card";
+import { LinkCard, LinkRow } from "../ui/link-card";
 import { crewWeekWords } from "../../utils/crew";
 import { gainText, trainedText } from "../../utils/feed";
 import { besidesLead, leadWords, reachedTarget, recapDays, recapStats, recordGain } from "../../utils/recap";
@@ -68,14 +68,17 @@ function Lead({ lead, unit }) {
 function CrewLine({ crew }) {
   const { count, line } = crewWeekWords({ ...crew, counts_you: true });
   return (
-    <Card className="flex items-center gap-4 rounded-2xl px-5 py-4">
-      <ProgressRing done={crew.trained_days} target={crew.target} className="h-[44px] w-[44px] shrink-0" />
-      <div className="min-w-0">
-        <h2 className="break-words text-sm font-medium tracking-normal md:text-sm">{crew.name}</h2>
-        <p className="text-sm text-muted-foreground">{count}</p>
-        {line && <p className="text-sm text-muted-foreground">{line}</p>}
-      </div>
-    </Card>
+    <LinkCard
+      to="/friends/crew"
+      title={crew.name}
+      titleAs="h2"
+      leading={<ProgressRing done={crew.trained_days} target={crew.target} className="h-[44px] w-[44px] shrink-0" />}
+      className="gap-4"
+      linkClassName="text-sm font-medium md:text-sm"
+    >
+      <p className="text-sm text-muted-foreground">{count}</p>
+      {line && <p className="text-sm text-muted-foreground">{line}</p>}
+    </LinkCard>
   );
 }
 
