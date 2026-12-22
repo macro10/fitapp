@@ -9,6 +9,10 @@ import { WeekDays, WeekDayLetters } from "../ui/week-days";
 import { PrRow, prRowProps } from "../ui/pr-row";
 import { ChoiceGroup } from "../ui/choice-group";
 import { SessionHistory } from "../ui/session-history";
+import { LinkCard, LinkRow } from "../ui/link-card";
+import { InfoCard } from "../ui/card";
+import { Button } from "../ui/button";
+import { MoreHorizontal } from "lucide-react";
 import { convertWeight, formatWeight } from "../../utils/weight";
 
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -221,6 +225,53 @@ function ChoiceGroupSection() {
   );
 }
 
+// Three card kinds (ui-conventions rule 12): Link Card / Link Row open a page, Info Card never does,
+// an Action Card is an Info Card whose buttons are the only targets.
+function MoreButton() {
+  return (
+    <Button type="button" variant="ghost" size="icon" aria-label="More actions">
+      <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+    </Button>
+  );
+}
+
+function CardsSection() {
+  return (
+    <Section id="cards" title="Cards">
+      <Variant title="Link Card (chevron)">
+        <LinkCard to="/" title="Chest and Back Workout">
+          <p className="text-sm text-muted-foreground">Tue, Dec 1 · 5 exercises · 18 sets</p>
+        </LinkCard>
+      </Variant>
+      <Variant title="Link Card, no chevron, with an inline action">
+        <LinkCard to="/" title="Legs Workout" chevron={false} actions={<MoreButton />}>
+          <p className="text-sm text-muted-foreground">Yesterday · 4 exercises · 14 sets</p>
+        </LinkCard>
+      </Variant>
+      <Variant title="Link Rows in a list (chevron / no chevron / action)">
+        <div className="divide-y overflow-hidden rounded-2xl border bg-card">
+          <LinkRow to="/" title="Bench Press"><p className="text-sm text-muted-foreground">3 × 8 @ 185 lb</p></LinkRow>
+          <LinkRow to="/" title="Barbell Row" chevron={false}><p className="text-sm text-muted-foreground">3 × 10 @ 135 lb</p></LinkRow>
+          <LinkRow to="/" title="Overhead Press" actions={<MoreButton />}><p className="text-sm text-muted-foreground">4 × 6 @ 95 lb</p></LinkRow>
+        </div>
+      </Variant>
+      <Variant title="Info Card (never tappable)">
+        <InfoCard className="rounded-2xl px-5 py-4">
+          <p className="font-semibold">This week</p>
+          <p className="text-sm text-muted-foreground">3 workouts · 12,450 lb volume</p>
+        </InfoCard>
+      </Variant>
+      <Variant title="Action Card (Info Card with buttons)">
+        <InfoCard className="space-y-3 rounded-2xl px-5 py-4">
+          <p className="font-semibold">Weekly goal</p>
+          <p className="text-sm text-muted-foreground">Set how many days a week you want to train.</p>
+          <Button type="button" className="min-h-[44px] w-full">Set a goal</Button>
+        </InfoCard>
+      </Variant>
+    </Section>
+  );
+}
+
 export default function ComponentGallery() {
   return (
     <main className="mx-auto max-w-2xl space-y-8 px-4 pb-24 pt-6">
@@ -234,6 +285,7 @@ export default function ComponentGallery() {
       <PrRowSection />
       <ChoiceGroupSection />
       <SessionHistorySection />
+      <CardsSection />
     </main>
   );
 }

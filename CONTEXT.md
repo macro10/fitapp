@@ -4,6 +4,10 @@ Personal workout logging: a user records the exercises and sets they perform in 
 
 ## Language
 
+**Consistency**:
+The average number of training days per week over the chosen range (3M or 6M on Progress).
+_Avoid_: Frequency (that counts workouts, not days), streak
+
 **Workout**:
 One training session by a user on a date, made of performed exercises.
 _Avoid_: Session, log
