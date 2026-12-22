@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { SessionHistory } from '../session-history';
 
 const rows = Array.from({ length: 9 }, (_, i) => ({
@@ -80,4 +81,17 @@ describe('link rows, titles, actions', () => {
     fireEvent.click(first);
     expect(screen.getByRole('button', { name: 'Delete Nov 27' })).toHaveFocus();
   });
+});
+
+it('Link Rows let the value wrap under the date with enlarged text; other rows keep it on one line', () => {
+  const linked = [{ id: 1, date: '2026-11-28', to: '/workouts/1', value: 'Est. 1RM 177.3\u00a0lb' }];
+  const { unmount } = render(<MemoryRouter><SessionHistory rows={linked} linkRows compact /></MemoryRouter>);
+  expect(screen.getByRole('link')).toHaveClass('flex', 'flex-wrap', 'min-w-0');
+  const value = screen.getByText(/Est\. 1RM/);
+  expect(value).toHaveClass('min-w-0');
+  expect(value).not.toHaveClass('whitespace-nowrap');
+  expect(value).not.toHaveClass('shrink-0');
+  unmount();
+  render(<SessionHistory rows={[{ id: 1, date: '2026-11-28', value: '180 lb' }]} compact />);
+  expect(screen.getByText('180 lb')).toHaveClass('shrink-0', 'whitespace-nowrap');
 });
