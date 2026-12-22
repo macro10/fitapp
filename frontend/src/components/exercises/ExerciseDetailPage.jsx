@@ -24,6 +24,7 @@ import { formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
 import { HowToSection } from "./HowTo";
+import { NextTimeCard } from "./NextTimeCard";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
 import { allTimeLine, compactPercents, currentE1rmNote, formatPrValue, linkSessionRows, PR_LABEL } from "../../utils/exerciseDetail";
@@ -167,6 +168,7 @@ export default function ExerciseDetailPage() {
             </div>
           </div>
         )}
+        {status === "ready" && !cardio && <NextTimeCard sessions={sessions} exercise={exercise} />}
         {/* How to waits for the data (no jump when it arrives); with no records it leads the page. */}
         {status !== "loading" && !(status === "ready" && !empty) && howTo}
         {(id == null || status === "notFound") && <p className="py-16 text-center text-sm text-muted-foreground">Exercise not found.</p>}

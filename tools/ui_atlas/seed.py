@@ -64,6 +64,8 @@ def exercises(api):
         # Exercise detail: all-time best a year old + recent lower sets / last session over 90 days ago
         "stale": pick("Dumbbell Bench Press"),
         "old": pick("Dumbbell Flyes"),
+        # Exercise detail "top of range": used by no other state; one session, inside the year-old "stale" workout
+        "top": pick("Dumbbell Shoulder Press", "Dumbbell Bicep Curl"),
     }
 
 
@@ -89,7 +91,9 @@ STALE_RECENT = {3: [(135, 8)] * 3, 2: [(140, 7)] * 3, 1: [(140, 8), (140, 8), (1
 
 def seed_exercise_detail(a, ex):
     workout(a, 368, [(ex["stale"], [(145, 6)] * 3)])
-    workout(a, 361, [(ex["stale"], [(150, 6), (150, 5), (145, 6)])])
+    # "top of range" (Next time card: more weight, back to 6): its only session, top set 12 x 50 lb, rides on this
+    # year-old workout: no workout added, nothing inside any recent window, and a first session is never a PR
+    workout(a, 361, [(ex["stale"], [(150, 6), (150, 5), (145, 6)]), (ex["top"], [(50, 12), (50, 11), (45, 12)])])
     workout(a, 130, [(ex["old"], [(35, 10)] * 3)])  # "no recent set": nothing in the last 90 days
     workout(a, 123, [(ex["old"], [(40, 8), (40, 8), (35, 10)])])
 

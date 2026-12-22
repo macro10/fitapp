@@ -143,7 +143,7 @@ export function TrendChart({
         )}
         <div className="min-h-0 flex-1">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={rows} margin={gaps.length ? { ...MARGIN, top: Math.max(MARGIN.top ?? 0, 22) } : MARGIN}>
+            <ComposedChart accessibilityLayer={false} data={rows} margin={gaps.length ? { ...MARGIN, top: Math.max(MARGIN.top ?? 0, 22) } : MARGIN}>
               <defs>
                 <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={PRIMARY} stopOpacity={0.25} />
