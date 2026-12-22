@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { PrRow, prRowProps } from "../ui/pr-row";
-import { TrendChart } from "../ui/trend-chart";
+import { e1rmReference, ProgressChart } from "./ProgressChart";
 import { SectionLabel } from "../ui/section-label";
 import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
@@ -73,10 +73,6 @@ function currentBests(best, prsNewestFirst) {
 }
 
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
-
-function ProgressChart({ data, label, unit, formatValue }) {
-  return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
-}
 
 // A record (current best or PR row) opens the workout it was set in (tappable 03). The link is its own box over
 // the whole tile (absolute inset-0 z-10), so a tap anywhere on the tile, and the atlas's click, hits it.
@@ -236,7 +232,7 @@ export default function ExerciseDetailPage() {
 
             {chart.data.length > 0 && (cardio || best) && (
               <Section title={cardio ? "Distance per workout" : "Est. 1RM per workout"}>
-                <ProgressChart {...chart} />
+                <ProgressChart {...chart} reference={cardio ? undefined : e1rmReference(records, unit)} />
               </Section>
             )}
 
