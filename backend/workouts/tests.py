@@ -7443,3 +7443,137 @@ class PRSetIndexTests(APITestCase):
         self.client.force_authenticate(self.friend)
         own = self.client.get(f"/api/feed/workouts/{w.id}/").data["prs"]
         self.assertIn((pull.id, 1), [(p["performed_exercise_id"], p["set_index"]) for p in own if p["kind"] == "e1rm"])
+
+
+class CurrentE1rmAPITests(APITestCase):
+    """Records endpoint `current_e1rm`: best Est. 1RM of the 90 days up to ?today=, else the latest workout's."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="lifter", password="pw")
+        self.other = User.objects.create_user(username="other", password="pw")
+        self.bench = Exercise.objects.create(name="Bench Press", muscle_group="chest")
+        self.client.force_authenticate(self.user)
+
+    def log(self, day, reps, weight, user=None, unit="lb"):
+        day = date.fromisoformat(day)
+        workout = Workout.objects.create(
+            user=user or self.user, workout_day=day,
+            date=datetime.combine(day, time(16), tzinfo=dt_timezone.utc))
+        PerformedExercise.objects.create(
+            workout=workout, exercise=self.bench, sets=1, reps_per_set=[reps], weights_per_set=[weight],
+            weight_unit=unit)
+        return workout
+
+    def get(self, today="2026-12-22"):
+        query = {} if today is None else {"today": today}
+        res = self.client.get(f"/api/exercises/{self.bench.id}/records/", query)
+        self.assertEqual(res.status_code, 200)
+        return res.json()
+
+    def stale(self):
+        """All-time best a year ago, then lower recent sets."""
+        self.old = self.log("2025-12-26", 6, 150)      # 180.0
+        self.top = self.log("2026-12-01", 8, 140)      # 177.33
+        self.last = self.log("2026-12-15", 8, 135)     # 171.0
+
+    def test_recent_best_is_current_and_all_time_stays(self):
+        self.stale()
+        data = self.get()
+        self.assertEqual(data["best_e1rm"]["value"], 180.0)
+        self.assertEqual(data["best_e1rm"]["workout_id"], self.old.id)
+        self.assertNotIn("basis", data["best_e1rm"])
+        current = data["current_e1rm"]
+        self.assertEqual(current["basis"], "recent")
+        self.assertEqual(current["value"], 177.33)
+        self.assertEqual(current["workout_id"], self.top.id)
+        self.assertEqual(current["workout_day"], "2026-12-01")
+        self.assertEqual(current["unit"], "lb")
+        self.assertEqual(current["set"]["reps"], 8)
+        self.assertEqual(float(current["set"]["weight"]), 140)
+        self.assertEqual(set(current) - {"basis"}, set(data["best_e1rm"]))
+
+    def test_current_equals_all_time_when_the_best_is_recent(self):
+        self.log("2026-11-01", 8, 135)
+        best = self.log("2026-12-10", 6, 150)
+        data = self.get()
+        self.assertEqual(data["current_e1rm"], {**data["best_e1rm"], "basis": "recent"})
+        self.assertEqual(data["current_e1rm"]["workout_id"], best.id)
+
+    def test_no_set_in_90_days_gives_the_latest_workouts(self):
+        self.stale()
+        current = self.get(today="2027-06-01")["current_e1rm"]
+        self.assertEqual(current["basis"], "latest")
+        self.assertEqual(current["workout_id"], self.last.id)
+        self.assertEqual(current["value"], 171.0)
+
+    def test_window_is_the_90_days_ending_today(self):
+        self.log("2026-09-23", 5, 200)   # day 91 counting back from Dec 22: out
+        edge = self.log("2026-09-24", 6, 150)   # day 90: in
+        self.log("2026-12-24", 5, 300)   # two days after today: out
+        current = self.get()["current_e1rm"]
+        self.assertEqual((current["basis"], current["workout_id"]), ("recent", edge.id))
+
+    def test_a_workout_day_one_day_after_today_counts(self):
+        """The client can be a day ahead of the date the server falls back to."""
+        self.log("2026-12-01", 8, 140)
+        ahead = self.log("2026-12-23", 5, 300)
+        current = self.get()["current_e1rm"]
+        self.assertEqual((current["basis"], current["workout_id"]), ("recent", ahead.id))
+
+    def test_equal_bests_in_the_window_keep_the_newest_workout(self):
+        self.log("2026-12-01", 8, 140)
+        newest = self.log("2026-12-15", 8, 140)
+        current = self.get()["current_e1rm"]
+        self.assertEqual((current["workout_id"], current["workout_day"]), (newest.id, "2026-12-15"))
+
+    def test_latest_skips_workouts_without_an_eligible_set(self):
+        eligible = self.log("2026-01-10", 8, 100)
+        self.log("2026-02-10", 15, 80)   # over 12 reps: no Est. 1RM
+        current = self.get()["current_e1rm"]
+        self.assertEqual((current["basis"], current["workout_id"]), ("latest", eligible.id))
+
+    def test_null_without_an_eligible_set(self):
+        self.assertIsNone(self.get()["current_e1rm"])
+        self.log("2026-12-10", 15, 80)
+        data = self.get()
+        self.assertIsNone(data["best_e1rm"])
+        self.assertIsNone(data["current_e1rm"])
+
+    def test_missing_or_invalid_today_means_new_york_date(self):
+        self.stale()
+        with patch("workouts.services.records_service.new_york_today", return_value=date(2027, 6, 1)):
+            for today in (None, "", "nope", "2026-02-31", "0001-02-01", "0001-01-01", "1999-12-31",
+                          "2101-01-01", "9999-12-31"):
+                self.assertEqual(self.get(today=today)["current_e1rm"]["basis"], "latest", today)
+            self.assertEqual(self.get(today="2026-12-22")["current_e1rm"]["basis"], "recent")
+
+    def test_new_york_today_is_the_new_york_date(self):
+        from .services.records_service import new_york_today
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 12, 23, 3, tzinfo=dt_timezone.utc)):
+            self.assertEqual(new_york_today(), date(2026, 12, 22))
+
+    def test_other_users_sets_never_count(self):
+        self.stale()
+        self.log("2026-12-20", 5, 300, user=self.other)
+        data = self.get()
+        self.assertEqual(data["current_e1rm"]["value"], 177.33)
+        self.assertEqual(data["best_e1rm"]["value"], 180.0)
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.get()["current_e1rm"]["value"], 350.0)
+
+    def test_kg_rows_are_compared_in_lb(self):
+        self.log("2026-12-01", 8, 140)
+        kg = self.log("2026-12-10", 8, 70, unit="kg")   # 154.3 lb x 8
+        current = self.get()["current_e1rm"]
+        self.assertEqual(current["workout_id"], kg.id)
+        self.assertEqual(current["set"]["weight_unit"], "kg")
+
+    def test_query_count_does_not_grow_with_workouts(self):
+        self.stale()
+        with CaptureQueriesContext(connection) as few:
+            self.get()
+        for day in range(1, 9):
+            self.log(f"2026-11-{day:02d}", 8, 100 + day)
+        with CaptureQueriesContext(connection) as many:
+            self.get()
+        self.assertEqual(len(many), len(few))

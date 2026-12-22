@@ -51,6 +51,22 @@ Duration divided by distance for a cardio entry; always derived, never recorded.
 The heaviest single rep a set implies, computed from its weight and reps (Epley); always derived, never recorded. A set at weight 0 has none. For a bodyweight exercise the weight is Body Weight Share × Body Weight Used plus added weight; without a Body Weight Used it is the logged weight alone, as for any strength set.
 _Avoid_: e1RM, max, calculated max
 
+**Current Est. 1RM**:
+The best Estimated 1RM of an exercise among the workouts of the 90 days up to today (the user's local date). With none in that time it is the latest workout's that has one. The exercise page's headline and the base of its percentages.
+_Avoid_: recent max, current max
+
+**All-time Est. 1RM**:
+The best Estimated 1RM of an exercise over all of the user's workouts; shown as a second line when it differs from the Current Est. 1RM.
+_Avoid_: lifetime max, PR (alone)
+
+**Rep Range**:
+6 to 12 reps: the reps a Next Time Target moves through before it raises the weight.
+_Avoid_: rep window, hypertrophy range
+
+**Next Time Target**:
+The suggested set for the next session of an exercise, worked out from the last session's sets.
+_Avoid_: goal (that is a Strength Goal), prescription
+
 **Personal Record (PR)**:
 A best for one exercise that beats every earlier workout's best. Strength kinds: heaviest weight (top set) and best estimated 1RM. Bodyweight exercises: most reps in one set, heaviest added weight (only when some was added, and only on performed exercises with a Body Weight Used), and best estimated 1RM. Cardio kinds: longest distance and fastest pace. Always derived from logged workouts, so deleting a workout changes PR history.
 _Avoid_: Record, best (alone), achievement

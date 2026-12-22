@@ -29,8 +29,9 @@ export const getExerciseHistory = async (exerciseId, limit = 20) => {
 
 // Current user's Personal Records of one exercise (computed server-side; weights in lb):
 // { exercise_id, best_e1rm, prs: [{ workout_id, date, kind, value, previous_best, unit, set }], series, series_unit }
-export const getExerciseRecords = async (exerciseId) => {
-  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/records/`)
+// today: local 'YYYY-MM-DD', the end of the 90 days the Current Est. 1RM looks at
+export const getExerciseRecords = async (exerciseId, today) => {
+  const response = await api.get(`${API_BASE}/api/exercises/${exerciseId}/records/`, { params: { today } })
   return response.data
 }
 

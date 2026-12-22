@@ -6,6 +6,7 @@ import { weekActivity, weekStart, ymd } from './workoutWeeks';
 import { weekMonday } from './isoWeek';
 import { formatBest, formatGoalTarget } from './strengthGoal';
 import { formatSetsByWeight } from './sessionHistory';
+import { allTimeLine, formatBestSet, percentTable } from './exerciseDetail';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const average = (weeks) => weeks.reduce((sum, w) => sum + w.dayCount, 0) / weeks.length;
@@ -116,5 +117,36 @@ export function strengthGoalStat(goal, history, unit = 'lb') {
     })),
     itemsLabel: 'Sessions',
     action: { label: 'Edit goal', to: `/goals/${goal.id}` },
+  };
+}
+
+/**
+ * Exercise page "Current Est. 1RM" (records `current_e1rm`, `best_e1rm`): the number, what it is, the full
+ * 100-50% table based on it, and rows to the workouts of the current and the all-time set.
+ */
+export function currentE1rmStat(current, best, exercise = null, unit = 'lb') {
+  if (!current) return null;
+  const latest = current.basis === 'latest';
+  const row = (r, label) => ({
+    id: `${label}-${r.workout_id}`,
+    date: r.workout_day,
+    detail: `${label} · ${formatBestSet(r.set, exercise, unit)}`,
+    value: formatWeight(r.value, unit, r.unit || 'lb'),
+    to: r.workout_id != null ? `/workouts/${r.workout_id}` : undefined,
+  });
+  const differs = Boolean(allTimeLine(best, current, unit));
+  const items = [row(current, differs || !best ? (latest ? 'Last trained' : 'Current') : 'Current and all-time')];
+  if (differs) items.push(row(best, 'All-time'));
+  return {
+    name: 'e1rm',
+    title: 'Current Est. 1RM',
+    value: formatWeight(current.value, unit, current.unit || 'lb'),
+    meaning: latest
+      ? 'The heaviest single rep your latest session implies, from its best set\'s weight and reps (Epley formula). Nothing logged in the last 90 days.'
+      : 'The heaviest single rep your best set of the last 90 days implies, from its weight and reps (Epley formula).',
+    table: percentTable(current.value, unit).map((r) => ({ label: `${r.percent}%`, value: formatWeight(r.weight, unit) })),
+    tableLabel: 'Percentages of Current Est. 1RM',
+    items,
+    itemsLabel: 'Sets behind it',
   };
 }

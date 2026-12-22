@@ -2,7 +2,8 @@
 // an optional trend chart with a metric switch on top, then rows "date ... value" over a muted detail line.
 // rows (newest first): { id, date (ISO), dateLabel?, detail?, value?, prKinds?, metrics?: { [key]: number|null } };
 // a row without `value` shows the chosen metric (nothing when there are no metrics); `dateLabel` replaces the date
-// (week ranges, a goal's name); `to` makes the row a link. metrics: [{ key, label, unit, formatValue, zero? }].
+// (week ranges, a goal's name); `to` makes the row a link (`linkRows`: a Link Row, ADR 0010, the pressed look edge to edge:
+// give the list no side padding). metrics: [{ key, label, unit, formatValue, zero? }].
 // `name` (default: label) keys the kept metric and Show all, unique on its screen.
 // onRowAction(row): trailing 44px button; rowActionLabel is a word ("Delete" -> "Delete Nov 27") or (row, date) => label.
 // When the action takes its row out, focus moves to the next row's action (or the previous one at the end).
@@ -16,10 +17,11 @@ import { ChoiceGroup } from "./choice-group";
 import { ShowAllList } from "./show-all-list";
 import { TrendChart } from "./trend-chart";
 import PrMark from "./pr-mark";
+import { LinkRow } from "./link-card";
 
 export function SessionHistory({
   rows, metrics = [], compact = false, label = "History", name = label, limit = 7, emptyText,
-  onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className,
+  onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className, linkRows = false,
 }) {
   const [key, setKey] = useScreenState(`session-metric:${name}`, metrics[0]?.key);
   const listRef = useRef(null);
@@ -91,6 +93,31 @@ export function SessionHistory({
               {row.to && !onRowAction && <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />}
             </>
           );
+          if (linkRows && row.to && !onRowAction) {
+            return (
+              <div data-testid="session-row">
+                <LinkRow
+                  to={row.to}
+                  afterRound="focus-visible:after:ring-inset"
+                  linkClassName="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium"
+                  title={
+                    <>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                        {date}
+                        {row.prKinds?.length > 0 && <PrMark label="PR" className="text-xs" />}
+                      </span>
+                      {/* wraps under the date when enlarged text leaves no room beside it; units stay glued to their number */}
+                      {value != null && <span className="min-w-0 font-normal tabular-nums">{value}</span>}
+                    </>
+                  }
+                >
+                  {row.detail != null && row.detail !== "" && (
+                    <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</div>
+                  )}
+                </LinkRow>
+              </div>
+            );
+          }
           const actionLabel = typeof rowActionLabel === "function" ? rowActionLabel(row, date) : `${rowActionLabel} ${date}`;
           return (
             <div data-testid="session-row" className={cn("flex items-center gap-2", !row.to && "py-2.5")}>

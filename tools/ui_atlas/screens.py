@@ -123,10 +123,16 @@ SCREENS = [
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
       steps=[("click", "save as template")], expect="dialog:save as template"),
     S("Exercise detail - strength", "/exercises/:id", "/exercises/{bench}", themes=BOTH),
+    S("Exercise detail - chart all", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^all$")], themes=BOTH),
     S("Exercise detail - custom with note", "/exercises/:id", "/exercises/{custom}"),
     S("Exercise detail - bodyweight", "/exercises/:id", "/exercises/{pull}"),
     S("Exercise detail - cardio", "/exercises/:id", "/exercises/{run}"),
     S("Exercise detail - never done", "/exercises/:id", "/exercises/{never}"),
+    S("Exercise detail - stale best", "/exercises/:id", "/exercises/{stale}", themes=BOTH),
+    S("Exercise detail - no recent set", "/exercises/:id", "/exercises/{old}"),
+    S("Exercise detail - top of range", "/exercises/:id", "/exercises/{top}", themes=BOTH),
+    S("Exercise detail - 1RM sheet", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^current est")],
+      themes=BOTH, expect="dialog:^current est"),
     S("Exercise detail - API error", "/exercises/:id", "/exercises/{bench}", mock=[("**/api/exercises/*/records/**", 500)]),
     S("Exercise detail - how to section", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to$")]),
     S("Body weight", "/body-weight", themes=BOTH),
@@ -209,10 +215,21 @@ BACK = {
                                                                  ("tap", "css:section[aria-labelledby=best-lifts-title] li:last-child a[href^='/exercises/']"),
                                                                  ("back", "p")], via=["/", "/exercises/:id"]),
     ],
-    # Exercise detail has no child links: its own header Back must return to the opener where it was.
-    "Exercise detail - strength": [F("Exercise detail: header back -> workout", [
-        HOME, CARD, ("scroll", 300), ("mark", "w"), EXERCISE_LINK, ("scroll", 400), ("tapback", "^back$", "w")],
-        via=["/", "/workouts/:id"])],
+    # Exercise detail: its own header Back must return to the opener where it was; its session rows and best
+    # tiles open workouts (exercise-page 03) and back must return to the same place.
+    "Exercise detail - strength": [
+        F("Exercise detail: header back -> workout", [
+            HOME, CARD, ("scroll", 300), ("mark", "w"), EXERCISE_LINK, ("scroll", 400), ("tapback", "^back$", "w")],
+          via=["/", "/workouts/:id"]),
+        F("Exercise detail: session -> workout -> back", [
+            HOME, CARD, EXERCISE_LINK, ("scroll", 500), ("mark", "e"),
+            ("tap", "css:[data-testid=session-row] a[href^='/workouts/']"), ("scroll", 200), ("back", "e")],
+          via=["/", "/workouts/:id"]),
+        F("Exercise detail: best tile -> workout -> back", [
+            HOME, CARD, EXERCISE_LINK, ("mark", "e"),
+            ("tap", "css:ul[aria-label='Other bests'] a[href^='/workouts/']"), ("back", "e")],
+          via=["/", "/workouts/:id"]),
+    ],
     "Feed": [
         F("Feed: item -> friend workout -> back", [HOME, FEED, ("scroll", 800), ("mark", "f"),
                                                    FEED_ITEM,
@@ -261,7 +278,7 @@ BACK.update({
         HOME, FEED, ("tap", "^manage friends$"), ("mark", "m"), ("tap", "css:main a[href^='/friends/people/']"),
         ("back", "m")], via=["/", "/friends", "/friends/people/:id"])],
 })
-DETAIL_LEAF = "leaf: no child links; header Back covered by 'Exercise detail: header back -> workout'"
+DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and best tile"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
@@ -277,8 +294,12 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Log (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,
     "Exercise detail - bodyweight": DETAIL_LEAF,
+    "Exercise detail - stale best": DETAIL_LEAF,
+    "Exercise detail - no recent set": DETAIL_LEAF,
+    "Exercise detail - top of range": DETAIL_LEAF,
     "Exercise detail - cardio": DETAIL_LEAF,
     "Exercise detail - never done": DETAIL_LEAF,
     "Exercise detail - how to section": DETAIL_LEAF,

@@ -51,7 +51,7 @@ from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.habit_goal_service import BreakService, HabitGoalService
 from .services.next_step_service import NextStepService
-from .services.records_service import RecordsService
+from .services.records_service import RecordsService, parse_today as parse_records_today
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.friend_page_service import FriendPageService
@@ -129,8 +129,12 @@ class ExerciseViewSet(viewsets.ModelViewSet):
         (`workout_id`, `date`, `kind` heaviest|e1rm|distance|pace, `value`, `previous_best`, `unit`:
         lb for weights, mi|km for distance, sec per mi|km for pace) and a per-workout chart `series`
         (best est. 1RM in lb, or longest distance in km for cardio; see `series_unit`).
+        `current_e1rm`: the Current Est. 1RM, shaped like `best_e1rm` plus `basis`: `recent` (best of the
+        90 days up to `?today=`, the user's local date) or `latest` (none in that time: the latest workout's);
+        null when `best_e1rm` is. A missing or invalid `today` (also one outside 2000-2100) means New York's date.
         """
-        return Response(RecordsService.get_exercise_records(request.user, self.get_object()))
+        today = parse_records_today(request.query_params.get('today'))
+        return Response(RecordsService.get_exercise_records(request.user, self.get_object(), today=today))
 
 
 HISTORY_DEFAULT_LIMIT = 20

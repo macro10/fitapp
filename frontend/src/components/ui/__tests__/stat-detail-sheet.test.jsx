@@ -136,3 +136,29 @@ describe('scroll position', () => {
     expect(body(sheet).scrollTop).toBe(0);
   });
 });
+
+describe('table (opt-in)', () => {
+  const table = [{ label: '100%', value: '177 lb' }, { label: '90%', value: '159.5 lb' }, { label: '80%', value: '141.5 lb' }];
+
+  test('renders its rows in order, between the trend and the items', async () => {
+    renderSheet({ ...full, table, tableLabel: 'Percentages of Est. 1RM' });
+    await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    const sheet = await screen.findByRole('dialog', { name: 'This week' });
+    expect(sections()).toEqual(['value', 'meaning', 'trend', 'table', 'items', 'comparison', 'action']);
+    const list = within(sheet).getByRole('list', { name: 'Percentages of Est. 1RM' });
+    expect(within(list).getAllByTestId('table-row').map((row) => row.textContent)).toEqual(['100%177 lb', '90%159.5 lb', '80%141.5 lb']);
+  });
+
+  test('nothing without rows: not passed, or empty', async () => {
+    const { unmount } = renderSheet();
+    await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    await screen.findByRole('dialog', { name: 'This week' });
+    expect(sections()).not.toContain('table');
+    expect(screen.queryByTestId('table-row')).not.toBeInTheDocument();
+    unmount();
+    renderSheet({ ...full, table: [], tableLabel: 'Percentages of Est. 1RM' });
+    await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    await screen.findByRole('dialog', { name: 'This week' });
+    expect(sections()).not.toContain('table');
+  });
+});

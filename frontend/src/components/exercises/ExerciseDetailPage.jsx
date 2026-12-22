@@ -1,14 +1,14 @@
 // Exercise detail page (/exercises/:id): the user's records of one exercise from the records
 // endpoint (best est. 1RM, PR events, per-workout chart series; weights in lb, distances in km)
-// plus recent sessions from the history endpoint. Current best per record kind first, then How to,
-// chart, % grid (strength), one PR timeline and date-grouped sessions (both behind Show all). Everything in the Weight Unit.
+// plus recent sessions from the history endpoint. Current bests first (Current Est. 1RM, the other kinds as
+// tiles side by side, % row, PR history behind its toggle), then the chart, recent sessions and How to
+// (which leads the page while there is nothing logged). Everything in the Weight Unit.
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { PrRow, prRowProps } from "../ui/pr-row";
-import { TrendChart } from "../ui/trend-chart";
+import { e1rmReference, ProgressChart } from "./ProgressChart";
 import { SectionLabel } from "../ui/section-label";
-import { Stat } from "../ui/stat";
 import { ShowAllList } from "../ui/show-all-list";
 import { SessionHistory } from "../ui/session-history";
 import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
@@ -24,12 +24,16 @@ import { formatDistance, isCardio, isCardioEntry } from "../../utils/cardio";
 import { convertDistance } from "../../utils/finishSummary";
 import { isBodyweight } from "../../utils/setLoad";
 import { HowToSection } from "./HowTo";
+import { NextTimeCard } from "./NextTimeCard";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
-import { formatBestSet, formatPrValue, PR_LABEL, percentTable } from "../../utils/exerciseDetail";
+import { allTimeLine, compactPercents, currentE1rmNote, formatPrValue, linkSessionRows, PR_LABEL } from "../../utils/exerciseDetail";
+import { currentE1rmStat } from "../../utils/statDetail";
+import { StatDetailSheet } from "../ui/stat-detail-sheet";
+import { toDateKey } from "../../utils/bodyWeight";
 import { LoadError } from "../ui/load-error";
-import { pressClass, SurfaceLink } from "../ui/link-card";
-import { useBack } from "../../contexts/NavigationContext";
+import { LinkRow } from "../ui/link-card";
+import { useBack, useSheetState } from "../../contexts/NavigationContext";
 
 
 // Records + recent sessions of exercise `id`; `reload` refetches both.
@@ -37,7 +41,7 @@ function useExerciseDetail(id) {
   const { data, status, error, reload } = useKeptData(exerciseKey(id), async () => {
     if (id == null) return null;
     try {
-      const [records, sessions] = await Promise.all([getExerciseRecords(id), getExerciseHistory(id)]);
+      const [records, sessions] = await Promise.all([getExerciseRecords(id, toDateKey()), getExerciseHistory(id)]);
       return { records: records || {}, sessions: Array.isArray(sessions) ? sessions : [] };
     } catch (err) {
       if (err?.response?.status === 404) return null;
@@ -71,19 +75,29 @@ function currentBests(best, prsNewestFirst) {
 
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
 
-function ProgressChart({ data, label, unit, formatValue }) {
-  return <TrendChart data={data.map((p) => ({ x: p.workout_day, value: p.value }))} label={label} unit={unit} formatValue={formatValue} />;
-}
-
-// A record (current best or PR row) opens the workout it was set in (tappable 03). The link is its own box over
-// the whole tile (absolute inset-0 z-10), so a tap anywhere on the tile, and the atlas's click, hits it.
-function BestLink({ workoutId, label, className = "", children }) {
-  if (workoutId == null) return <div className={className}>{children}</div>;
+// One other best (Heaviest, Most reps, Longest distance, ...): a Link tile to the workout it was set in.
+// The number never breaks mid-value: with enlarged text the tiles go under each other and the sizes stop at the screen width (vw).
+function BestTile({ pr, value }) {
+  const label = PR_LABEL[pr.kind] || pr.kind;
+  const day = formatShortDate(pr.workout_day);
+  const number = <span className="whitespace-nowrap text-[min(1.25rem,8vw)] font-bold leading-tight tabular-nums">{value}</span>;
+  const notes = (
+    <>
+      <p className="mt-0.5 text-[min(0.75rem,5.5vw)] text-muted-foreground">{label}</p>
+      {day && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{day}</p>}
+    </>
+  );
+  if (pr.workout_id == null) return <div className="h-full rounded-lg border px-3 py-2">{number}{notes}</div>;
   return (
-    <div className={`relative rounded-lg ${pressClass} ${className}`}>
-      {children}
-      <SurfaceLink to={`/workouts/${workoutId}`} aria-label={label} className="absolute inset-0 z-10 rounded-lg after:rounded-lg" />
-    </div>
+    <LinkRow
+      to={`/workouts/${pr.workout_id}`}
+      className="h-full gap-2 rounded-lg border px-3 py-2"
+      afterRound="after:rounded-lg"
+      aria-label={[`${label} ${value}`, day].filter(Boolean).join(", ")}
+      title={number}
+    >
+      {notes}
+    </LinkRow>
   );
 }
 
@@ -102,7 +116,11 @@ export default function ExerciseDetailPage() {
 
   const cardio = exercise ? isCardio(exercise) : records?.series_unit === "km";
   const bodyweight = isBodyweight(exercise); // header: small share figure + "70% of body weight"
-  const best = records?.best_e1rm || null;
+  const best = records?.best_e1rm || null; // All-time Est. 1RM
+  // Current Est. 1RM: the headline and the base of the percentages (kept data from before it existed has only the best)
+  const current = records?.current_e1rm || best;
+  const allTime = allTimeLine(best, current, unit);
+  const [e1rmOpen, setE1rmOpen] = useSheetState("stat:e1rm");
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
   const bests = currentBests(best, prs);
@@ -127,7 +145,11 @@ export default function ExerciseDetailPage() {
         formatValue: (v) => formatWeight(v, unit),
       };
 
-  const sessionRows = cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs);
+  const sessionRows = linkSessionRows(
+    cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs),
+    sessions,
+    { series, seriesUnit: records?.series_unit || "lb", unit, cardio },
+  );
   const sessionMetrics = cardio ? cardioMetrics(sessions) : strengthMetrics(unit);
 
   const howTo = <HowToSection key={id} exercise={exercise} />;
@@ -146,6 +168,7 @@ export default function ExerciseDetailPage() {
             </div>
           </div>
         )}
+        {status === "ready" && !cardio && <NextTimeCard sessions={sessions} exercise={exercise} />}
         {/* How to waits for the data (no jump when it arrives); with no records it leads the page. */}
         {status !== "loading" && !(status === "ready" && !empty) && howTo}
         {(id == null || status === "notFound") && <p className="py-16 text-center text-sm text-muted-foreground">Exercise not found.</p>}
@@ -170,35 +193,70 @@ export default function ExerciseDetailPage() {
         {status === "ready" && !empty && (best || bests.length > 0) && (
           <section className="mt-4" aria-label="Current bests">
             <SectionLabel>Current bests</SectionLabel>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border bg-card px-4 py-4">
-              {!cardio && best && (
-                <BestLink className="col-span-2" workoutId={best.workout_id} label={`Est. 1RM, ${formatShortDate(best.workout_day)}`}>
-                <Stat
-                  className="col-span-2"
-                  size="lg"
-                  data-testid="current-best"
-                  valueProps={{ "data-testid": "best-e1rm" }}
-                  value={formatWeight(best.value, unit, best.unit || "lb")}
-                  label="Est. 1RM"
-                  note={`${formatBestSet(best.set, exercise, unit)}${formatShortDate(best.workout_day) ? ` · ${formatShortDate(best.workout_day)}` : ""}`}
-                />
-                </BestLink>
+            <div className="rounded-xl border bg-card">
+              {!cardio && current && (
+                <div data-testid="current-best">
+                <LinkRow
+                  className="rounded-t-xl"
+                  afterRound="after:rounded-t-xl"
+                  onOpen={() => setE1rmOpen(true)}
+                  aria-label={`Current Est. 1RM, ${formatWeight(current.value, unit, current.unit || "lb")}`}
+                  aria-haspopup="dialog"
+                  title={<span data-testid="best-e1rm" className="whitespace-nowrap text-[min(1.875rem,9vw)] font-bold leading-tight tabular-nums">{formatWeight(current.value, unit, current.unit || "lb")}</span>}
+                >
+                  <p className="mt-0.5 text-xs text-muted-foreground">Current Est. 1RM{best && !allTime ? " · All-time best" : ""}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{currentE1rmNote(current, exercise, unit)}</p>
+                  {allTime && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="all-time-e1rm">{allTime}</p>}
+                </LinkRow>
+                </div>
               )}
-              {bests.map((pr) => (
-                <BestLink key={pr.kind} workoutId={pr.workout_id} label={`${PR_LABEL[pr.kind] || pr.kind}, ${formatShortDate(pr.workout_day)}`}>
-                <Stat
-                  data-testid="current-best"
-                  value={prValue(pr, pr.value)}
-                  label={PR_LABEL[pr.kind] || pr.kind}
-                  note={formatShortDate(pr.workout_day)}
-                />
-                </BestLink>
-              ))}
+              {bests.length > 0 && (
+                <ul className={`grid grid-cols-[repeat(auto-fill,minmax(min(7rem,100%),1fr))] gap-2 px-4 pb-3 ${!cardio && current ? "" : "pt-3"}`} aria-label="Other bests">
+                  {bests.map((pr) => (
+                    <li key={pr.kind} data-testid="current-best" className="min-w-0">
+                      <BestTile pr={pr} value={prValue(pr, pr.value)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!cardio && current && (
+                <div className="border-t px-4 py-3">
+                  <p className="text-xs text-muted-foreground">Percentages of Est. 1RM ({unit})</p>
+                  <ul className="mt-1 flex flex-wrap gap-x-1 gap-y-2 text-center tabular-nums" aria-label="Percentages of Current Est. 1RM" data-testid="percent-grid">
+                    {compactPercents(current.value, unit).map((row) => (
+                      <li key={row.percent} className="min-w-0 grow basis-[2.75rem]" data-testid="percent-row">
+                        <span className="block text-xs text-muted-foreground">{row.percent}%</span>
+                        <span className="block whitespace-nowrap text-sm font-semibold">{row.weight}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
+            {prs.length > 0 && (
+              <ShowAllList
+                name="records"
+                limit={0}
+                labels={{ more: `PR history (${prs.length})`, fewer: "Hide PR history" }}
+                aria-label="PR history"
+                className={`${GROUP} mt-2`}
+                items={prs}
+                getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
+                renderItem={(pr) => (
+                  <LinkRow
+                    to={`/workouts/${pr.workout_id}`}
+                    afterRound="focus-visible:after:ring-inset"
+                    linkClassName="font-normal"
+                    title={<PrRow data-testid="pr-row" mark wrap sub={formatShortDate(pr.workout_day)} {...prRowProps(pr, unit)} />}
+                  />
+                )}
+              />
+            )}
+            {!cardio && current && (
+              <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit)} />
+            )}
           </section>
         )}
-
-        {status === "ready" && !empty && howTo}
 
         {status === "ready" && !empty && (
           <>
@@ -210,57 +268,19 @@ export default function ExerciseDetailPage() {
 
             {chart.data.length > 0 && (cardio || best) && (
               <Section title={cardio ? "Distance per workout" : "Est. 1RM per workout"}>
-                <ProgressChart {...chart} />
-              </Section>
-            )}
-
-            {!cardio && best && (
-              <Section title="Percentages of est. 1RM" aria-label="Percentage table">
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" data-testid="percent-grid">
-                  {percentTable(best.value, unit).map((row) => (
-                    <div key={row.percent} className="rounded-lg border bg-card px-2 py-1.5 text-center tabular-nums" data-testid="percent-row">
-                      <p className="text-xs text-muted-foreground">{row.percent}%</p>
-                      <p className="break-words text-sm font-semibold">{formatWeight(row.weight, unit)}</p>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-            )}
-
-            {(cardio || best || prs.length > 0) && (
-              <Section title="Personal records">
-                {prs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No PRs yet. Beat your best to set one.</p>
-                ) : (
-                  <ShowAllList
-                    name="records"
-                    aria-label="Personal records"
-                    className={GROUP}
-                    items={prs}
-                    getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
-                    renderItem={(pr) => (
-                      <BestLink workoutId={pr.workout_id} label={`${PR_LABEL[pr.kind] || pr.kind} PR, ${formatShortDate(pr.workout_day)}`}>
-                        <PrRow
-                          data-testid="pr-row"
-                          mark
-                          sub={formatShortDate(pr.workout_day)}
-                          className="px-4 py-2.5"
-                          {...prRowProps(pr, unit)}
-                        />
-                      </BestLink>
-                    )}
-                  />
-                )}
+                <ProgressChart {...chart} reference={cardio ? undefined : e1rmReference(records, unit)} />
               </Section>
             )}
 
             <Section title="Recent sessions">
-              <div className={`${GROUP} px-4`}>
-                <SessionHistory compact label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics} />
+              <div className={GROUP}>
+                <SessionHistory compact linkRows label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics} />
               </div>
             </Section>
           </>
         )}
+
+        {status === "ready" && !empty && howTo}
       </main>
     </div>
   );
