@@ -72,13 +72,10 @@ test('the near-tap on a figure is marked as a pointer aid around its group butto
   renderCard();
   await rows();
   const figures = [screen.getByRole('group', { name: 'Front' }), screen.getByRole('group', { name: 'Back' })];
-  // An aid only on a figure with tappable groups; a figure without any gets no tap handler at all.
-  figures.forEach((svg) => {
-    const buttons = within(svg).queryAllByRole('button').length;
-    if (buttons) expect(svg).toHaveAttribute('data-tap-aid');
-    else expect(svg).not.toHaveAttribute('data-tap-aid');
-  });
-  expect(within(figures[0]).getAllByRole('button').length).toBeGreaterThan(0);
+  // Both figures take taps; the buttons are all on the front one, where every group is drawn.
+  figures.forEach((svg) => expect(svg).toHaveAttribute('data-tap-aid'));
+  expect(within(figures[0]).getAllByRole('button')).toHaveLength(6);
+  expect(within(figures[1]).queryAllByRole('button')).toHaveLength(0);
 });
 
 test('a week without strength training claims nothing: dates, in the neutral color', async () => {
