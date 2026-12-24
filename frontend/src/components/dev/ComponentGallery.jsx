@@ -15,6 +15,7 @@ import { Button } from "../ui/button";
 import { StatDetailSheet } from "../ui/stat-detail-sheet";
 import { MoreHorizontal } from "lucide-react";
 import { convertWeight, formatWeight } from "../../utils/weight";
+import { shortLiftName, shortWorkoutTitle } from "../../utils/shortNames";
 
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -303,6 +304,64 @@ function StatDetailSection() {
   );
 }
 
+const LIFT_NAMES = [
+  "Barbell Bench Press - Medium Grip",
+  "Dumbbell Bench Press",
+  "Smith Machine Upright Row",
+  "Cable Seated Lateral Raise",
+  "Machine Shoulder (Military) Press",
+  "Barbell Squat",
+  "EZ-Bar Curl",
+  "Incline Dumbbell Flyes",
+  "Dips - Chest Version",
+  "Squats - With Bands",
+  { name: "Barbell Bench Press (paused, my way)", is_custom: true },
+];
+const LIFTS_TOGETHER = ["Barbell Incline Bench Press - Medium Grip", "Smith Machine Incline Bench Press", "Kettlebell Arnold Press"];
+const WORKOUT_NAMES = ["Chest Workout", "Back and Shoulder Workout", "Cardio Workout", "Untitled Workout", "Morning Workout", "Push day"];
+
+function NameTable({ caption, rows }) {
+  return (
+    <table className="w-full table-fixed rounded-xl border bg-card text-left text-sm">
+      <caption className="sr-only">{caption}</caption>
+      <thead>
+        <tr className="text-xs text-muted-foreground">
+          <th scope="col" className="px-3 py-2 font-medium">Full name</th>
+          <th scope="col" className="px-3 py-2 font-medium">On a card</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([full, short]) => (
+          <tr key={full} className="border-t align-top">
+            <th scope="row" className="break-words px-3 py-2 font-normal text-muted-foreground">
+              {full}
+            </th>
+            <td className="break-words px-3 py-2 font-medium">{short}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ShortNamesSection() {
+  const name = (lift) => (typeof lift === "string" ? lift : lift.name);
+  return (
+    <Section id="short-names" title="Short names">
+      <Variant title="Lifts (equipment and grip dropped; the last one is custom)">
+        <NameTable caption="Lift names" rows={LIFT_NAMES.map((lift) => [name(lift), shortLiftName(lift)])} />
+      </Variant>
+      <Variant title="Lifts shown together (same short name keeps the full name)">
+        <NameTable caption="Lift names in one list"
+          rows={LIFTS_TOGETHER.map((lift) => [lift, shortLiftName(lift, { among: LIFTS_TOGETHER })])} />
+      </Variant>
+      <Variant title="Workout titles (renamed ones as typed)">
+        <NameTable caption="Workout titles" rows={WORKOUT_NAMES.map((title) => [title, shortWorkoutTitle(title)])} />
+      </Variant>
+    </Section>
+  );
+}
+
 export default function ComponentGallery() {
   return (
     <main className="mx-auto max-w-2xl space-y-8 px-4 pb-24 pt-6">
@@ -318,6 +377,7 @@ export default function ComponentGallery() {
       <SessionHistorySection />
       <CardsSection />
       <StatDetailSection />
+      <ShortNamesSection />
     </main>
   );
 }
