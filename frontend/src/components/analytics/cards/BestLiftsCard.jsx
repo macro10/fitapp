@@ -32,7 +32,7 @@ function BestRow({ best, among }) {
       title={(
         <>
           {/* one line: the name comes first: when name and day don't fit, the day wraps to a second line that is cut off, and only
-              then the name gives way (ellipsis); under 360 px the day is left out; the value never breaks. Very narrow (200% zoom):
+              then the name gives way (ellipsis); under 360 px the day is only read out (sr-only); the value never breaks. Very narrow (200% zoom):
               the name gets the first lines to itself, whole words. Above that the dot's place is kept, so the names line up */}
           {best.is_new
             ? <span role="img" aria-label={NEW_THIS_WEEK} className="h-2 w-2 shrink-0 rounded-full bg-primary" />
@@ -46,7 +46,7 @@ function BestRow({ best, among }) {
               </>
             ) : words.name}
           </span>{" "}
-          <span className="shrink-0 whitespace-nowrap text-[13px] leading-5 text-muted-foreground min-[301px]:max-[359px]:hidden">{words.day}</span>
+          <span className="shrink-0 whitespace-nowrap text-[13px] leading-5 text-muted-foreground min-[301px]:max-[359px]:sr-only">{words.day}</span>
           </span>{" "}
           <span className="ml-auto shrink-0 whitespace-nowrap text-[15px] font-bold leading-5 num">{words.value}</span>
           {words.pace && <span className="sr-only"> {words.pace}</span>}
