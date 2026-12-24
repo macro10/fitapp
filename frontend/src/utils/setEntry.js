@@ -49,11 +49,6 @@ export function stepFor(weight, preferred = defaultStep('lb'), unit = 'lb') {
   return [...steps].reverse().find((s) => weight % s === 0) ?? steps[0];
 }
 
-/** Weight moved by `delta` (±step), clamped to 0–max for `unit`. */
-export function nudgeWeight(weight, delta, unit = 'lb') {
-  return clamp(weight + delta, 0, maxWeight(unit));
-}
-
 /**
  * `session` with its weights converted from its `weight_unit` (missing = lb) into `unit` and
  * snapped to the unit's default step (135 lb → 60 kg); null weights stay null.

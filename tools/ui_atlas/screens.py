@@ -26,6 +26,9 @@ DRAFT_ID = "atlas-draft"
 SEEN_SUMMARY_HINT = {"firstSummaryHint:atlas": "1"}
 PICK_BENCH = [("search", "bench press"), ("wait", 600), ("click", "bench press - medium")]
 EXERCISE = [("click", "add exercise"), ("wait", 800)] + PICK_BENCH
+MORE = [("click", "^more$"), ("wait", 400)]
+SUPERSET = EXERCISE + MORE + [("click", "start a superset"), ("wait", 800), ("search", "bent over barbell"), ("wait", 600),
+                              ("click", "bent over barbell row"), ("wait", 600)]
 
 
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
@@ -121,6 +124,17 @@ SCREENS = [
       steps=EXERCISE + [("click", "^how to$")], expect="dialog:^how to$"),
     S("Logger - exercise history sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^last time")], expect="dialog:history"),
+    # More: the controls used now and then (step, typed weight + other unit, superset), one button under the wheels
+    S("Logger - more sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True, themes=BOTH,
+      steps=EXERCISE + MORE, expect="dialog:^more$"),
+    S("Logger - more sheet (bodyweight)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=[("click", "add exercise"), ("wait", 800), ("search", "pullups"), ("wait", 600), ("click", "pullups")] + MORE,
+      expect="dialog:^more$"),
+    # in a superset: the screen keeps a marker (not tappable), switching / finishing / adding members is in More
+    S("Logger - exercise screen (superset)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=SUPERSET),
+    S("Logger - more sheet (superset)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=SUPERSET + MORE, expect="dialog:^more$"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
     S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="menuitem:^rename"),
@@ -320,6 +334,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Log (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
