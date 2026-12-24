@@ -31,6 +31,8 @@ describe('crewWeekWords', () => {
     ['joined midweek', { counts_you: false }, { count: '9 of 12 days', line: '', note: 'Your days count from Monday' }],
     ['no target yet', { trained_days: 3, target: null, counts_you: false },
       { count: '3 days this week', line: '', note: 'Your first shared week starts Monday' }],
+    ['no target yet: the note is the only supporting line', { trained_days: 3, target: null, streak: 4, counts_you: false },
+      { count: '3 days this week', line: '', note: 'Your first shared week starts Monday' }],
     ['one day, no target yet', { trained_days: 1, target: null, counts_you: false },
       { count: '1 day this week', line: '', note: 'Your first shared week starts Monday' }],
   ])('%s', (_, extra, words) => expect(crewWeekWords(week(extra))).toEqual(words));

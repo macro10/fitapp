@@ -24,7 +24,8 @@ export function crewWeekWords({ trained_days, target, streak, counts_you }) {
   const facts = [target && trained_days >= target && 'Target met', streak >= 2 && `${streak}-week streak`];
   const line = facts.filter(Boolean).join(' · ');
   if (!target) {
-    return { count: `${trained_days} ${daysText(trained_days)} this week`, line, note: 'Your first shared week starts Monday' };
+    // before the first shared week the note is the single supporting line
+    return { count: `${trained_days} ${daysText(trained_days)} this week`, line: '', note: 'Your first shared week starts Monday' };
   }
   return {
     count: `${trained_days} of ${target} ${daysText(target)}`,

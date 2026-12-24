@@ -45,6 +45,7 @@ export function WorkoutProvider({ children }) {
   const cacheKey = makeCacheKey(user?.token);
   const [workouts, setWorkouts] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false); // the list is known (kept or from the server): empty then means no workouts
   const [errorCause, setErrorCause] = useState(null); // what failed: LoadError tells offline from server
   const error = errorCause ? loadErrorText(errorCause) : null;
   const revalidatedKey = useRef(null); // cache key whose fresh cache was checked with the server
@@ -120,6 +121,7 @@ export function WorkoutProvider({ children }) {
       writeCache(merged);
       return merged;
     }));
+    setLoaded(true);
   }, [applyPendingDeletes, writeCache]);
 
   const doFetch = useCallback(async (showLoading) => {
@@ -154,6 +156,7 @@ export function WorkoutProvider({ children }) {
         const sorted = sortByDateDesc(cached.data);
         const masked = applyPendingDeletes(sorted);
         setWorkouts(masked);
+        setLoaded(true);
         lastFetchedRef.current = cached.ts;
 
         if (isFresh(cached.ts)) {
@@ -280,6 +283,7 @@ export function WorkoutProvider({ children }) {
   useEffect(() => {
     if (!user) {
       setWorkouts([]);
+      setLoaded(false);
       setErrorCause(null);
       setLoading(false);
       lastFetchedRef.current = null;
@@ -339,6 +343,7 @@ export function WorkoutProvider({ children }) {
   const value = useMemo(() => ({
     workouts,
     loading,
+    loaded,
     error,
     errorCause,
     lastFetched: lastFetchedRef.current,
@@ -352,7 +357,7 @@ export function WorkoutProvider({ children }) {
     upsertWorkout,
     setWorkouts,
     loadWorkoutDetail,
-  }), [workouts, loading, error, errorCause, loadWorkouts, deleteWorkout, wasDeleted, renameWorkout, replaceWorkout, showVersion, upsertWorkout, loadWorkoutDetail]);
+  }), [workouts, loading, loaded, error, errorCause, loadWorkouts, deleteWorkout, wasDeleted, renameWorkout, replaceWorkout, showVersion, upsertWorkout, loadWorkoutDetail]);
 
   return (
     <WorkoutContext.Provider value={value}>

@@ -9,6 +9,7 @@ import { swipeOpen, touchPhone } from '../../../test/swipe';
 
 import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
 import { renderLogger } from '../../../testUtils/loggerRoutes';
+import { FIRST_SET_LOGGED, rememberSeen, wasSeen } from '../../../utils/seenOnce';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -27,8 +28,8 @@ const mockUpsertWorkout = jest.fn();
 const mockExerciseCtx = {
   exercises: mockExercises, exerciseMap: mockExerciseMap, loading: false, loadExercises: () => Promise.resolve(),
 };
-const mockWorkoutCtx = { workouts: [], upsertWorkout: mockUpsertWorkout };
-const mockAuthCtx = { user: { id: 1 } };
+const mockWorkoutCtx = { workouts: [], loaded: true, upsertWorkout: mockUpsertWorkout };
+const mockAuthCtx = { user: { id: 1 }, username: 'demo' };
 jest.mock('../../../contexts/ExerciseContext', () => ({ useExercises: () => mockExerciseCtx }));
 jest.mock('../../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorkoutCtx }));
 jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => mockAuthCtx }));
@@ -419,6 +420,55 @@ describe('exercise screen', () => {
     expect(screen.getByText('Set 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log set 1' })).toBeInTheDocument();
     expect(screen.queryByText(/review your sets/i)).toBeNull();
+  });
+
+  describe('empty state: how to log, until the first set ever', () => {
+    const HOW = /Dial in reps and weight/;
+
+    test('a user who never logged a set is told how; logging one is remembered for that user', () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.getByText(HOW)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
+      expect(wasSeen(FIRST_SET_LOGGED, 'demo')).toBe(true);
+      expect(wasSeen(FIRST_SET_LOGGED, 'someone-else')).toBe(false);
+    });
+
+    test('once a set was logged, the next empty exercise only says "No sets logged yet"', () => {
+      rememberSeen(FIRST_SET_LOGGED, 'demo');
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.queryByText(HOW)).toBeNull();
+    });
+
+    describe('saved workouts', () => {
+      afterEach(() => { mockWorkoutCtx.workouts = []; mockWorkoutCtx.loaded = true; });
+
+      test('a user with saved workouts is never told how, even on a device that has no memory of a set', () => {
+        mockWorkoutCtx.workouts = [{ id: 1, name: 'Chest Workout' }];
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText(HOW)).toBeNull();
+      });
+
+      test('while the saved workouts are not known yet, nothing is said (no flash for a user with history)', () => {
+        mockWorkoutCtx.loaded = false;
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText(HOW)).toBeNull();
+      });
+    });
+
+    test("another user's logged set does not hide it", () => {
+      rememberSeen(FIRST_SET_LOGGED, 'someone-else');
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      expect(screen.getByText(HOW)).toBeInTheDocument();
+    });
   });
 
   test('"of M" comes from the template target, and drops once past it', () => {

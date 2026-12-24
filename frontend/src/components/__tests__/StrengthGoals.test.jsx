@@ -321,6 +321,18 @@ describe('Setting a goal', () => {
   });
 });
 
+describe('How a goal is reached (goal form)', () => {
+  test('the explanation is behind a tap on the comparison card, not on it', async () => {
+    renderNew();
+    expect(await screen.findByText('Your best: 205 lb × 5')).toBeInTheDocument();
+    const card = screen.getByRole('button', { name: /stronger than your best/ });
+    expect(screen.queryByText(/Counted as reached/)).not.toBeInTheDocument();
+    fireEvent.click(card);
+    const sheet = await screen.findByRole('dialog', { name: 'How a goal is reached' });
+    expect(sheet).toHaveTextContent('Counted as reached when you log this set. Estimated 1RM shows progress until then.');
+  });
+});
+
 describe('Editing a goal', () => {
   test('an untouched weight keeps the unit it was entered in', async () => {
     mockUnit = 'kg';

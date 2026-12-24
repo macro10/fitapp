@@ -12,6 +12,7 @@ import { useLastTab, useNav } from "../../contexts/NavigationContext";
 import { BookmarkPlus, CheckCircle2, ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import { getCrewDay, getWorkoutDetail } from "../../api";
 import { useWorkouts } from "../../contexts/WorkoutContext";
+import { useAuth } from "../../contexts/AuthContext";
 import { useExercises } from "../../contexts/ExerciseContext";
 import useWorkoutDetail from "../../hooks/useWorkoutDetail";
 import { Button } from "../ui/button";
@@ -33,6 +34,7 @@ import {
 } from "../../utils/finishSummary";
 import { formatDistance, formatDuration as formatClock } from "../../utils/cardio";
 import { formatShortDate } from "../../utils/formatDate";
+import { FIRST_SUMMARY_HINT, rememberSeen, wasSeen } from "../../utils/seenOnce";
 import { formatGoalTarget } from "../../utils/strengthGoal";
 
 import { useWeightUnit } from "../../contexts/PreferencesContext";
@@ -165,7 +167,8 @@ export default function FinishSummaryPage() {
     nav.back({ to: location.state?.startTab || lastTab });
   };
   const unit = useWeightUnit();
-  const { workouts, loading: workoutsLoading } = useWorkouts();
+  const { workouts, loading, loaded } = useWorkouts();
+  const workoutsLoading = loading || !loaded; // not known yet (a reload of this page): nothing is decided from an empty list
   const { exerciseMap } = useExercises();
   const { workout, status, retry } = useWorkoutDetail(id, false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -200,6 +203,13 @@ export default function FinishSummaryPage() {
   const comparison = !previousLoading && !previousError && !cardioComparison && previous?.total_volume != null && stats
     ? compareVolume(stats.volume, previous.total_volume)
     : null;
+  // Nothing to compare with: said once per user, on the first summary that has nothing
+  const { username } = useAuth();
+  const nothingToCompare = !!workout && !comparison && !cardioComparison && !previousError && !workoutsLoading && !previousLoading;
+  const [hintSeen] = useState(() => wasSeen(FIRST_SUMMARY_HINT, username));
+  useEffect(() => {
+    if (nothingToCompare) rememberSeen(FIRST_SUMMARY_HINT, username);
+  }, [nothingToCompare, username]);
   const trendUp = cardioComparison ? cardioComparison.duration.delta >= 0 : comparison?.delta >= 0;
   const nameOf = (exerciseId) => {
     const pe = performed.find((p) => exerciseIdOf(p) === exerciseId);
@@ -248,6 +258,9 @@ export default function FinishSummaryPage() {
 
             <WorkoutPrSection prs={prs} nameOf={nameOf} className="mt-6" linked />
 
+            {/* a user who has seen the first-time sentence gets this card only once there is something to show:
+                never a loading card that goes away again */}
+            {!(hintSeen && !comparison && !cardioComparison && !previousError) && (
             <section className="mt-6 rounded-xl border bg-card px-4 py-3" aria-label="Compared with last time">
               {comparison || cardioComparison ? (
                 <div className="flex items-center gap-3">
@@ -287,6 +300,7 @@ export default function FinishSummaryPage() {
                 </p>
               )}
             </section>
+            )}
 
             {crewDay && !crewDay.late && <CrewDay day={crewDay.day} />}
 

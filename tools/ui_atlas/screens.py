@@ -21,8 +21,10 @@ def next_monday():
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
 LIGHT = ("light",)
 DRAFT_ID = "atlas-draft"
-EXERCISE = [("click", "add exercise"), ("wait", 800), ("search", "bench press"), ("wait", 600),
-            ("click", "bench press - medium")]
+# once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
+SEEN_SUMMARY_HINT = {"firstSummaryHint:atlas": "1"}
+PICK_BENCH = [("search", "bench press"), ("wait", 600), ("click", "bench press - medium")]
+EXERCISE = [("click", "add exercise"), ("wait", 800)] + PICK_BENCH
 
 
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
@@ -63,8 +65,11 @@ SCREENS = [
     S("Feed", "/friends", themes=BOTH),
     S("Feed - API error", "/friends", mock=[("**/api/feed/**", 500)]),
     S("Manage friends", "/friends/manage", themes=BOTH),
-    S("Manage friends - reset invite link confirm", "/friends/manage", steps=[("click", "reset")],
-      expect="alertdialog:reset your invite link"),
+    S("Manage friends - about invite links sheet", "/friends/manage", steps=[("click", "^about invite links")],
+      themes=BOTH, expect="dialog:^about invite links"),
+    # the confirm opens on top of the about sheet, which stays open behind it
+    S("Manage friends - reset invite link confirm", "/friends/manage",
+      steps=[("click", "^about invite links"), ("click", "^reset link$")], expect="alertdialog:reset your invite link"),
     S("Manage friends - unfriend confirm", "/friends/manage", steps=[("click", "unfriend")], expect="alertdialog:^unfriend"),
     S("Crew", "/friends/crew", themes=BOTH),
     S("Crew - leave challenge", "/friends/crew", steps=[("click", "leave challenge")], expect="alertdialog:^leave the challenge"),
@@ -102,6 +107,9 @@ SCREENS = [
       steps=[("click", "add exercise"), ("wait", 800)]),
     S("Logger - exercise screen", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE),
+    # a user without saved workouts (list mocked empty) who has not logged a set here: the empty state says how
+    S("Logger - exercise screen (first time)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      mock=[("**/api/workouts/?summary=1**", [])], steps=EXERCISE),
     # Live PR: the draft's done bench (8 x 135) beats records mocked lower; history mocked empty
     # (the seeded bench sessions are heavier, so the real app rightly shows no mark here)
     S("Logger - live PR", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, themes=BOTH,
@@ -119,7 +127,9 @@ SCREENS = [
       steps=[("click", "more actions"), ("click", "rename")], expect="dialog:rename workout"),
     S("Workout - delete confirm", "/workouts/:id", "/workouts/{workout}",
       steps=[("click", "more actions"), ("click", "delete")], expect="alertdialog:^delete “"),
-    S("Workout summary", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH),
+    S("Workout summary", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH, storage=SEEN_SUMMARY_HINT),
+    # the once-only sentence not shown yet (it shows when the workout has nothing to compare with)
+    S("Workout summary (first time)", "/workouts/:id/summary", "/workouts/{workout}/summary"),
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
       steps=[("click", "save as template")], expect="dialog:save as template"),
     S("Exercise detail - strength", "/exercises/:id", "/exercises/{bench}", themes=BOTH),
@@ -140,6 +150,9 @@ SCREENS = [
     S("Body weight", "/body-weight", themes=BOTH),
     # Goals and recap
     S("New goal", "/goals/new", themes=BOTH),
+    # /goals/new opens the lift picker first; the sheet opens from the comparison card of the form
+    S("New goal - how reached sheet", "/goals/new", steps=PICK_BENCH + [("wait", 800), ("click", "your best|how a goal is reached")],
+      themes=BOTH, expect="dialog:how a goal is reached"),
     S("Goals reached", "/goals/reached"),
     S("Goals reached - remove goal confirm", "/goals/reached", steps=[("click", "^remove ")],
       expect="alertdialog:remove this goal"),
@@ -298,6 +311,8 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Log (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
+    "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
     "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,
     "Exercise detail - bodyweight": DETAIL_LEAF,
