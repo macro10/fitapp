@@ -122,6 +122,38 @@ describe('a tap on the map', () => {
     expect(getMuscleGroup).toHaveBeenCalledWith('arms', '2026-12-16');
   });
 
+  // Shoulders, arms and legs are drawn on both figures: a tap on the back one counts as much as on the front one.
+  test.each(['back', 'shoulders', 'arms', 'legs'])('on the back figure opens %s', async (group) => {
+    renderCard();
+    await row('Legs');
+    const [front, back] = ['Front', 'Back'].map((name) => screen.getByRole('group', { name }));
+    document.elementFromPoint = () => back.querySelector(`[data-group="${group}"]`);
+    fireEvent.click(back, { clientX: 100, clientY: 100 });
+    expect(getMuscleGroup).toHaveBeenCalledWith(group, '2026-12-16');
+    await screen.findByRole('dialog');
+    expect(outlined()).toEqual(new Set([group]));
+    // ... on both figures (the page behind the sheet is hidden from roles, so by element)
+    [front, back].forEach((svg) => expect(svg.querySelectorAll(`[data-outline="${group}"]`).length).toBeGreaterThan(0));
+  });
+
+  test('each group is one button: the second drawing of a group is hidden from screen readers and the keyboard', async () => {
+    renderCard();
+    await row('Legs');
+    const front = screen.getByRole('group', { name: 'Front' });
+    const back = screen.getByRole('group', { name: 'Back' });
+    // The front figure draws all six groups, so every group on the back one is a second drawing.
+    const names = within(front).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(new Set(names).size).toBe(6);
+    expect(within(back).queryAllByRole('button')).toHaveLength(0);
+    expect(back.querySelectorAll('[tabindex]')).toHaveLength(0);
+    ['back', 'shoulders', 'arms', 'legs'].forEach((group) => {
+      const twin = back.querySelector(`[data-group="${group}"]`).closest('g[aria-hidden]');
+      expect(twin).toHaveAttribute('aria-hidden', 'true');
+      expect(twin).not.toHaveAttribute('tabindex');
+      expect(twin).not.toHaveAttribute('role');
+    });
+  });
+
   test('far from any muscle does nothing', async () => {
     await tap((x) => (x >= 130 ? 'arms' : 'none'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

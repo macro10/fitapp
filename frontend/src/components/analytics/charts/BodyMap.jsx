@@ -36,7 +36,8 @@ function groupNear(area, x, y) {
 /**
  * One side of a figure. `view`: front | back; `fills`: { [muscle group]: fill class }; `outlined`: a muscle group.
  * `labels`: { [muscle group]: accessible name } makes each group a button (Enter/Space: `onPick`); `skip`: groups
- * already a button on the other side, so each group is one stop for the keyboard. Without labels it is decorative.
+ * already a button on the other side, so each group is one stop for the keyboard and is read out once: here they
+ * are hidden from both, but a tap on them counts all the same (`onClick`). Without labels it is decorative.
  */
 export function BodyFigure({ gender, view, fills, outlined, className, labels, skip = [], onPick, onClick }) {
   const figure = BODY_FIGURES[gender];
@@ -54,9 +55,8 @@ export function BodyFigure({ gender, view, fills, outlined, className, labels, s
     labels?.[group] && !skip.includes(group)
       ? { role: "button", tabIndex: 0, "aria-label": labels[group], onKeyDown: key(group), onClick: click(group), className: "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" }
       : { "aria-hidden": labels ? "true" : undefined };
-  // The near-tap aid only where this view has a tappable group; otherwise a tap here would do nothing.
-  const tappable = Boolean(labels) && Object.keys(figure[view]).some((group) => labels[group] && !skip.includes(group));
-  const aid = onClick && tappable;
+  // The tap aid wherever this view draws a named group, a skipped one too; otherwise a tap here would do nothing.
+  const aid = onClick && Boolean(labels) && Object.keys(figure[view]).some((group) => labels[group]);
   return (
     <svg
       viewBox="0 0 100 218"

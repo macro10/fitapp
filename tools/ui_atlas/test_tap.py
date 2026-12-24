@@ -167,7 +167,17 @@ def _strays_in(html):
 def test_a_tap_aid_around_real_buttons_is_ok_and_a_lone_aid_is_a_stray():
     html = """<svg width="50" height="50" data-click data-tap-aid aria-label="Front"><g role="button" aria-label="Chest">
               <rect width="10" height="10"/></g></svg>
-              <svg width="50" height="50" data-click data-tap-aid aria-label="Lone"><rect width="10" height="10"/></svg>"""
+              <div><svg width="50" height="50" data-click data-tap-aid aria-label="Lone"><rect width="10" height="10"/></svg></div>"""
+    assert _strays_in(html) == ["Lone"]
+
+
+def test_a_tap_aid_right_after_a_sibling_that_holds_its_real_buttons_is_ok():
+    # e.g. BodyMap's back figure: every group drawn on it is a button on the front figure.
+    html = """<div><svg width="50" height="50" data-click data-tap-aid aria-label="Front"><g role="button" aria-label="Legs">
+              <rect width="10" height="10"/></g></svg>
+              <svg width="50" height="50" data-click data-tap-aid aria-label="Back"><g aria-hidden="true">
+              <rect width="10" height="10"/></g></svg></div>
+              <div><svg width="50" height="50" data-click data-tap-aid aria-label="Lone"><rect width="10" height="10"/></svg></div>"""
     assert _strays_in(html) == ["Lone"]
 
 
