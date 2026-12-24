@@ -73,29 +73,31 @@ test('no "Personal records" section; the other best is a Link tile with chevron 
   expect(chevron(tiles[0])).toBeInTheDocument();
 });
 
-test('PR history is in the sheet behind the headline, not on the card; rows open their workout, newest first', async () => {
+test('PR history is behind the headline (Est. 1RM sheet, then its PR history row), not on the card; rows open their workout, newest first', async () => {
   await strength();
   expect(screen.queryByTestId('pr-row')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /PR history/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /^Current Est\. 1RM/ }));
-  const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
-  expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
-  const more = within(sheet.querySelector('[data-section="more"]'));
+  const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
+  // calmer-screens 04: the list is one more tap away, in the PR history sheet
+  expect(within(sheet).queryByRole('heading', { name: 'PR history' })).not.toBeInTheDocument();
+  fireEvent.click(within(sheet).getByRole('button', { name: 'PR history, 2' }));
+  const more = within(await screen.findByRole('dialog', { name: /^PR history/ }));
   const rows = more.getAllByRole('listitem');
   expect(more.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/30', '/workouts/20']);
   expect(rows[1]).toHaveTextContent('Heaviest');
   expect(rows[1]).toHaveTextContent('185 lb');
 });
 
-test('session rows: Link Rows with chevron to their workout, the right number labelled', async () => {
+test('session rows: Link Rows with chevron to their workout, the Est. 1RM labelled for screen readers', async () => {
   await strength();
   const rows = screen.getAllByTestId('session-row');
   expect(rows.map((r) => within(r).getByRole('link').getAttribute('href'))).toEqual(['/workouts/50', '/workouts/40', '/workouts/30']);
   rows.forEach((row) => expect(chevron(row)).toBeInTheDocument());
   expect(rows[1]).toHaveTextContent('Est. 1RM 177.3 lb');
   expect(rows[2]).toHaveTextContent('Est. 1RM 247 lb');
-  expect(rows[0]).toHaveTextContent('Top 100 lb'); // 15 reps: no Est. 1RM
-  expect(rows[1]).toHaveTextContent('8 · 8 @ 140');
+  expect(rows[0]).not.toHaveTextContent(/Est\. 1RM|Top|lb/); // 15 reps: no Est. 1RM, the sets line says it all
+  expect(rows[1]).toHaveTextContent('2 × 8 @ 140');
   fireEvent.click(within(rows[1]).getByRole('link'));
   expect(screen.getByText('workout screen')).toBeInTheDocument();
 });
@@ -170,7 +172,7 @@ describe("the Heaviest Lift's milestone", () => {
   const openSheet = async () => {
     await strength();
     fireEvent.click(screen.getByRole('button', { name: /^Current Est\. 1RM/ }));
-    return screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    return screen.findByRole('dialog', { name: /^Est\. 1RM/ });
   };
   const bestLifts = (lifts) => getBestLifts.mockResolvedValueOnce({ lifts, bodyweight: [], cardio: [] });
 
@@ -193,7 +195,7 @@ describe("the Heaviest Lift's milestone", () => {
   test('without a milestone, or when the best lifts fail to load, the sheet has no such line', async () => {
     getBestLifts.mockRejectedValueOnce(new Error('offline'));
     const sheet = await openSheet();
-    expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: /^PR history/ })).toBeInTheDocument();
     expect(within(sheet).queryByText(/Heaviest lift:/)).not.toBeInTheDocument();
   });
 });

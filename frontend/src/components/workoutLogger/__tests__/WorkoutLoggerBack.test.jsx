@@ -11,6 +11,7 @@ import FinishSummaryPage from "../FinishSummaryPage";
 import WorkoutLoggerPage from "../WorkoutLoggerPage";
 
 import { NavigationProvider } from '../../../contexts/NavigationContext';
+import { bumpWeight } from '../../../testUtils/loggerMore';
 const mockBench = { id: 1, name: "Bench Press", muscle_group: "chest", category: "strength", has_how_to: true };
 const mockRow = { id: 2, name: "Barbell Row", muscle_group: "back", category: "strength", has_how_to: true };
 const mockRun = { id: 3, name: "Treadmill", muscle_group: "legs", category: "cardio", has_how_to: true };
@@ -509,6 +510,7 @@ describe("adding a superset partner", () => {
   test("a pick joins the open exercise and takes the selector off the stack", async () => {
     await resume({ current: open });
     await click(screen.getByText("Bench Press"));
+    await click(button("More"));
     await click(button(/superset/i));
     expect(onAdd()).toBe(true);
     await click(screen.getByText("Barbell Row"));
@@ -523,6 +525,7 @@ describe("adding a superset partner", () => {
   test("back without a pick returns to the same exercise", async () => {
     await resume({ current: open });
     await click(screen.getByText("Bench Press"));
+    await click(button("More"));
     await click(button(/superset/i));
     expect(onAdd()).toBe(true);
     await swipeBack();
@@ -728,7 +731,7 @@ describe("the How to sheet", () => {
     const sets = [{ id: "s1", reps: 8, weight: 100 }];
     await resume({ current: { exercise: mockBench, sets, step: STEPS.LOG_SETS }, restTimerStart: Date.now() - 60000 });
     await continueRow(); // decision (b): resume lands on the workout
-    await click(button("Increase weight by 5"));
+    bumpWeight(5);
     const weight = screen.getByTestId("weight-value").textContent;
     const { restTimerStart } = listDrafts()[0];
     const below = stepsBelow();

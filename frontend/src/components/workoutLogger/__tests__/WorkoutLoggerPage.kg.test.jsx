@@ -1,5 +1,5 @@
 // Logging in kg (Weight Unit preference) and old drafts without a unit.
-import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { Toaster } from '../../ui/toaster';
 import { toast } from '../../../hooks/use-toast';
@@ -8,6 +8,7 @@ import { createWorkoutWithExercises, getExerciseHistory } from '../../../api';
 
 import { NavigationProvider } from '../../../contexts/NavigationContext';
 import { loggerRoutes } from '../../../testUtils/loggerRoutes';
+import { bumpWeight, openMore, stepRadios, weightField, weightValue } from '../../../testUtils/loggerMore';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
   getExerciseHistory: jest.fn(),
@@ -50,9 +51,7 @@ const renderAt = (path, state) => {
   return render(tree(key ? `${path}/exercise/${key}` : path, state));
 };
 
-const weightValue = () => screen.getByTestId('weight-value').textContent;
 const loggedSets = () => screen.queryAllByTestId('logged-set').map((r) => r.textContent);
-const stepRadios = () => within(screen.getByRole('radiogroup', { name: 'Weight step' })).getAllByRole('radio');
 // Starts `exercise` from the selector (as a new exercise in the preference's unit).
 const startExercise = (exercise) => {
   saveDraft(newDraft('k'));
@@ -84,19 +83,21 @@ test('kg: wheel starts at 20 kg with steps 0.5 | 1.25 | 2.5 (2.5 selected)', asy
   expect(screen.getByText('Weight (kg)')).toBeInTheDocument();
   expect(stepRadios().map((r) => [r.textContent, r.getAttribute('aria-checked')]))
     .toEqual([['0.5', 'false'], ['1.25', 'false'], ['2.5', 'true']]);
-  fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
+  bumpWeight(2.5);
   expect(weightValue()).toBe('22.5');
 });
 
-test('kg: the other unit shows under the dial and is announced once the weight settles', async () => {
+test('kg: the other unit shows in More and is announced once the weight settles', async () => {
   startExercise(mockExercises[0]);
   await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
-  const hint = () => screen.getByTestId('other-unit-hint').textContent;
+  const hint = () => openMore().getByTestId('other-unit-hint').textContent;
   const announced = () => screen.getByTestId('other-unit-announce').textContent;
   expect(hint()).toBe('≈ 44.1 lb');
   expect(screen.getByTestId('other-unit-hint')).toHaveAttribute('aria-hidden', 'true');
   expect(screen.getByRole('status', { hidden: true })).toHaveAttribute('aria-live', 'polite');
-  fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
+  // typed and left: the sheet stays open
+  fireEvent.change(weightField(), { target: { value: '22.5' } });
+  fireEvent.blur(weightField());
   expect(hint()).toBe('≈ 49.6 lb');
   expect(announced()).toBe('≈ 44.1 lb');
   await waitFor(() => expect(announced()).toBe('≈ 49.6 lb'), { timeout: 2000 });
@@ -106,7 +107,7 @@ test('kg: the 0.5 step moves the weight by 0.5', async () => {
   startExercise(mockExercises[0]);
   await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
   fireEvent.click(stepRadios()[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 0.5' }));
+  bumpWeight(0.5);
   expect(weightValue()).toBe('20.5');
 });
 
@@ -123,7 +124,7 @@ test('kg: the saved payload carries weight_unit "kg" and volume in lb', async ()
   await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
   expect(loggedSets()).toEqual(['10 × 20 kg']);
-  // only the other-unit hint under the dial reads lb
+  // only the other-unit hint (in More) reads lb
   expect(screen.queryAllByText(/\blb\b/).filter((el) => !el.dataset.testid?.startsWith('other-unit'))).toEqual([]);
   const [, saved, , volume] = await finish();
   expect(saved).toEqual([expect.objectContaining({

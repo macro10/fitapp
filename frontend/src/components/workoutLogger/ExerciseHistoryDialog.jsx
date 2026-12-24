@@ -18,17 +18,19 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
 /**
  * The user's past sessions of one exercise (newest first, last 20) as a SessionHistory: chart (Top set /
  * Volume, cardio Distance) over rows. Cardio (a cardio exercise, or every row cardio) reads "30:00 · 5 km · 6:00/km";
- * a cardio-shaped row of a strength exercise keeps that line too. `prs` (records endpoint) put the PR mark on
- * their sessions; none (not loaded / failed) = no marks.
+ * a cardio-shaped row of a strength exercise keeps that line too. Strength rows are the exercise page's one-line
+ * session rows ("Dec 19  3 × 8 @ 195  247", Est. 1RM named once in the header, one trophy on the best row shown).
+ * `prs` (records endpoint) put the PR mark on a cardio exercise's sessions; none (not loaded / failed) = no marks.
  */
 export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exercise = null, sessions = [], prs = null, loading = false, error = false, onRetry }) => {
   const unit = useWeightUnit();
-  const { rows, metrics } = useMemo(() => {
+  const { rows, metrics, strength } = useMemo(() => {
     const list = (Array.isArray(sessions) ? sessions : []).slice(0, HISTORY_ROW_LIMIT);
     const marks = Array.isArray(prs) ? prs : [];
-    if (isCardio(exercise) || (list.length > 0 && list.every(isCardioEntry))) return { rows: cardioRows(list, marks), metrics: cardioMetrics(list) };
-    const rows = list.map((s) => (isCardioEntry(s) ? cardioRows([s], marks)[0] : strengthRows([s], unit, exercise, marks)[0]));
-    return { rows, metrics: strengthMetrics(unit) };
+    if (isCardio(exercise) || (list.length > 0 && list.every(isCardioEntry))) return { rows: cardioRows(list, marks), metrics: cardioMetrics(list), strength: false };
+    // one-line rows don't mark each PR: a cardio-shaped row of a strength exercise loses its mark too
+    const rows = list.map((s) => (isCardioEntry(s) ? { ...cardioRows([s])[0], prKinds: [] } : strengthRows([s], unit, exercise)[0]));
+    return { rows, metrics: strengthMetrics(unit), strength: true };
   }, [sessions, prs, unit, exercise]);
 
   return (
@@ -65,6 +67,9 @@ export const ExerciseHistoryDialog = ({ open, onOpenChange, exerciseName, exerci
               rows={rows}
               metrics={metrics}
               label={exerciseName ? `${exerciseName} sessions` : "Sessions"}
+              oneLine={strength}
+              markBest={strength}
+              valueHeader={strength && rows.some((row) => row.valueLabel) ? `Est. 1RM (${unit})` : undefined}
             />
           </div>
         )}

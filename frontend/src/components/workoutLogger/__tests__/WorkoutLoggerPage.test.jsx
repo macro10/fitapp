@@ -9,6 +9,7 @@ import { swipeOpen, touchPhone } from '../../../test/swipe';
 
 import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
 import { renderLogger } from '../../../testUtils/loggerRoutes';
+import { bumpWeight, closeMore, openMore, stepRadio, typeWeight, weightField, weightValue } from '../../../testUtils/loggerMore';
 import { FIRST_SET_LOGGED, rememberSeen, wasSeen } from '../../../utils/seenOnce';
 jest.mock('../../../api', () => ({
   createWorkoutWithExercises: jest.fn(),
@@ -428,18 +429,19 @@ describe('exercise screen', () => {
     test('a user who never logged a set is told how; logging one is remembered for that user', () => {
       seedCurrent({ exercise: mockExercises[0], sets: [] });
       resumeAt('/log/e');
-      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.queryByText('No sets logged yet')).toBeNull();
+      expect(screen.queryByTestId('no-sets')).toBeNull();
       expect(screen.getByText(HOW)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
       expect(wasSeen(FIRST_SET_LOGGED, 'demo')).toBe(true);
       expect(wasSeen(FIRST_SET_LOGGED, 'someone-else')).toBe(false);
     });
 
-    test('once a set was logged, the next empty exercise only says "No sets logged yet"', () => {
+    test('once a set was logged, the next empty exercise says nothing', () => {
       rememberSeen(FIRST_SET_LOGGED, 'demo');
       seedCurrent({ exercise: mockExercises[0], sets: [] });
       resumeAt('/log/e');
-      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.queryByText('No sets logged yet')).toBeNull();
       expect(screen.queryByText(HOW)).toBeNull();
     });
 
@@ -450,7 +452,7 @@ describe('exercise screen', () => {
         mockWorkoutCtx.workouts = [{ id: 1, name: 'Chest Workout' }];
         seedCurrent({ exercise: mockExercises[0], sets: [] });
         resumeAt('/log/e');
-        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText('No sets logged yet')).toBeNull();
         expect(screen.queryByText(HOW)).toBeNull();
       });
 
@@ -458,7 +460,7 @@ describe('exercise screen', () => {
         mockWorkoutCtx.loaded = false;
         seedCurrent({ exercise: mockExercises[0], sets: [] });
         resumeAt('/log/e');
-        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText('No sets logged yet')).toBeNull();
         expect(screen.queryByText(HOW)).toBeNull();
       });
     });
@@ -503,15 +505,16 @@ describe('exercise screen', () => {
     expect(getDraft('e').current.sets.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
   });
 
-  test('timer is neutral before the first set, then counts up from each logged set', () => {
+  test('no timer and no timer note before the first set, then it counts up from each logged set', () => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     seedCurrent({ exercise: mockExercises[0], sets: [] });
     resumeAt('/log/e');
     const timer = () => screen.getByTestId('rest-timer').textContent;
-    expect(timer()).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
+    expect(screen.queryByText(/timer starts/i)).toBeNull();
     act(() => { jest.advanceTimersByTime(5000); });
-    expect(timer()).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
     expect(getDraft('e').restTimerStart).toBe(NOW + 5000);
@@ -583,7 +586,7 @@ describe('exercise screen', () => {
     // the selector hands the picked exercise back via route state
     renderPick('/log/e', mockExercises[1]);
     expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
-    expect(screen.getByTestId('rest-timer').textContent).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
     expect(getDraft('e').restTimerStart).toBeNull();
   });
 
@@ -625,17 +628,111 @@ describe('exercise screen', () => {
     await waitFor(() => expect(getDraft('q').queue.map((q) => q.exercise.id)).toEqual([1]));
   });
 
-  test('History opens the history view for the exercise', async () => {
-    seedCurrent({ exercise: mockExercises[0], sets: [] });
+  describe('"Last time" card', () => {
+    const session = (reps, weights, extra = {}) => ({
+      id: 9, date: '2025-11-28T15:00:00Z', workout_day: '2025-11-28', sets: reps.length,
+      reps_per_set: reps, weights_per_set: weights, weight_unit: 'lb', ...extra,
+    });
+    const card = () => screen.findByRole('button', { name: /^last time/i });
+
+    test('one weight: reps as pills and the weight once; it opens the History sheet', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 8], [195, 195, 195])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      const button = await card();
+      expect(button).toHaveAccessibleName('Last time: 8, 8, 8 at 195 lb. History');
+      const shown = screen.getByTestId('last-time');
+      expect(within(shown).getAllByTestId('last-time-rep').map((p) => p.textContent)).toEqual(['8', '8', '8']);
+      expect(shown).toHaveTextContent(/Last time\s*8\s*8\s*8\s*@ 195\slb/);
+      fireEvent.click(button);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
+    });
+
+    test('uneven reps at one weight stay pills', async () => {
+      getExerciseHistory.mockResolvedValue([session([10, 8, 6], [135, 135, 135])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await card();
+      expect(screen.getAllByTestId('last-time-rep').map((p) => p.textContent)).toEqual(['10', '8', '6']);
+      expect(screen.getByTestId('last-time')).toHaveTextContent(/@ 135\slb/);
+    });
+
+    test('mixed weights fall back to a compact list', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 6], [195, 195, 185])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      const button = await card();
+      expect(screen.queryAllByTestId('last-time-rep')).toEqual([]);
+      expect(screen.getByTestId('last-time')).toHaveTextContent(/Last time\s*8 · 8 @ 195 · 6 @ 185\slb/);
+      expect(button).toHaveAccessibleName('Last time: 8, 8 at 195, 6 at 185 lb. History');
+    });
+
+    test('never done before: no card, and no History button or "Last:" line either', async () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId('last-time')).toBeNull();
+      expect(screen.queryByRole('button', { name: /history/i })).toBeNull();
+      expect(screen.queryByTestId('last-session-line')).toBeNull();
+    });
+
+    describe('the reserved place of the card', () => {
+      const slot = () => screen.queryByTestId('last-time-slot');
+
+      test('kept only while the history loads; gone once the exercise is known as never done', async () => {
+        rememberSeen(FIRST_SET_LOGGED, 'demo');
+        let answer;
+        getExerciseHistory.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+        expect(slot()).toBeInTheDocument();
+        await act(async () => answer([]));
+        expect(slot()).toBeNull();
+        expect(screen.queryByTestId('last-time')).toBeNull();
+      });
+
+      test('not kept while the first-time hint shows', async () => {
+        getExerciseHistory.mockReturnValue(new Promise(() => {}));
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+        expect(screen.getByTestId('first-set-hint')).toBeInTheDocument();
+        expect(slot()).toBeNull();
+      });
+    });
+
+    test('with history the separate History button and the "Last:" line are gone', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 8], [195, 195, 195])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await card();
+      expect(screen.getAllByRole('button', { name: /history/i })).toHaveLength(1);
+      expect(screen.queryByTestId('last-session-line')).toBeNull();
+      expect(screen.queryByText(/^Last:/)).toBeNull();
+    });
+
+    test('history that fails to load: the card says so and opens the sheet with Retry', async () => {
+      getExerciseHistory.mockRejectedValue(new Error('down'));
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      fireEvent.click(await screen.findByRole('button', { name: /^last time: couldn.t load/i }));
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: /retry/i })).toBeInTheDocument();
+    });
+  });
+
+  test('the title is the short lift name; its accessible name keeps the full name and it still opens the exercise page', () => {
+    const bench = { id: 1, name: 'Barbell Bench Press - Medium Grip', muscle_group: 'chest' };
+    seedCurrent({ exercise: bench, sets: [] });
     resumeAt('/log/e');
-    fireEvent.click(screen.getByRole('button', { name: /history/i }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
-    expect(await within(dialog).findByTestId('history-empty')).toBeInTheDocument();
+    const title = screen.getByRole('button', { name: 'Barbell Bench Press - Medium Grip' });
+    expect(title).toHaveTextContent(/^Bench Press$/);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(title);
   });
 
   describe('editing a logged set', () => {
-    const weightValue = () => screen.getByTestId('weight-value').textContent;
 
     test('tap a set loads it into the wheels; Update changes only that set', () => {
       seedCurrent({ exercise: mockExercises[0], sets: sets3 });
@@ -644,7 +741,7 @@ describe('exercise screen', () => {
       expect(screen.getByText('Editing set 2')).toBeInTheDocument();
       expect(weightValue()).toBe('105');
       expect(screen.queryByRole('button', { name: /^log set/i })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      bumpWeight(5);
       fireEvent.click(screen.getByRole('button', { name: 'Update set 2' }));
       expect(loggedSets()).toEqual(['10 × 100 lb', '8 × 110 lb', '6 × 110 lb']);
       expect(getDraft('e').current.sets.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
@@ -666,7 +763,7 @@ describe('exercise screen', () => {
       seedCurrent({ exercise: mockExercises[0], sets: sets3 });
       resumeAt('/log/e');
       fireEvent.click(screen.getByRole('button', { name: 'Edit set 1' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      bumpWeight(5);
       fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
       expect(loggedSets()).toEqual(['10 × 100 lb', '8 × 105 lb', '6 × 110 lb']);
       expect(screen.getByText('Set 4')).toBeInTheDocument();
@@ -697,8 +794,9 @@ describe('exercise screen', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
       fireEvent.click(screen.getByRole('button', { name: 'Log set 3' }));
       expect(loggedSets()).toEqual(['10 × 145 lb', '8 × 150 lb', '8 × 150 lb']);
-      // ghost values per row; none past last session's sets
-      expect(screen.getAllByTestId('last-set').map((e) => e.textContent)).toEqual(['(last 10×145)', '(last 8×150)']);
+      // the Last time card says what last session was: the rows don't repeat it
+      expect(screen.getByRole('button', { name: /^last time/i })).toBeInTheDocument();
+      expect(screen.queryAllByTestId('last-set')).toHaveLength(0);
     });
 
     test('history arriving late does not overwrite wheels the user already changed', async () => {
@@ -706,7 +804,7 @@ describe('exercise screen', () => {
       getExerciseHistory.mockReturnValue(new Promise((r) => { resolve = r; }));
       seedCurrent({ exercise: mockExercises[0], sets: [] });
       resumeAt('/log/e');
-      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      bumpWeight(5);
       await act(async () => { resolve([lastSession]); });
       expect(screen.getByTestId('weight-value').textContent).toBe('50');
     });
@@ -720,32 +818,24 @@ describe('exercise screen', () => {
   });
 
   describe('weight entry', () => {
-    const weightValue = () => screen.getByTestId('weight-value').textContent;
-    const stepRadio = (name) => within(screen.getByRole('radiogroup', { name: 'Weight step' })).getByRole('radio', { name });
     const wheelHas = (label) => within(screen.getByTestId('weight-wheel')).queryAllByText(label, { exact: true }).length > 0;
-    const typeWeight = (v) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Type weight' }));
-      const input = screen.getByRole('spinbutton', { name: 'Weight (lb)' });
-      fireEvent.change(input, { target: { value: v } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-    };
 
-    test('step control, −/+ and the wheel agree (5 and 2.5)', () => {
+    test('step control, typed weight and the wheel agree (5 and 2.5)', () => {
       seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
       resumeAt('/log/e');
       expect(stepRadio('5')).toHaveAttribute('aria-checked', 'true');
       expect(wheelHas('105')).toBe(true);
       expect(wheelHas('102.5')).toBe(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+      bumpWeight(5);
       expect(weightValue()).toBe('105');
 
       fireEvent.click(stepRadio('2.5'));
       expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
       expect(wheelHas('102.5')).toBe(true);
-      fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 2.5' }));
+      bumpWeight(2.5);
       expect(weightValue()).toBe('107.5');
-      fireEvent.click(screen.getByRole('button', { name: 'Decrease weight by 2.5' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Decrease weight by 2.5' }));
+      bumpWeight(-2.5);
+      bumpWeight(-2.5);
       expect(weightValue()).toBe('102.5');
       fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
       expect(loggedSets()[1]).toBe('5 × 102.5 lb');
@@ -763,6 +853,7 @@ describe('exercise screen', () => {
       typeWeight('141.3');
       expect(weightValue()).toBe('141.5');
       expect(stepRadio('0.5')).toHaveAttribute('aria-checked', 'true');
+      closeMore();
       fireEvent.click(screen.getByRole('button', { name: 'Log set 2' }));
       expect(loggedSets()[1]).toBe('5 × 141.5 lb');
     });
@@ -770,11 +861,10 @@ describe('exercise screen', () => {
     test('Escape abandons a typed weight', () => {
       seedCurrent({ exercise: mockExercises[0], sets: [{ id: 's1', reps: 5, weight: 100 }] });
       resumeAt('/log/e');
-      fireEvent.click(screen.getByRole('button', { name: 'Type weight' }));
-      const input = screen.getByRole('spinbutton', { name: 'Weight (lb)' });
+      const input = weightField();
       fireEvent.change(input, { target: { value: '300' } });
       fireEvent.keyDown(input, { key: 'Escape' });
-      fireEvent.blur(input);
+      closeMore();
       expect(weightValue()).toBe('100');
     });
 
@@ -808,7 +898,7 @@ describe('exercise screen', () => {
       expect(stepRadio('2.5')).toHaveAttribute('aria-checked', 'true');
       fireEvent.click(stepRadio('5'));
       expect(weightValue()).toBe('105');
-      expect(screen.getByRole('button', { name: 'Increase weight by 5' })).toBeInTheDocument();
+      expect(stepRadio('5')).toHaveAttribute('aria-checked', 'true');
     });
   });
 });
@@ -1054,7 +1144,7 @@ describe('supersets', () => {
   const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
   const strip = () => within(screen.getByRole('list', { name: 'Superset' }));
   const current = () => strip().getByText((_, el) => el?.getAttribute('aria-current') === 'step').textContent;
-  const log = (n) => fireEvent.click(screen.getByRole('button', { name: `Log set ${n}` }));
+  const log = (n) => { closeMore(); fireEvent.click(screen.getByRole('button', { name: `Log set ${n}` })); };
   const seedSuperset = (members, extra = {}) =>
     saveDraft({
       ...newDraft('s'),
@@ -1070,11 +1160,11 @@ describe('supersets', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  test('"+ Superset" under the title opens the selector in superset mode excluding members', () => {
+  test('the superset action in More opens the selector in superset mode excluding members', () => {
     saveDraft({ ...newDraft('s'), current: { step: 1, exercise: bench, sets: [] } });
     resumeAt('/log/s');
     expect(screen.queryByRole('list', { name: 'Superset' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    fireEvent.click(openMore().getByRole('button', { name: /superset/i }));
     expect(screen.getByText('/log/s/add')).toBeInTheDocument();
     expect(screen.getByText('?superset=1&exclude=1')).toBeInTheDocument();
   });
@@ -1085,7 +1175,7 @@ describe('supersets', () => {
     expect(strip().getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bench Press', '·Row']);
     expect(current()).toBe('Bench Press');
     expect(heading()).toBe('Bench Press');
-    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    fireEvent.click(openMore().getByRole('button', { name: /superset/i }));
     expect(screen.getByText('/log/s/add')).toBeInTheDocument();
     expect(screen.getByText('?superset=1&exclude=1%2C3')).toBeInTheDocument();
   });
@@ -1102,7 +1192,7 @@ describe('supersets', () => {
     expect(current()).toBe('Bench Press');
     expect(loggedSets()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Edit set 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Increase weight by 5' }));
+    bumpWeight(5);
     fireEvent.click(screen.getByRole('button', { name: 'Update set 1' }));
     expect(current()).toBe('Bench Press');
   });
@@ -1126,7 +1216,8 @@ describe('supersets', () => {
     log(1);
     expect(heading()).toBe('Bench Press');
     expect(loggedSets()).toEqual(['5 × 200 lb']);
-    await waitFor(() => expect(screen.getAllByTestId('last-set').map((e) => e.textContent)).toEqual(['(last 5×200)']));
+    expect(await screen.findByRole('button', { name: /^last time/i })).toBeInTheDocument();
+    expect(screen.queryAllByTestId('last-set')).toHaveLength(0);
     await waitFor(() => expect(screen.getByTestId('weight-value').textContent).toBe('200'));
   });
 
@@ -1212,14 +1303,15 @@ describe('supersets', () => {
 
   test('+ Superset before any set on a brand-new workout keeps the first exercise', () => {
     renderPick('/log/n', bench);
-    fireEvent.click(screen.getByRole('button', { name: /superset/i }));
+    fireEvent.click(openMore().getByRole('button', { name: /superset/i }));
     expect(screen.getByText('selector')).toBeInTheDocument();
     expect(getDraft('n')?.current?.exercise?.id).toBe(1);
   });
 
-  const member = (name) => strip().getByRole('button', { name: new RegExp(`^${name}`) });
+  // tappable members are in the More sheet (the screen has only the marker)
+  const member = (name) => { openMore(); return strip().getByRole('button', { name: new RegExp(`^${name}`) }); };
   const finishedNames = () =>
-    strip().queryAllByRole('button').filter((b) => b.dataset.finished === 'true').map((b) => b.textContent);
+    (openMore(), strip()).queryAllByRole('button').filter((b) => b.dataset.finished === 'true').map((b) => b.textContent);
   // a real tap: pointer down/up, then click
   const tap = (el) => { fireEvent.pointerDown(el); fireEvent.pointerUp(el); fireEvent.click(el); };
   const trio = () => [{ exercise: bench, sets: [] }, { exercise: row, sets: [] }, { exercise: squat, sets: [] }];
@@ -1343,7 +1435,7 @@ describe('supersets', () => {
     expect(heading()).toBe('Squat');
     expect(loggedSets()).toEqual(['5 × 225 lb']);
     expect(screen.queryByRole('list', { name: 'Superset' })).toBeNull();
-    expect(screen.getByRole('button', { name: /superset/i })).toBeInTheDocument();
+    expect(openMore().getByRole('button', { name: /superset/i })).toBeInTheDocument();
   });
 });
 
@@ -1427,7 +1519,7 @@ describe('superset card in the workout list', () => {
     seedDone();
     const { unmount } = renderAt('/log/c');
     fireEvent.click(screen.getByRole('button', { name: 'Edit superset Bench Press · Row' }));
-    fireEvent.click(screen.getByRole('button', { name: /^\+? ?superset$/i }));
+    fireEvent.click(openMore().getByRole('button', { name: /superset/i }));
     expect(screen.getByText('/log/c/add')).toBeInTheDocument();
     expect(screen.getByText('?superset=1&exclude=1%2C3')).toBeInTheDocument();
     unmount();

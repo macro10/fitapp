@@ -1,17 +1,19 @@
-// Merged exercise screen: header with exercise + set progress, logged sets list (tap to edit),
-// wheels with typed weight / ±step / step control (lb 0.5|2.5|5, kg 0.5|1.25|2.5), and a sticky bottom bar
-// (rest timer, History, "Log set N" / "Update set N", Done / Cancel edit).
+// Merged exercise screen: header with the short lift name + set progress, the "Last time" card (opens History),
+// logged sets list (tap to edit), the reps and weight wheels with one "More" button under them (ExerciseMoreSheet:
+// weight step, typed weight, other unit, superset), and a sticky bottom bar (rest timer once a set exists, "Log set N" / "Update set N", Done / Cancel edit).
 import { useEffect, useRef, useState } from "react";
-import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
+import { Check, Pencil, Settings2, X } from "lucide-react";
 import { Button } from "../ui/button";
-import { ChoiceGroup } from "../ui/choice-group";
 import { TopBar } from "../ui/top-bar";
+import { LinkCard } from "../ui/link-card";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { SwipeableRow } from "../ui/swipeable-row";
 import { undoToast } from "../ui/undo-toast";
 import { WheelPicker, WheelPickerWrapper } from "../ui/wheel-picker";
 import { RestTimer } from "./RestTimer";
 import { ExerciseHistoryDialog } from "./ExerciseHistoryDialog";
+import { ExerciseMoreSheet } from "./ExerciseMoreSheet";
+import { useSheetState } from "../../contexts/NavigationContext";
 import { cn } from "../../lib/utils";
 import {
   MAX_REPS,
@@ -20,7 +22,6 @@ import {
   defaultWeight as unitDefaultWeight,
   lastSetLabel,
   maxWeight,
-  nudgeWeight,
   snapWeight,
   stepFor,
   weightSteps,
@@ -31,8 +32,10 @@ import { setPrKinds } from "../../utils/livePr";
 import PrMark from "../ui/pr-mark";
 import { HowToButton } from "../exercises/HowTo";
 import { WeighInCard } from "./WeighInCard";
-import { WEIGHT_UNITS, formatOtherUnitHint, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
+import { WEIGHT_UNITS, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 import { formatShortDate } from "../../utils/formatDate";
+import { shortLiftName } from "../../utils/shortNames";
+import { lastTimeSummary } from "../../utils/sessionHistory";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -66,244 +69,103 @@ const Label = ({ children, ...props }) => (
   </span>
 );
 
-/** Weight readout: tap to type a number. Commits on Enter/blur, Escape cancels. */
-function WeightValue({ weight, unit, label, onCommit }) {
-  const [draft, setDraft] = useState(null);
-  // Enter/Escape unmount the input, which can fire blur too: settle each edit once.
-  const settledRef = useRef(false);
-  const open = () => { settledRef.current = false; setDraft(fmt(weight)); };
-  if (draft !== null) {
-    const settle = (save) => {
-      if (settledRef.current) return;
-      settledRef.current = true;
-      const w = save ? snapWeight(draft, undefined, unit) : null;
-      if (w !== null) onCommit(w);
-      setDraft(null);
-    };
-    return (
-      <input
-        autoFocus
-        type="number"
-        inputMode="decimal"
-        min={0}
-        max={maxWeight(unit)}
-        step="any"
-        aria-label={label}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onFocus={(e) => e.target.select()}
-        onBlur={() => settle(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") settle(true);
-          if (e.key === "Escape") settle(false);
-        }}
-        className="h-11 w-24 rounded-md border bg-background px-2 text-center text-lg font-semibold num focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
-    );
-  }
+/** Reps + weight wheels (controlled). The weight wheel's step is the More sheet's step choice (per `unit`). */
+function SetWheels({ value, step, unit, label, onChange, onWeightChange }) {
   return (
-    <button
-      type="button"
-      aria-label="Type weight"
-      onClick={open}
-      className="flex h-11 min-w-[6rem] items-center justify-center gap-1.5 rounded-md border border-dashed px-2 text-lg font-semibold num hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <span data-testid="weight-value">{fmt(weight)}</span>
-      <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-    </button>
-  );
-}
-
-// Wait for the wheel to settle before the other-unit hint is announced (no announcement per tick).
-const HINT_ANNOUNCE_MS = 600;
-
-/** The weight in the other unit under the dial ("≈ 220.5 lb"), announced politely once it settles. */
-function OtherUnitHint({ weight, unit }) {
-  const hint = formatOtherUnitHint(weight, unit);
-  const [announced, setAnnounced] = useState(hint);
-  useEffect(() => {
-    const t = setTimeout(() => setAnnounced(hint), HINT_ANNOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [hint]);
-  return (
-    <>
-      <p className="min-h-[1.25rem] text-center text-sm text-muted-foreground num" aria-hidden="true" data-testid="other-unit-hint">
-        {hint}
-      </p>
-      <p className="sr-only" role="status" aria-live="polite" data-testid="other-unit-announce">{announced}</p>
-    </>
-  );
-}
-
-/** Reps + weight wheels (controlled). The weight wheel's step is the step control's value (per `unit`). */
-function SetWheels({ value, step, unit, label, onChange, onStepChange }) {
-  const setWeight = (w) => {
-    if (w % step !== 0) onStepChange(stepFor(w, step, unit));
-    onChange({ ...value, weight: w });
-  };
-  const chooseStep = (s) => {
-    onStepChange(s);
-    if (value.weight % s !== 0) onChange({ ...value, weight: snapWeight(value.weight, s, unit) });
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="flex gap-4">
-        <div className="flex-1">
-          <Label id="reps-label">Reps</Label>
-          <div className="rounded-lg border bg-background" aria-labelledby="reps-label">
-            <WheelPickerWrapper className="w-full">
-              <WheelPicker
-                options={repOptions}
-                value={fmt(value.reps)}
-                onValueChange={(v) => onChange({ ...value, reps: Number(v) })}
-                infinite={false}
-                optionItemHeight={WHEEL_ITEM_HEIGHT}
-              />
-            </WheelPickerWrapper>
-          </div>
-        </div>
-        <div className="flex-1">
-          <Label id="weight-label">{label}</Label>
-          <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
-            <WheelPickerWrapper className="w-full">
-              <WheelPicker
-                options={weightOptionsByStep[`${unit}:${step}`]}
-                value={fmt(value.weight)}
-                onValueChange={(v) => setWeight(Number(v))}
-                infinite={false}
-                optionItemHeight={WHEEL_ITEM_HEIGHT}
-              />
-            </WheelPickerWrapper>
-          </div>
+    <div className="flex gap-4">
+      <div className="flex-1">
+        <Label id="reps-label">Reps</Label>
+        <div className="rounded-lg border bg-background" aria-labelledby="reps-label">
+          <WheelPickerWrapper className="w-full">
+            <WheelPicker
+              options={repOptions}
+              value={fmt(value.reps)}
+              onValueChange={(v) => onChange({ ...value, reps: Number(v) })}
+              infinite={false}
+              optionItemHeight={WHEEL_ITEM_HEIGHT}
+            />
+          </WheelPickerWrapper>
         </div>
       </div>
-
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button
-          variant="outline"
-          className="h-11 min-w-[3.5rem] num"
-          aria-label={`Decrease weight by ${fmt(step)}`}
-          onClick={() => setWeight(nudgeWeight(value.weight, -step, unit))}
-        >
-          <Minus className="h-4 w-4" />{fmt(step)}
-        </Button>
-        <WeightValue weight={value.weight} unit={unit} label={label} onCommit={setWeight} />
-        <Button
-          variant="outline"
-          className="h-11 min-w-[3.5rem] num"
-          aria-label={`Increase weight by ${fmt(step)}`}
-          onClick={() => setWeight(nudgeWeight(value.weight, step, unit))}
-        >
-          <Plus className="h-4 w-4" />{fmt(step)}
-        </Button>
-      </div>
-      <div className="flex flex-col items-center gap-1">
-        <ChoiceGroup
-          label="Weight step"
-          labelHidden
-          size="md"
-          value={step}
-          onChange={chooseStep}
-          options={weightSteps(unit).map((s) => ({ value: s, label: <span className="num">{fmt(s)}</span>, ariaLabel: fmt(s) }))}
-          groupClassName="flex"
-        />
-        <OtherUnitHint weight={value.weight} unit={unit} />
+      <div className="flex-1">
+        {/* the wheel itself says nothing to a screen reader: its label carries the weight it holds */}
+        <Label id="weight-label">
+          {label} <span className="sr-only" data-testid="weight-value">{fmt(value.weight)}</span>
+        </Label>
+        <div className="rounded-lg border bg-background" aria-labelledby="weight-label" data-testid="weight-wheel">
+          <WheelPickerWrapper className="w-full">
+            <WheelPicker
+              options={weightOptionsByStep[`${unit}:${step}`]}
+              value={fmt(value.weight)}
+              onValueChange={(v) => onWeightChange(Number(v))}
+              infinite={false}
+              optionItemHeight={WHEEL_ITEM_HEIGHT}
+            />
+          </WheelPickerWrapper>
+        </div>
       </div>
     </div>
   );
 }
 
-const LONG_PRESS_MS = 500;
-
-/** A superset member in the strip: tap → `onSelect`; hold (touch/pen) or right-click/context
- * menu → `onFinish({ held })`. `onPressEnd` runs just after a press ends (after its click), so
- * the owner can ignore the click that closes a hold. */
-function MemberChip({ name, current, finished, onSelect, onFinish, onPressEnd }) {
-  const timerRef = useRef(null);
-  const clear = () => {
-    clearTimeout(timerRef.current);
-    timerRef.current = null;
-  };
-  useEffect(() => clear, []);
-  const pressEnded = () => {
-    clear();
-    setTimeout(() => onPressEnd?.(), 0); // after the click this release produces
-  };
+/** In a superset: its members ("Superset  Bench · Row", current one stronger, finished struck through). Only a marker:
+ * switching, finishing and adding members are in the More sheet. */
+function SupersetMarker({ members, active, finished = [] }) {
+  if (members.length < 2) return null;
   return (
-    <button
-      type="button"
-      aria-current={current ? "step" : undefined}
-      data-finished={finished ? "true" : undefined}
-      title={finished ? "Finished: tap to bring back" : "Tap to switch, hold to finish"}
-      onPointerDown={(e) => {
-        clear();
-        onPressEnd?.();
-        // mouse users finish via right-click; a slow click must still just switch
-        if (e.pointerType === "mouse") return;
-        timerRef.current = setTimeout(() => {
-          timerRef.current = null;
-          onFinish?.({ held: true });
-        }, LONG_PRESS_MS);
-      }}
-      onPointerUp={pressEnded}
-      onPointerCancel={pressEnded}
-      onPointerLeave={clear}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        const holding = timerRef.current != null;
-        clear();
-        // a touch hold's context menu: its release may still click; right-click/keyboard: no click
-        onFinish?.({ held: holding });
-      }}
-      onClick={() => onSelect?.()}
-      className={cn(
-        "select-none rounded-full px-2.5 py-1 text-sm [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        current
-          ? "bg-primary text-primary-foreground font-medium"
-          : "text-muted-foreground hover:bg-accent/50",
-        finished && "line-through opacity-60"
-      )}
-    >
-      {name}
-      {finished && <span className="sr-only"> (finished)</span>}
-    </button>
-  );
-}
-
-/** Superset members ("Bench · Row", current highlighted, finished struck through) with a
- * trailing "+ Superset" chip; just the chip when this isn't a superset yet. */
-function SupersetStrip({ members, active, finished = [], onSelect, onFinish, onPressEnd, onAdd }) {
-  const chip = onAdd && (
-    <button
-      type="button"
-      onClick={onAdd}
-      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed px-3 text-sm font-medium text-muted-foreground hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-      Superset
-    </button>
-  );
-  if (members.length < 2) return chip ? <div className="-mt-2">{chip}</div> : null;
-  return (
-    <div className="-mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-2" data-testid="superset-strip">
-      <ol aria-label="Superset" className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+    <div className="-mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-muted-foreground" data-testid="superset-strip">
+      <span aria-hidden="true" className="text-xs font-medium uppercase tracking-wide">Superset</span>
+      <ol aria-label="Superset" className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-1">
         {members.map((m, i) => (
-          <li key={m?.id ?? i} className="flex items-center gap-1.5">
-            {i > 0 && <span className="text-muted-foreground" aria-hidden="true">·</span>}
-            <MemberChip
-              name={m?.name || "Exercise"}
-              current={i === active}
-              finished={!!finished[i]}
-              onSelect={() => onSelect?.(i)}
-              onFinish={(opts) => onFinish?.(i, opts)}
-              onPressEnd={onPressEnd}
-            />
+          <li key={m?.id ?? i} className="flex min-w-0 items-baseline gap-1.5">
+            {i > 0 && <span aria-hidden="true">·</span>}
+            <span
+              aria-current={i === active ? "step" : undefined}
+              className={cn("min-w-0 [overflow-wrap:anywhere]", i === active && "font-medium text-foreground", finished[i] && "line-through opacity-60")}
+            >
+              {shortLiftName(m) || "Exercise"}
+              {finished[i] && <span className="sr-only"> (finished)</span>}
+            </span>
           </li>
         ))}
       </ol>
-      {chip}
     </div>
+  );
+}
+
+/**
+ * What the last session of this exercise was, at the top of the screen; the whole card opens the History sheet.
+ * Sets of one weight are reps pills beside the weight, mixed weights one compact line. `failed`: the history
+ * didn't load (the sheet has the Retry).
+ */
+function LastTimeCard({ summary, failed, onOpen }) {
+  const spoken = failed ? "couldn't load" : summary.spoken;
+  return (
+    <LinkCard
+      onOpen={onOpen}
+      aria-label={`Last time: ${spoken}. History`}
+      className="px-4 py-2"
+      linkClassName="font-normal"
+      title={
+        <span className="flex min-h-[40px] flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="last-time">
+          <span className="mr-1 text-sm text-muted-foreground">Last time</span>
+          {failed ? (
+            <span className="text-sm text-muted-foreground">Couldn't load</span>
+          ) : summary.reps ? (
+            <>
+              {summary.reps.map((reps, i) => (
+                <span key={i} data-testid="last-time-rep" className="min-w-[30px] rounded-lg bg-muted px-2 py-1 text-center text-[15px] font-semibold num">
+                  {reps}
+                </span>
+              ))}
+              {summary.weight && <span className="text-[15px] font-medium num">{summary.weight}</span>}
+            </>
+          ) : (
+            <span className="text-[15px] font-medium num">{summary.line}</span>
+          )}
+        </span>
+      }
+    />
   );
 }
 
@@ -326,7 +188,6 @@ export function ExerciseScreen({
   weighIn = null,
   showRestTimer = true,
   restTimerStart = null,
-  lastSessionLine = null,
   lastSession = null,
   historySessions = [],
   // Records endpoint PRs of this exercise (History sheet marks), null = none
@@ -353,11 +214,15 @@ export function ExerciseScreen({
 }) {
   const setNumber = sets.length + 1;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useSheetState("logger-more");
   const unit = normalizeUnit(unitProp);
   const bodyweight = isBodyweight(exercise);
   const startWeight = bodyweight ? 0 : unitDefaultWeight(unit);
   const seed = seededValue(defaultReps ?? "10", defaultWeight ?? String(startWeight), unit, startWeight);
   const asRow = (set) => rowFromSets([set], unit, bodyweight ? bodyWeightEntry : null);
+  const lastTime = lastSession ? lastTimeSummary(lastSession, unit, exercise) : null;
+  const historyFailed = !lastTime && historyError && !historyLoading;
+  const weighInShown = !!(bodyweight && weighIn && !bodyWeightEntry);
   const [value, setValue] = useState(seed);
   const [step, setStep] = useState(() => stepFor(seed.weight, defaultStep(unit), unit));
   // True once the user changed the wheels for the next set; a late prefill
@@ -367,6 +232,17 @@ export function ExerciseScreen({
     if (v.reps === value.reps && v.weight === value.weight) return;
     setValue(v);
     if (!editing) setDirty(true);
+  };
+
+  // A weight off the wheel's grid (typed) switches the step to one that shows it; a new step snaps the weight onto it.
+  const changeWeight = (w) => {
+    if (w % step !== 0) setStep(stepFor(w, step, unit));
+    changeValue({ ...value, weight: w });
+  };
+  // `w`: the weight the step applies to (More passes one still being typed)
+  const chooseStep = (s, w = value.weight) => {
+    setStep(s);
+    changeValue({ ...value, weight: w % s !== 0 ? snapWeight(w, s, unit) : w });
   };
 
   // Editing a logged set: tracked by id so deletes/undos elsewhere can't retarget it.
@@ -454,7 +330,8 @@ export function ExerciseScreen({
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
       <TopBar
-        title={exercise?.name || "Exercise"}
+        title={shortLiftName(exercise) || "Exercise"}
+        titleName={exercise?.name}
         subtitle={subtitle}
         onBack={onBack}
         backLabel="Back to workout"
@@ -463,20 +340,20 @@ export function ExerciseScreen({
       />
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-4">
-        <SupersetStrip
-          members={members}
-          active={activeMember}
-          finished={finishedMembers}
-          onSelect={onSelectMember}
-          onFinish={onFinishMember}
-          onPressEnd={onMemberPressEnd}
-          onAdd={onAddSuperset}
-        />
-        {bodyweight && weighIn && !bodyWeightEntry && <WeighInCard key={`${weighIn.unit}:${weighIn.initialWeight}`} {...weighIn} />}
+        <SupersetMarker members={members} active={activeMember} finished={finishedMembers} />
+        {lastTime || historyFailed ? (
+          <LastTimeCard summary={lastTime} failed={historyFailed} onOpen={() => setHistoryOpen(true)} />
+        ) : sets.length === 0 && historyLoading && !firstSetHint && !weighInShown && (
+          // the card's place while the history loads, so its answer doesn't move the wheels;
+          // given up once the exercise is known as never done, or when the hint or the weigh-in card shows
+          <div className="min-h-[3.625rem]" aria-hidden="true" data-testid="last-time-slot" />
+        )}
+        {weighInShown && <WeighInCard key={`${weighIn.unit}:${weighIn.initialWeight}`} {...weighIn} />}
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
-              const last = lastSetLabel(lastSession, index, unit, exercise);
+              // the Last time card already says it (each fact once per screen)
+              const last = lastTime ? null : lastSetLabel(lastSession, index, unit, exercise);
               const isEditing = set.id === editingId;
               return (
                 <li key={set.id ?? index} className="animate-in fade-in slide-in-from-top-1 duration-200">
@@ -530,15 +407,10 @@ export function ExerciseScreen({
             })}
           </ol>
         )}
-        {sets.length === 0 && (
-          <div className="mt-auto rounded-lg border border-dashed px-4 py-5 text-center" data-testid="no-sets">
-            <p className="font-medium">No sets logged yet</p>
-            {firstSetHint && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
-              </p>
-            )}
-          </div>
+        {sets.length === 0 && firstSetHint && (
+          <p className="text-center text-sm text-muted-foreground" data-testid="first-set-hint">
+            Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
+          </p>
         )}
 
         <div className={cn("space-y-3", sets.length > 0 && "mt-auto")}>
@@ -548,8 +420,14 @@ export function ExerciseScreen({
             unit={unit}
             label={fieldLabel(unit, bodyweight)}
             onChange={changeValue}
-            onStepChange={setStep}
+            onWeightChange={changeWeight}
           />
+          <div className="flex justify-center">
+            <Button variant="outline" className="h-11 gap-2 rounded-full px-5" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
+              <Settings2 className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              More
+            </Button>
+          </div>
           {bodyweight && bodyWeightEntry && (
             <p className="text-center text-sm text-muted-foreground num">
               <button
@@ -563,11 +441,6 @@ export function ExerciseScreen({
                   ? " (Today)"
                   : formatShortDate(bodyWeightEntry.date) ? ` (${formatShortDate(bodyWeightEntry.date)})` : ""}
               </button>
-            </p>
-          )}
-          {lastSessionLine && (
-            <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">
-              {lastSessionLine}
             </p>
           )}
         </div>
@@ -597,20 +470,26 @@ export function ExerciseScreen({
           )
         }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {showRestTimer && <RestTimer startTime={restTimerStart} />}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto h-11"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <History className="h-4 w-4" />
-            History
-          </Button>
-        </div>
+        {showRestTimer && restTimerStart != null && <RestTimer startTime={restTimerStart} />}
       </BottomActionBar>
 
+      <ExerciseMoreSheet
+        open={moreOpen}
+        onOpenChange={setMoreOpen}
+        weight={value.weight}
+        step={step}
+        unit={unit}
+        label={fieldLabel(unit, bodyweight)}
+        onWeightChange={changeWeight}
+        onStepChange={chooseStep}
+        members={members}
+        active={activeMember}
+        finished={finishedMembers}
+        onSelect={onSelectMember}
+        onFinish={onFinishMember}
+        onPressEnd={onMemberPressEnd}
+        onAdd={onAddSuperset}
+      />
       <ExerciseHistoryDialog
         open={historyOpen}
         onOpenChange={setHistoryOpen}

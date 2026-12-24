@@ -1,5 +1,5 @@
 import {
-  prefillSet, lastSetLabel, snapWeight, clampReps, stepFor, nudgeWeight,
+  prefillSet, lastSetLabel, snapWeight, clampReps, stepFor,
   weightSteps, defaultStep, maxWeight, defaultWeight, sessionInUnit,
 } from '../setEntry';
 
@@ -65,12 +65,6 @@ describe('weight helpers', () => {
     expect(stepFor(147.5, 5)).toBe(2.5);
     expect(stepFor(145, 2.5)).toBe(2.5);
   });
-
-  it('nudgeWeight clamps', () => {
-    expect(nudgeWeight(145, 5)).toBe(150);
-    expect(nudgeWeight(2.5, -5)).toBe(0);
-    expect(nudgeWeight(997.5, 5)).toBe(1000);
-  });
 });
 
 describe('per Weight Unit wheel', () => {
@@ -101,10 +95,6 @@ describe('per Weight Unit wheel', () => {
   it('stepFor in kg falls back to 1.25 off the 2.5 grid', () => {
     expect(stepFor(60, 2.5, 'kg')).toBe(2.5);
     expect(stepFor(61.25, 2.5, 'kg')).toBe(1.25);
-  });
-
-  it('nudgeWeight in kg clamps to 500', () => {
-    expect(nudgeWeight(499, 2.5, 'kg')).toBe(500);
   });
 });
 

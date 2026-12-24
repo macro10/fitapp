@@ -74,7 +74,7 @@ through `ui/pr-mark.jsx`: the trophy icon and a short PR label ("PR", "2 PRs").
 Never gold backgrounds, cards, borders, headings, buttons or large text; a PR chip
 is neutral text on a barely-there tint (`prChip`). At most the PR items on a screen
 are gold; names, values and headings beside them stay neutral.
-- Best example: "Home" card "2 PRs" chip; "Workout summary" PR section.
+- Best example: "Home" card "2 PRs" chip; the trophy line of a lift card ("Workout", "Workout summary").
 
 ## 12. Three card kinds
 A card's look says whether it can be tapped, and the same look always behaves
@@ -92,7 +92,7 @@ above the link, they never open the card. Don't build stretched links by hand
 Badges and chips are never tappable and have no hover.
 - Best example: "Dev - components cards".
 
-## 13. Card text: six rules
+## 13. Card text: ten rules
 A card is read at a glance; what it can't say in a glance belongs on the screen behind it.
 1. One headline and one supporting line per card.
 2. A meta line holds two facts at most; the rest is on the detail screen.
@@ -111,9 +111,18 @@ A card is read at a glance; what it can't say in a glance belongs on the screen 
    "Back and Shoulder Workout" (a renamed workout stays as typed). The full name
    stays on the exercise page title, in the exercise selector, in search and in
    accessible names.
+7. Each fact appears once on a screen (not only once per card).
+8. Controls used on every set stay on screen; controls used now and then go behind
+   one More control.
+9. A badge on every row says nothing: mark only the row that stands out (session
+   rows: one trophy, on the best session shown, `markBest` in `ui/session-history`).
+10. A sheet answers one question; a second question gets its own row that opens its
+    own sheet.
 Text taken off a card stays in its accessible name where it carried meaning
 (record kind, cardio minutes, "New this week").
-- Best example: "Dev - components short names" for rule 6. The cards of the
+- Best example: "Dev - components short names" for rule 6; "Dev - components session history"
+  (one-line session rows: `utils/setsLine.js` folds equal sets to "3 × 8 @ 195", the unit sits
+  once in the column header) for rules 7 and 9. The cards of the
   approved mockups (Feed workout card, exercise page "Next time" and bests, Home
   workout card, Progress weekly goal / strength goal / best lifts, friend profile
   "Lifts you both do") become the examples for rules 1-5 as their tickets land

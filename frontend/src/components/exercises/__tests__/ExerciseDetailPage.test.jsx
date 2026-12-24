@@ -68,9 +68,14 @@ const renderNav = (path) =>
   );
 const openE1rmSheet = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM/ }));
-  return screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+  return screen.findByRole('dialog', { name: /^Est\. 1RM/ });
 };
-const prHistory = (sheet) => within(sheet.querySelector('[data-section="more"]'));
+// The PR history sheet, opened by its row in the Est. 1RM sheet (calmer-screens 04: the list is no longer inside that sheet)
+const openPrHistory = async (sheet) => {
+  fireEvent.click(within(sheet).getByRole('button', { name: /^PR history/ }));
+  return screen.findByRole('dialog', { name: /^PR history/ });
+};
+const showEvery5 = (sheet) => fireEvent.click(within(sheet).getByRole('button', { name: 'Show every 5%' }));
 
 const mockApi = (records, sessions) => {
   getExerciseRecords.mockResolvedValue(records);
@@ -96,22 +101,24 @@ test('strength: headline, % table, PR history newest first, recent sessions', as
   expect(rows.map((r) => r.textContent.slice(0, 3))).toEqual(['90%', '80%', '70%', '60%']);
 
   const sessions = screen.getAllByTestId('session-row');
-  expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185 lb');
-  expect(sessions[1]).toHaveTextContent('5 · 5 @ 80 kg (176.4 lb)');
+  expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185');
+  expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4'); // logged in kg, shown in the Weight Unit of the header
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)); // today, for the 90-day window
 
   // the sheet behind the headline: set + date, the full 100-50% table, PR history newest first with what each beat
   const sheet = await openE1rmSheet();
-  const items = sheet.querySelector('[data-section="items"]');
-  expect(items).toHaveTextContent(/9 × 190 lb/);
-  expect(items).toHaveTextContent('Nov 28');
+  const links = sheet.querySelector('[data-section="links"]');
+  expect(links).toHaveTextContent(/9 × 190 lb/);
+  expect(links).toHaveTextContent('Nov 28');
+  expect(within(sheet).getAllByTestId('table-row').map((r) => r.textContent.slice(0, 4))).toEqual(['100%', '90%2', '80%1', '70%1', '60%1', '50%1']);
+  showEvery5(sheet);
   const table = within(sheet).getAllByTestId('table-row');
   expect(table).toHaveLength(11);
-  expect(table[0]).toHaveTextContent(/^100%247/);
+  expect(table[0]).toHaveTextContent(/^100%247$/);
   expect(table[10]).toHaveTextContent(/^50%/);
-  expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
-  const prs = prHistory(sheet).getAllByTestId('session-row');
+  expect(within(sheet).queryByRole('heading', { name: 'PR history' })).not.toBeInTheDocument(); // one tap away, in its own sheet
+  const prs = within(await openPrHistory(sheet)).getAllByTestId('session-row');
   expect(prs[0]).toHaveTextContent('Nov 28');
   expect(prs[0]).toHaveTextContent('247 lb');
   expect(prs[0]).toHaveTextContent('Est. 1RM · prev 240 lb');
@@ -149,8 +156,8 @@ describe('bodyweight exercise', () => {
     const sheet = await openE1rmSheet();
     expect(sheet).toHaveTextContent(/10 × BW \+ 25 lb \(load 186 lb\)/);
     expect(sheet).toHaveTextContent('Nov 28');
-    expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent('100%248 lb');
-    const prs = prHistory(sheet).getAllByRole('listitem');
+    expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%248$/);
+    const prs = within(await openPrHistory(sheet)).getAllByRole('listitem');
     expect(prs[0]).toHaveTextContent('Heaviest added · prev 10 lb');
     expect(prs[0]).toHaveTextContent('Heaviest added · previous best 10 lb'); // what screen readers hear
     expect(prs[0]).toHaveTextContent('25 lb');
@@ -158,8 +165,8 @@ describe('bodyweight exercise', () => {
     expect(prs[1]).toHaveTextContent('Most reps · previous best 10 reps');
     expect(prs[1]).toHaveTextContent('12 reps');
     const sessions = screen.getAllByTestId('session-row');
-    expect(sessions[0]).toHaveTextContent('10 @ BW + 25 lb · 12 @ BW');
-    expect(sessions[1]).toHaveTextContent('10 @ 195 lb'); // legacy row as logged
+    expect(sessions[0]).toHaveTextContent('10 @ BW + 25 · 12 @ BW');
+    expect(sessions[1]).toHaveTextContent('10 @ 195'); // legacy row as logged
   });
 
   test('only high-rep sets: no-1RM hint without "weighted"', async () => {
@@ -191,10 +198,11 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   renderNav('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
   expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('90%101');
-  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('5 · 5 @ 80 kg');
+  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80');
+  expect(screen.getByTestId('value-header')).toHaveTextContent('Est. 1RM (kg)');
   const sheet = await openE1rmSheet();
   expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%112/);
-  const heaviest = prHistory(sheet).getAllByTestId('session-row')[1];
+  const heaviest = within(await openPrHistory(sheet)).getAllByTestId('session-row')[1];
   expect(heaviest).toHaveTextContent('83.9 kg');
   expect(heaviest).toHaveTextContent('Heaviest · prev 79.4 kg');
 });
@@ -390,8 +398,8 @@ describe('layout (ui-polish 05)', () => {
     expect(screen.queryByRole('button', { name: /PR history/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Personal records')).not.toBeInTheDocument();
     const sheet = await openE1rmSheet();
-    expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
-    const rows = prHistory(sheet).getAllByRole('listitem');
+    expect(within(sheet).queryByTestId('session-row')).not.toBeInTheDocument();
+    const rows = within(await openPrHistory(sheet)).getAllByRole('listitem');
     expect(rows).toHaveLength(7);
     expect(rows[0]).toHaveTextContent('206 lb');
     expect(rows[6]).toHaveTextContent('200 lb');
@@ -443,7 +451,7 @@ describe('tappable 03: records open their workout', () => {
     mockApi(benchRecords, benchSessions);
     renderNav('/exercises/1');
     const sheet = await openE1rmSheet();
-    expect(hrefs(sheet.querySelector('[data-section="more"]'))).toEqual(['/workouts/30', '/workouts/20']);
+    expect(hrefs(await openPrHistory(sheet))).toEqual(['/workouts/30', '/workouts/20']);
   });
   test('Current bests: Heaviest opens its workout, Est. 1RM opens its Stat Detail sheet', async () => {
     mockApi(benchRecords, benchSessions);
@@ -456,10 +464,10 @@ describe('tappable 03: records open their workout', () => {
   test('each record link is a Link Row / Link tile with a chevron (ADR 0010), not a hand-made stretched link', async () => {
     mockApi(benchRecords, benchSessions);
     renderNav('/exercises/1');
-    const sheet = await openE1rmSheet();
+    const prSheet = await openPrHistory(await openE1rmSheet());
     const items = [
       ...within(screen.getByRole('list', { name: 'Other bests', hidden: true })).getAllByRole('listitem', { hidden: true }),
-      ...prHistory(sheet).getAllByRole('listitem'),
+      ...within(prSheet).getAllByRole('listitem'),
     ];
     expect(items).toHaveLength(3);
     for (const item of items) {
@@ -485,11 +493,11 @@ test('tappable 03: PR row -> workout -> back lands on the exercise page', async 
       </Routes>
     </NavigationProvider></MemoryRouter>
   );
-  fireEvent.click(prHistory(await openE1rmSheet()).getAllByRole('link')[0]);
+  fireEvent.click(within(await openPrHistory(await openE1rmSheet())).getAllByRole('link')[0]);
   fireEvent.click(await screen.findByRole('button', { name: 'workout back' }));
   expect(await screen.findByTestId('best-e1rm')).toBeInTheDocument();
   // the sheet with the history is open again, as it was left
-  expect(await screen.findByRole('list', { name: 'PR history' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: /^PR history/ })).toBeInTheDocument();
 });
 
 describe('Current Est. 1RM (exercise-page 01)', () => {
@@ -520,7 +528,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
   });
 
-  test('current equals all-time: no all-time value on the card; the sheet says "Current and all-time"', async () => {
+  test('current equals all-time: no all-time value on the card; the sheet has one "Best set" row and no all-time', async () => {
     mockApi({ ...benchRecords, current_e1rm: { ...benchRecords.best_e1rm, basis: 'recent' } }, benchSessions);
     renderNav('/exercises/1');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
@@ -528,8 +536,8 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     expect(screen.queryByText(/All-time/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Current Est. 1RM, 247 lb' })).toBeInTheDocument();
     const sheet = await openE1rmSheet();
-    expect(sheet).toHaveTextContent(/Current and all-time · 9 × 190 lb/);
-    expect(sheet).toHaveTextContent('Nov 28');
+    expect(within(sheet).getByRole('link', { name: 'Best set, 9 × 190 lb, Nov 28' })).toHaveAttribute('href', '/workouts/30');
+    expect(sheet).not.toHaveTextContent(/All-time/);
   });
 
   test('nothing in the last 90 days: the latest session\'s number with "Last trained"', async () => {
@@ -538,8 +546,14 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('177 lb');
     expect(screen.getAllByTestId('current-best')[0]).not.toHaveTextContent(/Last trained/);
     const sheet = await openE1rmSheet();
-    expect(sheet).toHaveTextContent(/Last trained · 8 × 140 lb/);
-    expect(sheet).toHaveTextContent('Mar 1');
+    expect(within(sheet).getByRole('link', { name: 'Last trained, 8 × 140 lb, Mar 1' })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent('All-time 180 lb');
+    // the explanation waits behind the info button
+    expect(sheet).not.toHaveTextContent(/Nothing logged in the last 90 days/);
+    const info = within(sheet).getByRole('button', { name: 'What this number means' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(info);
+    expect(info).toHaveAttribute('aria-expanded', 'true');
     expect(sheet).toHaveTextContent(/Nothing logged in the last 90 days/);
   });
 
@@ -556,30 +570,58 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     const opener = await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(opener);
-    const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
-    const table = within(sheet).getAllByTestId('table-row').map((r) => r.textContent);
-    expect(table).toHaveLength(11);
-    expect(table[0]).toBe('100%177 lb');
-    expect(table[10]).toBe('50%88.5 lb');
-    const sets = within(within(sheet).getByRole('list', { name: 'Sets behind it' })).getAllByRole('listitem');
-    expect(sets).toHaveLength(2);
-    expect(sets[0]).toHaveTextContent('Dec 15');
-    expect(sets[0]).toHaveTextContent('Current · 8 × 140 lb');
-    expect(sets[0]).toHaveTextContent('177 lb');
-    expect(sets[1]).toHaveTextContent('Dec 26, 2025');
-    expect(sets[1]).toHaveTextContent('All-time · 6 × 150 lb');
-    expect(sets[1]).toHaveTextContent('180 lb');
-    expect(sets.map((li) => within(li).getByRole('link').getAttribute('href'))).toEqual(['/workouts/50', '/workouts/5']);
-    // PR history: newest first, day + kind + value, each row to its workout
-    expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
-    const prs = prHistory(sheet).getAllByRole('listitem');
+    const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
+    expect(sheet).toHaveTextContent('All-time 180 lb');
+    const rows = () => within(sheet).getAllByTestId('table-row').map((r) => r.textContent);
+    expect(rows()).toEqual(['100%177', '90%159.5', '80%141.5', '70%124', '60%106', '50%88.5']);
+    // "Show every 5%" expands in place, becomes "Show less" and keeps the focus
+    const more = within(sheet).getByRole('button', { name: 'Show every 5%' });
+    more.focus();
+    fireEvent.click(more);
+    expect(rows()).toHaveLength(11);
+    expect(rows()[1]).toMatch(/^95%/);
+    expect(within(sheet).getByRole('button', { name: 'Show less' })).toHaveFocus();
+    // rows to the workouts behind the current and the all-time number
+    const links = within(sheet.querySelector('[data-section="links"]')).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/workouts/50', '/workouts/5']);
+    expect(links[0]).toHaveAccessibleName('Best set, 8 × 140 lb, Dec 15');
+    expect(links[1]).toHaveAccessibleName('All-time, 6 × 150 lb, Dec 2025');
+    expect(within(sheet).queryByText(/last 90 days/)).not.toBeInTheDocument(); // behind the info button
+    // PR history: its own sheet, one tap away; newest first, day + kind + value, each row to its workout
+    const prRow = within(sheet).getByRole('button', { name: 'PR history, 2' });
+    expect(prRow).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(within(sheet).queryByTestId('session-row')).not.toBeInTheDocument();
+    const prSheet = await openPrHistory(sheet);
+    const prs = within(prSheet).getAllByRole('listitem');
     expect(prs.map((li) => within(li).getByRole('link').getAttribute('href'))).toEqual(['/workouts/30', '/workouts/20']);
     expect(prs[0]).toHaveTextContent('Nov 28');
     expect(prs[0]).toHaveTextContent('Est. 1RM');
     expect(prs[0]).toHaveTextContent('247 lb');
     expect(prs[1]).toHaveTextContent('Heaviest');
     expect(prs[1]).toHaveTextContent('185 lb');
-    expect(within(sheet).getByText(/last 90 days/)).toBeInTheDocument();
+  });
+
+  test('PR history opens on top of the Est. 1RM sheet; closing it returns there, with no back step added', async () => {
+    mockApi(stale, benchSessions);
+    withBack();
+    fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ }));
+    const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
+    within(sheet).getByRole('button', { name: 'PR history, 2' }).focus();
+    const prSheet = await openPrHistory(sheet);
+    fireEvent.click(within(prSheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^PR history/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: /^Est\. 1RM/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'PR history, 2' })).toHaveFocus());
+    // Escape on the top sheet closes only that one
+    const again = await openPrHistory(sheet);
+    fireEvent.keyDown(again, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^PR history/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: /^Est\. 1RM/ })).toBeInTheDocument();
+    // both sheets together are still no back step
+    await openPrHistory(sheet);
+    fireEvent.click(screen.getByRole('button', { name: 'Nav back', hidden: true }));
+    expect(await screen.findByText('home screen')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   function NavBack() {
@@ -602,7 +644,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     withBack();
     (await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ })).focus();
     fireEvent.click(headline());
-    const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(headline()).toHaveFocus());
@@ -617,7 +659,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     mockApi(stale, benchSessions);
     withBack();
     fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ }));
-    await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+    await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     fireEvent.click(screen.getByRole('button', { name: 'Nav back', hidden: true }));
     expect(await screen.findByText('home screen')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -633,15 +675,19 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
 });
 
 describe('card-text 04', () => {
-  test('Recent sessions: "Est. 1RM" once as the column header, rows show the bare value', async () => {
+  test('Recent sessions: "Est. 1RM (lb)" once as the column header, rows show the bare number; one trophy on the best', async () => {
     mockApi(benchRecords, benchSessions);
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
     const header = screen.getByTestId('value-header');
-    expect(header).toHaveTextContent(/^Est\. 1RM$/);
+    expect(header).toHaveTextContent(/^Est\. 1RM \(lb\)$/);
     const rows = screen.getAllByTestId('session-row');
     expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Est\. 1RM 247\slb/);
-    for (const row of rows) expect(within(row).queryAllByText('Est. 1RM', { ignore: '.sr-only' })).toHaveLength(0);
+    for (const row of rows) expect(within(row).queryAllByText(/Est\. 1RM|lb/, { ignore: '.sr-only' })).toHaveLength(0);
+    const list = screen.getByRole('list', { name: 'Recent sessions' });
+    expect(within(list).getAllByTestId('pr-trophy')).toHaveLength(1);
+    expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Best Est\. 1RM 247\slb/);
+    expect(within(list).queryByText('PR')).not.toBeInTheDocument();
   });
 
   test('no Est. 1RM headline but records: a "PR history" row opens them in a sheet', async () => {

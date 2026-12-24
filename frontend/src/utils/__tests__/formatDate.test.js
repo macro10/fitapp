@@ -1,4 +1,4 @@
-import { formatShortDate, formatWorkoutDateTime } from '../formatDate';
+import { formatShortDate } from '../formatDate';
 
 const NOW = new Date(2026, 11, 5); // Dec 5, 2026
 
@@ -35,18 +35,13 @@ describe('formatShortDate', () => {
   });
 });
 
-describe('formatWorkoutDateTime', () => {
-  test('the Workout Day with the time saved', () => {
-    const date = new Date(2026, 11, 3, 18, 30).toISOString();
-    expect(formatWorkoutDateTime({ date, workout_day: '2026-12-03' })).toBe('Thu, Dec 3, 2026 · 6:30 PM');
-  });
-  test('only the day when the saved moment is another date here', () => {
-    const date = new Date(2026, 11, 3, 18, 30).toISOString();
-    expect(formatWorkoutDateTime({ date, workout_day: '2026-12-04' })).toBe('Fri, Dec 4, 2026');
-  });
-  test('empty without a day', () => {
-    expect(formatWorkoutDateTime(null)).toBe('');
-    expect(formatWorkoutDateTime({ workout_day: null })).toBe('');
-    expect(formatWorkoutDateTime({ workout_day: 'nope' })).toBe('');
+describe('formatWorkoutDay', () => {
+  const { formatWorkoutDay } = require('../formatDate');
+  const now = new Date(2026, 11, 24);
+  test('the Workout Day without a time; the year only when it is not this one', () => {
+    expect(formatWorkoutDay({ workout_day: '2026-12-24', date: '2026-12-24T23:30:00Z' }, now)).toBe('Thu, Dec 24');
+    expect(formatWorkoutDay({ workout_day: '2025-12-03' }, now)).toBe('Wed, Dec 3, 2025');
+    expect(formatWorkoutDay({}, now)).toBe('');
+    expect(formatWorkoutDay(null, now)).toBe('');
   });
 });

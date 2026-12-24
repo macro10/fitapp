@@ -1,4 +1,6 @@
 import { formatSet, loggedWeight, rowFromSets, rowVolume } from './setLoad';
+import { formatWorkoutDay } from './formatDate';
+import { formatVolumeFull } from './weight';
 import { keepsTemplateItem, templateTarget, withValidSupersetGroups } from './workoutTemplate';
 
 // Helpers for the saved-workout detail page (/workouts/:id).
@@ -103,4 +105,20 @@ export function displayItems(workout) {
     else if (members[0] === pe) items.push({ key: `ss-${pe.superset_group}`, members });
   });
   return items;
+}
+
+/**
+ * The one line under a workout's title: "Thu, Dec 24 · 4,440 lb · 3 sets" (Workout Day, volume in `unit`,
+ * set count). No sets (cardio only) → the day alone; `showVolume: false` leaves the volume out.
+ * `duration` ("47 min", known right after finishing) takes the day's place: the workout is today's and the line
+ * holds three facts at most. Cardio only → day and duration.
+ */
+export function workoutMetaLine(workout, unit = 'lb', { showVolume = true, now, duration } = {}) {
+  const { volume, setCount } = workoutStats(workout);
+  return [
+    !(duration && setCount > 0) && formatWorkoutDay(workout, now),
+    duration,
+    showVolume && setCount > 0 && formatVolumeFull(volume || 0, unit),
+    setCount > 0 && `${setCount} ${setCount === 1 ? 'set' : 'sets'}`,
+  ].filter(Boolean).join(' · ');
 }

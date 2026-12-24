@@ -2,7 +2,8 @@
 
 A state: name, route (the App.jsx pattern it covers), path (format string over the ids atlas.py
 resolves from the seeded world), steps (done after the page loads), and options:
-themes, user (None = logged out), draft (put an in-progress workout in the browser), mock
+themes, user (None = logged out), draft (put an in-progress workout in the browser), nav_state (the navigation
+state the app would pass when it opens the page itself), mock
 (API answers to fake, for error and empty states: a status code, or a dict of dotted JSON fields to replace in the real answer).
 
 expect: "role:name regex" (no role = heading) that must be visible after the steps, else the state FAILS;
@@ -25,6 +26,9 @@ DRAFT_ID = "atlas-draft"
 SEEN_SUMMARY_HINT = {"firstSummaryHint:atlas": "1"}
 PICK_BENCH = [("search", "bench press"), ("wait", 600), ("click", "bench press - medium")]
 EXERCISE = [("click", "add exercise"), ("wait", 800)] + PICK_BENCH
+MORE = [("click", "^more$"), ("wait", 400)]
+SUPERSET = EXERCISE + MORE + [("click", "start a superset"), ("wait", 800), ("search", "bent over barbell"), ("wait", 600),
+                              ("click", "bent over barbell row"), ("wait", 600)]
 
 
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
@@ -119,7 +123,18 @@ SCREENS = [
     S("Logger - how to sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^how to$")], expect="dialog:^how to$"),
     S("Logger - exercise history sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
-      steps=EXERCISE + [("click", "^history$")], expect="dialog:history"),
+      steps=EXERCISE + [("click", "^last time")], expect="dialog:history"),
+    # More: the controls used now and then (step, typed weight + other unit, superset), one button under the wheels
+    S("Logger - more sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True, themes=BOTH,
+      steps=EXERCISE + MORE, expect="dialog:^more$"),
+    S("Logger - more sheet (bodyweight)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=[("click", "add exercise"), ("wait", 800), ("search", "pullups"), ("wait", 600), ("click", "pullups")] + MORE,
+      expect="dialog:^more$"),
+    # in a superset: the screen keeps a marker (not tappable), switching / finishing / adding members is in More
+    S("Logger - exercise screen (superset)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=SUPERSET),
+    S("Logger - more sheet (superset)", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
+      steps=SUPERSET + MORE, expect="dialog:^more$"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
     S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="menuitem:^rename"),
@@ -128,6 +143,9 @@ SCREENS = [
     S("Workout - delete confirm", "/workouts/:id", "/workouts/{workout}",
       steps=[("click", "more actions"), ("click", "delete")], expect="alertdialog:^delete “"),
     S("Workout summary", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH, storage=SEEN_SUMMARY_HINT),
+    # right after finishing: the duration comes in the navigation state and takes the day's place in the meta line
+    S("Workout summary (just finished)", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH,
+      storage=SEEN_SUMMARY_HINT, nav_state={"durationMs": 47 * 60 * 1000}),
     # the once-only sentence not shown yet (it shows when the workout has nothing to compare with)
     S("Workout summary (first time)", "/workouts/:id/summary", "/workouts/{workout}/summary"),
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
@@ -142,9 +160,14 @@ SCREENS = [
     S("Exercise detail - no recent set", "/exercises/:id", "/exercises/{old}"),
     S("Exercise detail - top of range", "/exercises/:id", "/exercises/{top}", themes=BOTH),
     S("Exercise detail - 1RM sheet", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^current est")],
-      themes=BOTH, expect="dialog:^current est"),
-    S("Exercise detail - PR history sheet", "/exercises/:id", "/exercises/{run}", steps=[("click", "^pr history")],
-      expect="dialog:^pr history"),
+      themes=BOTH, expect="dialog:^est. 1rm"),
+    S("Exercise detail - 1RM sheet (every 5%)", "/exercises/:id", "/exercises/{stale}",
+      steps=[("click", "^current est"), ("click", "^show every 5%")], themes=BOTH, expect="dialog:^est. 1rm"),
+    S("Exercise detail - 1RM sheet (info)", "/exercises/:id", "/exercises/{stale}",
+      steps=[("click", "^current est"), ("click", "^what this number means")], expect="dialog:^est. 1rm"),
+    # from the Est. 1RM sheet's last row (cardio and no-eligible-set pages open it from the page: same sheet)
+    S("Exercise detail - PR history sheet", "/exercises/:id", "/exercises/{bench}",
+      steps=[("click", "^current est"), ("click", "^pr history")], expect="dialog:^pr history"),
     S("Exercise detail - API error", "/exercises/:id", "/exercises/{bench}", mock=[("**/api/exercises/*/records/**", 500)]),
     S("Exercise detail - how to section", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to$")]),
     S("Body weight", "/body-weight", themes=BOTH),
@@ -311,7 +334,9 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Log (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
+    "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
+    "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
     "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,

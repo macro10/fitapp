@@ -1,8 +1,7 @@
 // Ticket 03 (tappable): cards that now open what they show; a friend's cards stay plain (InfoCard).
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import PerformedExerciseList from "../PerformedExerciseList";
-import WorkoutPrSection from "../WorkoutPrSection";
 import RecapWeek from "../recap/RecapWeek";
 import { StatTiles } from "../ui/stat-tiles";
 import { NavigationProvider, useNav } from "../../contexts/NavigationContext";
@@ -50,18 +49,28 @@ describe("exercise cards", () => {
   });
 });
 
-describe("PR cards", () => {
-  const prs = [{ exercise_id: 1, kind: "heaviest", value: 225, previous_best: 215, unit: "lb", workout_id: 9 }];
-  test("own PR card opens the exercise page", () => {
-    at(<WorkoutPrSection prs={prs} nameOf={() => "Bench Press"} linked />);
-    fireEvent.click(screen.getByRole("link", { name: "Bench Press" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/exercises/1");
+describe("sets line (calmer-screens 02): compact, the unit once", () => {
+  const lift = (extra) => workout([{ id: 11, exercise: bench, weight_unit: "lb", ...extra }]);
+  const line = (w, props) => {
+    at(<PerformedExerciseList workout={w} {...props} />);
+    return screen.getByTestId("sets-line").textContent;
+  };
+  test("equal sets fold", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [8, 8, 8], weights_per_set: [185, 185, 185] }))).toBe("3 × 8 @ 185 lb");
   });
-
-  test("without linked it stays plain", () => {
-    at(<WorkoutPrSection prs={prs} nameOf={() => "Bench Press"} />);
-    expect(screen.getByText("Bench Press")).toBeInTheDocument();
-    expect(screen.queryByRole("link")).toBeNull();
+  test("same weight, different reps", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [8, 8, 7], weights_per_set: [140, 140, 140] }))).toBe("8 · 8 · 7 @ 140 lb");
+  });
+  test("different weights", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [10, 8, 6], weights_per_set: [50, 55, 60] }))).toBe("10 × 50 · 8 × 55 · 6 × 60 lb");
+  });
+  test("a friend's kg row reads in the viewer's unit", () => {
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 100], weight_unit: "kg" }), { social: true })).toBe("5 × 132.3 · 3 × 220.5 lb");
+  });
+  test("own row in the other unit keeps both units", () => {
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 60], weight_unit: "kg" }))).toBe("5 · 3 @ 60 kg (132.3 lb)");
+    cleanup();
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 100], weight_unit: "kg" }))).toBe("1 × 5 @ 60 kg (132.3 lb) · 1 × 3 @ 100 kg (220.5 lb)");
   });
 });
 
@@ -89,10 +98,6 @@ describe("plain cards are Info Cards (tappable 03)", () => {
   test("a friend's exercise card", () => {
     at(<PerformedExerciseList workout={workout([row(1, bench)])} exerciseMap={{ 1: bench }} social />);
     infoCardOf(screen.getByText("Bench Press").closest("li"));
-  });
-  test("an unlinked PR card", () => {
-    at(<WorkoutPrSection prs={[{ exercise_id: 1, kind: "heaviest", value: 140, previous_best: 135, unit: "lb", workout_id: 9 }]} nameOf={() => "Bench Press"} />);
-    infoCardOf(screen.getByTestId("pr-row"));
   });
   test("stat tiles", () => {
     at(<StatTiles items={[{ label: "Sets", value: 3 }, { label: "Exercises", value: 2 }]} />);

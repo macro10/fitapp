@@ -5,6 +5,7 @@ import {
   formatVolume,
   repeatTemplateFromWorkout,
   orderedPerformedExercises,
+  workoutMetaLine,
 } from '../workoutDetail';
 
 const pe = (id, exercise, reps, weights) => ({
@@ -91,4 +92,23 @@ test('repeatTemplateFromWorkout of a cardio-only workout keeps its cardio', () =
     { id: 1, exercise: run, sets: 0, reps_per_set: [], duration_sec: 1800, distance: 3.1, distance_unit: 'mi' },
   ] };
   expect(repeatTemplateFromWorkout(w).exercises).toEqual([{ exercise: run, target_sets: null, order: 0 }]);
+});
+
+describe('workoutMetaLine', () => {
+  const now = new Date(2026, 11, 24, 12);
+  const lifted = { workout_day: '2026-12-05', performed_exercises: [pe(1, 1, [10, 10], [100, 100])] };
+  const cardioOnly = { workout_day: '2026-12-05', performed_exercises: [{ id: 2, exercise: 9, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 900 }] };
+
+  test('without a duration: day, volume, sets', () => {
+    expect(workoutMetaLine(lifted, 'lb', { now })).toBe('Sat, Dec 5 · 2,000 lb · 2 sets');
+  });
+
+  test('with a duration (just finished) the day is left out: three facts at most', () => {
+    expect(workoutMetaLine(lifted, 'lb', { now, duration: '47 min' })).toBe('47 min · 2,000 lb · 2 sets');
+  });
+
+  test('cardio only: day and duration, never an empty volume', () => {
+    expect(workoutMetaLine(cardioOnly, 'lb', { now, duration: '47 min' })).toBe('Sat, Dec 5 · 47 min');
+    expect(workoutMetaLine(cardioOnly, 'lb', { now })).toBe('Sat, Dec 5');
+  });
 });

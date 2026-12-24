@@ -1,6 +1,8 @@
 // Full-screen detail page for a saved workout (/workouts/:id).
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Edit, Rename and Delete (⋯ menu).
+// Calm layout (calmer-screens 02): short workout title, one meta line (day · volume · sets), then one lift
+// card per performed exercise with its records of this workout as a trophy line inside the card.
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
@@ -21,23 +23,16 @@ import { templateExercisesFromWorkout } from "../utils/workoutTemplate";
 import { deleteDraft, draftFromTemplate, saveDraft } from "../utils/workoutDrafts";
 import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/workoutEdit";
 import { forgetPlace } from "../utils/keptPages";
-import { formatWorkoutDateTime } from "../utils/formatDate";
 import PerformedExerciseList from "./PerformedExerciseList";
-import WorkoutPrSection, { exerciseIdOf, useRecords, workoutPRs } from "./WorkoutPrSection";
-import { performedExerciseInfo, repeatTemplateFromWorkout, workoutStats } from "../utils/workoutDetail";
+import { exerciseIdOf, useRecords, workoutPRs } from "../hooks/useWorkoutRecords";
+import { repeatTemplateFromWorkout, workoutMetaLine, workoutStats } from "../utils/workoutDetail";
+import { shortWorkoutTitle } from "../utils/shortNames";
 import { useWeightUnit } from "../contexts/PreferencesContext";
-import { StatTiles, workoutStatItems } from "./ui/stat-tiles";
-
-const prsHeading = (n) => (n === 1 ? "1 PR" : `${n} PRs`);
 
 function DetailSkeleton() {
   return (
     <div className="animate-pulse space-y-4" aria-label="Loading workout" role="status">
-      <div className="h-7 w-2/3 rounded bg-muted" />
-      <div className="h-4 w-1/2 rounded bg-muted" />
-      <div className="grid grid-cols-3 gap-2">
-        {[1, 2, 3].map((i) => <div key={i} className="h-16 rounded-xl bg-muted" />)}
-      </div>
+      <div className="h-5 w-2/3 rounded bg-muted" />
       {[1, 2, 3].map((i) => <div key={i} className="h-20 rounded-xl bg-muted" />)}
     </div>
   );
@@ -59,8 +54,6 @@ export default function WorkoutDetailPage() {
   const exerciseIds = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))].sort((x, y) => x - y);
   const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
   const prs = recordsReady && workout ? workoutPRs(performed, records, workout.id) : [];
-  const nameOf = (exerciseId) =>
-    performedExerciseInfo(performed.find((pe) => exerciseIdOf(pe) === exerciseId), exerciseMap)?.name || "Exercise";
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -116,6 +109,7 @@ export default function WorkoutDetailPage() {
   const canSaveTemplate = !!workout && templateExercisesFromWorkout(workout).length > 0;
   const canRepeat = !!repeatTemplate && repeatTemplate.exercises.length > 0;
   const stats = workout ? workoutStats(workout) : null;
+  const fullName = (workout?.name || "").trim() || "Untitled Workout";
 
   // Back to the page of a workout deleted from its editor; the delete here goes Home by itself
   if (!deleting && wasDeleted(id)) return <Redirect to="/" />;
@@ -123,13 +117,13 @@ export default function WorkoutDetailPage() {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-1 px-2">
+        <div className="mx-auto flex min-h-[3.5rem] max-w-2xl items-center gap-1 px-2">
           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={goBack} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           {status === "ready" ? (
-            <h1 className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold leading-5">
-              {workout?.name || "Untitled Workout"}
+            <h1 className="min-w-0 flex-1 break-words py-1 text-[length:min(1rem,6vw)] font-semibold leading-[1.25]" aria-label={fullName}>
+              {shortWorkoutTitle(fullName) || fullName}
             </h1>
           ) : (
             <h1 className="min-w-0 flex-1 truncate text-base font-semibold leading-5">Workout</h1>
@@ -166,19 +160,14 @@ export default function WorkoutDetailPage() {
 
         {status === "ready" && workout && (
           <>
-            <p className="text-sm text-muted-foreground">
-              {formatWorkoutDateTime(workout)}
+            <p className="break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
+              {workoutMetaLine(workout, unit)}
             </p>
-
-            <StatTiles label="Workout stats" items={workoutStatItems(stats, unit)} className="mt-4" />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <>
-                <WorkoutPrSection prs={prs} nameOf={nameOf} heading={prsHeading} className="mt-4" linked />
-                <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className="mt-4" />
-              </>
+              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className="mt-3" />
             )}
           </>
         )}

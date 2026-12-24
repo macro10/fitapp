@@ -4,7 +4,7 @@
 // beside it, % row, the other kinds as rows; set, dates and PR history in the Stat Detail sheet), then the chart, recent sessions and How to
 // (which leads the page while there is nothing logged). Everything in the Weight Unit.
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { e1rmReference, ProgressChart } from "./ProgressChart";
 import { SectionLabel } from "../ui/section-label";
@@ -123,6 +123,9 @@ export default function ExerciseDetailPage() {
   const { data: bestLifts } = useKeptData("best-lifts", async () => getBestLifts(toDateKey()), { when: Boolean(exercise || records) && !cardio });
   const milestone = bestLifts?.lifts?.find((lift) => String(lift.exercise_id) === String(id))?.milestone || null;
   const [prsOpen, setPrsOpen] = useSheetState("stat:prs");
+  // PR history can lie on top of the Est. 1RM sheet. Coming back to the page with both open, the lower one must be
+  // there first: opened in the same pass, each would hide the other from screen readers.
+  const [e1rmShown, setE1rmShown] = useState(false);
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
   const bests = currentBests(best, prs);
@@ -132,7 +135,9 @@ export default function ExerciseDetailPage() {
   const distanceUnit = sessions.find((s) => s.distance != null && s.distance_unit)?.distance_unit || "km";
 
   const prValue = (pr, v) => formatPrValue(pr, v, unit);
-  const headline = !cardio && Boolean(current); // the Current Est. 1RM row; opens the sheet that also holds the PR history
+  const headline = !cardio && Boolean(current); // the Current Est. 1RM row; opens the sheet whose last row opens the PR history
+  const under = headline && e1rmOpen;
+  useEffect(() => setE1rmShown(under), [under]);
   const currentValue = headline ? formatWeight(current.value, unit, current.unit || "lb") : "";
   const allTimeValue = allTime ? formatWeight(best.value, unit, best.unit || "lb") : "";
 
@@ -151,9 +156,9 @@ export default function ExerciseDetailPage() {
       };
 
   const sessionRows = linkSessionRows(
-    cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs),
+    cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise),
     sessions,
-    { series, seriesUnit: records?.series_unit || "lb", unit, cardio },
+    { cardio },
   );
   const sessionMetrics = cardio ? cardioMetrics(sessions) : strengthMetrics(unit);
 
@@ -255,9 +260,15 @@ export default function ExerciseDetailPage() {
                 />
               )}
             </div>
-            {headline
-              ? <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit, prs, milestone)} />
-              : prs.length > 0 && <StatDetailSheet open={prsOpen} onOpenChange={setPrsOpen} {...prHistoryStat(prs, unit)} />}
+            {headline && (
+              <StatDetailSheet
+                open={e1rmOpen}
+                onOpenChange={setE1rmOpen}
+                {...currentE1rmStat(current, best, exercise, unit, prs, milestone, () => setPrsOpen(true))}
+              />
+            )}
+            {/* The PR history sheet: from its row on the page, or on top of the Est. 1RM sheet from the row there */}
+            {prs.length > 0 && <StatDetailSheet open={prsOpen && (!under || e1rmShown)} onOpenChange={setPrsOpen} {...prHistoryStat(prs, unit)} />}
           </section>
         )}
 
@@ -278,7 +289,8 @@ export default function ExerciseDetailPage() {
             <Section title="Recent sessions">
               <div className={GROUP}>
                 <SessionHistory compact linkRows label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics}
-                  valueHeader={sessionRows.some((row) => row.valueLabel) ? "Est. 1RM" : undefined} />
+                  oneLine={!cardio} markBest={!cardio}
+                  valueHeader={sessionRows.some((row) => row.valueLabel) ? `Est. 1RM (${unit})` : undefined} />
               </div>
             </Section>
           </>

@@ -84,24 +84,47 @@ beforeEach(() => {
   setWorkouts([saved, earlier, other, older]);
 });
 
-const stat = (label) => screen.getByText(label).previousSibling.textContent.replace(/\u00A0/g, ' ');
+const text = (el) => el.textContent.replace(/\u00A0/g, ' ');
+const meta = () => text(screen.getByTestId('workout-meta'));
+// the trophy lines, each with its lift's card: ["Bench Press: Heaviest 165 lb"]
+const recordLines = async () => (await screen.findAllByTestId('records-line')).map((line) =>
+  `${line.closest('li').querySelector('a').getAttribute('aria-label') || line.closest('li').querySelector('a').textContent}: ${text(line).replace('Personal records: ', '')}`);
 
-test('shows duration, volume, exercises and sets', async () => {
+test('short workout title (the full name stays its accessible name) and one meta line, no stat tiles', async () => {
   renderAt();
-  expect(screen.getByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
+  const title = screen.getByRole('heading', { level: 1, name: 'Chest and Back Workout' });
+  expect(title).toHaveTextContent(/^Chest \+ Back$/);
   expect(screen.getByText('Workout saved')).toBeInTheDocument();
-  expect(stat('Duration')).toBe('47 min');
-  expect(stat('Volume')).toBe('5,000 lb');
-  expect(stat('Exercises')).toBe('2');
-  expect(stat('Sets')).toBe('5');
-  await screen.findAllByTestId('pr-row');
+  expect(meta()).toBe('47 min · 5,000 lb · 5 sets'); // just finished: the day is today, so it is left out
+  expect(screen.getAllByText(/5,000 lb/)).toHaveLength(1);
+  expect(screen.queryByText('Volume')).toBeNull();
+  expect(screen.queryByText('Exercises')).toBeNull();
+  expect(screen.queryByText('Duration')).toBeNull();
+  await screen.findAllByTestId('records-line');
+});
+
+test('a renamed workout keeps its title as typed', async () => {
+  setWorkouts([{ ...saved, name: 'Monday grind' }]);
+  renderAt();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Monday grind$/);
+  await screen.findAllByTestId('records-line');
+});
+
+test('each lift is one card: short name, sets line, records inside; no separate PR section', async () => {
+  renderAt();
+  expect(await recordLines()).toEqual(['Bench Press: Heaviest 165 lb']);
+  const cards = within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem');
+  expect(cards.map(text)).toEqual(['Bench Press8 × 145 · 8 × 155 · 6 × 165 lbPersonal records: Heaviest 165 lb', 'Renegade Row2 × 10 @ 50 lb']);
+  expect(screen.getAllByText('Bench Press')).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: /personal records/i })).toBeNull();
+  expect(screen.queryByText(/new prs?$/i)).toBeNull();
+  expect(screen.queryByText(/prev/)).toBeNull();
+  expect(screen.getByRole('link', { name: /Bench Press/ })).toHaveAttribute('href', '/exercises/1');
 });
 
 test('shows only the PR events of this workout from the records endpoint', async () => {
   renderAt();
-  const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lb']);
-  expect(screen.getByText('New PR')).toBeInTheDocument();
+  expect(await recordLines()).toEqual(['Bench Press: Heaviest 165 lb']);
   expect(getExerciseRecords).toHaveBeenCalledWith('1');
   expect(getExerciseRecords).toHaveBeenCalledWith('5');
 });
@@ -113,9 +136,7 @@ test('one set earning both strength kinds shows Heaviest and Est. 1RM rows', asy
       : records([])
   ));
   renderAt();
-  const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lbEst. 1RM192.5 lb · prev, previous best 180.3 lb']);
-  expect(screen.getByText('2 new PRs')).toBeInTheDocument(); // one row per exercise, both kinds in it
+  expect(await recordLines()).toEqual(['Bench Press: Heaviest 165 lb · Est. 1RM 192.5 lb']); // one line per lift, both kinds in it
 });
 
 test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in the preference)', async () => {
@@ -126,8 +147,7 @@ test('bodyweight PRs: Most reps, Heaviest added, Est. 1RM (in order, weights in 
       : records([])
   ));
   renderAt();
-  const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressMost reps12 reps · prev, previous best 10 repsHeaviest added25 kg · prev, previous best 20 kgEst. 1RM119.6 kg · prev, previous best 116.7 kg']);
+  expect(await recordLines()).toEqual(['Bench Press: Most reps 12 reps · Heaviest added 25 kg · Est. 1RM 119.6 kg']);
 });
 
 test('PR weights shown in kg when the preference is kg', async () => {
@@ -138,8 +158,7 @@ test('PR weights shown in kg when the preference is kg', async () => {
       : records([])
   ));
   renderAt();
-  const rows = await screen.findAllByTestId('pr-row');
-  expect(rows.map((r) => r.textContent)).toEqual(['Bench PressHeaviest102.5 kg · prev, previous best 100 kgEst. 1RM119.6 kg · prev, previous best 116.7 kg']);
+  expect(await recordLines()).toEqual(['Bench Press: Heaviest 102.5 kg · Est. 1RM 119.6 kg']);
 });
 
 test('shows the volume change vs the most recent workout with the same name', async () => {
@@ -147,10 +166,10 @@ test('shows the volume change vs the most recent workout with the same name', as
   const section = screen.getByRole('region', { name: /compared with last time/i });
   expect(section).toHaveTextContent('+1,000 lb (+25%)');
   expect(section).toHaveTextContent('vs last Chest and Back Workout · Dec 1');
-  await screen.findAllByTestId('pr-row');
+  await screen.findAllByTestId('records-line');
 });
 
-test('no PRs and no previous workout: PR section hidden, neutral comparison copy', async () => {
+test('no PRs and no previous workout: no trophy lines, no PR section, neutral comparison copy', async () => {
   getExerciseRecords.mockImplementation(() => Promise.resolve(records([])));
   setWorkouts([saved, other]);
   renderAt();
@@ -158,7 +177,9 @@ test('no PRs and no previous workout: PR section hidden, neutral comparison copy
   await waitFor(() => expect(screen.getByRole('region', { name: /compared with last time/i }))
     .toHaveTextContent(/first time logging this workout/i));
   expect(screen.queryByRole('region', { name: /personal records/i })).toBeNull();
-  expect(screen.queryByTestId('pr-row')).toBeNull();
+  expect(screen.queryByTestId('records-line')).toBeNull();
+  expect(screen.queryByText(/\bPRs?\b/)).toBeNull();
+  expect(screen.getAllByTestId('sets-line')).toHaveLength(2);
 });
 
 test('the first-time sentence shows once per user, then the empty comparison card stays away', async () => {
@@ -168,7 +189,7 @@ test('the first-time sentence shows once per user, then the empty comparison car
   expect(localStorage.getItem('firstSummaryHint:demo')).toBe('1');
   unmount();
   renderAt();
-  expect(await screen.findByText('Sets')).toBeInTheDocument(); // the summary is up
+  expect(await screen.findByTestId('workout-meta')).toBeInTheDocument(); // the summary is up
   expect(screen.queryByText(/first time logging this workout/i)).toBeNull();
   expect(screen.queryByRole('region', { name: /compared with last time/i })).toBeNull();
 });
@@ -183,14 +204,14 @@ test('while the workout list is loading, the comparison shows a neutral loading 
   mockWorkoutCtx = { workouts: [saved], loading: true, loaded: true };
   renderAt();
   expect(screen.getByRole('region', { name: /compared with last time/i })).toHaveTextContent(/loading comparison/i);
-  await screen.findAllByTestId('pr-row');
+  await screen.findAllByTestId('records-line');
 });
 
 test('after the first-time sentence was seen, no loading card is drawn and taken away again', async () => {
   localStorage.setItem('firstSummaryHint:demo', '1');
   mockWorkoutCtx = { workouts: [saved], loading: true, loaded: true };
   renderAt();
-  expect(await screen.findByText('Sets')).toBeInTheDocument();
+  expect(await screen.findByTestId('workout-meta')).toBeInTheDocument();
   expect(screen.queryByText(/loading comparison/i)).toBeNull();
   expect(screen.queryByRole('region', { name: /compared with last time/i })).toBeNull();
 });
@@ -199,7 +220,7 @@ test('a summary opened before the workout list is known (reload) does not use up
   mockWorkoutCtx = { workouts: [], loading: false, loaded: false };
   getWorkoutDetail.mockResolvedValue(saved);
   renderAt(null);
-  expect(await screen.findByText('Sets')).toBeInTheDocument();
+  expect(await screen.findByTestId('workout-meta')).toBeInTheDocument();
   expect(screen.queryByText(/first time logging this workout/i)).toBeNull();
   expect(localStorage.getItem('firstSummaryHint:demo')).toBeNull();
 });
@@ -209,7 +230,7 @@ test('records failures just hide PRs', async () => {
   renderAt();
   await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
   await new Promise((r) => setTimeout(r, 0));
-  expect(screen.queryByTestId('pr-row')).toBeNull();
+  expect(screen.queryByTestId('records-line')).toBeNull();
   expect(screen.getByText('Workout saved')).toBeInTheDocument();
 });
 
@@ -219,8 +240,8 @@ test('deep link without duration state: no duration stat, details fetched', asyn
   renderAt(null);
   expect(await screen.findByText('Workout saved')).toBeInTheDocument();
   expect(screen.queryByText('Duration')).toBeNull();
-  expect(stat('Sets')).toBe('5');
-  await screen.findAllByTestId('pr-row');
+  expect(meta()).toMatch(/^Sat, Dec 5(, 2026)? · 5,000 lb · 5 sets$/);
+  await screen.findAllByTestId('records-line');
 });
 
 test('Save as template opens the shared sheet and saves the exercises', async () => {
@@ -239,7 +260,7 @@ test('Save as template opens the shared sheet and saves the exercises', async ()
 test('Done returns Home at the top', async () => {
   keepPlace('/', 500);
   renderAt();
-  await screen.findAllByTestId('pr-row');
+  await screen.findAllByTestId('records-line');
   fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
   expect(screen.getByText('home')).toBeInTheDocument();
   expect(placeOf('/')).toBe(0);
@@ -267,25 +288,23 @@ describe('superset grouping', () => {
     expect(within(items[0]).getByText('Superset')).toBeInTheDocument();
     const members = within(items[0]).getAllByTestId('superset-member');
     expect(members.map((m) => m.textContent)).toEqual([
-      expect.stringMatching(/^Bench Press3 sets/),
-      expect.stringMatching(/^Renegade Row2 sets/),
+      expect.stringMatching(/^Bench Press8 × 145/),
+      expect.stringMatching(/^Renegade Row2 × 10/),
     ]);
-    expect(items[1]).toHaveTextContent(/^Cable Fly1 set/);
-    expect(stat('Exercises')).toBe('3');
-    expect(stat('Volume')).toBe('5,000 lb');
-    const prs = await screen.findAllByTestId('pr-row');
-    expect(prs.map((r) => r.textContent)).toEqual(['Bench PressHeaviest165 lb · prev, previous best 160 lb']);
+    expect(items[1]).toHaveTextContent(/^Cable Fly1 × 12/);
+    expect(meta()).toBe('47 min · 5,000 lb · 6 sets');
+    expect(await recordLines()).toEqual(['Bench Press: Heaviest 165 lb']);
   });
 
   test('a workout without supersets lists each exercise on its own, no Superset label', async () => {
     renderAt();
     const items = topItems();
     expect(items.map((li) => li.textContent)).toEqual([
-      expect.stringMatching(/^Bench Press3 sets/),
-      expect.stringMatching(/^Renegade Row2 sets/),
+      expect.stringMatching(/^Bench Press8 × 145/),
+      expect.stringMatching(/^Renegade Row2 × 10/),
     ]);
     expect(screen.queryByTestId('superset-group')).toBeNull();
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
   });
 });
 
@@ -312,15 +331,17 @@ describe('cardio', () => {
 
   test('cardio PRs: longest distance', async () => {
     renderAt();
-    const rows = await screen.findAllByTestId('pr-row');
-    expect(rows.map((r) => r.textContent)).toEqual(['RunningLongest distance5 km · prev, previous best 4.83 km']);
+    expect(await recordLines()).toEqual(['Running: Longest distance 5 km']);
+    // cardio-only: the day and the time it took; no "0 lb", no sets
+    expect(meta()).toMatch(/^Sat, Dec 5(, 2026)? · 47 min$/);
+    expect(screen.getByTestId('cardio-line')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Cardio Workout' })).toHaveTextContent(/^Cardio$/);
   });
 
   test('cardio PRs: fastest pace', async () => {
     getExerciseRecords.mockImplementation(() => Promise.resolve(records([pr(20, 'pace', 360, 400, 'km')])));
     renderAt();
-    const rows = await screen.findAllByTestId('pr-row');
-    expect(rows.map((r) => r.textContent)).toEqual(['RunningFastest pace6:00/km · prev, previous best 6:40/km']);
+    expect(await recordLines()).toEqual(['Running: Fastest pace 6:00/km']);
   });
 
   test('cardio-only vs cardio-only compares total duration and distance, not volume', async () => {
@@ -347,7 +368,7 @@ describe('cardio', () => {
     const section = screen.getByRole('region', { name: /compared with last time/i });
     await waitFor(() => expect(section).toHaveTextContent(/couldn’t load the comparison/i));
     expect(section).not.toHaveTextContent(/lb/);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
   });
 
   test('mixed workout: volume comparison, previous details not fetched', async () => {
@@ -356,7 +377,7 @@ describe('cardio', () => {
     renderAt();
     const section = screen.getByRole('region', { name: /compared with last time/i });
     expect(section).toHaveTextContent('+1,000 lb (+25%)');
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     expect(getWorkoutDetail).not.toHaveBeenCalled();
   });
 });
@@ -383,20 +404,20 @@ describe('a Strength Goal reached by this workout', () => {
 
   test('is celebrated once, with a link to set the next one', async () => {
     renderReached([goal]);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     expect(block()).toHaveTextContent('You did it: Bench Press 225 lb × 5');
     // motion only without prefers-reduced-motion
     expect(block().className.split(' ').filter((c) => /animate|fade|zoom/.test(c)).every((c) => c.startsWith('motion-safe:'))).toBe(true);
     fireEvent.click(screen.getByRole('link', { name: 'Set the next one for Bench Press' }));
     fireEvent.click(screen.getByRole('button', { name: 'form for Bench Press' }));
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     expect(block()).not.toBeInTheDocument();
-    expect(stat('Duration')).toBe('47 min'); // the rest of the state stays
+    expect(meta()).toContain('47 min · '); // the rest of the state stays
   });
 
   test('the whole banner opens the reached goals (tappable 03)', async () => {
     renderReached([goal]);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     fireEvent.click(screen.getByRole('link', { name: /You did it: Bench Press/ }));
     expect(await screen.findByText('reached goals page')).toBeInTheDocument();
   });
@@ -404,7 +425,7 @@ describe('a Strength Goal reached by this workout', () => {
   test('two goals: one banner, one link to the reached goals, with a chevron', async () => {
     const squat = { id: 4, exercise: { id: 5, name: 'Squat', muscle_group: 'legs', category: 'strength', body_weight_share: null }, weight: 315, weight_unit: 'lb', reps: 3 };
     renderReached([goal, squat]);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     const links = within(block()).getAllByRole('link').filter((a) => a.getAttribute('href') === '/goals/reached');
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAccessibleName(expect.stringMatching(/Bench Press.*Squat/));
@@ -414,7 +435,7 @@ describe('a Strength Goal reached by this workout', () => {
 
   test('banner -> reached goals -> back lands on the summary, not Home', async () => {
     renderReached([goal]);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     fireEvent.click(screen.getByRole('link', { name: /You did it: Bench Press/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'reached goals page' }));
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
@@ -423,7 +444,7 @@ describe('a Strength Goal reached by this workout', () => {
 
   test('nothing is shown without one', async () => {
     renderReached([]);
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     expect(block()).not.toBeInTheDocument();
   });
 });
@@ -467,7 +488,7 @@ describe('the Crew day', () => {
     for (const answer of [async () => null, () => new Promise(() => {}), async () => { throw new Error('offline'); }]) {
       getCrewDay.mockImplementation(answer);
       const { unmount } = renderAt();
-      await screen.findAllByTestId('pr-row');
+      await screen.findAllByTestId('records-line');
       expect(screen.queryByRole('region', { name: 'Crew' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
       unmount();
@@ -478,7 +499,7 @@ describe('the Crew day', () => {
     let answer;
     getCrewDay.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     renderAt();
-    await screen.findAllByTestId('pr-row');
+    await screen.findAllByTestId('records-line');
     const now = Date.now();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 400);
     await act(async () => answer(crewDay(10)));

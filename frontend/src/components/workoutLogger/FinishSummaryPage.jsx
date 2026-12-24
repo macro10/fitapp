@@ -1,7 +1,8 @@
 // Finish summary (/workouts/:id/summary), shown after a workout is saved.
-// Duration comes from the navigation state (absent on a deep link → not shown); PRs are the
-// records endpoint's PR events whose workout_id is this workout (so a reopened older summary
-// is judged only against earlier workouts); the comparison uses the most recent
+// Short workout title, one meta line (duration · volume · sets; the day instead of the duration when opened later) and one lift card per exercise with its
+// records inside (calmer-screens 03), as on the workout view. Duration comes from the navigation state (absent
+// on a deep link → not shown); PRs are the records endpoint's PR events whose workout_id is this workout (so a
+// reopened older summary is judged only against earlier workouts); the comparison uses the most recent
 // earlier workout with the same name from WorkoutContext. Two cardio-only workouts compare
 // total duration (+ distance) instead of volume; that needs the previous workout's details.
 // Which of the Crew's days this was is asked for on its own: while loading or on failure there is just no card.
@@ -21,14 +22,14 @@ import { ProgressRing } from "../ui/progress-ring";
 import { pressClass, SurfaceLink } from "../ui/link-card";
 import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
-import WorkoutPrSection, { useRecords, workoutPRs } from "../WorkoutPrSection";
+import { exerciseIdOf, useRecords, workoutPRs } from "../../hooks/useWorkoutRecords";
 import { toDateKey } from "../../utils/bodyWeight";
 import { crewDayText } from "../../utils/crew";
 import { forgetPlace } from "../../utils/keptPages";
 import { templateExercisesFromWorkout } from "../../utils/workoutTemplate";
-import { performedExerciseInfo, workoutStats } from "../../utils/workoutDetail";
+import { workoutMetaLine, workoutStats } from "../../utils/workoutDetail";
+import { shortWorkoutTitle } from "../../utils/shortNames";
 import { formatVolumeFull } from "../../utils/weight";
-import { StatTiles, workoutStatItems } from "../ui/stat-tiles";
 import {
   compareCardio, compareVolume, findPreviousWorkout, formatDuration, isCardioOnlyWorkout,
 } from "../../utils/finishSummary";
@@ -38,9 +39,6 @@ import { FIRST_SUMMARY_HINT, rememberSeen, wasSeen } from "../../utils/seenOnce"
 import { formatGoalTarget } from "../../utils/strengthGoal";
 
 import { useWeightUnit } from "../../contexts/PreferencesContext";
-
-const exerciseIdOf = (pe) =>
-  pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise;
 
 // Details (performed exercises) of workout `id` from `workouts`, else fetched; null id = none.
 // Result is keyed by id, so a changed id is "loading" until its own result arrives.
@@ -120,13 +118,13 @@ function ReachedGoals({ goals, unit }) {
   return (
     <section
       aria-label="Strength goals reached"
-      className={`relative mt-6 rounded-2xl border border-primary/40 bg-primary/10 px-10 pb-1 pt-4 text-center ${pressClass} motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-500`}
+      className={`relative mt-6 rounded-2xl border border-primary/40 bg-primary/10 px-[min(2.5rem,12.5vw)] pb-1 pt-4 text-center ${pressClass} motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-500`}
     >
-      <ChevronRight data-chevron aria-hidden="true" className="absolute right-4 top-5 h-5 w-5 text-muted-foreground" />
+      <ChevronRight data-chevron aria-hidden="true" className="absolute right-[min(1rem,5vw)] top-5 h-[min(1.25rem,6.25vw)] w-[min(1.25rem,6.25vw)] text-muted-foreground" />
       <ul>
         {goals.map((goal, i) => (
           <li key={goal.id}>
-            <p className="break-words text-lg font-semibold leading-6">
+            <p className="break-words text-[length:min(1.125rem,9vw)] font-semibold leading-[1.35]">
               {i === 0 ? (
                 // One link per banner (it opens all reached goals), named by every goal.
                 <SurfaceLink
@@ -211,10 +209,7 @@ export default function FinishSummaryPage() {
     if (nothingToCompare) rememberSeen(FIRST_SUMMARY_HINT, username);
   }, [nothingToCompare, username]);
   const trendUp = cardioComparison ? cardioComparison.duration.delta >= 0 : comparison?.delta >= 0;
-  const nameOf = (exerciseId) => {
-    const pe = performed.find((p) => exerciseIdOf(p) === exerciseId);
-    return performedExerciseInfo(pe, exerciseMap)?.name || "Exercise";
-  };
+  const fullName = workout?.name?.trim() || "Untitled Workout";
   const canSaveTemplate = !!workout && templateExercisesFromWorkout(workout).length > 0;
 
   return (
@@ -245,18 +240,16 @@ export default function FinishSummaryPage() {
             <div className="flex flex-col items-center text-center">
               <CheckCircle2 className="h-12 w-12 text-primary" aria-hidden="true" />
               <p className="mt-2 text-sm font-medium text-primary">Workout saved</p>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight">{workout.name || "Untitled Workout"}</h1>
+              {/* stops growing at 9vw, so a long word stays whole on a narrow screen with large text */}
+              <h1 className="mt-1 max-w-full break-words text-[length:min(1.5rem,9vw)] font-bold leading-[1.25] tracking-tight" aria-label={fullName}>
+                {shortWorkoutTitle(fullName) || fullName}
+              </h1>
+              <p className="mt-1 max-w-full break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
+                {workoutMetaLine(workout, unit, { duration })}
+              </p>
             </div>
 
             {reachedGoals.length > 0 && <ReachedGoals goals={reachedGoals} unit={unit} />}
-
-            <StatTiles
-              label="Workout stats"
-              items={[duration && { label: "Duration", value: duration }, ...workoutStatItems(stats, unit)]}
-              className="mt-6"
-            />
-
-            <WorkoutPrSection prs={prs} nameOf={nameOf} className="mt-6" linked />
 
             {/* a user who has seen the first-time sentence gets this card only once there is something to show:
                 never a loading card that goes away again */}
@@ -284,7 +277,7 @@ export default function FinishSummaryPage() {
                         {comparison.percent != null && ` (${signed(comparison.percent, (v) => `${v}%`)})`}
                       </p>
                     )}
-                    <p className="truncate text-sm text-muted-foreground">
+                    <p className="break-words text-sm text-muted-foreground">
                       vs last {previous.name?.trim() || "workout"}
                       {formatShortDate(previous.workout_day) ? ` · ${formatShortDate(previous.workout_day)}` : ""}
                     </p>

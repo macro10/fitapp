@@ -608,7 +608,6 @@ function WorkoutLogger({ draftId, backTo }) {
         weighIn={weighInFor(currentExercise)}
         showRestTimer={!editing}
         restTimerStart={restTimerStart}
-        lastSessionLine={formatLastSession(historySessions[0], new Date(), memberUnit, currentExercise)}
         historySessions={historySessions}
         historyPrs={currentExercise ? liveBestsById[currentExercise.id]?.prs ?? null : null}
         lastSession={historySessions[0]}
