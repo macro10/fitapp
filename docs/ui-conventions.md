@@ -118,3 +118,9 @@ Text taken off a card stays in its accessible name where it carried meaning
   workout card, Progress weekly goal / strength goal / best lifts, friend profile
   "Lifts you both do") become the examples for rules 1-5 as their tickets land
   (card-text 02-08); their atlas names are added here then.
+
+Enforced by the UI atlas text budget check (`tools/ui_atlas/textbudget.py`, README "Text budget check"): at 390 px
+light a card may show 10 lines / 40 words, a list row 3 / 14, a Feed Item (`[data-testid=feed-item]`) 8 / 23, a Home
+workout row (`[data-testid=workout-row] [data-card]`) 3 / 9. Every visible word counts, also `aria-hidden` ones;
+accessible-only (sr-only) text does not. Exempt: cards in sheets, dialogs and menus, the `Dev - ` states, "How to"
+and "Comments" cards. A state with a card over it fails; `--no-text-budget` skips the check.

@@ -110,3 +110,23 @@ describe.each([['LinkCard', LinkCard], ['LinkRow', LinkRow]])('%s tap marker (at
     expect(screen.getByRole('button', { name: 'Kudos' })).not.toHaveAttribute('data-tap');
   });
 });
+
+// the UI atlas finds card surfaces by these for its text budget (tools/ui_atlas/textbudget.py)
+it('cards are marked data-card and rows data-card-row, on the surface itself', () => {
+  at(
+    <>
+      <LinkCard to="/workouts/7" title="Link" data-testid="link" />
+      <LinkCard to="/workouts/7" title="Below" below={<p>More</p>} />
+      <LinkRow to="/workouts/7" title="Row" />
+      <InfoCard>Info</InfoCard>
+    </>,
+  );
+  const surface = (name) => screen.getByRole('link', { name }).closest('.relative');
+  expect(surface('Link')).toHaveAttribute('data-card');
+  expect(surface('Below')).toHaveAttribute('data-card');
+  expect(surface('Below')).toContainElement(screen.getByText('More'));
+  expect(surface('Row')).toHaveAttribute('data-card-row');
+  expect(surface('Row')).not.toHaveAttribute('data-card');
+  expect(screen.getByText('Info')).toHaveAttribute('data-card');
+  expect(screen.getByTestId('link')).not.toHaveAttribute('data-card'); // other props still go to the link
+});
