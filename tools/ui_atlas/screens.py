@@ -119,7 +119,7 @@ SCREENS = [
     S("Logger - how to sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
       steps=EXERCISE + [("click", "^how to$")], expect="dialog:^how to$"),
     S("Logger - exercise history sheet", "/log/:draftId/exercise/:itemKey", f"/log/{DRAFT_ID}", draft=True,
-      steps=EXERCISE + [("click", "^history$")], expect="dialog:history"),
+      steps=EXERCISE + [("click", "^last time")], expect="dialog:history"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
     S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="menuitem:^rename"),

@@ -192,7 +192,7 @@ def back_skeletons(most, mocks, url=""):
     """Placeholders after back count only where the page had an answer to keep: a mocked error has none, it asks again.
     The dev gallery (/dev/components) shows skeleton demos by design."""
     path = urlparse(url).path.rstrip("/")
-    if path in SKELETON_DEMO_PATHS or any(status >= 400 for _, status in mocks):
+    if path in SKELETON_DEMO_PATHS or any(isinstance(status, int) and status >= 400 for _, status in mocks):
         return 0
     return most
 

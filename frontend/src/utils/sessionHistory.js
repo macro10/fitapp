@@ -61,11 +61,33 @@ const prKindsOf = (prs, workoutId) => (prs || []).filter((p) => p.workout_id ===
  * bodyweight "3 × 10 @ BW + 25". Weights are in `unit`; the unit is said only with `withUnit` (once, at the end).
  */
 export function sessionSetsLine(session, unit = 'lb', exercise = null, { withUnit = false } = {}) {
-  const sets = sessionSets(session).map((s) => {
-    const weight = formatSetWeight(exercise, session, s.index, unit, { label: false });
-    return { reps: s.reps, weight: loggedWeight(session, s.index) || weight.startsWith('BW') ? weight : '' };
-  });
-  return setsLine(sets, { unit: withUnit ? normalizeUnit(unit) : '' });
+  return setsLine(setsWithWeights(session, unit, exercise), { unit: withUnit ? normalizeUnit(unit) : '' });
+}
+
+// A session's sets as utils/setsLine takes them: the weight as shown, without its unit ("195", "BW + 25", '' for none).
+const setsWithWeights = (session, unit, exercise) => sessionSets(session).map((s) => {
+  const weight = formatSetWeight(exercise, session, s.index, unit, { label: false });
+  return { reps: s.reps, weight: loggedWeight(session, s.index) || weight.startsWith('BW') ? weight : '' };
+});
+
+/**
+ * The logger's "Last time" card: sets of one weight are `reps` pills beside the `weight` said once
+ * ({ reps: [8, 8, 8], weight: "@ 195 lb" }, '' without a weight); mixed weights are one compact `line`
+ * ("8 · 8 @ 195 · 6 @ 185 lb", reps null). `spoken` is the same for a screen reader. No sets -> null.
+ */
+export function lastTimeSummary(session, unit = 'lb', exercise = null) {
+  const sets = setsWithWeights(session, unit, exercise);
+  if (!sets.length) return null;
+  const say = (text) => text.replace(/ · /g, ', ').replace(/@/g, 'at').replace(/\u00a0/g, ' ');
+  if (sets.some((s) => s.weight !== sets[0].weight)) {
+    const line = setsLine(sets, { unit: normalizeUnit(unit) });
+    return { reps: null, weight: '', line, spoken: say(line) };
+  }
+  // one set's line is "1 × 8 @ 195 lb": everything from the "@" is the weight with its unit
+  const one = setsLine([sets[0]], { unit: normalizeUnit(unit) });
+  const weight = one.includes(' @ ') ? one.slice(one.indexOf('@')) : '';
+  const reps = sets.map((s) => s.reps);
+  return { reps, weight, line: null, spoken: say(`${reps.join(', ')}${weight ? ` ${weight}` : ''}`) };
 }
 
 /** The session's best Est. 1RM in `unit` (Epley on the set load, as the records endpoint), null when no set is eligible. */

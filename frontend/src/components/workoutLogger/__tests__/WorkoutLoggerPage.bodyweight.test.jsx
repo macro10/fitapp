@@ -185,6 +185,15 @@ describe('weigh-in prompt', () => {
     expect(screen.queryByTestId('weigh-in-card')).toBeNull();
   });
 
+  test('the weigh-in card takes the place kept for the "Last time" card, even while the history loads', async () => {
+    getBodyWeightEntries.mockResolvedValue([]);
+    getExerciseHistory.mockReturnValue(new Promise(() => {}));
+    seedCurrent(pullups);
+    renderAt('/log/bw');
+    await screen.findByTestId('weigh-in-card');
+    expect(screen.queryByTestId('last-time-slot')).toBeNull();
+  });
+
   test('no entry on/before today: card with wheels at the wheel start, Today, preference unit', async () => {
     getBodyWeightEntries.mockResolvedValue([]);
     mockUnit = 'kg';
