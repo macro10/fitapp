@@ -133,6 +133,8 @@ SCREENS = [
     S("Exercise detail - top of range", "/exercises/:id", "/exercises/{top}", themes=BOTH),
     S("Exercise detail - 1RM sheet", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^current est")],
       themes=BOTH, expect="dialog:^current est"),
+    S("Exercise detail - PR history sheet", "/exercises/:id", "/exercises/{run}", steps=[("click", "^pr history")],
+      expect="dialog:^pr history"),
     S("Exercise detail - API error", "/exercises/:id", "/exercises/{bench}", mock=[("**/api/exercises/*/records/**", 500)]),
     S("Exercise detail - how to section", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to$")]),
     S("Body weight", "/body-weight", themes=BOTH),
@@ -227,7 +229,7 @@ BACK = {
             HOME, CARD, EXERCISE_LINK, ("scroll", 500), ("mark", "e"),
             ("tap", "css:[data-testid=session-row] a[href^='/workouts/']"), ("scroll", 200), ("back", "e")],
           via=["/", "/workouts/:id"]),
-        F("Exercise detail: best tile -> workout -> back", [
+        F("Exercise detail: best row -> workout -> back", [
             HOME, CARD, EXERCISE_LINK, ("mark", "e"),
             ("tap", "css:ul[aria-label='Other bests'] a[href^='/workouts/']"), ("back", "e")],
           via=["/", "/workouts/:id"]),
@@ -280,7 +282,7 @@ BACK.update({
         HOME, FEED, ("tap", "^manage friends$"), ("mark", "m"), ("tap", "css:main a[href^='/friends/people/']"),
         ("back", "m")], via=["/", "/friends", "/friends/people/:id"])],
 })
-DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and best tile"
+DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and best row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",

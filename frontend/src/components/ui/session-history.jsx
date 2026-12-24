@@ -1,9 +1,12 @@
 // The one dated-list look (logger history sheet, exercise sessions, body weight, recaps, ...):
 // an optional trend chart with a metric switch on top, then rows "date ... value" over a muted detail line.
 // rows (newest first): { id, date (ISO), dateLabel?, detail?, value?, prKinds?, metrics?: { [key]: number|null } };
+// `detailLabel`: the detail as screen readers hear it, where the shown one is shortened ("prev" -> "previous best");
+// `labelledBy`: id of a heading that names the list instead of `label` (the name is then there once);
 // a row without `value` shows the chosen metric (nothing when there are no metrics); `dateLabel` replaces the date
 // (week ranges, a goal's name); `to` makes the row a link (`linkRows`: a Link Row, ADR 0010, the pressed look edge to edge:
-// give the list no side padding). metrics: [{ key, label, unit, formatValue, zero? }].
+// give the list no side padding; `valueHeader` names the value column once above them and a row's `valueLabel` keeps
+// that name in its link's accessible name; `linkRowClassName`: other side padding where the list sits in a wider gutter). metrics: [{ key, label, unit, formatValue, zero? }].
 // `name` (default: label) keys the kept metric and Show all, unique on its screen.
 // onRowAction(row): trailing 44px button; rowActionLabel is a word ("Delete" -> "Delete Nov 27") or (row, date) => label.
 // When the action takes its row out, focus moves to the next row's action (or the previous one at the end).
@@ -19,9 +22,18 @@ import { TrendChart } from "./trend-chart";
 import PrMark from "./pr-mark";
 import { LinkRow } from "./link-card";
 
+function Detail({ row }) {
+  if (row.detail == null || row.detail === "") return null;
+  return (
+    <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+      {row.detailLabel ? <><span aria-hidden="true">{row.detail}</span><span className="sr-only">{row.detailLabel}</span></> : row.detail}
+    </div>
+  );
+}
+
 export function SessionHistory({
   rows, metrics = [], compact = false, label = "History", name = label, limit = 7, emptyText,
-  onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className, linkRows = false,
+  onRowAction, rowActionLabel = "Delete", actionDisabled = false, RowActionIcon = Trash2, chartHeight = 176, className, linkRows = false, linkRowClassName, valueHeader, labelledBy,
 }) {
   const [key, setKey] = useScreenState(`session-metric:${name}`, metrics[0]?.key);
   const listRef = useRef(null);
@@ -66,11 +78,15 @@ export function SessionHistory({
         </div>
       )}
       <div ref={listRef}>
+      {linkRows && valueHeader && (
+        // lines up with the values: the rows' side padding + chevron + gap
+        <div aria-hidden="true" data-testid="value-header" className="flex justify-end pl-4 pr-12 pt-2 text-xs text-muted-foreground">{valueHeader}</div>
+      )}
       <ShowAllList
         name={`sessions:${name}`}
         items={rows}
         limit={limit}
-        aria-label={label}
+        {...(labelledBy ? { "aria-labelledby": labelledBy } : { "aria-label": label })}
         getKey={(row, i) => row.id ?? i}
         className="divide-y"
         renderItem={(row) => {
@@ -86,9 +102,7 @@ export function SessionHistory({
                   </span>
                   {value != null && <span className="shrink-0 whitespace-nowrap text-sm tabular-nums">{value}</span>}
                 </div>
-                {row.detail != null && row.detail !== "" && (
-                  <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</div>
-                )}
+                <Detail row={row} />
               </div>
               {row.to && !onRowAction && <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />}
             </>
@@ -99,6 +113,7 @@ export function SessionHistory({
                 <LinkRow
                   to={row.to}
                   afterRound="focus-visible:after:ring-inset"
+                  className={linkRowClassName}
                   linkClassName="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium"
                   title={
                     <>
@@ -107,13 +122,16 @@ export function SessionHistory({
                         {row.prKinds?.length > 0 && <PrMark label="PR" className="text-xs" />}
                       </span>
                       {/* wraps under the date when enlarged text leaves no room beside it; units stay glued to their number */}
-                      {value != null && <span className="min-w-0 font-normal tabular-nums">{value}</span>}
+                      {value != null && (
+                        <span className="min-w-0 font-normal tabular-nums">
+                          {row.valueLabel && <span className="sr-only">{row.valueLabel} </span>}
+                          {value}
+                        </span>
+                      )}
                     </>
                   }
                 >
-                  {row.detail != null && row.detail !== "" && (
-                    <div className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</div>
-                  )}
+                  <Detail row={row} />
                 </LinkRow>
               </div>
             );

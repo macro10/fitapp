@@ -52,18 +52,60 @@ export function nextTime(rows, exercise = null) {
   return { ...base, kind: 'weight', reps: REP_RANGE.min, weight: more };
 }
 
-/** "Try 9 × 140 lb" / "Try 11 × BW" / "Try 6 × BW + 30 lb" / "Try 21 reps" (no weight to show). */
+/** "9 × 140 lb" / "11 × BW" / "6 × BW + 30 lb" / "21 reps" (no weight to show). */
 export function nextTimeTarget(target) {
   const weight = target.weight > 0 ? formatWeight(target.weight, target.unit) : '';
-  if (target.bodyweight) return `Try ${target.reps} × ${weight ? `BW + ${weight}` : 'BW'}`;
-  return weight ? `Try ${target.reps} × ${weight}` : `Try ${target.reps} reps`;
+  if (target.bodyweight) return `${target.reps} × ${weight ? `BW + ${weight}` : 'BW'}`;
+  return weight ? `${target.reps} × ${weight}` : `${target.reps} reps`;
 }
 
-/** Where the last top set sits in the Rep Range: "8 of 6-12 reps · add weight at 12". */
+/** Where the last top set sits in the Rep Range: "8 of 6-12 reps · add weight at 12". The accessible name of the bar. */
 export function nextTimeNote(target) {
   const range = `${REP_RANGE.min}-${REP_RANGE.max}`;
   if (target.kind === 'weight') return `Top of the range: more weight, back to ${REP_RANGE.min}`;
   if (target.last.weight === 0 || target.last.reps >= REP_RANGE.max) return 'One more rep than last time';
   if (target.last.reps < REP_RANGE.min) return `Under ${range} reps · one more rep`;
   return `${target.last.reps} of ${range} reps · add weight at ${REP_RANGE.max}`;
+}
+
+/**
+ * The Rep Range bar: one step per rep count 6..12, each 'filled' (reached by the last top set), 'target' (the next
+ * rep count at the same weight) or 'empty'. At the top of the range every step is filled and none is the target:
+ * the target starts a new bar at more weight. `end` is the right end label: "12 reps" where no weight can follow
+ * (no weight, or already the wheel's max).
+ */
+export function repBar(target) {
+  const steps = [];
+  for (let reps = REP_RANGE.min; reps <= REP_RANGE.max; reps += 1) {
+    const state = reps <= target.last.reps ? 'filled' : target.kind === 'rep' && reps === target.reps ? 'target' : 'empty';
+    steps.push({ reps, state });
+  }
+  const noMoreWeight = target.last.weight === 0 || target.last.weight >= maxWeight(target.unit);
+  return {
+    steps,
+    start: `${REP_RANGE.min} reps`,
+    end: noMoreWeight ? `${REP_RANGE.max} reps` : `${REP_RANGE.max}, then more weight`,
+    label: nextTimeNote(target),
+  };
+}
+
+/**
+ * The last session's sets (`rows`: its history rows) as pills beside the target: { weight, pills: [{ reps, weight }] }.
+ * A pill is its reps; the weight shows only where it differs from the target's. When every set was done at one
+ * weight that differs (top of the range: the target is heavier), it is given once as `weight` instead of on each pill.
+ */
+export function lastSets(rows, target) {
+  const sets = [rows].flat().filter(Boolean).flatMap((row) => {
+    const unit = normalizeUnit(row.weight_unit);
+    return sessionSets(row).filter((s) => s.reps >= 1).map((s) => ({ reps: s.reps, weight: s.weight > 0 ? s.weight : 0, unit }));
+  });
+  const text = (s) => {
+    if (s.weight === target.weight && (s.weight === 0 || s.unit === target.unit)) return null;
+    const weight = s.weight > 0 ? formatWeight(s.weight, s.unit) : '';
+    if (target.bodyweight) return weight ? `BW + ${weight}` : 'BW';
+    return weight || null;
+  };
+  const weights = sets.map(text);
+  const shared = weights.length > 0 && weights.every((w) => w === weights[0]) ? weights[0] : null;
+  return { weight: shared, pills: sets.map((s, i) => ({ reps: s.reps, weight: shared ? null : weights[i] })) };
 }

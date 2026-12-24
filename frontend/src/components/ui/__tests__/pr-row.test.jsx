@@ -26,11 +26,3 @@ test("the previous best can wrap under the value: a plain space sits between the
   expect(value.parentElement).toHaveClass("min-w-0");
   expect([...value.parentElement.childNodes].some((n) => n.nodeType === 3 && n.textContent === " ")).toBe(true);
 });
-
-test("wrap: same words, but the sub line and the previous best may move to their own lines", () => {
-  const { container } = render(<PrRow wrap mark label="Heaviest" sub="Dec 26, 2025" value="225 lb" prev="215 lb" />);
-  expect(container).toHaveTextContent("HeaviestDec 26, 2025225 lb · prev, previous best 215 lb");
-  expect(screen.getByText("215 lb")).toHaveClass("whitespace-nowrap");
-  expect(screen.getByText("215 lb").parentElement).not.toHaveClass("whitespace-nowrap");
-  expect(container.querySelector("wbr")).toBeInTheDocument();
-});
