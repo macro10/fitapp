@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils"
 const InfoCard = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
+    data-card=""
     className={cn("rounded-lg border bg-card text-card-foreground", className)}
     {...props} />
 ))

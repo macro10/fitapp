@@ -20,6 +20,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import back  # noqa: E402
 import tap  # noqa: E402
+import textbudget  # noqa: E402
 from screens import DRAFT_ID, SCREENS  # noqa: E402
 
 PASSWORD = "demo-Pass-123"
@@ -262,7 +263,7 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
         ctx.close()
 
 
-def capture(browser, base, state, theme, width, tokens, ids, png):
+def capture(browser, base, state, theme, width, tokens, ids, png, text=False):
     ctx = new_context(browser, base, state, theme, width, tokens, ids)
     page = ctx.new_page()
     errors = []
@@ -280,6 +281,9 @@ def capture(browser, base, state, theme, width, tokens, ids, png):
         info["final_url"] = page.url.replace(base, "")
         info["sideways"] = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         info["outline"] = outline(page)
+        if text:
+            info["cards"] = textbudget.count(page)
+            info["words"] = textbudget.page_words(page)
     except Exception as e:
         info["error"] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
     try:
@@ -341,6 +345,7 @@ def main():
     ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
                     "working tree); see affected.py")
     ap.add_argument("--no-tap", action="store_true", help="skip the tap check (tap.py)")
+    ap.add_argument("--no-text-budget", action="store_true", help="skip the text budget check (textbudget.py)")
     ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
                     "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
@@ -390,7 +395,9 @@ def main():
                 k += 1
                 slug = re.sub(r"[^a-z0-9]+", "-", s["name"].lower()).strip("-")
                 png = out / "shots" / f"{k:02d}-{slug}-{theme}.png"
-                info = capture(browser, base, s, theme, a.width, tokens, ids, png)
+                # the text budget is set for 390 px light: other widths wrap differently, dark shows the same text
+                text = not a.no_text_budget and a.width == 390 and theme == "light"
+                info = capture(browser, base, s, theme, a.width, tokens, ids, png, text=text)
                 print(f"{k:02d} {s['name']} [{theme}] {'FAIL ' + info['error'] if info['error'] else 'ok'}")
                 label = f"{k:02d} {s['name']}" + (" (dark)" if theme == "dark" else "")
                 shots.append((label, png, info.get("box")))
@@ -429,6 +436,12 @@ def main():
                         md.append(f"- {taps[s['name']][0]}")
                         if taps[s["name"]][1]:
                             failed.append(label + " (tap)")
+                if "cards" in info:
+                    lines, over = textbudget.report(s["name"], info["cards"], info.get("words", 0))
+                    md.extend(lines)
+                    if over:
+                        failed.append(label + " (text)")
+                        print(f"{s['name']}: {lines[0][2:]}")
                 if info.get("sideways", 0) > 0:
                     md.append(f"- SIDEWAYS SCROLL: {info['sideways']} px wider than the viewport")
                 if theme == s["themes"][0] and info.get("outline"):

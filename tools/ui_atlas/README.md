@@ -65,6 +65,33 @@ stray and fails (overlay roots, backdrops and `.recharts-wrapper` internals exem
 checked), reported once per page, not again in each sheet-open state. index.md gets one line per state: `- tap: pass N | fail: <name>: <why> (skipped: ...)`; a failed state
 is listed as `<label> (tap)`.
 
+## Text budget check
+
+Every state at 390 px light also counts the text of its cards (`textbudget.py`; skip with `--no-text-budget`; other
+widths and dark are not counted). A card is `[data-card]` (InfoCard, LinkCard) or the hand-built `.bg-card.border`
+look, a row is `[data-card-row]` (LinkRow) or an item of a list in the card look (the list itself is a container
+that keeps only its own text). A line is one row of visible text (text side by side is one line), a word has a
+letter or digit. Everything a sighted user sees counts, also visible `aria-hidden` text. Not counted: sr-only text,
+hidden, transparent or clamped-away text, svg text, wheel pickers and other value inputs, the page behind an open
+sheet.
+
+| Surface | Found by | Lines / words | Max seen (Dec 24 2026) |
+| --- | --- | --- | --- |
+| card | `[data-card]`, card look | 10 / 40 | 9 / 34 Feed "Iron Crew", 6 / 35 Friend profile "Lifts you both do" |
+| row | `[data-card-row]`, list items | 3 / 14 | 2 / 12 Exercise detail session row, 3 / 11 comment row |
+| Feed Item | `[data-testid=feed-item]` | 8 / 23 | 7 / 20 Feed, own item with record + comment preview |
+| Home workout row | `[data-testid=workout-row] [data-card]` | 3 / 9 | 2 / 8 Home |
+
+Named surfaces (`SURFACES`) are found by a selector, never by state name; Best lifts and friend lift rows have no
+selector of their own and use the row budget. The numbers live in `BUDGET`, each with the state it was measured in.
+Never failed, only listed: cards in a sheet, dialog or menu, the `Dev - ` states, "How to" and "Comments" cards
+(cards with that real heading). index.md gets `- text: pass | FAIL: <surface> "<heading>": N lines / N words
+(<surface> budget L / W) | no cards`, then one line per card (with its budget when it is a named surface, over, or
+within 1 line / a fifth of the words of it) and a rows summary; a failed state is listed as `<label> (text)`. A
+state with visible words but no card and no row gets `WARNING: N visible words but no card and no row found`:
+expected for confirm dialogs, sheets, error and sign-in screens, otherwise a selector is missing. A new card over
+the budget: shorten it (ui-conventions rule 13) before raising a number.
+
 `--changed <range>` always adds uncommitted work (`git diff HEAD` + untracked files) to the range.
 
 Runtime (Dec 22, Home 15 states / Progress 11, --snapshot, both themes): before (new context per tap) ~14 s/state with

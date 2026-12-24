@@ -125,7 +125,7 @@ def classify(path):
             return NONE if is_test(path) else "map"
         return ALL
     if path.startswith("tools/ui_atlas/"):
-        return ALL if path.rpartition("/")[2] in ("atlas.py", "seed.py", "tap.py", "back.py") else NONE
+        return ALL if path.rpartition("/")[2] in ("atlas.py", "seed.py", "tap.py", "back.py", "textbudget.py") else NONE
     if path.startswith("backend/"):
         return NONE if re.search(r"(^|/)tests?(/|\.py$|_)", path) or path.endswith(".md") else ALL
     return NONE
