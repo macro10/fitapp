@@ -158,28 +158,16 @@ describe('currentE1rmStat (exercise-page 01)', () => {
   const best = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, workout_day: '2025-12-26' };
   const current = { value: 177, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, workout_day: '2026-12-15', basis: 'recent' };
 
-  test('value, meaning, the full table on the current number, rows to both workouts', () => {
+  test('value and meaning', () => {
     const stat = currentE1rmStat(current, best, null, 'lb');
-    expect(stat.title).toBe('Current Est. 1RM');
     expect(stat.value).toBe('177 lb');
     expect(stat.meaning).toMatch(/last 90 days/);
     expect(stat.meaning).toMatch(/Epley/);
-    expect(stat.table).toHaveLength(11);
-    expect(stat.table[0]).toEqual({ label: '100%', value: '177 lb' });
-    expect(stat.table[10]).toEqual({ label: '50%', value: '88.5 lb' });
-    expect(stat.items.map((i) => [i.to, i.detail, i.value])).toEqual([
-      ['/workouts/50', 'Current · 8 × 140 lb', '177 lb'],
-      ['/workouts/5', 'All-time · 6 × 150 lb', '180 lb'],
-    ]);
-  });
-  test('current is the all-time best: one row', () => {
-    const stat = currentE1rmStat({ ...best, basis: 'recent' }, best, null, 'lb');
-    expect(stat.items.map((i) => [i.to, i.detail])).toEqual([['/workouts/5', 'Current and all-time · 6 × 150 lb']]);
   });
   test('nothing in the last 90 days: says so', () => {
     const stat = currentE1rmStat({ ...current, basis: 'latest' }, best, null, 'lb');
     expect(stat.meaning).toMatch(/latest session/);
-    expect(stat.items[0].detail).toMatch(/^Last trained · /);
+    expect(stat.links[0].label).toBe('Last trained');
   });
   test('no current number: null', () => {
     expect(currentE1rmStat(null, best)).toBeNull();
@@ -188,7 +176,7 @@ describe('currentE1rmStat (exercise-page 01)', () => {
 
 // card-text 04: PR history lives in the Stat Detail sheet, each row with what it beat
 describe('PR history (exercise page)', () => {
-  const { prHistoryRows, prHistoryStat, currentE1rmStat } = require('../statDetail');
+  const { prHistoryRows, prHistoryStat } = require('../statDetail');
   const prs = [
     { workout_id: 30, workout_day: '2026-11-28', kind: 'e1rm', value: 247, previous_best: 240, unit: 'lb' },
     { workout_id: 20, workout_day: '2026-11-20', kind: 'heaviest', value: 185, previous_best: 175, unit: 'lb' },
@@ -213,15 +201,6 @@ describe('PR history (exercise page)', () => {
     expect(prHistoryStat(prs, 'lb')).toMatchObject({ title: 'PR history', value: '3', unit: 'records', itemsLabel: 'PR history', linkRows: true, items: prHistoryRows(prs, 'lb') });
     expect(prHistoryStat(prs.slice(0, 1), 'lb')).toMatchObject({ value: '1', unit: 'record' });
   });
-
-  test('currentE1rmStat: PR history as the second list', () => {
-    const current = { value: 247, unit: 'lb', basis: 'recent', workout_id: 30, workout_day: '2026-11-28', set: { weight: 190, reps: 9, weight_unit: 'lb' } };
-    const stat = currentE1rmStat(current, current, null, 'lb', prs);
-    expect(stat).toMatchObject({ moreLabel: 'PR history', linkRows: true, more: prHistoryRows(prs, 'lb') });
-    expect(stat.items).toHaveLength(1);
-    expect(stat.items[0].detail).toMatch(/^Current and all-time · 9 × 190 lb/);
-    expect(stat.table.map((r) => r.label)).toEqual(['100%', '95%', '90%', '85%', '80%', '75%', '70%', '65%', '60%', '55%', '50%']);
-  });
 });
 
 describe('milestone in the Est. 1RM sheet (card-text 05)', () => {
@@ -239,5 +218,62 @@ describe('milestone in the Est. 1RM sheet (card-text 05)', () => {
   test('the sheet carries it as its closing line', () => {
     expect(currentE1rmStat(current, current, null, 'lb', [], { kind: 'body_weight', value: 1 }).comparison).toBe('Heaviest lift: 1× body weight');
     expect(currentE1rmStat(current, current, null, 'lb').comparison).toBeUndefined();
+  });
+});
+
+// calmer-screens 04: number + all-time, six percentages (every 5% one tap away), three rows, explanation behind info
+describe('Est. 1RM sheet (calmer-screens 04)', () => {
+  const { currentE1rmStat } = require('../statDetail');
+  const best = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, workout_day: '2025-12-26' };
+  const current = { value: 177.3, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, workout_day: '2026-12-19', basis: 'recent' };
+  const prs = [
+    { workout_id: 30, workout_day: '2026-11-28', kind: 'e1rm', value: 247, previous_best: 240, unit: 'lb' },
+    { workout_id: 20, workout_day: '2026-11-20', kind: 'heaviest', value: 185, previous_best: 175, unit: 'lb' },
+  ];
+
+  test('header: "Est. 1RM", the current value, the all-time value beside it', () => {
+    const stat = currentE1rmStat(current, best, null, 'lb');
+    expect(stat).toMatchObject({ title: 'Est. 1RM', value: '177.3 lb', aside: 'All-time 180 lb' });
+    expect(currentE1rmStat(current, best, null, 'kg').aside).toBe('All-time 81.6 kg');
+  });
+  test('all-time equal to the current value: not said twice', () => {
+    expect(currentE1rmStat({ ...best, basis: 'recent' }, best, null, 'lb').aside).toBeUndefined();
+  });
+  test('table: values without a unit (the list name carries it), every other row one tap away', () => {
+    const stat = currentE1rmStat(current, best, null, 'lb');
+    expect(stat.table.filter((r) => !r.extra)).toEqual([
+      { label: '100%', value: '177.3' }, { label: '90%', value: '159.5' }, { label: '80%', value: '142' },
+      { label: '70%', value: '124' }, { label: '60%', value: '106.5' }, { label: '50%', value: '88.5' },
+    ]);
+    expect(stat.table.map((r) => r.label)).toEqual(['100%', '95%', '90%', '85%', '80%', '75%', '70%', '65%', '60%', '55%', '50%']);
+    expect(stat.table[1]).toEqual({ label: '95%', value: '168.5', extra: true });
+    expect(stat.tableMore).toEqual({ label: 'Show every 5%', less: 'Show less' });
+    expect(stat.tableColumns).toBe(1);
+    expect(stat.tableLabel).toBe('Percentages of Est. 1RM, in lb');
+    expect(currentE1rmStat(current, best, null, 'kg').tableLabel).toBe('Percentages of Est. 1RM, in kg');
+  });
+  test('rows: Best set and All-time open their workouts, PR history (count) opens its sheet', () => {
+    const onPrHistory = jest.fn();
+    const stat = currentE1rmStat(current, best, null, 'lb', prs, null, onPrHistory);
+    expect(stat.links).toEqual([
+      { id: 'current', label: 'Best set', detail: '8 × 140 lb', aside: 'Dec 19', to: '/workouts/50' },
+      { id: 'all-time', label: 'All-time', detail: '6 × 150 lb', aside: 'Dec 2025', to: '/workouts/5' },
+      { id: 'prs', detail: 'PR history', aside: '2', onOpen: onPrHistory },
+    ]);
+    // the PR list is no longer in this sheet
+    expect(stat.more).toBeUndefined();
+    expect(stat.items).toBeUndefined();
+  });
+  test('current is the all-time best: one set row; no PRs: no PR history row', () => {
+    const stat = currentE1rmStat({ ...best, basis: 'recent' }, best, null, 'lb', [], null, jest.fn());
+    expect(stat.links.map((l) => [l.label, l.detail, l.to])).toEqual([['Best set', '6 × 150 lb', '/workouts/5']]);
+  });
+  test('nothing in the last 90 days: the row says "Last trained", the explanation says why', () => {
+    const stat = currentE1rmStat({ ...current, basis: 'latest' }, best, null, 'lb');
+    expect(stat.links[0]).toMatchObject({ label: 'Last trained', detail: '8 × 140 lb' });
+    expect(stat.meaning).toMatch(/Nothing logged in the last 90 days/);
+  });
+  test('the explanation is behind the info button', () => {
+    expect(currentE1rmStat(current, best, null, 'lb')).toMatchObject({ info: true, meaning: expect.stringMatching(/Epley/) });
   });
 });
