@@ -151,9 +151,9 @@ export default function ExerciseDetailPage() {
       };
 
   const sessionRows = linkSessionRows(
-    cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise, prs),
+    cardio ? cardioRows(sessions, prs) : strengthRows(sessions.filter((s) => !isCardioEntry(s)), unit, exercise),
     sessions,
-    { series, seriesUnit: records?.series_unit || "lb", unit, cardio },
+    { cardio },
   );
   const sessionMetrics = cardio ? cardioMetrics(sessions) : strengthMetrics(unit);
 
@@ -278,7 +278,8 @@ export default function ExerciseDetailPage() {
             <Section title="Recent sessions">
               <div className={GROUP}>
                 <SessionHistory compact linkRows label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics}
-                  valueHeader={sessionRows.some((row) => row.valueLabel) ? "Est. 1RM" : undefined} />
+                  oneLine={!cardio} markBest={!cardio}
+                  valueHeader={sessionRows.some((row) => row.valueLabel) ? `Est. 1RM (${unit})` : undefined} />
               </div>
             </Section>
           </>

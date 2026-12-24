@@ -1,4 +1,4 @@
-import { formatSetsByWeight, strengthRows, cardioRows, glueUnits } from '../sessionHistory';
+import { formatSetsByWeight, strengthRows, cardioRows, glueUnits, sessionSetsLine } from '../sessionHistory';
 import { formatPace } from '../cardio';
 
 const S = '\u00a0';
@@ -27,10 +27,45 @@ describe('formatSetsByWeight', () => {
   });
 });
 
+describe('sessionSetsLine', () => {
+  it('equal sets fold, without a unit', () => {
+    expect(sessionSetsLine(session([8, 8, 8], [195, 195, 195]), 'lb')).toBe('3 × 8 @ 195');
+  });
+  it('uneven sets stay a dotted list', () => {
+    expect(sessionSetsLine(session([8, 8, 6], [195, 195, 195]), 'lb')).toBe('8 · 8 · 6 @ 195');
+    expect(sessionSetsLine(session([10, 8], [135, 145]), 'lb')).toBe('10 @ 135 · 8 @ 145');
+  });
+  it('weights are in the Weight Unit; withUnit says it once', () => {
+    expect(sessionSetsLine(session([5, 5], [100, 100], { weight_unit: 'kg' }), 'lb')).toBe('2 × 5 @ 220.5');
+    expect(sessionSetsLine(session([5, 5], [100, 100]), 'lb', null, { withUnit: true })).toBe(`2 × 5 @ 100${S}lb`);
+  });
+  it('bodyweight reads BW and added weight', () => {
+    const dips = { body_weight_share: 70 };
+    const row = { body_weight_used: '180', body_weight_used_unit: 'lb' };
+    expect(sessionSetsLine(session([10, 10], [25, 25], row), 'lb', dips)).toBe('2 × 10 @ BW + 25');
+    expect(sessionSetsLine(session([10, 8], [0, 0], row), 'lb', dips)).toBe('10 · 8 @ BW');
+  });
+  it('no weight: reps only', () => {
+    expect(sessionSetsLine(session([10, 10], [0, 0]), 'lb')).toBe('2 × 10');
+  });
+});
+
 describe('strengthRows', () => {
-  it('builds date, detail, metrics and PR kinds', () => {
-    const rows = strengthRows([session([10, 8], [135, 145])], 'lb', null, [{ workout_id: 9, kind: 'heaviest' }, { workout_id: 3, kind: 'e1rm' }]);
-    expect(rows).toEqual([{ id: 1, date: '2026-11-28', detail: `10 @ 135 · 8 @ 145${S}lb`, metrics: { top: 145, volume: 2510 }, prKinds: ['heaviest'] }]);
+  it('builds date, sets line, chart metrics and the Est. 1RM as a bare number', () => {
+    const rows = strengthRows([session([8, 8, 8], [195, 195, 195])], 'lb');
+    expect(rows).toEqual([{ id: 1, date: '2026-11-28', detail: '3 × 8 @ 195', metrics: { top: 195, volume: 4680 },
+      value: '247', valueLabel: 'Est. 1RM', valueUnit: 'lb', rank: 247 }]);
+  });
+  it('the best set of the session counts, in the preference', () => {
+    const [row] = strengthRows([session([10, 8], [135, 145])], 'kg');
+    expect(row.valueUnit).toBe('kg');
+    expect(row.value).toBe('83.3'); // 145 × (1 + 8/30) = 183.67 lb
+    expect(row.detail).toBe('10 @ 61.2 · 8 @ 65.8');
+  });
+  it('no eligible set (over 12 reps): no value, no rank', () => {
+    const [row] = strengthRows([session([15, 15], [95, 95])], 'lb');
+    expect(row.value).toBeUndefined();
+    expect(row.rank).toBeUndefined();
   });
   it('top set in the preference', () => {
     expect(strengthRows([session([5], [100], { weight_unit: 'kg' })], 'kg')[0].metrics.top).toBe(100);

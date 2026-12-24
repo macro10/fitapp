@@ -1,7 +1,6 @@
 // Pure helpers for the exercise detail page (/exercises/:id).
 import { formatDistance, formatDuration, formatPace } from './cardio';
 import { convertWeight, formatWeight, formatWeightNumber, snapToStep } from './weight';
-import { glueUnits } from './sessionHistory';
 import { formatSet, isBodyweight, setLoad } from './setLoad';
 import { parseDay } from './formatDate';
 
@@ -92,32 +91,19 @@ export function formatPrValue(pr, v, unit = 'lb') {
 }
 
 /**
- * The page's session rows (utils/sessionHistory rows of `sessions`): each opens its workout, and a strength
- * row's right side is that session's Est. 1RM from the records `series` ("177 lb", `valueLabel` "Est. 1RM": the
- * list names it once in its column header and in each row's accessible name), or its top set when it has none
- * ("Top 140 lb"). Cardio rows keep their value (the distance); their detail is then duration and pace only
- * ("28:00 · 7:22/km"), so the distance is there once.
- * The series has one value per workout: when a workout has the exercise twice, only its first row is labelled.
+ * The page's session rows (utils/sessionHistory rows of `sessions`): each opens its workout. Strength rows are
+ * left as built (sets line, Est. 1RM number). Cardio rows keep their value (the distance); their detail is then
+ * duration and pace only ("28:00 · 7:22/km"), so the distance is there once.
  */
-export function linkSessionRows(rows, sessions, { series = [], seriesUnit = 'lb', unit = 'lb', cardio = false } = {}) {
+export function linkSessionRows(rows, sessions, { cardio = false } = {}) {
   const sessionOf = new Map((sessions || []).map((s) => [s.id, s]));
-  const e1rmOf = new Map((series || []).map((p) => [p.workout_id, p.value]));
-  const labelled = new Set();
   return (rows || []).map((row) => {
     const session = sessionOf.get(row.id);
     const workoutId = session?.workout_id;
     const linked = workoutId == null ? row : { ...row, to: `/workouts/${workoutId}` };
-    if (cardio) {
-      if (row.value == null) return linked;
-      if (session?.duration_sec == null) return row.detail ? { ...linked, detail: '' } : linked;
-      const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
-      return { ...linked, detail: [formatDuration(session.duration_sec), pace].filter(Boolean).join(' · ') };
-    }
-    if (workoutId != null && labelled.has(workoutId)) return { ...linked, value: null };
-    labelled.add(workoutId);
-    const e1rm = e1rmOf.get(workoutId);
-    const top = row.metrics?.top;
-    if (e1rm != null) return { ...linked, value: glueUnits(formatWeight(e1rm, unit, seriesUnit)), valueLabel: 'Est. 1RM' };
-    return { ...linked, value: top != null ? `Top ${glueUnits(formatWeight(top, unit))}` : null };
+    if (!cardio || row.value == null) return linked;
+    if (session?.duration_sec == null) return row.detail ? { ...linked, detail: '' } : linked;
+    const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
+    return { ...linked, detail: [formatDuration(session.duration_sec), pace].filter(Boolean).join(' · ') };
   });
 }

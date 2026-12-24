@@ -193,6 +193,16 @@ function SessionHistorySection() {
           <SessionHistory label="Bench Press history" rows={SESSIONS} metrics={SESSION_METRICS} />
         </div>
       </Variant>
+      <Variant title="One-line session rows: unit in the header, trophy on the best row shown (also after Show all)">
+        <div className="rounded-xl border bg-card">
+          <SessionHistory compact linkRows oneLine markBest label="Gallery sessions" limit={3} valueHeader="Est. 1RM (lb)"
+            rows={[["2026-12-19", "3 × 8 @ 195", 247], ["2026-12-12", "8 · 8 · 6 @ 190", 240.7], ["2026-12-05", "3 × 10 @ BW + 25", 234.3],
+              ["2026-11-28", "12 · 10 · 10 · 11 @ 120 · 8 @ 100", 251], ["2026-11-21", "3 × 15 @ 95", null]].map(([date, detail, e1rm], i) => ({
+              id: i, date, detail, to: "/recaps",
+              ...(e1rm == null ? {} : { value: String(e1rm), valueLabel: "Est. 1RM", valueUnit: "lb", rank: e1rm }),
+            }))} />
+        </div>
+      </Variant>
       <Variant title="Compact with Delete (body weight)">
         <SessionHistory compact label="Gallery entries" className="rounded-xl border bg-card px-3" rows={entries}
           onRowAction={(row) => setEntries((p) => p.filter((e) => e.id !== row.id))} emptyText="All deleted." />

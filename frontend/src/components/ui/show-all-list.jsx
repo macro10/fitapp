@@ -1,4 +1,5 @@
 // List showing the first `limit` items, then a "Show all N" toggle (docs/ui-conventions.md #6).
+// renderItem(item, index, shown): `shown` = the items listed right now (so a row can be judged against them).
 // `name`: kept in screen state, so coming back shows it as left. The toggle stays the same button, so keyboard focus stays on it when the list grows or shrinks.
 import { useScreenState } from "../../contexts/NavigationContext";
 
@@ -12,7 +13,7 @@ export function ShowAllList({ name, items, limit = 5, getKey, renderItem, classN
       <ul className={className} {...rest}>
         {shown.map((item, i) => (
           <li key={getKey ? getKey(item, i) : i} className={itemClassName}>
-            {renderItem(item, i)}
+            {renderItem(item, i, shown)}
           </li>
         ))}
       </ul>

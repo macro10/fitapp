@@ -73,20 +73,11 @@ describe('linkSessionRows (exercise-page 03)', () => {
   ];
   const series = [{ workout_id: 40, value: 177.33 }];
 
-  test('each row opens its workout; the right number is that session\'s Est. 1RM, else its top set', () => {
-    const out = linkSessionRows(rows, sessions, { series, seriesUnit: 'lb', unit: 'lb' });
+  test('each row opens its workout; strength rows keep their line and value', () => {
+    const out = linkSessionRows(rows.map((r, i) => ({ ...r, detail: '3 × 8 @ 195', value: i ? '247' : undefined })), sessions);
     expect(out.map((r) => r.to)).toEqual(['/workouts/50', '/workouts/40']);
-    expect(out[0].value).toMatch(/^Top 100\slb$/); // no eligible set in that session
-    expect(out[0].valueLabel).toBeUndefined();
-    // card-text 04: the number alone; its name is the column header (and the row's accessible name)
-    expect(out[1].value).toMatch(/^177\.3\slb$/);
-    expect(out[1].valueLabel).toBe('Est. 1RM');
-  });
-
-  test('Est. 1RM is converted from the series unit to the preference', () => {
-    const [, row] = linkSessionRows(rows, sessions, { series, seriesUnit: 'lb', unit: 'kg' });
-    expect(row.value).toMatch(/^80\.4\skg$/);
-    expect(row.valueLabel).toBe('Est. 1RM');
+    expect(out[1]).toMatchObject({ detail: '3 × 8 @ 195', value: '247' });
+    expect(out[0].value).toBeUndefined();
   });
 
   test('cardio rows with a distance as value: the detail is duration and pace, the distance is there once', () => {
@@ -109,19 +100,15 @@ describe('linkSessionRows (exercise-page 03)', () => {
     expect(row).toEqual({ id: 501, value: '5 km', to: '/workouts/50' });
   });
 
-  test('two rows of the exercise in one workout: only the first is labelled, both open it', () => {
+  test('two rows of the exercise in one workout both open it and keep their own value', () => {
     const twice = [{ id: 401, workout_id: 40 }, { id: 402, workout_id: 40 }];
-    const out = linkSessionRows([{ id: 401, metrics: { top: 140 } }, { id: 402, metrics: { top: 120 } }], twice, { series });
+    const out = linkSessionRows([{ id: 401, value: '177.3' }, { id: 402, value: '150' }], twice);
     expect(out.map((r) => r.to)).toEqual(['/workouts/40', '/workouts/40']);
-    expect(out[0].value).toMatch(/^177\.3\slb$/);
-    expect(out[0].valueLabel).toBe('Est. 1RM');
-    expect(out[1].value).toBeNull();
-    expect(out[1].valueLabel).toBeUndefined();
+    expect(out.map((r) => r.value)).toEqual(['177.3', '150']);
   });
 
-  test('a row without a known session or weight stays unlinked and unlabelled', () => {
+  test('a row without a known session stays unlinked', () => {
     const [row] = linkSessionRows([{ id: 9, metrics: {} }], sessions, {});
     expect(row.to).toBeUndefined();
-    expect(row.value).toBeNull();
   });
 });

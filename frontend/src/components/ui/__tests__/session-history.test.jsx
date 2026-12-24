@@ -120,3 +120,54 @@ describe('valueHeader', () => {
     expect(screen.queryByTestId('value-header')).not.toBeInTheDocument();
   });
 });
+
+describe('oneLine + markBest (calmer-screens 01)', () => {
+  const session = (id, day, rank) => ({
+    id, date: `2026-12-${day}`, detail: '3 × 8 @ 195', to: `/workouts/${id}`,
+    ...(rank == null ? {} : { value: String(rank), valueLabel: 'Est. 1RM', valueUnit: 'lb', rank }),
+  });
+  const list = [session(1, 19, 240), session(2, 12, 247), session(3, '05', 247), session(4, '01', 260), session(5, '00', null)];
+  const show = (props) => render(<MemoryRouter><SessionHistory compact oneLine markBest label="Recent sessions" valueHeader="Est. 1RM (lb)" {...props} /></MemoryRouter>);
+
+  it('a link row is one line: date, sets, bare number; name and unit only in the accessible name', () => {
+    show({ linkRows: true, rows: list, limit: 3 });
+    const link = screen.getAllByRole('link')[0];
+    expect(link).toHaveAccessibleName('Dec 19 3 × 8 @ 195 Est. 1RM 240 lb');
+    expect(link).toHaveAttribute('href', '/workouts/1');
+    expect(within(link).getByText('lb')).toHaveClass('sr-only');
+    expect(screen.getByTestId('value-header')).toHaveTextContent('Est. 1RM (lb)');
+    expect(screen.getAllByTestId('session-row')[0].querySelector('[data-chevron]')).toBeInTheDocument();
+  });
+
+  it('exactly one trophy: the highest shown, a tie goes to the newest; after Show all the best of all', () => {
+    show({ linkRows: true, rows: list, limit: 3 });
+    expect(screen.getAllByTestId('pr-trophy')).toHaveLength(1);
+    expect(screen.getAllByRole('link')[1]).toHaveAccessibleName('Dec 12 3 × 8 @ 195 Best Est. 1RM 247 lb');
+    expect(screen.queryByText('PR')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5' }));
+    expect(screen.getAllByTestId('pr-trophy')).toHaveLength(1);
+    expect(screen.getAllByRole('link')[3]).toHaveAccessibleName(/Best Est\. 1RM 260 lb$/);
+    expect(screen.getAllByRole('link')[1]).not.toHaveAccessibleName(/Best/);
+  });
+
+  it('a row without a value shows none and never the trophy; no rank at all = no trophy', () => {
+    show({ linkRows: true, rows: [session(5, '02', null), session(6, '01', null)] });
+    expect(screen.queryByTestId('pr-trophy')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link')[0]).toHaveAccessibleName('Dec 2 3 × 8 @ 195');
+  });
+
+  it('plain rows (logger History sheet) use the same line and header, without links; the metric never replaces the value', () => {
+    show({ rows: list.map(({ to, ...row }) => ({ ...row, metrics: { a: 1 } })), metrics, compact: false });
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByTestId('value-header')).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Dec 193 × 8 @ 195Est. 1RM 240 lb');
+    expect(items[4]).not.toHaveTextContent('1 lb');
+    expect(screen.getAllByTestId('pr-trophy')).toHaveLength(1);
+  });
+
+  it('rows of other lists keep their PR mark', () => {
+    render(<SessionHistory rows={rows} metrics={metrics} />);
+    expect(screen.getByText('PR')).toBeInTheDocument();
+  });
+});

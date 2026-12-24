@@ -87,15 +87,15 @@ test('PR history is in the sheet behind the headline, not on the card; rows open
   expect(rows[1]).toHaveTextContent('185 lb');
 });
 
-test('session rows: Link Rows with chevron to their workout, the right number labelled', async () => {
+test('session rows: Link Rows with chevron to their workout, the Est. 1RM labelled for screen readers', async () => {
   await strength();
   const rows = screen.getAllByTestId('session-row');
   expect(rows.map((r) => within(r).getByRole('link').getAttribute('href'))).toEqual(['/workouts/50', '/workouts/40', '/workouts/30']);
   rows.forEach((row) => expect(chevron(row)).toBeInTheDocument());
   expect(rows[1]).toHaveTextContent('Est. 1RM 177.3 lb');
   expect(rows[2]).toHaveTextContent('Est. 1RM 247 lb');
-  expect(rows[0]).toHaveTextContent('Top 100 lb'); // 15 reps: no Est. 1RM
-  expect(rows[1]).toHaveTextContent('8 · 8 @ 140');
+  expect(rows[0]).not.toHaveTextContent(/Est\. 1RM|Top|lb/); // 15 reps: no Est. 1RM, the sets line says it all
+  expect(rows[1]).toHaveTextContent('2 × 8 @ 140');
   fireEvent.click(within(rows[1]).getByRole('link'));
   expect(screen.getByText('workout screen')).toBeInTheDocument();
 });
