@@ -1,12 +1,12 @@
 // Adapters: one stat's data -> Stat Detail sheet props (ui/stat-detail-sheet.jsx). Pure, so each is unit tested.
 // Volumes and goal points arrive in lb; charts get them converted to the Weight Unit.
 import { formatShortDate, parseDay } from './formatDate';
-import { convertWeight, formatVolume, formatWeight } from './weight';
+import { convertWeight, formatVolume, formatWeight, formatWeightNumber } from './weight';
 import { weekActivity, weekStart, ymd } from './workoutWeeks';
 import { weekMonday } from './isoWeek';
 import { formatBest, formatGoalTarget } from './strengthGoal';
 import { formatSetsByWeight } from './sessionHistory';
-import { allTimeLine, formatBestSet, formatPrValue, percentTable, PR_LABEL } from './exerciseDetail';
+import { allTimeLine, formatBestSet, formatMonthYear, formatPrValue, percentTable, PR_LABEL } from './exerciseDetail';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const average = (weeks) => weeks.reduce((sum, w) => sum + w.dayCount, 0) / weeks.length;
@@ -153,11 +153,6 @@ export function prHistoryStat(prs, unit = 'lb') {
   };
 }
 
-/**
- * Exercise page "Current Est. 1RM" (records `current_e1rm`, `best_e1rm`): the number, what it is, the full
- * 100-50% table based on it, rows to the workouts of the current and the all-time set, and the PR history
- * (`prs`: newest first).
- */
 /** A Heaviest Lift's milestone (Best lifts answer) as one line: "Heaviest lift: 1.5× body weight" | "… 2 plates a side". */
 export function milestoneLine(milestone, { spoken = false } = {}) {
   if (!milestone) return undefined;
@@ -166,33 +161,47 @@ export function milestoneLine(milestone, { spoken = false } = {}) {
   return `Heaviest lift: ${words}`;
 }
 
-export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs = [], milestone = null) {
+// The table shows every other percent (100, 90 ... 50) until "Show every 5%"
+const everyTenth = (percent) => percent % 10 === 0;
+
+/**
+ * Exercise page "Est. 1RM" (records `current_e1rm`, `best_e1rm`): the number with the all-time one beside it when
+ * they differ, the 100-50% table based on it (values in `unit`, named once by the list), rows to the workouts of
+ * the current and the all-time set and to the PR history sheet (`prs` newest first, `onPrHistory` opens it), the
+ * milestone line. The explanation waits behind the info button.
+ */
+export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs = [], milestone = null, onPrHistory = undefined) {
   if (!current) return null;
   const latest = current.basis === 'latest';
-  const row = (r, label) => ({
-    id: `${label}-${r.workout_id}`,
-    date: r.workout_day,
-    detail: `${label} · ${formatBestSet(r.set, exercise, unit)}`,
-    value: formatWeight(r.value, unit, r.unit || 'lb'),
-    to: r.workout_id != null ? `/workouts/${r.workout_id}` : undefined,
-  });
   const differs = Boolean(allTimeLine(best, current, unit));
-  const items = [row(current, differs || !best ? (latest ? 'Last trained' : 'Current') : 'Current and all-time')];
-  if (differs) items.push(row(best, 'All-time'));
+  const links = [{
+    id: 'current', label: latest ? 'Last trained' : 'Best set', detail: formatBestSet(current.set, exercise, unit),
+    aside: formatShortDate(current.workout_day), to: current.workout_id != null ? `/workouts/${current.workout_id}` : undefined,
+  }];
+  if (differs) {
+    links.push({
+      id: 'all-time', label: 'All-time', detail: formatBestSet(best.set, exercise, unit),
+      aside: formatMonthYear(best.workout_day), to: best.workout_id != null ? `/workouts/${best.workout_id}` : undefined,
+    });
+  }
+  const count = (prs || []).length;
+  if (count > 0 && onPrHistory) links.push({ id: 'prs', detail: 'PR history', aside: String(count), onOpen: onPrHistory });
   return {
     name: 'e1rm',
-    title: 'Current Est. 1RM',
+    title: 'Est. 1RM',
     value: formatWeight(current.value, unit, current.unit || 'lb'),
+    aside: differs ? `All-time ${formatWeight(best.value, unit, best.unit || 'lb')}` : undefined,
+    info: true,
     meaning: latest
       ? 'The heaviest single rep your latest session implies, from its best set\'s weight and reps (Epley formula). Nothing logged in the last 90 days.'
       : 'The heaviest single rep your best set of the last 90 days implies, from its weight and reps (Epley formula).',
-    table: percentTable(current.value, unit).map((r) => ({ label: `${r.percent}%`, value: formatWeight(r.weight, unit) })),
-    tableLabel: 'Percentages of Current Est. 1RM',
-    items,
-    itemsLabel: 'Sets behind it',
-    more: prHistoryRows(prs, unit),
-    moreLabel: 'PR history',
-    linkRows: true,
+    table: percentTable(current.value, unit).map((r) => ({
+      label: `${r.percent}%`, value: formatWeightNumber(r.weight, unit), ...(everyTenth(r.percent) ? {} : { extra: true }),
+    })),
+    tableLabel: `Percentages of Est. 1RM, in ${unit}`,
+    tableColumns: 1,
+    tableMore: { label: 'Show every 5%', less: 'Show less' },
+    links,
     comparison: milestoneLine(milestone),
     // "1.5×" is read out as "1.5 times"
     comparisonSpoken: milestone?.kind === 'body_weight' ? milestoneLine(milestone, { spoken: true }) : undefined,

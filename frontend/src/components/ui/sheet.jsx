@@ -86,7 +86,7 @@ SheetPinnedFooter.displayName = "SheetPinnedFooter"
  * `title` (+ optional `subtitle`, `titleRef` to move the focus to it) gives the standard header;
  * `footer`: the main action, pinned at the bottom. Without them, callers lay out the children themselves.
  */
-const SheetContent = React.forwardRef(({ className, overlayClassName, title, subtitle, titleRef, footer, children, ...props }, ref) => {
+const SheetContent = React.forwardRef(({ className, overlayClassName, title, subtitle, titleRef, footer, headerAction, children, ...props }, ref) => {
   const openerRef = React.useRef(null)
   const closeRef = React.useRef(null)
   const overlayRef = React.useRef(null)
@@ -106,9 +106,11 @@ const SheetContent = React.forwardRef(({ className, overlayClassName, title, sub
           <span className={closeCircleClass}><X className="h-4 w-4" /></span>
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
+        {/* a second round 44px control left of Close (e.g. the Stat Detail sheet's info button); the title keeps clear of both */}
+        {headerAction && <div className="absolute right-[3.25rem] top-2">{headerAction}</div>}
         {/* header: at most a third of a short screen (large text), past that it scrolls, so content and actions keep their room */}
         {title !== undefined && (
-          <SheetHeader className="max-h-[35dvh] shrink-0 overflow-y-auto">
+          <SheetHeader className={cn("max-h-[35dvh] shrink-0 overflow-y-auto", headerAction && "pr-20")}>
             <SheetTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="focus:outline-none">{title}</SheetTitle>
             {subtitle && <SheetDescription>{subtitle}</SheetDescription>}
           </SheetHeader>

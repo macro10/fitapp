@@ -221,3 +221,99 @@ describe('more + linkRows', () => {
     expect(within(sheet).queryByRole('heading', { name: 'More' })).not.toBeInTheDocument();
   });
 });
+
+// calmer-screens 04: opt-in parts of the Est. 1RM sheet; a sheet that passes none of them is as before
+describe('calmer parts (calmer-screens 04)', () => {
+  const table = [
+    { label: '100%', value: '177.3' }, { label: '95%', value: '168.5', extra: true }, { label: '90%', value: '159.5' },
+  ];
+  const calm = {
+    title: 'Est. 1RM', name: 'e1rm', value: '177.3 lb', aside: 'All-time 180 lb', info: true,
+    meaning: 'The heaviest single rep your best set implies.',
+    table, tableLabel: 'Percentages of Est. 1RM, in lb', tableColumns: 1, tableMore: { label: 'Show every 5%', less: 'Show less' },
+  };
+  const open = async (props) => {
+    renderSheet(props);
+    await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    return screen.findByRole('dialog');
+  };
+
+  test('aside sits beside the value', async () => {
+    const sheet = await open(calm);
+    expect(sheet.querySelector('[data-section="value"]')).toHaveTextContent('177.3 lbAll-time 180 lb');
+  });
+
+  test('info: the meaning is hidden until "What this number means" is pressed, then shown in place', async () => {
+    const sheet = await open(calm);
+    expect(within(sheet).queryByText(calm.meaning)).not.toBeInTheDocument();
+    const info = within(sheet).getByRole('button', { name: 'What this number means' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    expect(info.className).toMatch(/h-11/);
+    expect(info.className).toMatch(/w-11/);
+    info.focus();
+    await userEvent.click(info);
+    expect(within(sheet).getByText(calm.meaning)).toBeInTheDocument();
+    expect(info).toHaveAttribute('aria-expanded', 'true');
+    expect(info).toHaveAttribute('aria-controls', sheet.querySelector('[data-section="meaning"]').id);
+    expect(document.activeElement).toBe(info);
+    await userEvent.click(info);
+    expect(within(sheet).queryByText(calm.meaning)).not.toBeInTheDocument();
+  });
+
+  test('without info the meaning shows and there is no info button', async () => {
+    const sheet = await open(full);
+    expect(within(sheet).getByText(full.meaning)).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'What this number means' })).not.toBeInTheDocument();
+  });
+
+  test('tableMore: extra rows are one tap away, in place; the control keeps focus and becomes "Show less"', async () => {
+    const sheet = await open(calm);
+    const labels = () => within(sheet).getAllByTestId('table-row').map((r) => r.textContent);
+    expect(labels()).toEqual(['100%177.3', '90%159.5']);
+    const more = within(sheet).getByRole('button', { name: 'Show every 5%' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    more.focus();
+    await userEvent.click(more);
+    expect(labels()).toEqual(['100%177.3', '95%168.5', '90%159.5']);
+    expect(more).toHaveTextContent('Show less');
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(more);
+    await userEvent.click(more);
+    expect(labels()).toEqual(['100%177.3', '90%159.5']);
+  });
+
+  test('one column when asked; a table without tableMore shows every row and no control', async () => {
+    const sheet = await open({ ...calm, tableMore: undefined });
+    expect(within(sheet).getAllByTestId('table-row')).toHaveLength(3);
+    expect(within(sheet).queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+    expect(sheet.querySelector('[data-section="table"]').className).not.toMatch(/grid-cols/);
+  });
+
+  test('links: rows with chevrons to a page or to another sheet, named in full', async () => {
+    const onOpen = jest.fn();
+    const sheet = await open({ ...calm, links: [
+      { id: 'current', label: 'Best set', detail: '8 × 140 lb', aside: 'Dec 19', to: '/workouts/50' },
+      { id: 'prs', detail: 'PR history', aside: '2', onOpen },
+    ] });
+    const rows = [...sheet.querySelectorAll('[data-section="links"] li')];
+    expect(rows).toHaveLength(2);
+    rows.forEach((r) => expect(r.querySelector('[data-chevron]')).toBeInTheDocument());
+    expect(within(sheet).getByRole('link', { name: 'Best set, 8 × 140 lb, Dec 19' })).toHaveAttribute('href', '/workouts/50');
+    const prs = within(sheet).getByRole('button', { name: 'PR history, 2' });
+    expect(prs).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(prs);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(sections()).toEqual(['value', 'table', 'links']);
+  });
+
+  test('expanded table and shown info are kept per history entry: back from a row shows them again', async () => {
+    const sheet = await open({ ...calm, links: [{ id: 'current', label: 'Best set', detail: '8 × 140 lb', aside: 'Dec 19', to: '/workouts/50' }] });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Show every 5%' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'What this number means' }));
+    await userEvent.click(within(sheet).getByRole('link', { name: /^Best set/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    const again = await screen.findByRole('dialog');
+    expect(within(again).getAllByTestId('table-row')).toHaveLength(3);
+    expect(within(again).getByText(calm.meaning)).toBeInTheDocument();
+  });
+});
