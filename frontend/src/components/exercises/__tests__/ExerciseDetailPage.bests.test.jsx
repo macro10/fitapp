@@ -4,13 +4,14 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ExerciseDetailPage from '../ExerciseDetailPage';
 import { NavigationProvider } from '../../../contexts/NavigationContext';
-import { getExerciseHistory, getExerciseRecords } from '../../../api';
+import { getBestLifts, getExerciseHistory, getExerciseRecords } from '../../../api';
+import { clearKept } from '../../../utils/keptPages';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 
-jest.mock('../../../api', () => ({ getExerciseRecords: jest.fn(), getExerciseHistory: jest.fn(), getExerciseHowTo: jest.fn(() => new Promise(() => {})) }));
+jest.mock('../../../api', () => ({ getBestLifts: jest.fn(), getExerciseRecords: jest.fn(), getExerciseHistory: jest.fn(), getExerciseHowTo: jest.fn(() => new Promise(() => {})) }));
 jest.mock('../../../contexts/PreferencesContext', () => ({ useWeightUnit: () => 'lb' }));
 const bench = { id: 1, name: 'Bench Press', muscle_group: 'chest', category: 'strength', has_how_to: true };
 const run = { id: 7, name: 'Running', muscle_group: 'legs', category: 'cardio' };
@@ -149,4 +150,38 @@ test('cardio: same order, tiles and rows link, rows keep their metrics', async (
   fireEvent.click(screen.getByRole('button', { name: 'PR history, 2' }));
   const sheet = await screen.findByRole('dialog', { name: /^PR history/ });
   expect(within(sheet).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/62', '/workouts/61']);
+});
+
+describe("the Heaviest Lift's milestone", () => {
+  beforeEach(() => clearKept());
+  afterEach(() => clearKept());
+  const openSheet = async () => {
+    await strength();
+    fireEvent.click(screen.getByRole('button', { name: /^Current Est\. 1RM/ }));
+    return screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+  };
+  const bestLifts = (lifts) => getBestLifts.mockResolvedValueOnce({ lifts, bodyweight: [], cardio: [] });
+
+  test('the Est. 1RM sheet says how it compares with body weight (moved from the Best lifts card)', async () => {
+    bestLifts([
+      { exercise_id: 2, exercise_name: 'Squat', milestone: { kind: 'plates', value: 2 } },
+      { exercise_id: 1, exercise_name: 'Bench Press', milestone: { kind: 'body_weight', value: 1.5 } },
+    ]);
+    const sheet = await openSheet();
+    expect(await within(sheet).findByText('Heaviest lift: 1.5× body weight')).toBeInTheDocument();
+    expect(within(sheet).queryByText(/plates a side/)).not.toBeInTheDocument();
+  });
+
+  test('plates a side show there too; no milestone, or no answer, no line', async () => {
+    bestLifts([{ exercise_id: 1, exercise_name: 'Bench Press', milestone: { kind: 'plates', value: 2 } }]);
+    const sheet = await openSheet();
+    expect(await within(sheet).findByText('Heaviest lift: 2 plates a side')).toBeInTheDocument();
+  });
+
+  test('without a milestone, or when the best lifts fail to load, the sheet has no such line', async () => {
+    getBestLifts.mockRejectedValueOnce(new Error('offline'));
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
+    expect(within(sheet).queryByText(/Heaviest lift:/)).not.toBeInTheDocument();
+  });
 });

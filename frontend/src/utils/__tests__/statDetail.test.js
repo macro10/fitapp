@@ -52,6 +52,13 @@ describe('weeklyGoalStat', () => {
   });
 });
 
+describe('weeklyGoalStat on a Break', () => {
+  test('says the streak is safe', () => {
+    const stat = weeklyGoalStat({ days_per_week: 3, week: { done: 0, status: 'break' }, streak: { current: 4, longest: 6 } }, []);
+    expect(stat.meaning).toMatch(/on a Break: your streak is safe/);
+  });
+});
+
 describe('consistencyStat', () => {
   const days = [1, 1, 1, 1, 3, 3, 3, 3, 2];
   const weeks = days.map((d, i) => week(`2026-W${43 + i}`, d)).concat(week('2026-W52', 1));
@@ -214,5 +221,23 @@ describe('PR history (exercise page)', () => {
     expect(stat.items).toHaveLength(1);
     expect(stat.items[0].detail).toMatch(/^Current and all-time · 9 × 190 lb/);
     expect(stat.table.map((r) => r.label)).toEqual(['100%', '95%', '90%', '85%', '80%', '75%', '70%', '65%', '60%', '55%', '50%']);
+  });
+});
+
+describe('milestone in the Est. 1RM sheet (card-text 05)', () => {
+  const { currentE1rmStat, milestoneLine } = require('../statDetail');
+  const current = { value: 239.2, unit: 'lb', workout_id: 1, workout_day: '2026-12-01', basis: 'recent', set: { weight: 205, reps: 5, weight_unit: 'lb' } };
+
+  test('one line per kind, none without a milestone', () => {
+    expect(milestoneLine({ kind: 'body_weight', value: 1.5 })).toBe('Heaviest lift: 1.5× body weight');
+    expect(milestoneLine({ kind: 'plates', value: 1 })).toBe('Heaviest lift: 1 plate a side');
+    expect(milestoneLine({ kind: 'plates', value: 2 })).toBe('Heaviest lift: 2 plates a side');
+    expect(milestoneLine(null)).toBeUndefined();
+    expect(milestoneLine({ kind: 'body_weight', value: 1.5 }, { spoken: true })).toBe('Heaviest lift: 1.5 times body weight');
+  });
+
+  test('the sheet carries it as its closing line', () => {
+    expect(currentE1rmStat(current, current, null, 'lb', [], { kind: 'body_weight', value: 1 }).comparison).toBe('Heaviest lift: 1× body weight');
+    expect(currentE1rmStat(current, current, null, 'lb').comparison).toBeUndefined();
   });
 });

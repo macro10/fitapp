@@ -35,7 +35,7 @@ function Items({ items, itemsLabel, loading, error, onRetry, linkRows }) {
 }
 
 export function StatDetailSheet({
-  open, onOpenChange, title, value, unit, meaning, trend, items, itemsLabel = "History", comparison, action,
+  open, onOpenChange, title, value, unit, meaning, trend, items, itemsLabel = "History", comparison, comparisonSpoken, action,
   more, moreLabel = "More", linkRows = false, table, tableLabel = "Table", loading = false, error = null, onRetry, name = title,
 }) {
   const showItems = loading || error || items?.length > 0;
@@ -94,7 +94,13 @@ export function StatDetailSheet({
               <Rows rows={more} label={moreLabel} labelledBy={moreId} linkRows={linkRows} />
             </section>
           )}
-          {comparison && <p data-section="comparison" className="text-sm leading-5 text-foreground">{comparison}</p>}
+          {comparison && (
+            <p data-section="comparison" className="text-sm leading-5 text-foreground">
+              {comparisonSpoken
+                ? <><span aria-hidden="true">{comparison}</span><span className="sr-only">{comparisonSpoken}</span></>
+                : comparison}
+            </p>
+          )}
         </div>
       </SheetContent>
     </Sheet>

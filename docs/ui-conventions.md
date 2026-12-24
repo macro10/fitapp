@@ -105,7 +105,8 @@ A card is read at a glance; what it can't say in a glance belongs on the screen 
    word and trailing grip/stance dropped; the equipment word stays when one word
    would be left: "Barbell Squat"; custom exercises stay as typed). For a list,
    pass `among` = every lift shown together: lifts that would share a short name
-   keep their full names. And
+   keep the equipment word and lose only the grip ("Barbell Bench Press" beside
+   "Dumbbell Bench Press"), and keep their full names only when those still match. And
    `shortWorkoutTitle(name)` gives "Back + Shoulder" for an auto-generated
    "Back and Shoulder Workout" (a renamed workout stays as typed). The full name
    stays on the exercise page title, in the exercise selector, in search and in

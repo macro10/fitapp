@@ -42,15 +42,19 @@ function isGripVariant(variant) {
   return words.length > 0 && words.every((word) => GRIP_WORDS.has(word));
 }
 
+// The name without a trailing grip, width or stance: "Barbell Bench Press - Medium Grip" → "Barbell Bench Press".
+function withoutGrip(name) {
+  const dash = name.lastIndexOf(" - ");
+  return dash > 0 && isGripVariant(name.slice(dash + 3)) ? name.slice(0, dash).trim() : name;
+}
+
 // The short form of a catalog name.
 function shortenName(name) {
   if (KEEP_FULL.has(name.toLowerCase())) return name;
   const override = OVERRIDES[name.toLowerCase()];
   if (override) return override;
 
-  let short = name;
-  const dash = short.lastIndexOf(" - ");
-  if (dash > 0 && isGripVariant(short.slice(dash + 3))) short = short.slice(0, dash).trim();
+  const short = withoutGrip(name);
   const rest = short.replace(LEADING_EQUIPMENT, "");
   // The variant after " - " is not part of the lift's own name: "Barbell Squat - Wide Stance" keeps "Barbell".
   const liftWords = rest.split(" - ")[0].split(/\s+/).filter(Boolean);
@@ -63,21 +67,25 @@ const shown = (lift) => (isCustom(lift) ? nameOf(lift) : shortenName(nameOf(lift
 /**
  * The name a card shows for a lift: "Bench Press" for "Barbell Bench Press - Medium Grip".
  * `lift` is a name or an exercise ({ name, is_custom }); a custom exercise is shown as typed.
- * `among` lists the lifts shown together (names or exercises): a lift keeps its full name when its
- * short name is what another lift of the list shows, or what that lift's name would shorten to
- * (a custom "Barbell Bench Press" beside "Dumbbell Bench Press": both stay full).
+ * `among` lists the lifts shown together (names or exercises). When the short name is what another
+ * lift of the list shows, or what that lift's name would shorten to, the lift keeps its equipment
+ * word and loses only its grip ("Barbell Bench Press" beside "Dumbbell Bench Press"); when that is
+ * still another lift's name, with or without its grip, it keeps its full name.
  */
 export function shortLiftName(lift, { among } = {}) {
   const full = nameOf(lift);
   const short = shown(lift);
   if (short === full) return full;
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  const taken = (among || []).some((other) => {
-    const otherFull = nameOf(other);
-    if (!otherFull || same(otherFull, full)) return false;
-    return same(shown(other), short) || same(shortenName(otherFull), short);
-  });
-  return taken ? full : short;
+  const others = (among || []).map(nameOf).filter((other) => other && !same(other, full));
+  const customs = new Set((among || []).filter(isCustom).map(nameOf));
+  const shownAs = (other) => (customs.has(other) ? other : shortenName(other));
+  if (!others.some((other) => same(shownAs(other), short) || same(shortenName(other), short))) return short;
+
+  const withEquipment = withoutGrip(full);
+  if (same(withEquipment, short)) return full;
+  const taken = others.some((other) => same(other, withEquipment) || same(withoutGrip(other), withEquipment));
+  return taken ? full : withEquipment;
 }
 
 const MUSCLE_WORD = "(?:chest|back|shoulders?|arms?|legs?|core)";
