@@ -123,6 +123,18 @@ test('numbers never break mid-value', async () => {
   screen.getAllByTestId('percent-row').forEach((cell) => expect(cell).toHaveClass('grow', 'basis-[2.75rem]'));
 });
 
+test('a cardio exercise page never asks for the best lifts', async () => {
+  clearKept();
+  getBestLifts.mockClear();
+  getExerciseRecords.mockResolvedValue({ best_e1rm: null, prs: [], series: [], series_unit: 'km' });
+  getExerciseHistory.mockResolvedValue([{ id: 610, workout_id: 61, ...day('2026-12-01'), sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1800, distance: '5.00', distance_unit: 'km' }]);
+  renderAt('/exercises/7');
+  await screen.findAllByText(/30 min|30:00|5 km/);
+  expect(getExerciseRecords).toHaveBeenCalled();
+  expect(getBestLifts).not.toHaveBeenCalled();
+  clearKept();
+});
+
 test('cardio: same order, tiles and rows link, rows keep their metrics', async () => {
   getExerciseRecords.mockResolvedValue({
     best_e1rm: null,
