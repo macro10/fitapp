@@ -2,6 +2,7 @@
 import { daysBefore, toDateKey } from './bodyWeight';
 import { formatShortDate, parseDay } from './formatDate';
 import { weekActivity, weekStart } from './workoutWeeks';
+import { rememberSeen, wasSeen } from './seenOnce';
 
 export const GOAL_QUESTION = 'How many days a week do you want to train?';
 
@@ -112,12 +113,8 @@ export function breakErrorText(err) {
 }
 
 // "Not now" on the setup card, per user on this device
-const hiddenKey = (username) => `habitGoalSetupHidden:${username || ''}`;
+const SETUP_HIDDEN = 'habitGoalSetupHidden';
 
-export function isSetupHidden(username) {
-  try { return localStorage.getItem(hiddenKey(username)) === '1'; } catch { return false; }
-}
+export const isSetupHidden = (username) => wasSeen(SETUP_HIDDEN, username);
 
-export function rememberSetupHidden(username) {
-  try { localStorage.setItem(hiddenKey(username), '1'); } catch { /* storage unavailable */ }
-}
+export const rememberSetupHidden = (username) => rememberSeen(SETUP_HIDDEN, username);

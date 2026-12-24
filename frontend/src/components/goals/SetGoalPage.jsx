@@ -16,12 +16,14 @@ import { compareWithBest, formatBest, MAX_GOAL_REPS, suggestTarget } from "../..
 import { formatWeightNumber } from "../../utils/weight";
 import { Button } from "../ui/button";
 import { BottomActionBar } from "../ui/bottom-action-bar";
-import { ConfirmSheet } from "../ui/sheet";
+import { LinkCard } from "../ui/link-card";
+import { ConfirmSheet, Sheet, SheetContent } from "../ui/sheet";
 import { TopBar } from "../ui/top-bar";
 import { LoadError } from "../ui/load-error";
-import { Redirect, useBack, useNav } from "../../contexts/NavigationContext";
+import { Redirect, useBack, useNav, useSheetState } from "../../contexts/NavigationContext";
 
 const PICK_LIFT = "/workout/exercise-selector?for=goal";
+const REACHED_INFO_TITLE = "How a goal is reached";
 
 /** The server's plain-words refusal, or the first field's message. */
 function refusal(err) {
@@ -92,6 +94,7 @@ function RemoveGoal({ onRemove, disabled }) {
 
 function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
   const nav = useNav();
+  const [reachedInfoOpen, setReachedInfoOpen] = useSheetState("goal-reached-info");
   const bodyweight = isBodyweight(exercise);
   const [initial] = useState(() => {
     const target = goal
@@ -176,12 +179,17 @@ function GoalForm({ goal, exercise, best, lifted, unit, onDone }) {
           <NumberStepper label="Reps" unit="reps" value={reps} step={1} min={1} max={MAX_GOAL_REPS} onChange={(v) => change({ reps: v })} />
         </div>
 
-        <div className="space-y-1 rounded-2xl border bg-card px-5 py-4">
-          {comparison && <p aria-live="polite" className="text-[17px] font-semibold leading-6">{comparison}</p>}
-          <p className="text-sm leading-5 text-muted-foreground">
-            Counted as reached when you log this set. Estimated 1RM shows progress until then.
-          </p>
+        {/* how a goal is reached is explained behind the tap, not on the card */}
+        <div aria-live="polite">
+          <LinkCard onOpen={() => setReachedInfoOpen(true)} title={comparison || REACHED_INFO_TITLE} linkClassName="text-[17px] leading-6" />
         </div>
+        <Sheet open={reachedInfoOpen} onOpenChange={setReachedInfoOpen}>
+          <SheetContent title={REACHED_INFO_TITLE}>
+            <p className="pb-2 text-[15px] leading-6 text-muted-foreground">
+              Counted as reached when you log this set. Estimated 1RM shows progress until then.
+            </p>
+          </SheetContent>
+        </Sheet>
 
         <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-3 rounded-2xl border bg-card px-5 py-2">
           <label htmlFor="goal-deadline">

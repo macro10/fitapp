@@ -312,6 +312,7 @@ export function ExerciseScreen({
   sets,
   targetSets = null,
   onLogSet,
+  firstSetHint = false, // the user has never logged a set: the empty state says how
   onUpdateSet,
   onRemoveSet,
   onRestoreSet,
@@ -532,9 +533,11 @@ export function ExerciseScreen({
         {sets.length === 0 && (
           <div className="mt-auto rounded-lg border border-dashed px-4 py-5 text-center" data-testid="no-sets">
             <p className="font-medium">No sets logged yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
-            </p>
+            {firstSetHint && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
+              </p>
+            )}
           </div>
         )}
 

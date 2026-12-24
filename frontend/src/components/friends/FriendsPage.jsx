@@ -16,7 +16,8 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
-import { ConfirmSheet } from "../ui/sheet";
+import { LinkRow } from "../ui/link-card";
+import { ConfirmSheet, Sheet, SheetContent } from "../ui/sheet";
 import { UserAvatar } from "../ui/user-avatar";
 import { TopBar } from "../ui/top-bar";
 import { useToast } from "../../hooks/use-toast";
@@ -26,7 +27,7 @@ import { PersonName } from "./PersonName";
 import ShareInvite from "./ShareInvite";
 import { LoadError } from "../ui/load-error";
 import { SectionLabel } from "../ui/section-label";
-import { useBack } from "../../contexts/NavigationContext";
+import { useBack, useSheetState } from "../../contexts/NavigationContext";
 
 const apiMessage = (err, fallback) => err?.response?.data?.error?.message || fallback;
 
@@ -129,7 +130,9 @@ function InviteCard() {
   const invite = useInviteLink();
   const { url, setLink, copy } = invite;
   const [resetting, setResetting] = useState(false);
+  const [resetDone, setResetDone] = useState(false); // said in the sheet, which stays open over the card
   const [confirmReset, setConfirmReset] = useState(false);
+  const [aboutOpen, setAboutOpen] = useSheetState("invite-about");
   const resettingRef = useRef(false);
 
   const reset = async () => {
@@ -137,9 +140,10 @@ function InviteCard() {
     if (resettingRef.current) return; // a double tap on confirm must not issue two links
     resettingRef.current = true;
     setResetting(true);
+    setResetDone(false);
     try {
       setLink(await resetInviteLink());
-      toast({ title: "New invite link ready", description: "The old link no longer works." });
+      setResetDone(true);
     } catch {
       toast({ title: "Couldn't reset your invite link", variant: "destructive" });
     } finally {
@@ -154,31 +158,39 @@ function InviteCard() {
         <h2 id="invite-title" className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">
           Invite a friend
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">Anyone who opens your link becomes your friend.</p>
         <div className="mt-3 flex flex-col gap-1">
           <ShareInvite invite={invite}>Share invite link</ShareInvite>
           {invite.status !== "error" && (
-            <>
-              <Button type="button" variant="ghost" className="h-auto min-h-[44px] whitespace-normal" disabled={!url} onClick={copy}>
-                <CopyIcon className="mr-1 h-4 w-4" />
-                Copy link
-              </Button>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 border-t pt-1 text-xs text-muted-foreground">
-                <span className="min-w-0">Shared it too widely?</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="-mr-3 h-auto min-h-[44px] whitespace-normal px-3 text-xs"
-                  disabled={!url || resetting}
-                  onClick={() => setConfirmReset(true)}
-                >
-                  Reset link
-                </Button>
-              </div>
-            </>
+            <Button type="button" variant="ghost" className="h-auto min-h-[44px] whitespace-normal" disabled={!url} onClick={copy}>
+              <CopyIcon className="mr-1 h-4 w-4" />
+              Copy link
+            </Button>
           )}
+          {/* how the link works and Reset link live in the sheet; the explanation stays reachable when the link failed to load */}
+          <LinkRow onOpen={() => { setResetDone(false); setAboutOpen(true); }} title="About invite links"
+            className="-mx-5 -mb-3 mt-1 rounded-b-2xl border-t px-5" afterRound="after:rounded-b-2xl"
+            linkClassName="text-sm font-medium" />
         </div>
       </Card>
+      <Sheet open={aboutOpen} onOpenChange={setAboutOpen}>
+        <SheetContent
+          title="About invite links"
+          footer={(
+            <Button type="button" variant="outline" className="min-h-[44px] w-full" disabled={!url || resetting}
+              onClick={() => setConfirmReset(true)}>
+              Reset link
+            </Button>
+          )}
+        >
+          <div className="space-y-2 pb-4 text-[15px] leading-6 text-muted-foreground">
+            <p>Anyone who opens your link becomes your friend.</p>
+            <p>Shared it too widely? Reset it and share the new one.</p>
+            <p role="status" className="font-medium text-foreground">
+              {resetDone ? "New link ready. The old one no longer works." : ""}
+            </p>
+          </div>
+        </SheetContent>
+      </Sheet>
       <ConfirmSheet
         open={confirmReset}
         onOpenChange={setConfirmReset}

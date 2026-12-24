@@ -11,6 +11,8 @@ import { useExerciseLogger } from '../../hooks/useExerciseLogger';
 import { useCancelWorkout } from '../../hooks/useCancelWorkout';
 import { useParams } from 'react-router-dom';
 import { useAuth } from "../../contexts/AuthContext";
+import { useWorkouts } from "../../contexts/WorkoutContext";
+import { FIRST_SET_LOGGED, rememberSeen, wasSeen } from "../../utils/seenOnce";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useNav, Redirect, useBack } from '../../contexts/NavigationContext';
 import useExerciseHistory from '../../hooks/useExerciseHistory';
@@ -95,7 +97,12 @@ function WorkoutLogger({ draftId, backTo }) {
   const workoutPath = `/log/${encodeURIComponent(draftId)}`;
   const goBack = useBack(backTo);
   const leaveDeleted = () => nav.back({ fallback: "/", steps: 2 }); // the workout's page is right below, and is gone too
-  const { user } = useAuth();
+  const { user, username } = useAuth();
+  // the empty exercise screen says how to log, until the user's first set ever: no saved workouts (once the list
+  // is known, so it never flashes for a user with history) and no set logged on this device
+  const { workouts: savedWorkouts, loaded: workoutsLoaded } = useWorkouts();
+  const [firstSetLogged, setFirstSetLogged] = useState(() => wasSeen(FIRST_SET_LOGGED, username));
+  const firstSetHint = !firstSetLogged && !!workoutsLoaded && savedWorkouts.length === 0;
   // the preference: unit for newly started exercises and every weight/volume shown
   const weightUnit = useWeightUnit();
   const {
@@ -584,7 +591,12 @@ function WorkoutLogger({ draftId, backTo }) {
         undoRef={undoSetRef}
         sets={sets}
         targetSets={targetSets}
-        onLogSet={handleLogSet}
+        onLogSet={(set) => {
+          rememberSeen(FIRST_SET_LOGGED, username);
+          setFirstSetLogged(true);
+          handleLogSet(set);
+        }}
+        firstSetHint={firstSetHint}
         onUpdateSet={updateSet}
         onRemoveSet={removeSetAtIndex}
         onRestoreSet={(set, index) => insertSetAt(set, index, currentExercise.id)}
