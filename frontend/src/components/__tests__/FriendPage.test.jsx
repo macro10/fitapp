@@ -66,7 +66,7 @@ test('four weeks, one sentence each, and the workouts by day', async () => {
   expect(api.getFriendPage).toHaveBeenCalledWith(2, '2026-12-08');
   expect(api.getFriendFeed).toHaveBeenCalledWith(2, 1);
   expect(screen.getByRole('heading', { level: 1, name: 'Noah' })).toBeInTheDocument();
-  expect(within(screen.getByRole('list', { name: 'Today' })).getByRole('link', { name: /Chest Workout/ }))
+  expect(within(screen.getByRole('list', { name: 'Today' })).getByRole('link', { name: /Chest/ }))
     .toHaveAttribute('href', '/friends/workouts/1');
   expect(screen.queryByRole('link', { name: 'Noah' })).not.toBeInTheDocument(); // this page already
 });
@@ -76,8 +76,8 @@ test('Load more adds the next page', async () => {
     page === 1 ? answer([item(1, 'Chest Workout')], 2) : answer([item(2, 'Leg Workout')]));
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-  expect(await screen.findByText('Leg Workout')).toBeInTheDocument();
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+  expect(await screen.findByText('Leg')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
@@ -101,7 +101,7 @@ test.each(['getFriendPage', 'getFriendFeed'])('%s failing offers Retry', async (
   api[name].mockRejectedValueOnce(new Error('offline'));
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-  expect(await screen.findByText('Chest Workout')).toBeInTheDocument();
+  expect(await screen.findByText('Chest')).toBeInTheDocument();
 });
 
 test('shows at once when opened again', () => {
@@ -110,7 +110,7 @@ test('shows at once when opened again', () => {
   api.getFriendPage.mockReturnValue(new Promise(() => {}));
   api.getFriendFeed.mockReturnValue(new Promise(() => {}));
   open();
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
 });
 
 test('a reaction reaches the Feed and every kept friend page', () => {
@@ -145,7 +145,7 @@ test('a failed unfriend stays on the page and says so', async () => {
   open();
   fireEvent.click((await askToUnfriend()).getByRole('button', { name: 'Unfriend' }));
   expect(await screen.findByText("Couldn't unfriend Noah")).toBeInTheDocument();
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
 });
 
 test('an unfriend answered after logout changes nothing for the next user', async () => {
@@ -165,7 +165,7 @@ describe('Lifts you both do', () => {
 
   test('hidden when there are none', async () => {
     open();
-    await screen.findByText('Chest Workout');
+    await screen.findByText('Chest');
     expect(screen.queryByText('Lifts you both do')).not.toBeInTheDocument();
   });
 

@@ -45,13 +45,13 @@ beforeEach(() => {
 test('the Feed reopens with every loaded page and refreshes them all', async () => {
   const { unmount } = open('/friends');
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-  await screen.findByText('Leg Workout');
+  await screen.findByText('Leg');
   unmount();
 
   api.getFeed.mockClear();
   open('/friends');
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
-  expect(screen.getByText('Leg Workout')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
+  expect(screen.getByText('Leg')).toBeInTheDocument();
   await act(async () => {});
   expect(api.getFeed.mock.calls).toEqual([[1], [2]]);
   expect(screen.getAllByTestId('feed-item')).toHaveLength(2);

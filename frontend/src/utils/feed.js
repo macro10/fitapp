@@ -1,5 +1,5 @@
 // Feed Items for display: grouped by Workout Day, and their headline record in plain words.
-// `headline` = { exercise_name, kind, value|null, unit, gain|null, set|null, more_records }; weights in lb,
+// `headline` = { exercise_name, kind, value|null, unit, gain|null, set|null, more_records, more_lifts (other lifts with a record), is_custom }; weights in lb,
 // `set` (Estimated 1RM only) in the unit it was entered in.
 import { formatDuration } from './cardio';
 import { formatPrValue } from './exerciseDetail';
@@ -64,6 +64,20 @@ export function gainText({ kind, gain, unit: gainUnit }, unit) {
   }
   const text = formatPrValue({ kind, unit: gainUnit }, gain, unit);
   return parseFloat(text) > 0 ? `+${text}` : '';
+}
+
+/**
+ * A headline record in words, for screen readers (the card shows the value, the gain and the lift only):
+ * "Landmine Press, heaviest yet, 105 lb, 5 lb more than before, 2 more records".
+ */
+export function recordLabel(headline, unit) {
+  const { value, what } = headlineText(headline, unit);
+  const gain = gainText(headline, unit);
+  const gained = gain.startsWith('+') ? `${gain.slice(1)} more than before` : gain;
+  // what the card's "+N more" counts: the other lifts with a record
+  const lifts = headline.more_lifts > 0 ? headline.more_lifts : 0;
+  const more = lifts ? `records on ${lifts} more lift${lifts === 1 ? '' : 's'}` : '';
+  return [`${headline.exercise_name}, ${what}`, value, gained, more].filter(Boolean).join(', ');
 }
 
 const listed = (words) => [words.slice(0, -1).join(', '), words[words.length - 1]].filter(Boolean).join(' and ');

@@ -159,5 +159,5 @@ test('a Feed item opens the workout', async () => {
     exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0, kudos_count: 0, kudoed_by_me: false, is_own: false,
   };
   await show(<FeedDays items={[item]} moments={[]} more={false} />, '/friends');
-  await tapAndBack(link('/friends/workouts/7'), '/friends/workouts/7', () => screen.getByText('Chest Workout'));
+  await tapAndBack(link('/friends/workouts/7'), '/friends/workouts/7', () => screen.getByText('Chest'));
 });

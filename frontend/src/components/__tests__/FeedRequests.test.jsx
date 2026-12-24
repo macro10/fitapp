@@ -52,7 +52,7 @@ beforeEach(() => {
 test('without requests the friends list is not asked for', async () => {
   serve([]);
   open();
-  expect(await screen.findByText('Chest Workout')).toBeInTheDocument();
+  expect(await screen.findByText('Chest')).toBeInTheDocument();
   expect(api.getFriends).not.toHaveBeenCalled();
 });
 
@@ -62,16 +62,16 @@ test('a request and the Feed appear together', async () => {
   open();
   await waitFor(() => expect(api.getFriends).toHaveBeenCalledTimes(1));
   await act(async () => {});
-  expect(screen.queryByText('Chest Workout')).not.toBeInTheDocument();
+  expect(screen.queryByText('Chest')).not.toBeInTheDocument();
   await act(async () => arrive({ friends: [], incoming: [request(10, 'Noah')], outgoing: [] }));
   expect(screen.getByRole('heading', { name: 'Noah wants to be friends' })).toBeInTheDocument();
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
 });
 
 test('requests that take too long no longer hold the Feed', async () => {
   api.getFriends.mockImplementation(never);
   open();
-  expect(await screen.findByText('Chest Workout', {}, { timeout: 2500 })).toBeInTheDocument();
+  expect(await screen.findByText('Chest', {}, { timeout: 2500 })).toBeInTheDocument();
 });
 
 test('the crew card waits for the requests above it', async () => {
@@ -95,9 +95,9 @@ test('the wait does not start anew when the badge counts a request late', async 
     open();
     await act(async () => { jest.advanceTimersByTime(1400); });
     await act(async () => arrive({ incoming_requests: 1, new_kudos: 0, crew_invitations: 0 }));
-    expect(screen.queryByText('Chest Workout')).not.toBeInTheDocument();
+    expect(screen.queryByText('Chest')).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(100); });
-    expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+    expect(screen.getByText('Chest')).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
@@ -106,18 +106,18 @@ test('the wait does not start anew when the badge counts a request late', async 
 test('a badge that fails does not hold the Feed', async () => {
   api.getSocialBadge.mockRejectedValue(new Error('offline'));
   open();
-  expect(await screen.findByText('Chest Workout')).toBeInTheDocument();
+  expect(await screen.findByText('Chest')).toBeInTheDocument();
 });
 
 test('a request arriving later leaves the Feed on screen', async () => {
   serve([]);
   open();
-  await screen.findByText('Chest Workout');
+  await screen.findByText('Chest');
   serve([request(10, 'Noah')]);
   api.getFriends.mockImplementation(never);
   await act(async () => { fireEvent.focus(window); });
   await waitFor(() => expect(api.getFriends).toHaveBeenCalled());
-  expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+  expect(screen.getByText('Chest')).toBeInTheDocument();
 });
 
 test("accepting brings the friend's workouts, updates the badge and keeps the focus nearby", async () => {
@@ -127,7 +127,7 @@ test("accepting brings the friend's workouts, updates the badge and keeps the fo
   serve([]);
   api.getFeed.mockResolvedValue({ results: [item(2, 'Leg Workout'), item(1, 'Chest Workout')], next: null, has_friends: true });
   fireEvent.click(accept);
-  expect(await screen.findByText('Leg Workout')).toBeInTheDocument();
+  expect(await screen.findByText('Leg')).toBeInTheDocument();
   expect(api.acceptFriendRequest).toHaveBeenCalledWith(10);
   expect(screen.queryByText('Noah wants to be friends')).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Friend requests' })).toHaveFocus();
@@ -200,7 +200,7 @@ describe('without friends', () => {
     const invite = await button('Invite a friend');
     await waitFor(() => expect(invite).toBeEnabled());
     expect(screen.queryByText('Train as a crew')).not.toBeInTheDocument();
-    expect(screen.getByText('Chest Workout')).toBeInTheDocument();
+    expect(screen.getByText('Chest')).toBeInTheDocument();
     fireEvent.click(invite);
     expect(navigator.share).toHaveBeenCalledWith(expect.objectContaining({ url: 'http://localhost/invite/tok' }));
     await act(async () => {});
