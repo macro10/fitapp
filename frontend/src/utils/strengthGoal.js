@@ -1,6 +1,7 @@
 // Strength Goal display and form helpers. A goal and a best set read weight first ("225 lb × 5").
-import { formatMonth } from './formatDate';
+import { formatMonth, formatShortDate, parseDay } from './formatDate';
 import { convertWeight, formatWeight, normalizeUnit } from './weight';
+import { shortLiftName } from './shortNames';
 import { defaultStep, defaultWeight, maxWeight, snapWeight } from './setEntry';
 import { formatSetWeight, isBodyweight, setLoad } from './setLoad';
 
@@ -72,4 +73,43 @@ export function compareWithBest({ weight, unit, reps }, best, exercise) {
   const gain = (estimated1rm(target, reps) / best.value - 1) * 100;
   if (gain < 0.05) return 'You can likely do this already';
   return `${Math.max(1, Math.round(gain))}% stronger than your best`;
+}
+
+// Cards leave the unit out ("225 × 5"): the accessible name carries it.
+const withoutUnit = (text, unit) => text.split(` ${normalizeUnit(unit)}`).join('');
+
+/** A deadline on a card: "Feb 20"; with the year only when it is not the coming one. `today`: 'YYYY-MM-DD'. */
+export function formatDeadlineShort(deadline, today) {
+  const day = parseDay(deadline);
+  const from = parseDay(today);
+  const yearsOn = (n) => new Date(from.getFullYear() + n, from.getMonth(), from.getDate());
+  const near = day > yearsOn(-1) && day < yearsOn(1); // the year only when over 12 months away, either way
+  return formatShortDate(deadline, near ? day : new Date(day.getFullYear() - 1, 0, 1));
+}
+
+/**
+ * A goal's words on the Strength goals card: short lift name (`among`: the goals shown together) and target,
+ * then one line: `best` left, `word` + `when` right: the Lift Trend and the deadline ("Rising · Feb 20"), or
+ * "Behind · Feb 20" when the target looks likely after the deadline. Without a deadline the Lift Trend alone;
+ * an unknown Lift Trend shows only the deadline (or nothing).
+ * `label` says it all in full.
+ */
+export function goalCardWords(goal, unit, today, among = []) {
+  const best = formatBest(goal.best, goal.exercise, unit);
+  const bestLine = best ? `Best ${best}` : 'No best yet';
+  const trend = TREND_LABELS[goal.trend];
+  const outlook = formatOutlook(goal);
+  const behind = goal.deadline_outlook === 'behind';
+  return {
+    name: shortLiftName(goal.exercise, { among }),
+    target: withoutUnit(formatGoalTarget(goal, unit), unit),
+    best: withoutUnit(bestLine, unit),
+    word: behind ? 'Behind' : (goal.trend === 'unknown' ? '' : trend), // an unknown trend is only read out
+    strong: !behind && goal.trend === 'rising',
+    when: goal.deadline ? formatDeadlineShort(goal.deadline, today) : '',
+    label: [
+      `${goal.exercise.name}, goal ${formatGoalTarget(goal, unit)}${goal.deadline ? ` by ${formatShortDate(goal.deadline)}` : ''}`,
+      bestLine, trend, outlook,
+    ].filter(Boolean).join('. '),
+  };
 }

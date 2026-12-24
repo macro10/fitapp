@@ -41,11 +41,23 @@ describe("shortLiftName", () => {
     expect(shortLiftName("Bench Press")).toBe("Bench Press");
   });
 
-  it("keeps full names for lifts that would shorten to the same name in one list", () => {
+  it("keeps the equipment word, without the grip, for lifts that would shorten to the same name in one list", () => {
     const among = ["Barbell Bench Press - Medium Grip", "Dumbbell Bench Press", "Barbell Deadlift"];
-    expect(shortLiftName(among[0], { among })).toBe("Barbell Bench Press - Medium Grip");
+    expect(shortLiftName(among[0], { among })).toBe("Barbell Bench Press");
     expect(shortLiftName(among[1], { among })).toBe("Dumbbell Bench Press");
     expect(shortLiftName("Cable Seated Crunch", { among: [...among, "Cable Seated Crunch"] })).toBe("Seated Crunch");
+    expect(shortLiftName({ name: among[0] }, { among: among.map((name) => ({ name })) })).toBe("Barbell Bench Press");
+  });
+
+  it("keeps full names when the names without their grip are still the same", () => {
+    const grips = ["Barbell Bench Press - Medium Grip", "Barbell Bench Press - Wide Grip"];
+    expect(shortLiftName(grips[0], { among: grips })).toBe(grips[0]);
+    expect(shortLiftName(grips[1], { among: grips })).toBe(grips[1]);
+    // The name without its grip is what another shown lift is called.
+    const exact = ["Barbell Bench Press - Medium Grip", "Dumbbell Bench Press", { name: "Barbell Bench Press", is_custom: true }];
+    expect(shortLiftName(exact[0], { among: exact })).toBe("Barbell Bench Press - Medium Grip");
+    const custom = ["Barbell Bench Press - Medium Grip", "Dumbbell Bench Press", { name: "barbell bench press - close grip", is_custom: true }];
+    expect(shortLiftName(custom[0], { among: custom })).toBe("Barbell Bench Press - Medium Grip");
   });
 
   it("does not count the lift itself as a collision", () => {

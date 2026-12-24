@@ -109,9 +109,15 @@ describe('Strength goals on Progress', () => {
     ]);
     renderCard();
     const rows = await screen.findAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('Bench Press225 lb × 5Best 205 lb × 5goal by Mar 1, 2027');
+    expect(rows[0]).toHaveTextContent('225 × 5');
+    expect(rows[0]).toHaveTextContent('Best 205 × 5');
+    expect(rows[0]).toHaveTextContent(/Mar 1$/);
+    expect(rows[0]).not.toHaveTextContent('Not enough yet to tell');
+    expect(rows[0]).not.toHaveTextContent(/goal by|lb|2027/); // the unit and the full date are in the name
+    expect(within(rows[0]).getByRole('button', { name: /^Bench Press, goal 225 lb × 5 by Mar 1, 2027\. Best 205 lb × 5\./ })).toBeInTheDocument();
     expect(within(rows[0]).getByRole('progressbar', { name: 'Bench Press progress' })).toHaveAttribute('aria-valuenow', '46');
-    expect(rows[1]).toHaveTextContent('Pull Up+45 lb × 5Best BW + 25 lb × 5goal');
+    expect(rows[1]).toHaveTextContent('+45 × 5');
+    expect(rows[1]).toHaveTextContent('Best BW + 25 × 5');
     expect(within(rows[1]).getByRole('button', { name: /Pull Up/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add goal' })).toBeInTheDocument();
   });
@@ -134,7 +140,8 @@ describe('Strength goals on Progress', () => {
     const rows = await screen.findAllByRole('listitem');
     expect(getStrengthGoals).toHaveBeenCalledWith('2026-12-16');
     expect(within(rows[0]).getByText('Rising')).toHaveClass('text-primary');
-    expect(within(rows[0]).getByText('Around March 2027')).toBeInTheDocument();
+    expect(rows[0]).not.toHaveTextContent(/March/); // no deadline: the Lift Trend alone, the month is read out
+    expect(within(rows[0]).getByRole('button', { name: /Rising\. Around March 2027$/ })).toBeInTheDocument();
     const line = within(rows[0]).getByRole('img', { name: 'Bench Press strength over 12 weeks: Rising' });
     expect(line.querySelector('polyline')).toHaveAttribute('points', '4,28 80,4'); // the whole 12 weeks
     expect(within(rows[1]).getByText('Steady')).toHaveClass('text-muted-foreground');
@@ -150,16 +157,22 @@ describe('Strength goals on Progress', () => {
       goal({ id: 9, deadline: '2027-01-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'behind' }),
     ]);
     renderCard();
-    expect(await screen.findByText('Around December')).toBeInTheDocument();
-    expect(screen.getByText('On pace for your date')).toBeInTheDocument();
-    expect(screen.getByText('Likely after your date')).toBeInTheDocument();
+    const rows = await screen.findAllByRole('listitem');
+    expect(within(rows[0]).getByRole('button', { name: /Around December$/ })).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent('Rising · Mar 1');
+    expect(within(rows[1]).getByRole('button', { name: /by Mar 1, 2027\..*On pace for your date$/ })).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent('Behind · Jan 1');
+    expect(within(rows[2]).getByText('Behind')).toHaveClass('text-muted-foreground'); // calm: no warning color
+    expect(within(rows[2]).getByRole('button', { name: /Rising\. Likely after your date$/ })).toBeInTheDocument();
+    expect(screen.queryByText(/your date|December/)).not.toBeInTheDocument();
     expect(screen.queryByText(/February/)).not.toBeInTheDocument();
   });
 
-  test('too few workouts: says so quietly, without a line or a date', async () => {
+  test('too few workouts: only read out, without a line or a date', async () => {
     getStrengthGoals.mockResolvedValue([goal()]);
     renderCard();
-    expect(await screen.findByText('Not enough yet to tell')).toHaveClass('text-muted-foreground');
+    expect(await screen.findByRole('button', { name: /Not enough yet to tell$/ })).toBeInTheDocument();
+    expect(screen.queryByText('Not enough yet to tell')).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
@@ -175,7 +188,10 @@ describe('Strength goals on Progress', () => {
     mockUnit = 'kg';
     getStrengthGoals.mockResolvedValue([goal()]);
     renderCard();
-    expect(await screen.findByRole('listitem')).toHaveTextContent('102.1 kg × 5Best 93 kg × 5');
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('102.1 × 5');
+    expect(row).toHaveTextContent('Best 93 × 5');
+    expect(within(row).getByRole('button', { name: /goal 102\.1 kg × 5\. Best 93 kg × 5\./ })).toBeInTheDocument();
   });
 
   test('three goals: no Add goal', async () => {

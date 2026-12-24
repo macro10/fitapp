@@ -69,7 +69,8 @@ export function weeklyGoalStat(goal, weeks = []) {
     title: 'Streak',
     value: String(current),
     unit: 'weeks in a row',
-    meaning: `Weeks in a row you hit ${plural(target, 'day')} since setting this goal. A Break doesn't end it.`,
+    meaning: `Weeks in a row you hit ${plural(target, 'day')} since setting this goal. ${
+      goal?.week?.status === 'break' ? "You're on a Break: your streak is safe." : "A Break doesn't end it."}`,
     items: full.map((w) => ({
       id: weekMonday(w.week), date: weekMonday(w.week), dateLabel: weekOf(w), to: recapTo(w),
       // a week before the Habit Goal had none: its days only
@@ -157,7 +158,15 @@ export function prHistoryStat(prs, unit = 'lb') {
  * 100-50% table based on it, rows to the workouts of the current and the all-time set, and the PR history
  * (`prs`: newest first).
  */
-export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs = []) {
+/** A Heaviest Lift's milestone (Best lifts answer) as one line: "Heaviest lift: 1.5× body weight" | "… 2 plates a side". */
+export function milestoneLine(milestone, { spoken = false } = {}) {
+  if (!milestone) return undefined;
+  const { kind, value } = milestone;
+  const words = kind === 'body_weight' ? `${value}${spoken ? ' times' : '×'} body weight` : `${value} ${value === 1 ? 'plate' : 'plates'} a side`;
+  return `Heaviest lift: ${words}`;
+}
+
+export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs = [], milestone = null) {
   if (!current) return null;
   const latest = current.basis === 'latest';
   const row = (r, label) => ({
@@ -184,5 +193,8 @@ export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs
     more: prHistoryRows(prs, unit),
     moreLabel: 'PR history',
     linkRows: true,
+    comparison: milestoneLine(milestone),
+    // "1.5×" is read out as "1.5 times"
+    comparisonSpoken: milestone?.kind === 'body_weight' ? milestoneLine(milestone, { spoken: true }) : undefined,
   };
 }

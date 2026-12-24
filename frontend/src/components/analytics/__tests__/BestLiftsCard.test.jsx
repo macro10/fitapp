@@ -47,11 +47,11 @@ test('five lifts first, "Show more" reveals the rest', async () => {
   mockBest({ lifts: LIFTS });
   show();
   expect(await rows()).toEqual([
-    'Deadlift Yesterday New 315 lb × 5',
-    'Squat Dec 4 285 lb × 5',
-    'Bench Nov 30, 2025 205 lb × 3',
-    'Row Dec 2 185 lb × 8',
-    'Press Dec 1 135 lb × 1',
+    'Deadlift Yesterday 315 × 5',
+    'Squat Dec 4 285 × 5',
+    'Bench Nov 30, 2025 205 × 3',
+    'Row Dec 2 185 × 8',
+    'Press Dec 1 135 × 1',
   ]);
   expect(getBestLifts).toHaveBeenCalledWith('2026-12-16');
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -71,7 +71,7 @@ test('a row opens its exercise; five or fewer need no button, no other groups sh
 test('bodyweight and cardio have their own small groups, also without any lift', async () => {
   mockBest({ bodyweight: BODYWEIGHT, cardio: CARDIO });
   show();
-  expect(await rows('Bodyweight')).toEqual(['Pull-up Dec 4 +35 lb × 5', 'Push-up Dec 3 New 22 reps']);
+  expect(await rows('Bodyweight')).toEqual(['Pull-up Dec 4 +35 × 5', 'Push-up Dec 3 22 reps']);
   expect(await rows('Cardio')).toEqual(['Run Dec 1 3.5 mi 7:30/mi']);
   expect(screen.queryByRole('list', { name: 'Best lifts' })).not.toBeInTheDocument();
 });
@@ -80,7 +80,7 @@ test("weights show in the user's Weight Unit, reps as logged", async () => {
   useWeightUnit.mockReturnValue('kg');
   mockBest({ lifts: [lift(1, 'Squat', 225, 5, '2026-12-15')] });
   show();
-  expect(await rows()).toEqual(['Squat Yesterday 102.1 kg × 5']);
+  expect(await rows()).toEqual(['Squat Yesterday 102.1 × 5']);
 });
 
 test('nothing logged yet: one friendly line', async () => {
@@ -123,21 +123,73 @@ test('an older answer never replaces a newer one', async () => {
   expect(await rows()).toHaveLength(2);
 });
 
-test('a milestone is one label in plain words, read out without symbols', async () => {
+test('the unit shows once, in the header; not at all when no row has a weight', async () => {
+  useWeightUnit.mockReturnValue('kg');
+  mockBest({ lifts: LIFTS.slice(0, 2) });
+  const { unmount } = show();
+  await rows();
+  expect(screen.getAllByText(/\bkg\b/)).toHaveLength(1);
+  expect(screen.getByText('kg × reps')).toBeInTheDocument();
+  unmount();
+  mockBest({ bodyweight: BODYWEIGHT.slice(1), cardio: CARDIO });
+  show();
+  await rows('Cardio');
+  expect(screen.queryByText(/× reps/)).not.toBeInTheDocument();
+});
+
+test('"New this week" is a dot with that name, part of the row\'s accessible name', async () => {
+  mockBest({ lifts: LIFTS.slice(0, 2), bodyweight: BODYWEIGHT });
+  show();
+  await rows();
+  expect(screen.getAllByRole('img', { name: 'New this week' })).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'New this week Deadlift Yesterday 315 × 5' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'New this week Push-up Dec 3 22 reps' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Squat Dec 4 285 × 5' })).toBeInTheDocument();
+  expect(screen.queryByText('New')).not.toBeInTheDocument();
+});
+
+test('a long name shows short, the full name stays in the accessible name', async () => {
+  mockBest({ lifts: [lift(1, 'Barbell Bench Press - Medium Grip', 205, 3, '2026-12-15')] });
+  show();
+  const row = await screen.findByRole('link', { name: 'Barbell Bench Press - Medium Grip Yesterday 205 × 3' });
+  expect(within(row).getByText('Bench Press')).toHaveAttribute('aria-hidden', 'true');
+});
+
+test('two lifts that would share a short name keep their full names, across the groups too', async () => {
   mockBest({
     lifts: [
-      lift(1, 'Deadlift', 315, 5, '2026-12-15', { is_new: true, milestone: { kind: 'body_weight', value: 1.5 } }),
+      lift(1, 'Barbell Bench Press', 205, 3, '2026-12-15'),
+      lift(2, 'Dumbbell Bench Press', 70, 8, '2026-12-04'),
+      lift(3, 'Cable Seated Row', 150, 8, '2026-12-03'),
+      lift(4, 'Machine Chest Dip', 90, 8, '2026-12-02'),
+    ],
+    bodyweight: [lift(5, 'Chest Dip', 25, 6, '2026-12-01', { kind: 'added' })],
+  });
+  show();
+  expect(await rows()).toEqual([
+    'Barbell Bench Press Yesterday 205 × 3',
+    'Dumbbell Bench Press Dec 4 70 × 8',
+    'Seated RowCable Seated Row Dec 3 150 × 8',
+    'Machine Chest Dip Dec 2 90 × 8',
+  ]);
+  expect(await rows('Bodyweight')).toEqual(['Chest Dip Dec 1 +25 × 6']);
+});
+
+test('cardio: the distance shows, the pace is only read out', async () => {
+  mockBest({ cardio: CARDIO });
+  show();
+  const row = await screen.findByRole('link', { name: 'Run Dec 1 3.5 mi 7:30/mi' });
+  expect(within(row).getByText(/7:30\/mi/)).toHaveClass('sr-only');
+});
+
+test('a milestone is not on the card (it lives in the exercise page\'s Est. 1RM sheet)', async () => {
+  mockBest({
+    lifts: [
+      lift(1, 'Deadlift', 315, 5, '2026-12-15', { milestone: { kind: 'body_weight', value: 1.5 } }),
       lift(2, 'Squat', 230, 3, '2026-12-04', { milestone: { kind: 'plates', value: 2 } }),
-      lift(3, 'Bench', 135, 3, '2026-12-03', { milestone: { kind: 'plates', value: 1 } }),
-      lift(4, 'Curl', 60, 3, '2026-12-02', { milestone: null }),
     ],
   });
   show();
-  expect(await screen.findByText('1.5× body weight')).toBeInTheDocument();
-  [
-    'Deadlift Yesterday New 1.5 times body weight 315 lb × 5',
-    'Squat Dec 4 2 plates a side 230 lb × 3',
-    'Bench Dec 3 1 plate a side 135 lb × 3',
-    'Curl Dec 2 60 lb × 3',
-  ].forEach((name) => expect(screen.getByRole('link', { name })).toBeInTheDocument());
+  expect(await rows()).toEqual(['Deadlift Yesterday 315 × 5', 'Squat Dec 4 230 × 3']);
+  expect(screen.queryByText(/body weight|plates? a side/)).not.toBeInTheDocument();
 });

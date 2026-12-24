@@ -10,7 +10,7 @@ import { e1rmReference, ProgressChart } from "./ProgressChart";
 import { SectionLabel } from "../ui/section-label";
 import { SessionHistory } from "../ui/session-history";
 import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
-import { getExerciseHistory, getExerciseRecords } from "../../api";
+import { getBestLifts, getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
@@ -118,6 +118,10 @@ export default function ExerciseDetailPage() {
   const current = records?.current_e1rm || best;
   const allTime = allTimeLine(best, current, unit);
   const [e1rmOpen, setE1rmOpen] = useSheetState("stat:e1rm");
+  // the Heaviest Lift's milestone ("1.5× body weight") lives in the sheet; same kept answer as the Best lifts card
+  // only a strength lift has one: nothing is fetched for cardio, or before the kind is known
+  const { data: bestLifts } = useKeptData("best-lifts", async () => getBestLifts(toDateKey()), { when: Boolean(exercise || records) && !cardio });
+  const milestone = bestLifts?.lifts?.find((lift) => String(lift.exercise_id) === String(id))?.milestone || null;
   const [prsOpen, setPrsOpen] = useSheetState("stat:prs");
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
@@ -252,7 +256,7 @@ export default function ExerciseDetailPage() {
               )}
             </div>
             {headline
-              ? <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit, prs)} />
+              ? <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit, prs, milestone)} />
               : prs.length > 0 && <StatDetailSheet open={prsOpen} onOpenChange={setPrsOpen} {...prHistoryStat(prs, unit)} />}
           </section>
         )}

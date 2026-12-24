@@ -19,35 +19,31 @@ const shortDay = (dateKey) => formatShortDate(dateKey, parseDay(dateKey));
 export const weekCount = (n) => `${n} ${n === 1 ? 'week' : 'weeks'}`;
 const dayCount = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
-function lastChanceLine(days) {
+// "1 more today" when only today is left, else "2 more by Sunday"
+function moreLine(needed, days) {
   const left = days.filter((d) => !d.active && (d.isToday || d.isFuture));
-  if (left.length === 1) {
-    return `Train ${left[0].isToday ? 'today' : `on ${left[0].name}`} and you've hit your week.`;
-  }
-  const from = left[0]?.isToday ? '' : ' from tomorrow';
-  return `Train each day${from} through Sunday, ${dayCount(left.length)} in all.`;
+  const onlyToday = left.length === 1 && left[0].isToday;
+  return `${needed} more ${onlyToday ? 'today' : 'by Sunday'}`;
 }
 
-/** { title, line } for the Week Status. A missed week gets only its count. */
+/**
+ * { title, line } for the Week Status: a headline and one supporting line of at most four words
+ * (the Streak has its own row). A missed week gets only its count.
+ */
 export function weekWords(goal, days) {
   const { status, done } = goal.week;
   const needed = goal.days_per_week - done;
   switch (status) {
     case 'done':
-      return { title: 'You hit your week', line: `${dayCount(done)} trained this week.` };
+      return { title: 'Done', line: `${dayCount(done)} trained` };
     case 'on_track':
-      return {
-        title: "You're on track",
-        line: `${needed === 1 ? 'One more day' : `${needed} more days`} by Sunday and you've hit your week.`,
-      };
+      return { title: 'On track', line: moreLine(needed, days) };
     case 'last_chance':
-      return { title: 'Still doable', line: lastChanceLine(days) };
-    case 'break': {
-      const safe = goal.streak?.current > 0 ? ' Your streak is safe.' : '';
-      return { title: 'On a break', line: `Back on Monday, ${shortDay(daysBefore(goal.break.ends_on, -1))}.${safe}` };
-    }
+      return { title: 'Last chance', line: moreLine(needed, days) };
+    case 'break':
+      return { title: 'On a break', line: `Back Monday, ${shortDay(daysBefore(goal.break.ends_on, -1))}` };
     default:
-      return { title: null, line: `${done} of ${goal.days_per_week} this week` };
+      return { title: null, line: `${done} of ${dayCount(goal.days_per_week)}` };
   }
 }
 

@@ -4610,10 +4610,25 @@ class BestLiftsAPITests(APITestCase):
         self.lift('2025-01-01', self.squat, (100, 8), (130, 3), (130, 5), unit='kg')
         self.lift('2025-01-03', self.squat, (275, 10))
         self.assertEqual(self.best('lifts'), [{
-            'exercise_id': self.squat.id, 'exercise_name': 'Best squat',
+            'exercise_id': self.squat.id, 'exercise_name': 'Best squat', 'is_custom': False,
             'set': {'weight': 130.0, 'reps': 5, 'weight_unit': 'kg'},
             'workout_day': '2025-01-01', 'is_new': False, 'milestone': None,
         }])
+
+    def test_every_row_says_whether_its_exercise_is_custom(self):
+        mine = Exercise.objects.create(name='Barbell Best Press', muscle_group='chest', is_custom=True, owner=self.user)
+        my_run = Exercise.objects.create(
+            name='Best trail run', muscle_group='legs', category='cardio', is_custom=True, owner=self.user)
+        self.lift('2025-01-01', mine, (100, 5))
+        self.lift('2025-01-01', self.squat, (90, 5))
+        self.lift('2025-01-02', self.pullup, (0, 8), body_weight=180)
+        self.cardio('2025-01-03', 3, 1500, exercise=my_run)
+        self.cardio('2025-01-04', 2, 1000)
+        best = self.best()
+        self.assertEqual([(row['exercise_name'], row['is_custom']) for group in ('lifts', 'bodyweight', 'cardio')
+                          for row in best[group]],
+                         [('Barbell Best Press', True), ('Best squat', False), ('Best pull-up', False),
+                          ('Best trail run', True), ('Best run', False)])
 
     def test_heaviest_first_across_units_then_reps_then_name(self):
         self.lift('2025-01-01', self.squat, (100, 5), unit='kg')
@@ -4691,7 +4706,7 @@ class BestLiftsAPITests(APITestCase):
         self.cardio('2026-02-21', 1, 300)
         self.cardio('2026-02-22', None, 9000)
         self.assertEqual(self.best('cardio'), [{
-            'exercise_id': self.run.id, 'exercise_name': 'Best run',
+            'exercise_id': self.run.id, 'exercise_name': 'Best run', 'is_custom': False,
             'entry': {'distance': 5.0, 'distance_unit': 'km', 'duration_sec': 1800},
             'workout_day': '2026-02-20', 'is_new': True,
         }])

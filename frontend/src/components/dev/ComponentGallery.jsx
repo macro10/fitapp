@@ -351,7 +351,7 @@ function ShortNamesSection() {
       <Variant title="Lifts (equipment and grip dropped; the last one is custom)">
         <NameTable caption="Lift names" rows={LIFT_NAMES.map((lift) => [name(lift), shortLiftName(lift)])} />
       </Variant>
-      <Variant title="Lifts shown together (same short name keeps the full name)">
+      <Variant title="Lifts shown together (same short name keeps the equipment word)">
         <NameTable caption="Lift names in one list"
           rows={LIFTS_TOGETHER.map((lift) => [lift, shortLiftName(lift, { among: LIFTS_TOGETHER })])} />
       </Variant>
