@@ -1,4 +1,4 @@
-import { gainText, groupByDay, headlineText, trainedText } from '../feed';
+import { gainText, groupByDay, headlineText, recordLabel, trainedText } from '../feed';
 
 const headline = (kind, value, extra = {}) => ({
   exercise_id: 1, exercise_name: 'Bench Press', kind, value, unit: 'lb', gain: null, set: null, more_records: 0, ...extra,
@@ -69,4 +69,21 @@ test('what a workout trained, in words', () => {
     .toBe('Trained chest, back and legs, also arms and core');
   expect(trainedText({ main: [], secondary: [] })).toBe('');
   expect(trainedText(undefined)).toBe('');
+});
+
+const bodyweightSet = { weight: 25, reps: 8, weight_unit: 'lb', uses_body_weight: true };
+test.each([
+  ['Landmine Press', 'heaviest', 105, 'lb', 5, 2, null, 'lb', 'Landmine Press, heaviest yet, 105 lb, 5 lb more than before, records on 2 more lifts'],
+  ['Bench Press', 'heaviest', 220.46, 'lb', 22.05, 1, null, 'kg', 'Bench Press, heaviest yet, 100 kg, 10 kg more than before, records on 1 more lift'],
+  ['Bench Press', 'heaviest', 325, 'lb', null, 0, null, 'lb', 'Bench Press, heaviest yet, 325 lb'], // no gain known
+  ['Pull Up', 'added', 25, 'lb', 5, 0, null, 'lb', 'Pull Up, heaviest added weight yet, BW + 25 lb, 5 lb more than before'],
+  ['Pull Up', 'reps', 12, 'reps', 2, 0, null, 'lb', 'Pull Up, most reps yet, 12 reps, 2 reps more than before'],
+  ['Pull Up', 'e1rm', 234.3, 'lb', 12, 0, bodyweightSet, 'lb', 'Pull Up, strongest yet, 8 × BW + 25 lb'],
+  ['Pull Up', 'e1rm', null, 'lb', null, 0, null, 'lb', 'Pull Up, strongest yet'], // a friend's bodyweight value is hidden
+  ['Pull Up', 'e1rm', null, 'lb', null, 2, null, 'lb', 'Pull Up, strongest yet, records on 2 more lifts'],
+  ['Running', 'distance', 6.2, 'km', 1.25, 0, null, 'lb', 'Running, longest distance yet, 6.2 km, 1.25 km more than before'],
+  ['Running', 'pace', 290, 'km', 20, 0, null, 'lb', 'Running, fastest pace yet, 4:50/km, 20 sec/km faster'],
+])('%s %s is read out in full', (exercise_name, kind, value, unit, gain, more_lifts, set, viewerUnit, words) => {
+  // more_records counts records, the card counts lifts: only the lifts are read out
+  expect(recordLabel({ exercise_name, kind, value, unit, gain, set, more_records: 9, more_lifts }, viewerUnit)).toBe(words);
 });

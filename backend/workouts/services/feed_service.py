@@ -202,7 +202,10 @@ def own_records(user, workouts):
 
 
 def _headline(prs):
-    """The one record a workout leads with, and how many more it has; None without a record."""
+    """
+    The one record a workout leads with, and how many more it has: `more_records` (records) and `more_lifts`
+    (other exercises with a record: what a card that names one lift counts); None without a record.
+    """
     records = _without_repeats(prs)
     if not records:
         return None
@@ -212,6 +215,7 @@ def _headline(prs):
         'gain': None if lead['hidden'] else round(abs(lead['value'] - lead['previous_best']), 2),
         'set': _headline_set(lead),
         'more_records': len(records) - 1,
+        'more_lifts': len({pr['exercise_id'] for pr in records} - {lead['exercise_id']}),
     }
 
 
@@ -219,6 +223,7 @@ def _public_pr(pr):
     return {
         'exercise_id': pr['exercise_id'],
         'exercise_name': pr['exercise_name'],
+        'is_custom': pr['is_custom'],  # a custom name is shown as typed, never shortened
         'kind': pr['kind'],
         'value': None if pr['hidden'] else pr['value'],
         'unit': pr['unit'],
@@ -237,7 +242,8 @@ def _marked_pr(pr):
 def workout_records(viewer, workouts):
     """
     {workout_id: {prs, headline}} for `workouts` (any owners), from one batched read.
-    prs: [{exercise_id, exercise_name, kind, value, unit, performed_exercise_id, set_index}]; headline: one of them + {gain, set, more_records} | None.
+    prs: [{exercise_id, exercise_name, is_custom, kind, value, unit, performed_exercise_id, set_index}];
+    headline: one of them + {gain, set, more_records, more_lifts} | None.
     """
     return {
         workout_id: {'prs': [_marked_pr(pr) for pr in prs], 'headline': _headline(prs)}
@@ -285,6 +291,7 @@ def _prs_by_workout(viewer, workouts):
                 **pr,
                 'exercise_id': exercise.id,
                 'exercise_name': exercise.name,
+                'is_custom': exercise.is_custom,
                 'is_bodyweight': is_bodyweight,
                 'hidden': is_bodyweight and pr['kind'] == 'e1rm' and owner_id != viewer.pk,
             })

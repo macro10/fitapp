@@ -190,7 +190,7 @@ SCREENS = [
 # xfail = a known failure (reports/back-audit.md) and the ticket that fixes it.
 HOME, PROGRESS, FEED = ("goto", "/"), ("tap", "css:nav a[href='/analytics']"), ("tap", "css:nav a[href='/friends']")
 CARD = ("tap", "^(back|legs|chest|arm)")
-FEED_ITEM = ("tap", "^(back|cardio|chest).*workout$")
+FEED_ITEM = ("tap", "css:a[data-tap='link'][href^='/friends/workouts/']")  # the Feed Item link (named by who + short title + ...)
 EXERCISE_LINK = ("tap", "css:main a[href^='/exercises/']")
 LOG_BENCH = [("tap", "^start workout$"), ("fill", "bench press"), ("tap", "^bench press"), ("tap", "^log set"),
              ("tap", "^done$")]

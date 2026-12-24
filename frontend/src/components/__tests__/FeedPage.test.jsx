@@ -48,44 +48,79 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 const bench = {
-  exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 325, unit: 'lb', gain: 10, set: null, more_records: 3,
+  exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 325, unit: 'lb', gain: 10, set: null, more_records: 5, more_lifts: 3,
 };
 const dayItems = (day) => within(screen.getByRole('list', { name: day })).getAllByTestId('feed-item');
 
-test('a workout with a record is a full post: who, what, the record with its gain, and one line of stats', async () => {
+test('a workout with a record is a full post: who, the short title, the value with its gain, then one line naming the lift once', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: bench, cardio_duration_sec: 1800 })]));
   renderPage();
   const post = within(await screen.findByTestId('feed-item'));
   expect(getFeed).toHaveBeenCalledWith(1);
   expect(post.getByText('NB')).toBeInTheDocument();
   expect(post.getByText('noah_b')).toBeInTheDocument();
-  expect(post.getByText('Chest Workout')).toBeInTheDocument();
+  expect(post.getByText('Chest')).toBeInTheDocument();
+  expect(post.getByTestId('record-value')).toHaveTextContent(/^325 lb \+10 lb$/);
+  const line = within(post.getByTestId('headline'));
+  expect(line.getByTestId('pr-trophy')).toBeInTheDocument();
+  expect(line.getByTestId('record-lift')).toHaveTextContent(/^Bench Press$/);
+  expect(line.getByTestId('more-records')).toHaveTextContent(/^\+3 more$/);
+  // the kind of record and the sizes are read out, not shown
   expect(post.getByRole('link', {
-    name: 'noah_b Chest Workout 325 lb +10 lb Bench Press, heaviest yet 3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio',
+    name: 'noah_b Chest Workout Bench Press, heaviest yet, 325 lb, 10 lb more than before, records on 3 more lifts 12 sets · 10.0k lb · 30 min cardio',
   })).toHaveAttribute('href', '/friends/workouts/1');
-  expect(post.getByTestId('feed-item-stats'))
-    .toHaveTextContent(/^3 more records · 4 exercises · 12 sets · 10.0k lb · 30 min cardio$/);
+  for (const hidden of [/heaviest yet/, /12 sets/]) expect(post.getByText(hidden)).toHaveClass('sr-only');
+  expect(post.queryByText(/exercises/)).not.toBeInTheDocument();
+  expect(post.queryByTestId('pr-line')).not.toBeInTheDocument();
   expect(post.getByRole('button', { name: 'Kudos' })).toBeInTheDocument();
   expect(post.queryByText('0')).not.toBeInTheDocument();
 });
 
-test('one more record is singular, none is left out', async () => {
+test('the chip counts the other lifts with a record, not the records; one is singular for screen readers, none has no chip', async () => {
   getFeed.mockResolvedValue(page([
-    item(1, { headline: { ...bench, more_records: 1 } }), item(2, { headline: { ...bench, more_records: 0 } }),
+    item(1, { headline: { ...bench, more_records: 4, more_lifts: 1 } }), item(2, { headline: { ...bench, more_records: 2, more_lifts: 0 } }),
   ]));
   renderPage();
-  const stats = await screen.findAllByTestId('feed-item-stats');
-  expect(stats[0]).toHaveTextContent(/^1 more record · 4 exercises/);
-  expect(stats[1]).toHaveTextContent(/^4 exercises/);
+  const [one, none] = await screen.findAllByTestId('headline');
+  expect(within(one).getByTestId('more-records')).toHaveTextContent(/^\+1 more$/);
+  expect(one.firstChild).toHaveTextContent(/10 lb more than before, records on 1 more lift$/);
+  expect(within(none).queryByTestId('more-records')).not.toBeInTheDocument();
+  expect(none.firstChild).toHaveTextContent(/10 lb more than before$/);
+});
+
+test('the record line shows the short lift name on one line, the full name is read out; gold only on the trophy', async () => {
+  const headline = { ...bench, exercise_name: 'Barbell Bench Press - Medium Grip' };
+  const prs = [{ exercise_id: 1, exercise_name: headline.exercise_name, kind: 'heaviest', value: 325, unit: 'lb' },
+    { exercise_id: 2, exercise_name: 'Squat', kind: 'heaviest', value: 100, unit: 'lb' }];
+  getFeed.mockResolvedValue(page([item(1, { headline, prs })]));
+  renderPage();
+  const line = await screen.findByTestId('headline');
+  const lift = within(line).getByTestId('record-lift');
+  expect(lift).toHaveTextContent(/^Bench Press$/);
+  expect(lift).toHaveClass('truncate');
+  expect(lift.className).not.toMatch(/text-pr/);
+  expect(within(line).getByTestId('more-records').className).not.toMatch(/text-pr\b/);
+  expect(screen.queryByText(/Squat/)).not.toBeInTheDocument(); // no second list of lifts
+  expect(screen.getByRole('link', { name: /Barbell Bench Press - Medium Grip, heaviest yet, 325 lb/ })).toBeInTheDocument();
+});
+
+test('a pace record reads its gain as it is', async () => {
+  getFeed.mockResolvedValue(page([item(1, {
+    headline: { ...bench, exercise_name: 'Running', kind: 'pace', value: 300, unit: 'km', gain: 20, more_records: 0, more_lifts: 0 },
+  })]));
+  renderPage();
+  expect((await screen.findByTestId('headline')).firstChild).toHaveTextContent(/, 20 sec\/km faster$/);
 });
 
 test('a friend\'s bodyweight estimate names the exercise without any number', async () => {
   getFeed.mockResolvedValue(page([item(1, {
-    headline: { ...bench, exercise_name: 'Pull Up', kind: 'e1rm', value: null, gain: null, more_records: 0 },
+    headline: { ...bench, exercise_name: 'Pull Up', kind: 'e1rm', value: null, gain: null, more_records: 0, more_lifts: 0 },
   })]));
   renderPage();
-  expect((await screen.findByTestId('headline')).textContent.trim()).toBe('Pull Up, strongest yet');
-  expect(screen.getByRole('link', { name: /^noah_b Chest Workout Pull Up, strongest yet/ })).toBeInTheDocument();
+  const line = await screen.findByTestId('headline');
+  expect(within(line).getByTestId('record-lift')).toHaveTextContent(/^Pull Up$/);
+  expect(screen.queryByTestId('record-value')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /^noah_b Chest Workout Pull Up, strongest yet 12 sets/ })).toBeInTheDocument();
 });
 
 test('a workout without a record or a reaction is one line that opens it, without reaction buttons', async () => {
@@ -101,7 +136,7 @@ test('a workout without a record or a reaction is one line that opens it, withou
 test('an answer without `headline` (older server) reads as a line', async () => {
   getFeed.mockResolvedValue(page([item(1, { prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 225, unit: 'lb' }] })]));
   renderPage();
-  expect(await screen.findByTestId('feed-item')).toHaveTextContent('noah_b Chest Workout 12 sets');
+  expect(within(await screen.findByTestId('feed-item')).getByRole('link', { name: 'noah_b Chest Workout 12 sets' })).toBeInTheDocument();
 });
 
 test('a friend\'s name opens their page, in a post and in a line; your own opens nothing', async () => {
@@ -118,8 +153,54 @@ test('a friend\'s name opens their page, in a post and in a line; your own opens
     links.forEach((link) => expect(link.querySelector('a')).toBeNull());
   });
   items.slice(2).forEach((i) => {
-    expect(within(i).getByRole('link')).toHaveAccessibleName(/^You Chest Workout/);
+    expect(within(i).getByRole('link')).toHaveAccessibleName(/^You Chest /);
   });
+});
+
+test("a friend's name takes taps on its own line and above, never on the title below it", async () => {
+  // Layout rule only: that a tap on a short title ("Back") opens the workout is checked in the running app (UI atlas "Feed" tap).
+  getFeed.mockResolvedValue(page([item(1, { headline: bench }), item(2)]));
+  renderPage();
+  const items = await screen.findAllByTestId('feed-item');
+  items.forEach((i) => {
+    const person = within(i).getByRole('link', { name: 'noah_b' });
+    expect(person).toHaveClass('after:bottom-0');
+    expect(person.className).toMatch(/after:-top-/);
+    expect(person.className).not.toMatch(/after:-bottom-/);
+  });
+});
+
+test('the item is read out with the full workout name, the title shown stays short', async () => {
+  getFeed.mockResolvedValue(page([item(1, { headline: bench }), item(2)]));
+  renderPage();
+  const items = await screen.findAllByTestId('feed-item');
+  items.forEach((i) => {
+    expect(within(i).getByRole('link', { name: /^noah_b Chest Workout / })).toHaveAttribute('href', expect.stringMatching(/^\/friends\/workouts\//));
+    expect(within(i).getByText('Chest')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(i).getByText('Chest Workout')).toHaveClass('sr-only');
+  });
+});
+
+test('the words read out for an item point only at parts it has', async () => {
+  const latest_comment = { user: { id: 3, username: 'Ging' }, text: 'Nice', created_at: '2026-12-08T16:00:00Z' };
+  getFeed.mockResolvedValue(page([
+    item(1, { headline: bench }), item(2), item(3, { comment_count: 1, latest_comment, muscles: null }), // record, line, post without record
+    item(4, { comment_count: 1, latest_comment, total_sets: 0, total_volume: 0, exercise_count: 0, muscles: null }),
+  ]));
+  renderPage();
+  await screen.findAllByTestId('feed-item');
+  const named = [...document.querySelectorAll('[aria-labelledby]')];
+  expect(named.length).toBeGreaterThanOrEqual(4);
+  named.forEach((el) => el.getAttribute('aria-labelledby').split(' ').forEach((id) => {
+    expect({ id, found: Boolean(document.getElementById(id)) }).toEqual({ id, found: true });
+  }));
+});
+
+test('a custom exercise keeps its name as typed in the record line', async () => {
+  const name = 'Barbell Bench Press - Medium Grip';
+  getFeed.mockResolvedValue(page([item(1, { headline: { ...bench, exercise_name: name, is_custom: true } })]));
+  renderPage();
+  expect(await screen.findByTestId('record-lift')).toHaveTextContent(name);
 });
 
 test("the author header is its own way to their page, outside the card's link; others named in the card are text", async () => {
@@ -132,7 +213,7 @@ test("the author header is its own way to their page, outside the card's link; o
     expect(name).not.toHaveAttribute('tabindex', '-1'); // its own tab stop
     expect(name.parentElement.closest('a')).toBeNull();
     expect(name.className).toMatch(/after:absolute/); // tap area >= 44 px: post 16 + 20 + 10, line 12 + 20 + 12
-    expect(name.className).toMatch(/after:-top-4 after:-bottom-2\.5|after:-top-3 after:-bottom-3/);
+    expect(name.className).toMatch(/after:bottom-0 after:right-0 after:-top-[34]( |$)/);
   });
   expect(within(items[0]).queryByRole('link', { name: 'Ging' })).toBeNull();
   expect(within(screen.getByTestId('latest-comment')).getByText('Ging').closest('a')).toBe(screen.getByTestId('latest-comment'));
@@ -165,15 +246,24 @@ test('weights (lb from the API) are shown in the viewer’s kg', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: { ...bench, value: 220.46, gain: 22.05, more_records: 0 } })]));
   renderPage();
   expect(await screen.findByTestId('feed-item')).toHaveTextContent('100 kg +10 kg');
-  expect(screen.getByTestId('feed-item-stats')).toHaveTextContent('4 exercises · 12 sets · 4.5k kg');
+  expect(screen.getByTestId('feed-item-stats')).toHaveTextContent(/^12 sets · 4.5k kg$/);
 });
 
-test('a cardio-only post has no sets or volume', async () => {
+test('a post without a record has one line of two facts at most: sets and volume, or the cardio time', async () => {
   getFeed.mockResolvedValue(page([
     item(1, { kudos_count: 1, total_volume: 0, total_sets: 0, exercise_count: 1, cardio_duration_sec: 600 }),
   ]));
   renderPage();
-  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^1 exercise · 10 min cardio$/);
+  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^10 min cardio$/);
+});
+
+test('a post without a record shows sets and volume; cardio time on top of them is only read out', async () => {
+  getFeed.mockResolvedValue(page([item(2, { kudos_count: 1, cardio_duration_sec: 600 })]));
+  renderPage();
+  const stats = await screen.findByTestId('feed-item-stats');
+  expect(stats).toHaveTextContent(/^12 sets · 10.0k lb · 10 min cardio$/);
+  expect(within(stats).getByText(/10 min cardio/)).toHaveClass('sr-only'); // read out, not shown
+  expect(stats).not.toHaveClass('sr-only');
 });
 
 test('taking back the only reaction keeps the post open under the finger, without a 0', async () => {
@@ -196,7 +286,7 @@ test('Load more appends the next page and disappears on the last one', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
   await waitFor(() => expect(screen.getAllByTestId('feed-item')).toHaveLength(3));
   expect(getFeed).toHaveBeenLastCalledWith(2);
-  expect(screen.getByText('Back Workout')).toBeInTheDocument();
+  expect(screen.getByText('Back')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
@@ -238,7 +328,7 @@ test('load error shows Retry', async () => {
 test('tapping a Feed Item opens its read-only workout', async () => {
   getFeed.mockResolvedValue(page([item(42)]));
   renderPage();
-  fireEvent.click(await screen.findByText('Chest Workout'));
+  fireEvent.click(await screen.findByText('Chest'));
   expect(await screen.findByText('friend workout page')).toBeInTheDocument();
 });
 
@@ -516,17 +606,3 @@ test('a failed Feed says the server when it answered with an error', async () =>
   unmount();
 });
 
-test('a post names each exercise with a PR once, on one line with "+N", gold only on the trophy', async () => {
-  const pr = (exercise_id, exercise_name, kind = 'heaviest') => ({ exercise_id, exercise_name, kind, value: 100, unit: 'lb' });
-  const prs = [pr(1, 'Bench Press'), pr(1, 'Bench Press', 'e1rm'), pr(2, 'Squat'), pr(3, 'Row'), pr(4, 'Lunge'), pr(5, 'Curl')];
-  getFeed.mockResolvedValue(page([item(1, { headline: bench, prs }), item(2, { headline: bench, prs: [] })]));
-  renderPage();
-  const lines = await screen.findAllByTestId('pr-line');
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toHaveTextContent(/Bench Press, Squat, Row\s*\+2$/);
-  expect(lines[0]).toContainElement(within(lines[0]).getByTestId('pr-trophy'));
-  const names = within(lines[0]).getByText('Bench Press, Squat, Row');
-  expect(names).toHaveClass('truncate');
-  expect(names.className).not.toMatch(/text-pr/);
-  expect(screen.getAllByRole('link', { name: /PRs: Bench Press, Squat, Row, Lunge, Curl/ })).toHaveLength(1);
-});
