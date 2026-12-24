@@ -52,6 +52,13 @@ describe('weeklyGoalStat', () => {
   });
 });
 
+describe('weeklyGoalStat on a Break', () => {
+  test('says the streak is safe', () => {
+    const stat = weeklyGoalStat({ days_per_week: 3, week: { done: 0, status: 'break' }, streak: { current: 4, longest: 6 } }, []);
+    expect(stat.meaning).toMatch(/on a Break: your streak is safe/);
+  });
+});
+
 describe('consistencyStat', () => {
   const days = [1, 1, 1, 1, 3, 3, 3, 3, 2];
   const weeks = days.map((d, i) => week(`2026-W${43 + i}`, d)).concat(week('2026-W52', 1));
@@ -176,5 +183,61 @@ describe('currentE1rmStat (exercise-page 01)', () => {
   });
   test('no current number: null', () => {
     expect(currentE1rmStat(null, best)).toBeNull();
+  });
+});
+
+// card-text 04: PR history lives in the Stat Detail sheet, each row with what it beat
+describe('PR history (exercise page)', () => {
+  const { prHistoryRows, prHistoryStat, currentE1rmStat } = require('../statDetail');
+  const prs = [
+    { workout_id: 30, workout_day: '2026-11-28', kind: 'e1rm', value: 247, previous_best: 240, unit: 'lb' },
+    { workout_id: 20, workout_day: '2026-11-20', kind: 'heaviest', value: 185, previous_best: 175, unit: 'lb' },
+    { workout_id: 10, workout_day: '2026-11-10', kind: 'heaviest', value: 175, previous_best: null, unit: 'lb' },
+  ];
+
+  test('prHistoryRows: day, kind with the previous best, value, link to the workout', () => {
+    const rows = prHistoryRows(prs, 'lb');
+    expect(rows.map((r) => [r.date, r.detail, r.value, r.to])).toEqual([
+      ['2026-11-28', 'Est. 1RM · prev 240 lb', '247 lb', '/workouts/30'],
+      ['2026-11-20', 'Heaviest · prev 175 lb', '185 lb', '/workouts/20'],
+      ['2026-11-10', 'Heaviest', '175 lb', '/workouts/10'],
+    ]);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(3);
+    expect(prHistoryRows(prs, 'kg')[1]).toMatchObject({ detail: 'Heaviest · prev 79.4 kg', value: '83.9 kg' });
+    // screen readers hear the words in full
+    expect(prHistoryRows(prs, 'lb')[1].detailLabel).toBe('Heaviest · previous best 175 lb');
+    expect(prHistoryRows(null)).toEqual([]);
+  });
+
+  test('prHistoryStat: the count as value, the rows as Link Rows', () => {
+    expect(prHistoryStat(prs, 'lb')).toMatchObject({ title: 'PR history', value: '3', unit: 'records', itemsLabel: 'PR history', linkRows: true, items: prHistoryRows(prs, 'lb') });
+    expect(prHistoryStat(prs.slice(0, 1), 'lb')).toMatchObject({ value: '1', unit: 'record' });
+  });
+
+  test('currentE1rmStat: PR history as the second list', () => {
+    const current = { value: 247, unit: 'lb', basis: 'recent', workout_id: 30, workout_day: '2026-11-28', set: { weight: 190, reps: 9, weight_unit: 'lb' } };
+    const stat = currentE1rmStat(current, current, null, 'lb', prs);
+    expect(stat).toMatchObject({ moreLabel: 'PR history', linkRows: true, more: prHistoryRows(prs, 'lb') });
+    expect(stat.items).toHaveLength(1);
+    expect(stat.items[0].detail).toMatch(/^Current and all-time · 9 × 190 lb/);
+    expect(stat.table.map((r) => r.label)).toEqual(['100%', '95%', '90%', '85%', '80%', '75%', '70%', '65%', '60%', '55%', '50%']);
+  });
+});
+
+describe('milestone in the Est. 1RM sheet (card-text 05)', () => {
+  const { currentE1rmStat, milestoneLine } = require('../statDetail');
+  const current = { value: 239.2, unit: 'lb', workout_id: 1, workout_day: '2026-12-01', basis: 'recent', set: { weight: 205, reps: 5, weight_unit: 'lb' } };
+
+  test('one line per kind, none without a milestone', () => {
+    expect(milestoneLine({ kind: 'body_weight', value: 1.5 })).toBe('Heaviest lift: 1.5× body weight');
+    expect(milestoneLine({ kind: 'plates', value: 1 })).toBe('Heaviest lift: 1 plate a side');
+    expect(milestoneLine({ kind: 'plates', value: 2 })).toBe('Heaviest lift: 2 plates a side');
+    expect(milestoneLine(null)).toBeUndefined();
+    expect(milestoneLine({ kind: 'body_weight', value: 1.5 }, { spoken: true })).toBe('Heaviest lift: 1.5 times body weight');
+  });
+
+  test('the sheet carries it as its closing line', () => {
+    expect(currentE1rmStat(current, current, null, 'lb', [], { kind: 'body_weight', value: 1 }).comparison).toBe('Heaviest lift: 1× body weight');
+    expect(currentE1rmStat(current, current, null, 'lb').comparison).toBeUndefined();
   });
 });

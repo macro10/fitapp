@@ -2363,7 +2363,7 @@ class FeedPRBadgeAPITests(APITestCase):
         prs = self.feed_prs()[self.w2.id]
         self.assertEqual([p["exercise_id"] for p in prs][:2], [self.bench.id, self.bench.id])
         self.assertEqual(prs[0]["exercise_name"], "Bench Press")
-        self.assertEqual(set(prs[0]), {"exercise_id", "exercise_name", "kind", "value", "unit",
+        self.assertEqual(set(prs[0]), {"exercise_id", "exercise_name", "is_custom", "kind", "value", "unit",
                                        "performed_exercise_id", "set_index"})
 
     def test_pr_disappears_when_earlier_workout_is_deleted_and_baseline_moves(self):
@@ -4610,10 +4610,25 @@ class BestLiftsAPITests(APITestCase):
         self.lift('2025-01-01', self.squat, (100, 8), (130, 3), (130, 5), unit='kg')
         self.lift('2025-01-03', self.squat, (275, 10))
         self.assertEqual(self.best('lifts'), [{
-            'exercise_id': self.squat.id, 'exercise_name': 'Best squat',
+            'exercise_id': self.squat.id, 'exercise_name': 'Best squat', 'is_custom': False,
             'set': {'weight': 130.0, 'reps': 5, 'weight_unit': 'kg'},
             'workout_day': '2025-01-01', 'is_new': False, 'milestone': None,
         }])
+
+    def test_every_row_says_whether_its_exercise_is_custom(self):
+        mine = Exercise.objects.create(name='Barbell Best Press', muscle_group='chest', is_custom=True, owner=self.user)
+        my_run = Exercise.objects.create(
+            name='Best trail run', muscle_group='legs', category='cardio', is_custom=True, owner=self.user)
+        self.lift('2025-01-01', mine, (100, 5))
+        self.lift('2025-01-01', self.squat, (90, 5))
+        self.lift('2025-01-02', self.pullup, (0, 8), body_weight=180)
+        self.cardio('2025-01-03', 3, 1500, exercise=my_run)
+        self.cardio('2025-01-04', 2, 1000)
+        best = self.best()
+        self.assertEqual([(row['exercise_name'], row['is_custom']) for group in ('lifts', 'bodyweight', 'cardio')
+                          for row in best[group]],
+                         [('Barbell Best Press', True), ('Best squat', False), ('Best pull-up', False),
+                          ('Best trail run', True), ('Best run', False)])
 
     def test_heaviest_first_across_units_then_reps_then_name(self):
         self.lift('2025-01-01', self.squat, (100, 5), unit='kg')
@@ -4691,7 +4706,7 @@ class BestLiftsAPITests(APITestCase):
         self.cardio('2026-02-21', 1, 300)
         self.cardio('2026-02-22', None, 9000)
         self.assertEqual(self.best('cardio'), [{
-            'exercise_id': self.run.id, 'exercise_name': 'Best run',
+            'exercise_id': self.run.id, 'exercise_name': 'Best run', 'is_custom': False,
             'entry': {'distance': 5.0, 'distance_unit': 'km', 'duration_sec': 1800},
             'workout_day': '2026-02-20', 'is_new': True,
         }])
@@ -5142,8 +5157,8 @@ class FeedHeadlineAPITests(APITestCase):
         self.log((self.bench, 5, 185, {}))
         workout = self.log((self.bench, 5, 195, {}))
         self.assertEqual(self.headline(workout), {
-            'exercise_id': self.bench.id, 'exercise_name': 'Headline Bench', 'kind': 'heaviest',
-            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'set': None, 'more_records': 0,
+            'exercise_id': self.bench.id, 'exercise_name': 'Headline Bench', 'is_custom': False, 'kind': 'heaviest',
+            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'set': None, 'more_records': 0, 'more_lifts': 0,
         })
 
     def test_the_biggest_relative_gain_leads_and_the_other_exercises_are_counted(self):
@@ -5151,7 +5166,7 @@ class FeedHeadlineAPITests(APITestCase):
         workout = self.log((self.squat, 5, 315, {}), (self.bench, 5, 110, {}))  # +5% (15 lb), +10% (10 lb)
         headline = self.headline(workout)
         self.assertEqual((headline['exercise_name'], headline['gain']), ('Headline Bench', 10.0))
-        self.assertEqual(headline['more_records'], 1)
+        self.assertEqual((headline['more_records'], headline['more_lifts']), (1, 1))
 
     def test_added_weight_comes_before_reps(self):
         body = {'body_weight_used': 180, 'body_weight_used_unit': 'lb'}
@@ -5166,12 +5181,23 @@ class FeedHeadlineAPITests(APITestCase):
         headline = self.headline(self.log((self.pull_up, 10, 12.5, body), (self.bench, 5, 210, {})))
         self.assertEqual((headline['exercise_name'], headline['kind']), ('Headline Bench', 'heaviest'))
         self.assertEqual(headline['more_records'], 2)  # added + reps; estimates beside them don't count
+        self.assertEqual(headline['more_lifts'], 1)  # both are the pull up's: one other lift
+
+    def test_a_custom_exercise_is_marked_so_its_name_is_shown_as_typed(self):
+        custom = self.exercise('Barbell Headline Row', muscle_group='back', is_custom=True, owner=self.friend)
+        self.log((custom, 5, 100, {}))
+        workout = self.log((custom, 5, 110, {}))
+        self.assertIs(self.headline(workout)['is_custom'], True)
+        self.client.force_authenticate(self.viewer)
+        item = next(i for i in self.client.get('/api/feed/').data['results'] if i['workout_id'] == workout.id)
+        self.assertEqual([pr['is_custom'] for pr in item['prs']], [True] * len(item['prs']))
+        self.assertTrue(item['prs'])
 
     def test_distance_comes_before_pace_and_both_count(self):
         run = self.exercise('Headline Run', muscle_group='legs', category='cardio')
         self.log(self.cardio(run, 5, 1500))
         headline = self.headline(self.log(self.cardio(run, 6, 1500)))
-        self.assertEqual((headline['kind'], headline['more_records']), ('distance', 1))
+        self.assertEqual((headline['kind'], headline['more_records'], headline['more_lifts']), ('distance', 1, 0))
 
     def test_a_faster_pace_gains_the_seconds_saved(self):
         run = self.exercise('Headline Run', muscle_group='legs', category='cardio')
@@ -5198,8 +5224,8 @@ class FeedHeadlineAPITests(APITestCase):
         self.log((self.pull_up, 8, 0, body(150)), (self.bench, 5, 185, {}))
         alone = self.log((self.pull_up, 8, 0, body(190)))
         self.assertEqual(self.headline(alone), {
-            'exercise_id': self.pull_up.id, 'exercise_name': 'Headline Pull Up', 'kind': 'e1rm',
-            'value': None, 'unit': 'lb', 'gain': None, 'set': None, 'more_records': 0,
+            'exercise_id': self.pull_up.id, 'exercise_name': 'Headline Pull Up', 'is_custom': False, 'kind': 'e1rm',
+            'value': None, 'unit': 'lb', 'gain': None, 'set': None, 'more_records': 0, 'more_lifts': 0,
         })
         own = self.headline(alone, viewer=self.friend)
         self.assertEqual(own['set'], {'weight': 0.0, 'reps': 8, 'weight_unit': 'lb', 'uses_body_weight': True})

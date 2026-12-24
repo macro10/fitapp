@@ -340,12 +340,20 @@ describe('invite link', () => {
   test('reset asks first, then the new link is shared', async () => {
     resetInviteLink.mockResolvedValue({ token: 'tok-new' });
     const share = await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset link' }));
+    // the card itself no longer explains or resets: both sit behind its "About invite links" row
+    expect(screen.queryByText(/becomes your friend/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset link' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About invite links' }));
+    const about = await screen.findByRole('dialog', { name: 'About invite links' });
+    expect(about).toHaveTextContent('Anyone who opens your link becomes your friend.');
+    fireEvent.click(within(about).getByRole('button', { name: 'Reset link' }));
     expect(resetInviteLink).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent(/old link stops working/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset link' }));
-    expect(await screen.findByText('New invite link ready')).toBeInTheDocument();
+    // said in the sheet, which is still open over the card
+    // the status line is always there (a live region), so wait for its text
+    await waitFor(() => expect(within(about).getByRole('status')).toHaveTextContent('New link ready. The old one no longer works.'));
     expect(resetInviteLink).toHaveBeenCalledTimes(1);
     fireEvent.click(share);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://localhost/invite/tok-new'));
@@ -357,6 +365,16 @@ describe('invite link', () => {
     const card = section('Invite a friend');
     fireEvent.click(await within(card).findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Share invite link' })).toBeEnabled());
+  });
+
+  test('load failure: the explanation stays reachable, Reset link waits for a link', async () => {
+    getInviteLink.mockRejectedValueOnce(new Error('offline'));
+    renderPage();
+    await within(section('Invite a friend')).findByRole('button', { name: 'Retry' });
+    fireEvent.click(screen.getByRole('button', { name: 'About invite links' }));
+    const about = await screen.findByRole('dialog', { name: 'About invite links' });
+    expect(about).toHaveTextContent('Anyone who opens your link becomes your friend.');
+    expect(within(about).getByRole('button', { name: 'Reset link' })).toBeDisabled();
   });
 });
 

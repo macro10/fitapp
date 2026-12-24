@@ -36,14 +36,14 @@ test('PR values: weight converted from lb, distance and pace in their unit', () 
 });
 
 describe('Current Est. 1RM helpers (exercise-page 01)', () => {
-  const { allTimeLine, compactPercents, currentE1rmNote, formatMonthYear } = require('../exerciseDetail');
+  const { allTimeLine, compactPercents, formatMonthYear } = require('../exerciseDetail');
   const best = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, workout_day: '2025-12-26' };
   const current = { value: 177, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, workout_day: '2026-12-15', basis: 'recent' };
   const now = new Date(2026, 11, 22);
 
-  test('compactPercents: 100/90/80/70/60 with the full table\'s weights', () => {
+  test('compactPercents: 90/80/70/60 (the headline is the 100%) with the full table\'s weights', () => {
     expect(compactPercents(177, 'lb')).toEqual([
-      { percent: 100, weight: 177 }, { percent: 90, weight: 159.5 }, { percent: 80, weight: 141.5 },
+      { percent: 90, weight: 159.5 }, { percent: 80, weight: 141.5 },
       { percent: 70, weight: 124 }, { percent: 60, weight: 106 },
     ]);
     expect(compactPercents(0)).toEqual([]);
@@ -63,11 +63,6 @@ describe('Current Est. 1RM helpers (exercise-page 01)', () => {
     expect(allTimeLine(best, null)).toBeNull();
     expect(allTimeLine(best, current, 'kg')).toMatch(/^All-time [\d.]+ kg · Dec 2025$/);
   });
-  test('currentE1rmNote: set and day; "Last trained" first when nothing is recent', () => {
-    expect(currentE1rmNote(current, null, 'lb', now)).toBe('8 × 140 lb · Dec 15');
-    expect(currentE1rmNote({ ...best, basis: 'latest' }, null, 'lb', now)).toBe('Last trained Dec 26, 2025 · 6 × 150 lb');
-    expect(currentE1rmNote(null)).toBe('');
-  });
 });
 
 describe('linkSessionRows (exercise-page 03)', () => {
@@ -82,12 +77,31 @@ describe('linkSessionRows (exercise-page 03)', () => {
     const out = linkSessionRows(rows, sessions, { series, seriesUnit: 'lb', unit: 'lb' });
     expect(out.map((r) => r.to)).toEqual(['/workouts/50', '/workouts/40']);
     expect(out[0].value).toMatch(/^Top 100\slb$/); // no eligible set in that session
-    expect(out[1].value).toMatch(/^Est\. 1RM 177\.3\slb$/);
+    expect(out[0].valueLabel).toBeUndefined();
+    // card-text 04: the number alone; its name is the column header (and the row's accessible name)
+    expect(out[1].value).toMatch(/^177\.3\slb$/);
+    expect(out[1].valueLabel).toBe('Est. 1RM');
   });
 
   test('Est. 1RM is converted from the series unit to the preference', () => {
     const [, row] = linkSessionRows(rows, sessions, { series, seriesUnit: 'lb', unit: 'kg' });
-    expect(row.value).toMatch(/^Est\. 1RM 80\.4\skg$/);
+    expect(row.value).toMatch(/^80\.4\skg$/);
+    expect(row.valueLabel).toBe('Est. 1RM');
+  });
+
+  test('cardio rows with a distance as value: the detail is duration and pace, the distance is there once', () => {
+    const run = [{ id: 601, workout_id: 60, duration_sec: 1680, distance: '3.8', distance_unit: 'km' }];
+    const [row] = linkSessionRows([{ id: 601, value: '3.8 km', detail: '28:00 · 3.8 km · 7:22/km' }], run, { cardio: true });
+    expect(row).toMatchObject({ value: '3.8 km', detail: '28:00 · 7:22/km', to: '/workouts/60' });
+    // no distance: no value, the duration stays the detail
+    const [timed] = linkSessionRows([{ id: 601, detail: '28:00' }], [{ id: 601, workout_id: 60, duration_sec: 1680 }], { cardio: true });
+    expect(timed.detail).toBe('28:00');
+  });
+
+  test('cardio row with a distance but no duration: the distance is the value only, not the detail too', () => {
+    const [row] = linkSessionRows([{ id: 601, value: '3.8 km', detail: '3.8 km' }],
+      [{ id: 601, workout_id: 60, duration_sec: null, distance: '3.80', distance_unit: 'km' }], { cardio: true });
+    expect(row).toMatchObject({ value: '3.8 km', detail: '', to: '/workouts/60' });
   });
 
   test('cardio rows keep their value and only gain the link', () => {
@@ -99,8 +113,10 @@ describe('linkSessionRows (exercise-page 03)', () => {
     const twice = [{ id: 401, workout_id: 40 }, { id: 402, workout_id: 40 }];
     const out = linkSessionRows([{ id: 401, metrics: { top: 140 } }, { id: 402, metrics: { top: 120 } }], twice, { series });
     expect(out.map((r) => r.to)).toEqual(['/workouts/40', '/workouts/40']);
-    expect(out[0].value).toMatch(/^Est\. 1RM 177\.3\slb$/);
+    expect(out[0].value).toMatch(/^177\.3\slb$/);
+    expect(out[0].valueLabel).toBe('Est. 1RM');
     expect(out[1].value).toBeNull();
+    expect(out[1].valueLabel).toBeUndefined();
   });
 
   test('a row without a known session or weight stays unlinked and unlabelled', () => {

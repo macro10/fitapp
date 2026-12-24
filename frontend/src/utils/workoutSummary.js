@@ -59,14 +59,14 @@ export function workoutCardioSec(workout) {
   return totalCardioSec(workout?.performed_exercises);
 }
 
-/** "30 min cardio" (rounded, at least 1), or '' when there is no cardio. */
-export function cardioText(workout) {
+/** A workout's cardio time in whole minutes (rounded, at least 1), 0 when it has no cardio time. */
+export function cardioMinutes(workout) {
   const sec = workoutCardioSec(workout);
-  return sec > 0 ? `${Math.max(1, Math.round(sec / 60))} min cardio` : '';
+  return sec > 0 ? Math.max(1, Math.round(sec / 60)) : 0;
 }
 
-/** Workout card text "+ 30 min cardio", or '' when there is no cardio. */
-export function cardioCardText(workout) {
-  const text = cardioText(workout);
-  return text && `+ ${text}`;
+/** "30 min cardio", or '' when there is no cardio time. */
+export function cardioText(workout) {
+  const minutes = cardioMinutes(workout);
+  return minutes > 0 ? `${minutes} min cardio` : '';
 }

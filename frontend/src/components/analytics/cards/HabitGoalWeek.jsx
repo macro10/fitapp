@@ -10,11 +10,11 @@ import { WeekDays } from "../../ui/week-days";
 
 function Ring({ done, target }) {
   return (
-    <div role="img" aria-label={`${done} of ${target} days this week`} className="relative h-[104px] w-[104px] shrink-0">
+    <div role="img" aria-label={`${done} of ${target} days this week`} className="relative h-[92px] w-[92px] shrink-0">
       <ProgressRing done={done} target={target} className="h-full w-full" />
       <div className="absolute inset-0 flex flex-col items-center justify-center tabular-nums" aria-hidden="true">
-        <span className="text-3xl font-bold leading-8 tracking-tight">{done}</span>
-        <span className="text-[13px] leading-4 text-muted-foreground">of {target}</span>
+        <span className="text-2xl font-bold leading-7 tracking-tight">{done}</span>
+        <span className="text-xs leading-4 text-muted-foreground">of {target}</span>
       </div>
     </div>
   );
@@ -56,24 +56,27 @@ export default function HabitGoalWeek({ goal, today, onEdit }) {
   return (
     <>
     <LinkCard
-      className="items-start p-5"
+      // very narrow (200% zoom): no chevron, and Edit drops under the title instead of breaking its words
+      className="p-5 max-[300px]:[&>div:first-child]:flex-wrap max-[300px]:[&>div:first-child>div:first-child]:min-w-[64px] max-[300px]:[&_[data-chevron]]:hidden"
       title={<span className="text-[17px] leading-6">Weekly goal</span>}
       onOpen={() => setOpen(true)}
       actions={edit}
-    >
+      below={(
       <div className="mt-4 flex flex-col gap-4">
-      <div className="flex items-center gap-5">
+      {/* headline and line never wrap: they shrink with a narrow screen, and drop under the ring on a very narrow one */}
+      <div className="flex items-center gap-[18px] max-[340px]:gap-3 max-[300px]:flex-wrap">
         <Ring done={goal.week.done} target={goal.days_per_week} />
-        <div className="min-w-0">
-          {title && <p className="text-2xl font-semibold leading-[30px] tracking-tight">{title}</p>}
-          <p className={`text-[15px] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
+        <div className="min-w-0 flex-1">
+          {title && <p className="whitespace-nowrap text-[length:min(24px,6.5vw)] font-bold leading-[30px] tracking-tight">{title}</p>}
+          <p className={`whitespace-nowrap text-[length:min(15px,4.2vw)] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
         </div>
       </div>
       <WeekDays days={days} label="Days trained this week" />
       {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
       <StreakRow streak={goal.streak} />
       </div>
-    </LinkCard>
+      )}
+    />
     <StatDetailSheet
       open={open}
       onOpenChange={setOpen}

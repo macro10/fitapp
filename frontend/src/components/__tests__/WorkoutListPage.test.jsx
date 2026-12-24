@@ -104,7 +104,7 @@ test('workouts are grouped under week headers; the current week has no total (th
     expect.stringContaining('Leg Workout'),
   ]);
   const lastWeek = screen.getByRole('region', { name: 'Last week' });
-  expect(within(lastWeek).getByRole('heading')).toHaveTextContent('Last week · 1 workout · 5.0k lb');
+  expect(within(lastWeek).getByRole('heading')).toHaveTextContent(/^Last week · 1 workout$/);
 });
 
 test('header greets the user; hero shows this week vs last week and the days trained', () => {
@@ -147,24 +147,36 @@ test('each week is one grouped list of rows', () => {
   expect(within(lists[0]).getAllByTestId('workout-row')).toHaveLength(3);
 });
 
-test('rows show a day column and "N exercises · N sets · volume"; end-of-list marker', () => {
+test('rows show a day column, the short workout title and one meta line; end-of-list marker', () => {
   renderAt();
   const rows = screen.getAllByTestId('workout-row');
   expect(within(rows[0]).getByTestId('workout-day')).toHaveTextContent('SAT5');
-  expect(within(rows[0]).getByTestId('workout-row-stats')).toHaveTextContent('3 exercises · 12 sets · 1.9k lb');
+  expect(within(rows[0]).getByTestId('workout-title').textContent).toBe('Arm');
+  // a renamed workout shows as typed
+  expect(within(rows[1]).getByTestId('workout-name').textContent).toBe('Chest and Arms with a really long name that should truncate');
+  expect(within(rows[1]).queryByTestId('workout-title')).not.toBeInTheDocument();
+  // one line each: the title is cut with an ellipsis, a fact never breaks inside
+  expect(within(rows[1]).getByTestId('workout-name')).toHaveClass('truncate');
+  expect(within(rows[0]).getByTestId('workout-volume')).toHaveClass('whitespace-nowrap');
+  expect(within(rows[0]).getByTestId('workout-volume').textContent).toBe('1.9k lb');
+  expect(rows[0].textContent).not.toMatch(/exercise|sets/);
   expect(within(rows[1]).getByTestId('workout-day')).toHaveTextContent('THU3');
-  // old cached data without counts: volume only
   expect(within(rows[3]).getByTestId('workout-row-stats').textContent).toBe('5.0k lb');
   expect(within(rows[3]).getByTestId('workout-day')).toHaveTextContent('THU26');
+  // the full name and the removed words stay in the accessible name
   const open = screen.getByRole('link', { name: 'Arm Workout' });
-  expect(open).toHaveAccessibleDescription('Today 3 exercises · 12 sets · 1.9k lb 2 PRs');
+  expect(open).toHaveAccessibleDescription('Today 1.9k lb 2 PRs');
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
 });
 
-test('PR badge shows the count, none at 0', () => {
+test('records show as a trophy and the count (read as "N PRs"), none at 0', () => {
   renderAt();
   const rows = screen.getAllByTestId('workout-row');
+  expect(within(rows[0]).getByTestId('pr-count').textContent).toBe('2');
+  expect(within(rows[0]).getByTestId('pr-count')).toHaveAttribute('aria-hidden', 'true');
   expect(within(rows[0]).getByTestId('pr-badge')).toHaveTextContent('2 PRs');
+  expect(within(rows[0]).getByTestId('pr-trophy')).toBeInTheDocument();
+  expect(within(rows[1]).getByTestId('pr-count').textContent).toBe('1');
   expect(within(rows[1]).getByTestId('pr-badge')).toHaveTextContent('1 PR');
   expect(within(rows[2]).queryByTestId('pr-badge')).not.toBeInTheDocument();
   expect(within(rows[3]).queryByTestId('pr-badge')).not.toBeInTheDocument();
@@ -175,6 +187,7 @@ test('mini body map when a gender is set and the workout has main muscles', () =
   const { unmount } = renderAt();
   const rows = screen.getAllByTestId('workout-row');
   expect(within(rows[0]).getByTestId('workout-body-map')).toBeInTheDocument();
+  expect(within(rows[0]).getByTestId('workout-body-map')).toHaveClass('[@media(max-width:22.4em)]:hidden'); // decorative: gone below 360 px
   expect(within(rows[3]).queryByTestId('workout-body-map')).not.toBeInTheDocument();
   unmount();
   mockGender = null;
@@ -334,7 +347,34 @@ test('end-of-list count matches the rows shown (invalid dates skipped)', () => {
   expect(screen.getByTestId('end-of-list')).toHaveTextContent('4 workouts');
 });
 
-test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () => {
+test('cardio without a time shows the icon alone, never "0 lb"', () => {
+  setCtx({
+    workouts: [
+      { id: 13, name: 'Cardio Workout', date: at(2026, 12, 5, 8), workout_day: day(2026, 12, 5), total_volume: 0, cardio_duration_sec: 0 },
+    ],
+  });
+  renderAt();
+  const row = screen.getByTestId('workout-row');
+  expect(within(row).queryByTestId('workout-volume')).not.toBeInTheDocument();
+  expect(within(row).queryByTestId('cardio-time')).not.toBeInTheDocument();
+  expect(within(row).getByTestId('workout-row-stats').textContent.trim()).toBe('Cardio');
+  expect(screen.getByRole('link', { name: 'Cardio Workout' })).toHaveAccessibleDescription('Today Cardio');
+});
+
+test('narrow screens: an auto title may wrap; a renamed title stays one line', () => {
+  renderAt();
+  const rows = screen.getAllByTestId('workout-row');
+  const names = rows.map((r) => within(r).getByTestId('workout-name'));
+  const auto = names.find((n) => within(n).queryByTestId('workout-title'));
+  const renamed = names.find((n) => !within(n).queryByTestId('workout-title'));
+  expect(auto).toHaveClass('truncate', '[@media(max-width:22.4em)]:whitespace-normal');
+  expect(auto).toHaveClass('[@container_(max-width:20.4em)]:whitespace-normal'); // large text: wraps at spaces
+  expect(auto.className).not.toMatch(/break-(words|all)/); // never inside a word
+  expect(renamed).toHaveClass('truncate');
+  expect(renamed).not.toHaveClass('[@media(max-width:22.4em)]:whitespace-normal');
+});
+
+test('cardio shows as an icon and "Nm" (read as "N min cardio"), no Cardio chip', () => {
   setCtx({
     workouts: [
       // summary list shape (GET /api/workouts/?summary=1)
@@ -345,11 +385,17 @@ test('cardio workouts get a Cardio chip and "+ N min cardio" on the card', () =>
   });
   renderAt();
   const [cardioOnly, mixed, strength] = screen.getAllByTestId('workout-row');
-  expect(within(cardioOnly).getByTestId('cardio-chip')).toHaveTextContent('Cardio');
-  expect(within(cardioOnly).getByTestId('workout-row-stats')).toHaveTextContent('1 exercise · 31 min cardio');
-  expect(within(mixed).getByTestId('cardio-chip')).toBeInTheDocument();
-  expect(within(mixed).getByTestId('workout-row-stats')).toHaveTextContent('1.9k lb · 10 min cardio');
-  expect(within(strength).queryByTestId('cardio-chip')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('cardio-chip')).not.toBeInTheDocument();
+  // cardio only: the time alone
+  expect(within(cardioOnly).getByTestId('workout-title').textContent).toBe('Cardio');
+  expect(within(cardioOnly).queryByTestId('workout-volume')).not.toBeInTheDocument();
+  expect(within(cardioOnly).getByTestId('cardio-time').textContent).toBe('31m');
+  expect(within(cardioOnly).getByTestId('cardio-time')).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.getByRole('link', { name: 'Cardio Workout' })).toHaveAccessibleDescription('Today 31 min cardio');
+  expect(within(mixed).getByTestId('workout-volume').textContent).toBe('1.9k lb');
+  expect(within(mixed).getByTestId('cardio-time').textContent).toBe('10m');
+  expect(screen.getByRole('link', { name: 'Chest Workout' })).toHaveAccessibleDescription('Yesterday 1.9k lb 10 min cardio');
+  expect(within(strength).queryByTestId('cardio-time')).not.toBeInTheDocument();
   expect(within(strength).getByTestId('workout-row-stats').textContent).not.toMatch(/cardio/);
 });
 

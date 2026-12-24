@@ -20,9 +20,9 @@ import { getBodyWeightEntries } from "../api";
 import { BODY_WEIGHT_KEY, entryWeight, sortNewestFirst } from "../utils/bodyWeight";
 import { formatShortDate } from "../utils/formatDate";
 import {
-  Activity, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, Trash2Icon, User,
+  Activity, Dumbbell, LogOutIcon, Moon, Scale, PersonStanding, TimerIcon, Trash2Icon, User,
 } from "lucide-react";
-import PrMark, { prChip } from "./ui/pr-mark";
+import PrMark from "./ui/pr-mark";
 import { Stat } from "./ui/stat";
 import { WeekDays } from "./ui/week-days";
 import { SectionLabel } from "./ui/section-label";
@@ -39,7 +39,8 @@ import { usePreferences, useWeightUnit } from "../contexts/PreferencesContext";
 import {
   groupWorkoutsByWeek, weekHeaderText, relativeDay, greeting, weekActivity, workoutHasCardio,
 } from "../utils/workoutWeeks";
-import { cardioCardText } from "../utils/workoutSummary";
+import { cardioMinutes } from "../utils/workoutSummary";
+import { shortWorkoutTitle } from "../utils/shortNames";
 
 
 function DeleteWorkoutDialog({ open, onOpenChange, onConfirm, workoutName }) {
@@ -98,19 +99,11 @@ function WeekHero({ workouts, today }) {
   );
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** "3 exercises · 12 sets · 1.9k lb · 10 min cardio"; old cached data without counts shows volume (+ cardio) only. */
-function rowStatsText(workout, unit) {
-  const cardio = cardioCardText(workout).replace(/^\+ /, "");
-  const volume = Number(workout.total_volume) || 0;
-  const parts = [];
-  if (workout.exercise_count > 0) parts.push(plural(workout.exercise_count, "exercise"));
-  if (workout.total_sets > 0) parts.push(plural(workout.total_sets, "set"));
-  if (volume > 0 || !cardio) parts.push(formatVolume(volume, unit, { label: true }));
-  if (cardio) parts.push(cardio);
-  return parts.join(" · ");
-}
+// A narrow row lets an auto title wrap at spaces (never inside a word) instead of cutting it. Narrow = below 360 px
+// by viewport (em: browser text size counts) or by the row's own width (container query: any root font size counts).
+const NARROW_WRAP = "[@media(max-width:22.4em)]:whitespace-normal [@container_(max-width:20.4em)]:whitespace-normal [overflow-wrap:normal] [word-break:normal]";
+// Very large text (row under 12em wide): the day gets its own line with the ⋯ button beside it, the text the full width.
+const TIGHT_CARD = "[@container_(max-width:12em)]:pr-3 [@container_(max-width:12em)]:[&>div:last-child]:absolute [@container_(max-width:12em)]:[&>div:last-child]:right-1 [@container_(max-width:12em)]:[&>div:last-child]:top-2.5";
 
 /** "SAT" / "5" from the workout's local day ("2026-12-05"). */
 function dayColumn(workoutDay) {
@@ -120,13 +113,18 @@ function dayColumn(workoutDay) {
 }
 
 /**
- * Row in a week's grouped list: day column, name + Cardio chip + PR badge, stats line, mini body map, ⋯.
+ * Row in a week's grouped list: day column, short title, one meta line (volume, cardio icon + "28m",
+ * trophy + record count), mini body map (hidden on narrow screens, where an auto title may take two lines), ⋯. The full name, "28 min cardio" and "3 PRs" stay in the accessible name.
  * Swipe or ⋯ → delete.
  */
 const WorkoutRow = memo(function WorkoutRow({ workout, now, onDelete }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const name = (workout.name || "").trim() || "Untitled Workout";
+  const title = shortWorkoutTitle(name) || name;
+  const autoTitle = title !== name;
+  const cardioMin = cardioMinutes(workout);
   const hasCardio = workoutHasCardio(workout);
+  const volume = Number(workout.total_volume) || 0;
   const unit = useWeightUnit();
   const { gender } = usePreferences();
   const id = useId();
@@ -136,16 +134,16 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onDelete }) {
   const showMap = Boolean(gender && muscles?.main?.length);
 
   return (
-    <li data-testid="workout-row">
+    <li data-testid="workout-row" className="[container-type:inline-size]">
       <SwipeableRow onDelete={() => setConfirmOpen(true)} className="rounded-2xl">
         <LinkCard
           chevron={false}
           to={`/workouts/${workout.id}`}
           data-open-workout={workout.id}
           aria-labelledby={`${id}-name`}
-          aria-describedby={[`${id}-day`, `${id}-stats`, hasCardio && `${id}-cardio`, prs > 0 && `${id}-prs`].filter(Boolean).join(" ")}
-          className="gap-1 px-3 py-2.5 pr-1"
-          linkClassName="flex min-h-[3.25rem] items-center gap-3 whitespace-normal font-normal"
+          aria-describedby={`${id}-day ${id}-stats`}
+          className={`gap-1 px-3 py-2.5 pr-1 ${TIGHT_CARD}`}
+          linkClassName="flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal font-normal"
           actions={(
             <ActionMenu
               label={`More actions for ${name}`}
@@ -154,41 +152,46 @@ const WorkoutRow = memo(function WorkoutRow({ workout, now, onDelete }) {
           )}
           title={(
             <>
-              <span className="flex w-10 shrink-0 flex-col items-center leading-none" data-testid="workout-day" aria-hidden>
+              <span className="flex w-10 shrink-0 flex-col items-center leading-none [@container_(max-width:12em)]:min-h-[2.75rem] [@container_(max-width:12em)]:w-auto [@container_(max-width:12em)]:flex-row [@container_(max-width:12em)]:items-center [@container_(max-width:12em)]:gap-1.5" data-testid="workout-day" aria-hidden>
                 <span className="text-[0.6875rem] font-medium text-muted-foreground">{weekday}</span>
-                <span className="mt-1 text-xl font-semibold tabular-nums">{day}</span>
+                <span className="mt-1 text-xl font-semibold tabular-nums [@container_(max-width:12em)]:mt-0">{day}</span>
               </span>
               <span id={`${id}-day`} className="sr-only">{relativeDay(workout.workout_day, now)}</span>
-              <span className="min-w-0 flex-1">
-                <span id={`${id}-name`} className="line-clamp-2 break-words text-sm font-medium" data-testid="workout-name">{name}</span>
-                <span id={`${id}-stats`} className="mt-0.5 block text-xs text-muted-foreground tabular-nums" data-testid="workout-row-stats">
-                  {rowStatsText(workout, unit)}
+              <span className="min-w-[min(7.5rem,100%)] flex-1 [@container_(max-width:12em)]:basis-full">
+                <span id={`${id}-name`} className={`block truncate text-base font-semibold leading-snug ${autoTitle ? NARROW_WRAP : ""}`} data-testid="workout-name">
+                  {title === name ? name : (
+                    <>
+                      <span aria-hidden data-testid="workout-title">{title}</span>
+                      <span className="sr-only">{name}</span>
+                    </>
+                  )}
                 </span>
-                {(hasCardio || prs > 0) && (
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {hasCardio && (
-                      <span
-                        id={`${id}-cardio`}
-                        data-testid="cardio-chip"
-                        className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground"
-                      >
-                        Cardio
-                      </span>
-                    )}
-                    {prs > 0 && (
-                      <span
-                        id={`${id}-prs`}
-                        data-testid="pr-badge"
-                        className={`${prChip} shrink-0`}
-                      >
-                        <PrMark label={prs === 1 ? "1 PR" : `${prs} PRs`} />
-                      </span>
-                    )}
-                  </span>
-                )}
+                <span
+                  id={`${id}-stats`}
+                  className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm text-muted-foreground tabular-nums"
+                  data-testid="workout-row-stats"
+                >
+                  {(volume > 0 || !hasCardio) && (
+                    <span className="whitespace-nowrap" data-testid="workout-volume">{formatVolume(volume, unit, { label: true })}</span>
+                  )}
+                  {hasCardio && (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap" data-testid="workout-cardio">
+                      <TimerIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {cardioMin > 0 && <span aria-hidden data-testid="cardio-time">{cardioMin}m</span>}
+                      <span className="sr-only"> {cardioMin > 0 ? `${cardioMin} min cardio` : "Cardio"}</span>
+                    </span>
+                  )}
+                  {prs > 0 && (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap" data-testid="pr-badge">
+                      <PrMark iconClassName="h-3.5 w-3.5" />
+                      <span aria-hidden className="font-medium text-pr" data-testid="pr-count">{prs}</span>
+                      <span className="sr-only"> {prs === 1 ? "1 PR" : `${prs} PRs`}</span>
+                    </span>
+                  )}
+                </span>
               </span>
               {showMap && (
-                <span className="shrink-0" data-testid="workout-body-map" aria-hidden>
+                <span className="shrink-0 [@media(max-width:22.4em)]:hidden [@container_(max-width:20.4em)]:hidden" data-testid="workout-body-map" aria-hidden>
                   <MiniBodyMap gender={gender} muscles={muscles} className="h-11 w-9" />
                 </span>
               )}
@@ -306,7 +309,6 @@ function ChoiceSetting({ id, label, icon, options, value, onSave }) {
 
 export default function WorkoutListPage() {
   const { user, username, logout } = useAuth();
-  const weightUnit = useWeightUnit();
   const nav = useNav();
   const { toast } = useToast();
   const [profileOpen, setProfileOpen] = useSheetState("profile");
@@ -414,7 +416,7 @@ export default function WorkoutListPage() {
         {groups.map((g) => (
           <section key={g.key} aria-label={g.label} className="mb-5">
             <SectionLabel className="px-1 tabular-nums">
-              {g.label === "This week" ? g.label : weekHeaderText(g, weightUnit)}
+              {g.label === "This week" ? g.label : weekHeaderText(g)}
             </SectionLabel>
             <ul className="space-y-2">
               {g.workouts.map((w) => (

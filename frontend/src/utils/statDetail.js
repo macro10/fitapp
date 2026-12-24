@@ -6,7 +6,7 @@ import { weekActivity, weekStart, ymd } from './workoutWeeks';
 import { weekMonday } from './isoWeek';
 import { formatBest, formatGoalTarget } from './strengthGoal';
 import { formatSetsByWeight } from './sessionHistory';
-import { allTimeLine, formatBestSet, percentTable } from './exerciseDetail';
+import { allTimeLine, formatBestSet, formatPrValue, percentTable, PR_LABEL } from './exerciseDetail';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const average = (weeks) => weeks.reduce((sum, w) => sum + w.dayCount, 0) / weeks.length;
@@ -69,7 +69,8 @@ export function weeklyGoalStat(goal, weeks = []) {
     title: 'Streak',
     value: String(current),
     unit: 'weeks in a row',
-    meaning: `Weeks in a row you hit ${plural(target, 'day')} since setting this goal. A Break doesn't end it.`,
+    meaning: `Weeks in a row you hit ${plural(target, 'day')} since setting this goal. ${
+      goal?.week?.status === 'break' ? "You're on a Break: your streak is safe." : "A Break doesn't end it."}`,
     items: full.map((w) => ({
       id: weekMonday(w.week), date: weekMonday(w.week), dateLabel: weekOf(w), to: recapTo(w),
       // a week before the Habit Goal had none: its days only
@@ -120,11 +121,52 @@ export function strengthGoalStat(goal, history, unit = 'lb') {
   };
 }
 
+/** PR events (records `prs`, newest first) as rows of a Stat Detail sheet: day, kind, value, link to the workout. */
+export function prHistoryRows(prs, unit = 'lb') {
+  return (prs || []).map((pr) => {
+    const label = PR_LABEL[pr.kind] || pr.kind;
+    const prev = pr.previous_best == null ? null : formatPrValue(pr, pr.previous_best, unit);
+    return {
+      id: `pr-${pr.workout_id}-${pr.kind}`,
+      date: pr.workout_day,
+      // the record's kind and what it beat: "Heaviest · prev 175 lb", read out as "Heaviest · previous best 175 lb"
+      detail: prev == null ? label : `${label} · prev ${prev}`,
+      detailLabel: prev == null ? undefined : `${label} · previous best ${prev}`,
+      value: formatPrValue(pr, pr.value, unit),
+      to: pr.workout_id != null ? `/workouts/${pr.workout_id}` : undefined,
+    };
+  });
+}
+
+/** Exercise page "PR history" where there is no Est. 1RM headline to hold it (cardio, no eligible set). */
+export function prHistoryStat(prs, unit = 'lb') {
+  const count = (prs || []).length;
+  return {
+    name: 'prs',
+    title: 'PR history',
+    value: String(count),
+    unit: count === 1 ? 'record' : 'records',
+    meaning: 'Each time a workout beat every one before it.',
+    items: prHistoryRows(prs, unit),
+    itemsLabel: 'PR history',
+    linkRows: true,
+  };
+}
+
 /**
  * Exercise page "Current Est. 1RM" (records `current_e1rm`, `best_e1rm`): the number, what it is, the full
- * 100-50% table based on it, and rows to the workouts of the current and the all-time set.
+ * 100-50% table based on it, rows to the workouts of the current and the all-time set, and the PR history
+ * (`prs`: newest first).
  */
-export function currentE1rmStat(current, best, exercise = null, unit = 'lb') {
+/** A Heaviest Lift's milestone (Best lifts answer) as one line: "Heaviest lift: 1.5× body weight" | "… 2 plates a side". */
+export function milestoneLine(milestone, { spoken = false } = {}) {
+  if (!milestone) return undefined;
+  const { kind, value } = milestone;
+  const words = kind === 'body_weight' ? `${value}${spoken ? ' times' : '×'} body weight` : `${value} ${value === 1 ? 'plate' : 'plates'} a side`;
+  return `Heaviest lift: ${words}`;
+}
+
+export function currentE1rmStat(current, best, exercise = null, unit = 'lb', prs = [], milestone = null) {
   if (!current) return null;
   const latest = current.basis === 'latest';
   const row = (r, label) => ({
@@ -148,5 +190,11 @@ export function currentE1rmStat(current, best, exercise = null, unit = 'lb') {
     tableLabel: 'Percentages of Current Est. 1RM',
     items,
     itemsLabel: 'Sets behind it',
+    more: prHistoryRows(prs, unit),
+    moreLabel: 'PR history',
+    linkRows: true,
+    comparison: milestoneLine(milestone),
+    // "1.5×" is read out as "1.5 times"
+    comparisonSpoken: milestone?.kind === 'body_weight' ? milestoneLine(milestone, { spoken: true }) : undefined,
   };
 }

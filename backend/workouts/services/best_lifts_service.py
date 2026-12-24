@@ -19,7 +19,7 @@ PLATE_MARKS = {'lb': (45, 90), 'kg': (20, 40)}  # the bar, then each plate a sid
 _FIELDS = (
     'sets', 'reps_per_set', 'weights_per_set', 'weight_unit', 'body_weight_used', 'body_weight_used_unit',
     'distance', 'distance_unit', 'duration_sec', 'workout__date', 'workout__workout_day',
-    'exercise__name', 'exercise__category', 'exercise__body_weight_share', 'exercise__equipment',
+    'exercise__name', 'exercise__is_custom', 'exercise__category', 'exercise__body_weight_share', 'exercise__equipment',
 )
 
 
@@ -145,8 +145,8 @@ class BestLiftsService:
         def add(group, exercise, best, shown_as='set', first=0, **extra):
             if best is None:
                 return
-            row = {'exercise_id': exercise.id, 'exercise_name': exercise.name, **extra, shown_as: best['shown'],
-                   'workout_day': best['workout_day'], 'is_new': best['is_new']}
+            row = {'exercise_id': exercise.id, 'exercise_name': exercise.name, 'is_custom': exercise.is_custom,
+                   **extra, shown_as: best['shown'], 'workout_day': best['workout_day'], 'is_new': best['is_new']}
             groups[group].append(((first, best['rank'], exercise.name.lower(), exercise.id), row))
 
         for exercise, rows in history.items():

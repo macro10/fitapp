@@ -51,8 +51,8 @@ afterEach(() => jest.useRealTimers());
 test('on track: ring, words and the seven days', async () => {
   await show(goalOf({ trained: [14, 15] }));
   expect(screen.getByRole('img', { name: '2 of 3 days this week' })).toBeInTheDocument();
-  expect(screen.getByText("You're on track")).toBeInTheDocument();
-  expect(screen.getByText("One more day by Sunday and you've hit your week.")).toBeInTheDocument();
+  expect(screen.getByText("On track")).toBeInTheDocument();
+  expect(screen.getByText("1 more by Sunday")).toBeInTheDocument();
   expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual([
     'Monday, trained', 'Tuesday, trained', 'Wednesday, today', 'Thursday, upcoming', 'Friday, upcoming', 'Saturday, upcoming', 'Sunday, upcoming',
   ]);
@@ -61,31 +61,31 @@ test('on track: ring, words and the seven days', async () => {
 test('a day trained today is both checked and today', async () => {
   await show(goalOf({ trained: [16] }));
   expect(screen.getByRole('listitem', { name: 'Wednesday, today, trained' })).toBeInTheDocument();
-  expect(screen.getByText("2 more days by Sunday and you've hit your week.")).toBeInTheDocument();
+  expect(screen.getByText("2 more by Sunday")).toBeInTheDocument();
 });
 
 test('done', async () => {
   await show(goalOf({ status: 'done', trained: [14, 15, 16] }));
-  expect(screen.getByText('You hit your week')).toBeInTheDocument();
-  expect(screen.getByText('3 days trained this week.')).toBeInTheDocument();
+  expect(screen.getByText('Done')).toBeInTheDocument();
+  expect(screen.getByText('3 days trained')).toBeInTheDocument();
 });
 
 test.each([
-  ['several days left', 18, 4, [14], 'Train each day through Sunday, 3 days in all.'],
-  ['today already trained', 18, 4, [14, 18], 'Train each day from tomorrow through Sunday, 2 days in all.'],
-  ['only today left', 20, 3, [14, 15], "Train today and you've hit your week."],
-  ['only tomorrow left', 19, 3, [14, 19], "Train on Sunday and you've hit your week."],
+  ['several days left', 18, 4, [14], '3 more by Sunday'],
+  ['today already trained', 18, 4, [14, 18], '2 more by Sunday'],
+  ['only today left', 20, 3, [14, 15], '1 more today'],
+  ['only tomorrow left', 19, 3, [14, 19], '1 more by Sunday'],
 ])('last chance, %s', async (_, today, days, trained, line) => {
   at(today);
   await show(goalOf({ days, trained, status: 'last_chance' }));
-  expect(screen.getByText('Still doable')).toBeInTheDocument();
+  expect(screen.getByText('Last chance')).toBeInTheDocument();
   expect(screen.getByText(line)).toBeInTheDocument();
 });
 
 test('a missed week shows only the count', async () => {
   at(20);
   await show(goalOf({ status: 'missed' }));
-  expect(screen.getByText('1 of 3 this week')).toBeInTheDocument();
+  expect(screen.getByText('1 of 3 days')).toBeInTheDocument();
   expect(screen.queryByText(/track|doable|hit|missed|behind|Train/i)).not.toBeInTheDocument();
 });
 
@@ -107,7 +107,7 @@ test('asks for the local date, and again when the page is shown', async () => {
   // a failed refresh keeps what is shown
   getHabitGoal.mockRejectedValue(new Error('offline'));
   await act(async () => { fireEvent(document, new Event('visibilitychange')); });
-  expect(screen.getByText("You're on track")).toBeInTheDocument();
+  expect(screen.getByText("On track")).toBeInTheDocument();
 });
 
 test('loading, then an error with Retry', async () => {
@@ -117,7 +117,7 @@ test('loading, then an error with Retry', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your weekly goal");
   getHabitGoal.mockResolvedValue(goalOf());
   fireEvent.click(button('Retry'));
-  expect(await screen.findByText("You're on track")).toBeInTheDocument();
+  expect(await screen.findByText("On track")).toBeInTheDocument();
 });
 
 test('setup: the suggestion is picked, and saving shows the week', async () => {
@@ -128,7 +128,7 @@ test('setup: the suggestion is picked, and saving shows the week', async () => {
   fireEvent.click(radio('4 days a week'));
   setHabitGoal.mockResolvedValue(goalOf({ days: 4 }));
   fireEvent.click(button('Aim for 4 a week'));
-  expect(await screen.findByText("You're on track")).toBeInTheDocument();
+  expect(await screen.findByText("On track")).toBeInTheDocument();
   expect(setHabitGoal).toHaveBeenCalledWith(4, '2026-12-16');
   expect(screen.getByRole('region', { name: 'Weekly goal' })).toHaveFocus();
 });
@@ -161,7 +161,7 @@ test('"Not now" leaves a small link, remembered per user', async () => {
   expect(within(dialog).queryByRole('button', { name: 'Remove goal' })).not.toBeInTheDocument();
   setHabitGoal.mockResolvedValue(goalOf({ days: 2 }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Aim for 2 a week' }));
-  expect(await screen.findByText("You're on track")).toBeInTheDocument();
+  expect(await screen.findByText("On track")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   second.unmount();
 
@@ -313,7 +313,7 @@ describe('Break', () => {
   test('a Break week: when it ends, the Streak is safe, ring and days stay', async () => {
     await show(goalOf({ status: 'break', streak: streakOf(5, 9, 0, 5, 6), brk: breakOf('2026-12-14', '2027-01-03', 3) }));
     expect(screen.getByText('On a break')).toBeInTheDocument();
-    expect(screen.getByText('Back on Monday, Jan 4. Your streak is safe.')).toBeInTheDocument();
+    expect(screen.getByText('Back Monday, Jan 4')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '1 of 3 days this week' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(7);
     expect(screen.queryByText(/^Break from/)).not.toBeInTheDocument();
@@ -321,13 +321,13 @@ describe('Break', () => {
 
   test('a Break week without a Streak', async () => {
     await show(goalOf({ status: 'break', streak: streakOf(0, 9, 0, 5, 6), brk: breakOf('2026-12-14', '2026-12-20', 1) }));
-    expect(screen.getByText('Back on Monday, Dec 21.')).toBeInTheDocument();
+    expect(screen.getByText('Back Monday, Dec 21')).toBeInTheDocument();
   });
 
   test('a coming Break is one quiet line; planning is offered only in the dialog', async () => {
     await show(goalOf({ brk: coming }));
     expect(screen.getByText('Break from Dec 21 to Jan 3')).toBeInTheDocument();
-    expect(screen.getByText("You're on track")).toBeInTheDocument();
+    expect(screen.getByText("On track")).toBeInTheDocument();
     edit();
     expect(screen.queryByRole('button', { name: 'Taking time off?' })).not.toBeInTheDocument();
   });

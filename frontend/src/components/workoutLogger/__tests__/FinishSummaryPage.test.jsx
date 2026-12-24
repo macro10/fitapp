@@ -43,9 +43,10 @@ const other = { id: 15, name: 'Leg Workout', date: '2026-12-03T18:00:00Z', worko
 let mockWorkoutCtx;
 const mockExerciseCtx = { exerciseMap: { 1: bench, 5: row } };
 jest.mock('../../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorkoutCtx }));
+jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ username: 'demo' }) }));
 jest.mock('../../../contexts/ExerciseContext', () => ({ useExercises: () => mockExerciseCtx }));
 
-const setWorkouts = (workouts) => { mockWorkoutCtx = { workouts }; };
+const setWorkouts = (workouts) => { mockWorkoutCtx = { workouts, loaded: true }; };
 
 const pr = (workout_id, kind, value, previous_best, unit = 'lb') => ({
   workout_id, date: '2026-12-05T18:00:00Z', workout_day: '2026-12-05', kind, value, previous_best, unit,
@@ -73,6 +74,7 @@ const renderAt = (state = { durationMs: 47 * 60000 }) =>
 beforeEach(() => {
   mockUnit = 'lb';
   sessionStorage.clear();
+  localStorage.clear();
   getExerciseRecords.mockReset();
   getExerciseRecords.mockImplementation((id) => Promise.resolve(recordsById[id] || records([])));
   getWorkoutDetail.mockReset();
@@ -159,11 +161,47 @@ test('no PRs and no previous workout: PR section hidden, neutral comparison copy
   expect(screen.queryByTestId('pr-row')).toBeNull();
 });
 
+test('the first-time sentence shows once per user, then the empty comparison card stays away', async () => {
+  setWorkouts([saved, other]);
+  const { unmount } = renderAt();
+  expect(await screen.findByText(/first time logging this workout/i)).toBeInTheDocument();
+  expect(localStorage.getItem('firstSummaryHint:demo')).toBe('1');
+  unmount();
+  renderAt();
+  expect(await screen.findByText('Sets')).toBeInTheDocument(); // the summary is up
+  expect(screen.queryByText(/first time logging this workout/i)).toBeNull();
+  expect(screen.queryByRole('region', { name: /compared with last time/i })).toBeNull();
+});
+
+test('a workout with something to compare does not use up the first-time sentence', async () => {
+  renderAt();
+  expect(await screen.findByRole('region', { name: /compared with last time/i })).toHaveTextContent(/vs last/i);
+  expect(localStorage.getItem('firstSummaryHint:demo')).toBeNull();
+});
+
 test('while the workout list is loading, the comparison shows a neutral loading state', async () => {
-  mockWorkoutCtx = { workouts: [saved], loading: true };
+  mockWorkoutCtx = { workouts: [saved], loading: true, loaded: true };
   renderAt();
   expect(screen.getByRole('region', { name: /compared with last time/i })).toHaveTextContent(/loading comparison/i);
   await screen.findAllByTestId('pr-row');
+});
+
+test('after the first-time sentence was seen, no loading card is drawn and taken away again', async () => {
+  localStorage.setItem('firstSummaryHint:demo', '1');
+  mockWorkoutCtx = { workouts: [saved], loading: true, loaded: true };
+  renderAt();
+  expect(await screen.findByText('Sets')).toBeInTheDocument();
+  expect(screen.queryByText(/loading comparison/i)).toBeNull();
+  expect(screen.queryByRole('region', { name: /compared with last time/i })).toBeNull();
+});
+
+test('a summary opened before the workout list is known (reload) does not use up the first-time sentence', async () => {
+  mockWorkoutCtx = { workouts: [], loading: false, loaded: false };
+  getWorkoutDetail.mockResolvedValue(saved);
+  renderAt(null);
+  expect(await screen.findByText('Sets')).toBeInTheDocument();
+  expect(screen.queryByText(/first time logging this workout/i)).toBeNull();
+  expect(localStorage.getItem('firstSummaryHint:demo')).toBeNull();
 });
 
 test('records failures just hide PRs', async () => {

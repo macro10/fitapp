@@ -10,7 +10,8 @@ import { usePreferences, useWeightUnit } from "../../contexts/PreferencesContext
 import { cn } from "../../lib/utils";
 import { CREW_PATH, targetReachedText } from "../../utils/crew";
 import { challengeReachedText } from "../../utils/crewChallenge";
-import { gainText, groupByDay, headlineText, trainedText } from "../../utils/feed";
+import { gainText, groupByDay, headlineText, recordLabel, trainedText } from "../../utils/feed";
+import { shortLiftName, shortWorkoutTitle } from "../../utils/shortNames";
 import { formatVolume } from "../../utils/weight";
 import { cardioText } from "../../utils/workoutSummary";
 import { relativeDay } from "../../utils/workoutWeeks";
@@ -18,7 +19,7 @@ import { OPEN_COMMENTS, WRITE_COMMENT } from "./Comments";
 import { AvatarLink, PersonName } from "./PersonName";
 import { ReactionButtons, ReactionCounts, useReactions } from "./Reactions";
 import { SectionLabel } from "../ui/section-label";
-import PrMark from "../ui/pr-mark";
+import PrMark, { prChip } from "../ui/pr-mark";
 import { pressClass, pressSelfClass, SurfaceLink } from "../ui/link-card";
 
 export const friendWorkoutPath = (workoutId) => `/friends/workouts/${workoutId}`;
@@ -38,16 +39,26 @@ function Who({ item, linkPeople, area }) {
   return <PersonName user={item.user} isFriend={linkPeople} area={area} className="inline-block max-w-full font-medium" />;
 }
 
-// What a screen reader says for the link to the workout: the whole item, by the ids of its parts. Not one id around them all:
-// the link is in there itself, and its own text would be left out.
-const PARTS = ["who", "workout", "value", "record", "prs", "stats", "trained"];
-const partIds = (id) => PARTS.map((part) => `${id}-${part}`).join(" ");
+// What a screen reader says for the link to the workout: the whole item, by the ids of its parts (only those it has). Not one
+// id around them all: the link is in there itself, and its own text would be left out.
+const partIds = (id, parts) => parts.filter(Boolean).map((part) => `${id}-${part}`).join(" ");
 
-/** The workout's name, a link over the whole item. */
-function WorkoutLink({ item, id }) {
+// What a tap on a friend's name takes besides the name: up to the item's edge and left to the avatar, never the line below.
+// That line is the workout's title, and a short one ("Back") would lie under it.
+const PERSON_AREA = "after:-left-3 after:bottom-0 after:right-0";
+
+/** The workout's short title, a link over the whole item; read out with its full name. */
+function WorkoutLink({ item, id, parts }) {
+  const full = workoutName(item);
+  const short = shortWorkoutTitle(full);
   return (
-    <SurfaceLink to={friendWorkoutPath(item.workout_id)} aria-labelledby={partIds(id)} className="text-muted-foreground focus-visible:after:ring-inset">
-      <span id={`${id}-workout`}>{workoutName(item)}</span>
+    <SurfaceLink to={friendWorkoutPath(item.workout_id)} aria-labelledby={partIds(id, parts)} className="text-muted-foreground focus-visible:after:ring-inset">
+      {short === full ? <span id={`${id}-workout`}>{full}</span> : (
+        <>
+          <span aria-hidden="true">{short}</span>{" "}
+          <span id={`${id}-workout`} className="sr-only">{full}</span>
+        </>
+      )}
     </SurfaceLink>
   );
 }
@@ -100,60 +111,49 @@ function CommentButton({ item }) {
   );
 }
 
-const PR_NAMES_SHOWN = 3;
-
-// One line naming each exercise with any PR in the workout (one name per exercise, in order),
-// "+N" past the first few; gold only on the trophy. Nothing without PRs.
-export function PrNamesLine({ prs, id, className }) {
-  const names = [...new Map((prs || []).map((pr) => [pr.exercise_id, pr.exercise_name])).values()];
-  if (!names.length) return null;
-  const more = names.length - PR_NAMES_SHOWN;
-  return (
-    <p id={id} data-testid="pr-line" className={cn("flex min-w-0 items-center gap-1.5 text-xs", className)}>
-      <span className="sr-only">{`PRs: ${names.join(", ")}`}</span>
-      <PrMark />
-      <span aria-hidden="true" className="min-w-0 truncate">{names.slice(0, PR_NAMES_SHOWN).join(", ")}</span>
-      {more > 0 && <span aria-hidden="true" className="shrink-0 text-muted-foreground num">+{more}</span>}
-    </p>
-  );
-}
-
 function Post({ item, linkPeople }) {
   const unit = useWeightUnit();
   const reactions = useReactions(item.workout_id, item);
   const id = useId();
   const volume = Number(item.total_volume) || 0;
   const { headline } = item;
-  const stats = [
-    counted(headline?.more_records, "more record"),
-    counted(item.exercise_count, "exercise"),
-    counted(item.total_sets, "set"),
-    volume > 0 && formatVolume(volume, unit, { label: true }),
-    cardioText(item),
-  ].filter(Boolean);
+  // One meta line of two facts at most: sets and volume, or the cardio time. With a record the card shows none.
+  const size = [counted(item.total_sets, "set"), volume > 0 && formatVolume(volume, unit, { label: true })].filter(Boolean);
+  const cardio = cardioText(item);
+  const stats = size.length ? size : [cardio || counted(item.exercise_count, "exercise")].filter(Boolean);
+  const cardioUnseen = size.length > 0 && cardio; // read out only
   const trained = trainedText(item.muscles);
 
-  const { value, what } = headline ? headlineText(headline, unit) : {};
+  const value = headline && headlineText(headline, unit).value;
   const gain = headline && gainText(headline, unit);
+  const more = headline?.more_lifts > 0 ? headline.more_lifts : 0; // other lifts with a record: the line names one lift
+  // Shown: the value with its gain, then the lift once. The kind of record is in the words read out (`-record`).
   const recordValue = value && (
-    <p id={`${id}-value`} className="mt-3 flex flex-wrap items-baseline gap-x-2 num">
+    <p data-testid="record-value" aria-hidden="true" className="mt-3 flex flex-wrap items-baseline gap-x-2 num">
       <span className="text-2xl font-semibold tracking-tight">{value}</span>{" "}
       {gain && <span className="text-sm font-medium text-primary">{gain}</span>}
     </p>
   );
-  const recordName = headline && (
-    <p id={`${id}-record`} data-testid="headline" className={cn("break-words", value ? "text-sm" : "mt-3 font-semibold")}>
-      {headline.exercise_name}, {what}
+  const recordLine = headline && (
+    <p data-testid="headline" className={cn("flex min-w-0 items-center gap-2 text-sm", value ? "mt-1" : "mt-3")}>
+      <span id={`${id}-record`} className="sr-only">{recordLabel(headline, unit)}</span>
+      <PrMark iconClassName="h-4 w-4" />
+      <span aria-hidden="true" data-testid="record-lift" className={cn("min-w-0 truncate", value ? "font-medium" : "font-semibold")}>
+        {shortLiftName({ name: headline.exercise_name, is_custom: headline.is_custom })}
+      </span>
+      {more > 0 && (
+        <span aria-hidden="true" data-testid="more-records" className={cn(prChip, "shrink-0 whitespace-nowrap num")}>+{more} more</span>
+      )}
     </p>
   );
   const statsLine = stats.length > 0 && (
-    <p id={`${id}-stats`} data-testid="feed-item-stats" className={cn("text-xs text-muted-foreground num", headline ? "mt-1" : "mt-3")}>
+    <p id={`${id}-stats`} data-testid="feed-item-stats" className={headline ? "sr-only" : "mt-3 text-xs text-muted-foreground num"}>
       {stats.join(" · ")}
+      {cardioUnseen && <span className="sr-only"> · {cardio}</span>}
     </p>
   );
-  const prLine = item.prs?.length > 0 && <PrNamesLine prs={item.prs} id={`${id}-prs`} className="mt-1" />;
   // the first of them goes beside the map, the others below it over the full width
-  const [first, ...others] = [recordValue, recordName, prLine, statsLine].filter(Boolean);
+  const [first, ...others] = [recordValue, recordLine, statsLine].filter(Boolean);
 
   return (
     <>
@@ -164,8 +164,8 @@ function Post({ item, linkPeople }) {
               <UserAvatar user={item.user} className="h-9 w-9" />
             </AvatarLink>
             <div className="min-w-0 flex-1 break-words text-sm">
-              <div id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-4 after:-bottom-2.5 after:right-0" /></div>
-              <div><WorkoutLink item={item} id={id} /></div>
+              <div id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area={cn(PERSON_AREA, "after:-top-4")} /></div>
+              <div><WorkoutLink item={item} id={id} parts={["who", "workout", headline && "record", stats.length > 0 && "stats", trained && "trained"]} /></div>
             </div>
           </div>
           {first}
@@ -195,8 +195,8 @@ function Line({ item, linkPeople }) {
       {/* With large text the size goes below the name */}
       <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 flex-1 basis-24 break-words">
-          <span id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area="after:-left-3 after:-top-3 after:-bottom-3 after:right-0" /></span>{" "}
-          <WorkoutLink item={item} id={id} />
+          <span id={`${id}-who`}><Who item={item} linkPeople={linkPeople} area={cn(PERSON_AREA, "after:-top-3")} /></span>{" "}
+          <WorkoutLink item={item} id={id} parts={["who", "workout", "stats"]} />
         </span>{" "}
         <span id={`${id}-stats`} className="text-xs text-muted-foreground num">
           {counted(item.total_sets, "set") || cardioText(item) || counted(item.exercise_count, "exercise")}

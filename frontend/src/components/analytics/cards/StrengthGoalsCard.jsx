@@ -10,8 +10,7 @@ import { useKeptData } from "../../../hooks/useKeptData";
 import { REACHED_GOALS_KEY, STRENGTH_GOALS_KEY } from "../../../utils/keptWorkouts";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
-import { formatShortDate } from "../../../utils/formatDate";
-import { formatBest, formatGoalTarget, formatOutlook, MAX_GOALS, TREND_LABELS } from "../../../utils/strengthGoal";
+import { goalCardWords, MAX_GOALS, TREND_LABELS } from "../../../utils/strengthGoal";
 import { Button } from "../../ui/button";
 import LiftTrendLine from "../charts/LiftTrendLine";
 import { StatDetailSheet } from "../../ui/stat-detail-sheet";
@@ -20,11 +19,10 @@ import { strengthGoalStat } from "../../../utils/statDetail";
 const LINK = "inline-flex min-h-[44px] shrink-0 items-center rounded-md text-[15px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const TITLE = "text-lg font-semibold leading-6 tracking-normal md:text-lg";
 
-function GoalRow({ goal, unit, today }) {
-  const best = formatBest(goal.best, goal.exercise, unit);
+function GoalRow({ goal, unit, today, among }) {
+  const words = goalCardWords(goal, unit, today, among);
   const trend = TREND_LABELS[goal.trend];
   const trendColor = goal.trend === "rising" ? "text-primary" : "text-muted-foreground";
-  const outlook = formatOutlook(goal);
   // the Stat Detail sheet; its sessions load on first open (Retry on failure)
   const [open, setOpen] = useSheetState(`stat:strength-goal-${goal.id}`);
   const [history, setHistory] = useState(null);
@@ -46,21 +44,15 @@ function GoalRow({ goal, unit, today }) {
     <li>
       <button
         type="button"
+        aria-label={words.label}
         onClick={() => setOpen(true)}
-        className="flex w-full flex-col gap-2.5 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full flex-col gap-3 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {/* name + target, then best + deadline: a long deadline never squeezes the name */}
-        <span className="block">
-          <span className="flex items-start justify-between gap-3 font-semibold">
-            <span className="line-clamp-2 min-w-0 break-words">{goal.exercise.name}</span>
-            <span className="shrink-0 whitespace-nowrap num">{formatGoalTarget(goal, unit)}</span>
-          </span>
-          <span className="flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground num">
-            <span className="whitespace-nowrap">{best ? `Best ${best}` : "No best yet"}</span>
-            <span className="min-w-0 break-words">{goal.deadline ? `goal by ${formatShortDate(goal.deadline)}` : "goal"}</span>
-          </span>
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-base">
+          <span className="break-words font-semibold">{words.name}</span>
+          <span className="shrink-0 whitespace-nowrap font-bold num">{words.target}</span>
         </span>
-        {/* the line shares the bar's row, so it never takes width from a long name */}
+        {/* the line shares the bar's row, so it never takes width from the name */}
         <span className="flex items-center gap-4">
           <span
             role="progressbar"
@@ -68,7 +60,7 @@ function GoalRow({ goal, unit, today }) {
             aria-valuenow={goal.progress}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="block h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+            className="block h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
           >
             <span className="block h-full rounded-full bg-primary" style={{ width: `${goal.progress}%` }} />
           </span>
@@ -76,9 +68,12 @@ function GoalRow({ goal, unit, today }) {
             <LiftTrendLine points={goal.points} today={today} label={`${goal.exercise.name} strength over 12 weeks: ${trend}`} />
           </span>
         </span>
-        <span className="flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground">
-          <span className={cn("font-medium", trendColor)}>{trend}</span>
-          {outlook && <span className="num">{outlook}</span>}
+        <span className="flex flex-wrap justify-between gap-x-3 text-sm num">
+          <span className="whitespace-nowrap text-muted-foreground">{words.best}</span>
+          <span className="whitespace-nowrap">
+            {words.word && <span className={cn("font-semibold", words.strong ? "text-primary" : "text-muted-foreground")}>{words.word}</span>}
+            {words.when && <span className="text-muted-foreground">{words.word ? " · " : ""}{words.when}</span>}
+          </span>
         </span>
       </button>
       <StatDetailSheet
@@ -128,7 +123,7 @@ export default function StrengthGoalsCard({ onReady }) {
 
   return (
     <section aria-labelledby="strength-goals-title" className="rounded-2xl border bg-card px-5 pb-1 pt-3">
-      <div className="flex min-h-[44px] items-center justify-between gap-3">
+      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-3">
         <h2 id="strength-goals-title" className={TITLE}>Strength goals</h2>
         {status === "ready" && (goals.length < MAX_GOALS
           ? <Link to="/goals/new" className={LINK}>Add goal</Link>
@@ -141,7 +136,9 @@ export default function StrengthGoalsCard({ onReady }) {
         </div>
       ) : (
         <ul className="divide-y">
-          {goals.map((goal) => <GoalRow key={goal.id} goal={goal} unit={unit} today={today} />)}
+          {goals.map((goal) => (
+            <GoalRow key={goal.id} goal={goal} unit={unit} today={today} among={goals.map((g) => g.exercise)} />
+          ))}
         </ul>
       )}
       {hasReached && <div className="border-t"><ReachedLink /></div>}

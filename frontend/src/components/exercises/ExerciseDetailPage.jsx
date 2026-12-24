@@ -1,18 +1,16 @@
 // Exercise detail page (/exercises/:id): the user's records of one exercise from the records
 // endpoint (best est. 1RM, PR events, per-workout chart series; weights in lb, distances in km)
-// plus recent sessions from the history endpoint. Current bests first (Current Est. 1RM, the other kinds as
-// tiles side by side, % row, PR history behind its toggle), then the chart, recent sessions and How to
+// plus recent sessions from the history endpoint. Current bests first (Current Est. 1RM with the all-time value
+// beside it, % row, the other kinds as rows; set, dates and PR history in the Stat Detail sheet), then the chart, recent sessions and How to
 // (which leads the page while there is nothing logged). Everything in the Weight Unit.
 // Back returns to the previous screen (an in-progress workout draft persists on its own).
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { PrRow, prRowProps } from "../ui/pr-row";
 import { e1rmReference, ProgressChart } from "./ProgressChart";
 import { SectionLabel } from "../ui/section-label";
-import { ShowAllList } from "../ui/show-all-list";
 import { SessionHistory } from "../ui/session-history";
 import { cardioMetrics, cardioRows, strengthMetrics, strengthRows } from "../../utils/sessionHistory";
-import { getExerciseHistory, getExerciseRecords } from "../../api";
+import { getBestLifts, getExerciseHistory, getExerciseRecords } from "../../api";
 import { useExercises } from "../../contexts/ExerciseContext";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { useKeptData } from "../../hooks/useKeptData";
@@ -27,8 +25,8 @@ import { HowToSection } from "./HowTo";
 import { NextTimeCard } from "./NextTimeCard";
 import { BodyShareFigure } from "../ui/body-share-figure";
 import { shareCaption } from "../../utils/bodyShare";
-import { allTimeLine, compactPercents, currentE1rmNote, formatPrValue, linkSessionRows, PR_LABEL } from "../../utils/exerciseDetail";
-import { currentE1rmStat } from "../../utils/statDetail";
+import { allTimeLine, compactPercents, formatPrValue, linkSessionRows, PR_LABEL } from "../../utils/exerciseDetail";
+import { currentE1rmStat, prHistoryStat } from "../../utils/statDetail";
 import { StatDetailSheet } from "../ui/stat-detail-sheet";
 import { toDateKey } from "../../utils/bodyWeight";
 import { LoadError } from "../ui/load-error";
@@ -75,29 +73,28 @@ function currentBests(best, prsNewestFirst) {
 
 const GROUP = "divide-y overflow-hidden rounded-xl border bg-card";
 
-// One other best (Heaviest, Most reps, Longest distance, ...): a Link tile to the workout it was set in.
-// The number never breaks mid-value: with enlarged text the tiles go under each other and the sizes stop at the screen width (vw).
-function BestTile({ pr, value }) {
+const ROW = "min-h-[48px] py-2.5";
+const rowTitle = (label, value) => (
+  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+    <span className="text-sm font-normal text-muted-foreground">{label}</span>
+    <span className="whitespace-nowrap text-sm font-semibold tabular-nums">{value}</span>
+  </span>
+);
+
+// One other best (Heaviest, Most reps, Longest distance, ...): a Link Row to the workout it was set in.
+// Its day is in the accessible name only (the workout shows it).
+function BestRow({ pr, value }) {
   const label = PR_LABEL[pr.kind] || pr.kind;
   const day = formatShortDate(pr.workout_day);
-  const number = <span className="whitespace-nowrap text-[min(1.25rem,8vw)] font-bold leading-tight tabular-nums">{value}</span>;
-  const notes = (
-    <>
-      <p className="mt-0.5 text-[min(0.75rem,5.5vw)] text-muted-foreground">{label}</p>
-      {day && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{day}</p>}
-    </>
-  );
-  if (pr.workout_id == null) return <div className="h-full rounded-lg border px-3 py-2">{number}{notes}</div>;
+  if (pr.workout_id == null) return <div className={`${ROW} px-4`}>{rowTitle(label, value)}</div>;
   return (
     <LinkRow
       to={`/workouts/${pr.workout_id}`}
-      className="h-full gap-2 rounded-lg border px-3 py-2"
-      afterRound="after:rounded-lg"
+      className={ROW}
+      afterRound="focus-visible:after:ring-inset"
       aria-label={[`${label} ${value}`, day].filter(Boolean).join(", ")}
-      title={number}
-    >
-      {notes}
-    </LinkRow>
+      title={rowTitle(label, value)}
+    />
   );
 }
 
@@ -121,6 +118,11 @@ export default function ExerciseDetailPage() {
   const current = records?.current_e1rm || best;
   const allTime = allTimeLine(best, current, unit);
   const [e1rmOpen, setE1rmOpen] = useSheetState("stat:e1rm");
+  // the Heaviest Lift's milestone ("1.5× body weight") lives in the sheet; same kept answer as the Best lifts card
+  // only a strength lift has one: nothing is fetched for cardio, or before the kind is known
+  const { data: bestLifts } = useKeptData("best-lifts", async () => getBestLifts(toDateKey()), { when: Boolean(exercise || records) && !cardio });
+  const milestone = bestLifts?.lifts?.find((lift) => String(lift.exercise_id) === String(id))?.milestone || null;
+  const [prsOpen, setPrsOpen] = useSheetState("stat:prs");
   const prs = [...(records?.prs || [])].reverse(); // newest first
   const series = records?.series || [];
   const bests = currentBests(best, prs);
@@ -130,6 +132,9 @@ export default function ExerciseDetailPage() {
   const distanceUnit = sessions.find((s) => s.distance != null && s.distance_unit)?.distance_unit || "km";
 
   const prValue = (pr, v) => formatPrValue(pr, v, unit);
+  const headline = !cardio && Boolean(current); // the Current Est. 1RM row; opens the sheet that also holds the PR history
+  const currentValue = headline ? formatWeight(current.value, unit, current.unit || "lb") : "";
+  const allTimeValue = allTime ? formatWeight(best.value, unit, best.unit || "lb") : "";
 
   const chart = cardio
     ? {
@@ -193,68 +198,66 @@ export default function ExerciseDetailPage() {
         {status === "ready" && !empty && (best || bests.length > 0) && (
           <section className="mt-4" aria-label="Current bests">
             <SectionLabel>Current bests</SectionLabel>
-            <div className="rounded-xl border bg-card">
-              {!cardio && current && (
+            <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              {headline && (
                 <div data-testid="current-best">
-                <LinkRow
-                  className="rounded-t-xl"
-                  afterRound="after:rounded-t-xl"
-                  onOpen={() => setE1rmOpen(true)}
-                  aria-label={`Current Est. 1RM, ${formatWeight(current.value, unit, current.unit || "lb")}`}
-                  aria-haspopup="dialog"
-                  title={<span data-testid="best-e1rm" className="whitespace-nowrap text-[min(1.875rem,9vw)] font-bold leading-tight tabular-nums">{formatWeight(current.value, unit, current.unit || "lb")}</span>}
-                >
-                  <p className="mt-0.5 text-xs text-muted-foreground">Current Est. 1RM{best && !allTime ? " · All-time best" : ""}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{currentE1rmNote(current, exercise, unit)}</p>
-                  {allTime && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="all-time-e1rm">{allTime}</p>}
-                </LinkRow>
+                  <LinkRow
+                    onOpen={() => setE1rmOpen(true)}
+                    afterRound="focus-visible:after:ring-inset"
+                    aria-label={`Current Est. 1RM, ${currentValue}${allTime ? `, all-time ${allTimeValue}` : ""}`}
+                    aria-haspopup="dialog"
+                    title={(
+                      // enlarged text: the all-time value goes under the headline instead of squeezing it
+                      <span className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+                        <span className="min-w-0">
+                          <span data-testid="best-e1rm" className="block whitespace-nowrap text-[min(2rem,9vw)] font-bold leading-tight tabular-nums">{currentValue}</span>
+                          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">Est. 1RM</span>
+                        </span>
+                        {allTime && (
+                          <span className="text-right" data-testid="all-time-e1rm">
+                            <span className="block whitespace-nowrap text-base font-semibold tabular-nums">{allTimeValue}</span>
+                            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">All-time</span>
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  />
                 </div>
               )}
-              {bests.length > 0 && (
-                <ul className={`grid grid-cols-[repeat(auto-fill,minmax(min(7rem,100%),1fr))] gap-2 px-4 pb-3 ${!cardio && current ? "" : "pt-3"}`} aria-label="Other bests">
-                  {bests.map((pr) => (
-                    <li key={pr.kind} data-testid="current-best" className="min-w-0">
-                      <BestTile pr={pr} value={prValue(pr, pr.value)} />
+              {headline && (
+                <ul className="flex flex-wrap gap-x-1 gap-y-2 px-4 py-3 text-center tabular-nums" aria-label="Percentages of Current Est. 1RM" data-testid="percent-grid">
+                  {compactPercents(current.value, unit).map((row) => (
+                    <li key={row.percent} className="min-w-0 grow basis-[2.75rem]" data-testid="percent-row">
+                      <span className="block text-xs text-muted-foreground">{row.percent}%</span>
+                      <span className="block whitespace-nowrap text-sm font-semibold">{row.weight}</span>
                     </li>
                   ))}
                 </ul>
               )}
-              {!cardio && current && (
-                <div className="border-t px-4 py-3">
-                  <p className="text-xs text-muted-foreground">Percentages of Est. 1RM ({unit})</p>
-                  <ul className="mt-1 flex flex-wrap gap-x-1 gap-y-2 text-center tabular-nums" aria-label="Percentages of Current Est. 1RM" data-testid="percent-grid">
-                    {compactPercents(current.value, unit).map((row) => (
-                      <li key={row.percent} className="min-w-0 grow basis-[2.75rem]" data-testid="percent-row">
-                        <span className="block text-xs text-muted-foreground">{row.percent}%</span>
-                        <span className="block whitespace-nowrap text-sm font-semibold">{row.weight}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {bests.length > 0 && (
+                <ul className="divide-y" aria-label="Other bests">
+                  {bests.map((pr) => (
+                    <li key={pr.kind} data-testid="current-best">
+                      <BestRow pr={pr} value={prValue(pr, pr.value)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* Without the headline (cardio, no eligible set) the PR history has its own row and sheet */}
+              {!headline && prs.length > 0 && (
+                <LinkRow
+                  className={ROW}
+                  onOpen={() => setPrsOpen(true)}
+                  afterRound="focus-visible:after:ring-inset"
+                  aria-label={`PR history, ${prs.length}`}
+                  aria-haspopup="dialog"
+                  title={rowTitle("PR history", prs.length)}
+                />
               )}
             </div>
-            {prs.length > 0 && (
-              <ShowAllList
-                name="records"
-                limit={0}
-                labels={{ more: `PR history (${prs.length})`, fewer: "Hide PR history" }}
-                aria-label="PR history"
-                className={`${GROUP} mt-2`}
-                items={prs}
-                getKey={(pr) => `${pr.workout_id}-${pr.kind}`}
-                renderItem={(pr) => (
-                  <LinkRow
-                    to={`/workouts/${pr.workout_id}`}
-                    afterRound="focus-visible:after:ring-inset"
-                    linkClassName="font-normal"
-                    title={<PrRow data-testid="pr-row" mark wrap sub={formatShortDate(pr.workout_day)} {...prRowProps(pr, unit)} />}
-                  />
-                )}
-              />
-            )}
-            {!cardio && current && (
-              <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit)} />
-            )}
+            {headline
+              ? <StatDetailSheet open={e1rmOpen} onOpenChange={setE1rmOpen} {...currentE1rmStat(current, best, exercise, unit, prs, milestone)} />
+              : prs.length > 0 && <StatDetailSheet open={prsOpen} onOpenChange={setPrsOpen} {...prHistoryStat(prs, unit)} />}
           </section>
         )}
 
@@ -274,7 +277,8 @@ export default function ExerciseDetailPage() {
 
             <Section title="Recent sessions">
               <div className={GROUP}>
-                <SessionHistory compact linkRows label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics} />
+                <SessionHistory compact linkRows label="Recent sessions" limit={6} rows={sessionRows} metrics={sessionMetrics}
+                  valueHeader={sessionRows.some((row) => row.valueLabel) ? "Est. 1RM" : undefined} />
               </div>
             </Section>
           </>
