@@ -91,3 +91,29 @@ above the link, they never open the card. Don't build stretched links by hand
 (lint blocks `after:inset-0` / `absolute inset-0` on links outside `components/ui`).
 Badges and chips are never tappable and have no hover.
 - Best example: "Dev - components cards".
+
+## 13. Card text: six rules
+A card is read at a glance; what it can't say in a glance belongs on the screen behind it.
+1. One headline and one supporting line per card.
+2. A meta line holds two facts at most; the rest is on the detail screen.
+3. Each fact once per card: no repeated lift names, per-row labels, or chips that
+   repeat the meta line. Units once per card where rows share them.
+4. Explanations live behind a tap (the stat detail sheet); a first-time hint shows once.
+5. A visual that already says it (ring, bar, dots, trend) replaces the words.
+6. Short names on cards (`utils/shortNames.js`): `shortLiftName(lift, { among })`
+   gives "Bench Press" for "Barbell Bench Press - Medium Grip" (leading equipment
+   word and trailing grip/stance dropped; the equipment word stays when one word
+   would be left: "Barbell Squat"; custom exercises stay as typed). For a list,
+   pass `among` = every lift shown together: lifts that would share a short name
+   keep their full names. And
+   `shortWorkoutTitle(name)` gives "Back + Shoulder" for an auto-generated
+   "Back and Shoulder Workout" (a renamed workout stays as typed). The full name
+   stays on the exercise page title, in the exercise selector, in search and in
+   accessible names.
+Text taken off a card stays in its accessible name where it carried meaning
+(record kind, cardio minutes, "New this week").
+- Best example: "Dev - components short names" for rule 6. The cards of the
+  approved mockups (Feed workout card, exercise page "Next time" and bests, Home
+  workout card, Progress weekly goal / strength goal / best lifts, friend profile
+  "Lifts you both do") become the examples for rules 1-5 as their tickets land
+  (card-text 02-08); their atlas names are added here then.
