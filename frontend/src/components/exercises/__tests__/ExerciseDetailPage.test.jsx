@@ -96,8 +96,8 @@ test('strength: headline, % table, PR history newest first, recent sessions', as
   expect(rows.map((r) => r.textContent.slice(0, 3))).toEqual(['90%', '80%', '70%', '60%']);
 
   const sessions = screen.getAllByTestId('session-row');
-  expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185 lb');
-  expect(sessions[1]).toHaveTextContent('5 · 5 @ 80 kg (176.4 lb)');
+  expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185');
+  expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4'); // logged in kg, shown in the Weight Unit of the header
   expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)); // today, for the 90-day window
 
@@ -158,8 +158,8 @@ describe('bodyweight exercise', () => {
     expect(prs[1]).toHaveTextContent('Most reps · previous best 10 reps');
     expect(prs[1]).toHaveTextContent('12 reps');
     const sessions = screen.getAllByTestId('session-row');
-    expect(sessions[0]).toHaveTextContent('10 @ BW + 25 lb · 12 @ BW');
-    expect(sessions[1]).toHaveTextContent('10 @ 195 lb'); // legacy row as logged
+    expect(sessions[0]).toHaveTextContent('10 @ BW + 25 · 12 @ BW');
+    expect(sessions[1]).toHaveTextContent('10 @ 195'); // legacy row as logged
   });
 
   test('only high-rep sets: no-1RM hint without "weighted"', async () => {
@@ -191,7 +191,8 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   renderNav('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
   expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('90%101');
-  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('5 · 5 @ 80 kg');
+  expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80');
+  expect(screen.getByTestId('value-header')).toHaveTextContent('Est. 1RM (kg)');
   const sheet = await openE1rmSheet();
   expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%112/);
   const heaviest = prHistory(sheet).getAllByTestId('session-row')[1];
@@ -633,15 +634,19 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
 });
 
 describe('card-text 04', () => {
-  test('Recent sessions: "Est. 1RM" once as the column header, rows show the bare value', async () => {
+  test('Recent sessions: "Est. 1RM (lb)" once as the column header, rows show the bare number; one trophy on the best', async () => {
     mockApi(benchRecords, benchSessions);
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
     const header = screen.getByTestId('value-header');
-    expect(header).toHaveTextContent(/^Est\. 1RM$/);
+    expect(header).toHaveTextContent(/^Est\. 1RM \(lb\)$/);
     const rows = screen.getAllByTestId('session-row');
     expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Est\. 1RM 247\slb/);
-    for (const row of rows) expect(within(row).queryAllByText('Est. 1RM', { ignore: '.sr-only' })).toHaveLength(0);
+    for (const row of rows) expect(within(row).queryAllByText(/Est\. 1RM|lb/, { ignore: '.sr-only' })).toHaveLength(0);
+    const list = screen.getByRole('list', { name: 'Recent sessions' });
+    expect(within(list).getAllByTestId('pr-trophy')).toHaveLength(1);
+    expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Best Est\. 1RM 247\slb/);
+    expect(within(list).queryByText('PR')).not.toBeInTheDocument();
   });
 
   test('no Est. 1RM headline but records: a "PR history" row opens them in a sheet', async () => {

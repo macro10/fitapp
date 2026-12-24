@@ -1,9 +1,11 @@
 // Rows and chart metrics for ui/session-history (the one dated-list look: logger history sheet,
 // exercise detail sessions, ...). Units are glued to their numbers with a no-break space.
-import { convertWeight, formatVolumeFull, formatWeight, normalizeUnit } from './weight';
+import { convertWeight, formatVolumeFull, formatWeight, formatWeightNumber, normalizeUnit } from './weight';
 import { formatSetWeight, loggedWeight, setLoad } from './setLoad';
 import { formatCardioLine, formatDistance, isCardioEntry } from './cardio';
 import { sessionSets, sessionVolume } from './exerciseHistory';
+import { setsLine } from './setsLine';
+import { estimated1rm } from './livePr';
 
 const NBSP = '\u00a0';
 const KM_PER_MI = 1.609344;
@@ -54,15 +56,43 @@ function topSet(session, unit, exercise) {
 
 const prKindsOf = (prs, workoutId) => (prs || []).filter((p) => p.workout_id === workoutId).map((p) => p.kind);
 
-/** Strength sessions (newest first) -> SessionHistory rows; metrics top (unit) and volume (unit). */
-export function strengthRows(sessions, unit = 'lb', exercise = null, prs = []) {
-  return (sessions || []).map((s) => ({
-    id: s.id,
-    date: s.workout_day,
-    detail: formatSetsByWeight(s, unit, exercise),
-    metrics: { top: topSet(s, unit, exercise), volume: Math.round(convertWeight(sessionVolume(s, exercise), 'lb', unit)) },
-    prKinds: prKindsOf(prs, s.workout_id),
-  }));
+/**
+ * A session's sets on one line, equal sets folded (utils/setsLine): "3 × 8 @ 195", uneven "8 · 8 @ 195 · 6 @ 185",
+ * bodyweight "3 × 10 @ BW + 25". Weights are in `unit`; the unit is said only with `withUnit` (once, at the end).
+ */
+export function sessionSetsLine(session, unit = 'lb', exercise = null, { withUnit = false } = {}) {
+  const sets = sessionSets(session).map((s) => {
+    const weight = formatSetWeight(exercise, session, s.index, unit, { label: false });
+    return { reps: s.reps, weight: loggedWeight(session, s.index) || weight.startsWith('BW') ? weight : '' };
+  });
+  return setsLine(sets, { unit: withUnit ? normalizeUnit(unit) : '' });
+}
+
+/** The session's best Est. 1RM in `unit` (Epley on the set load, as the records endpoint), null when no set is eligible. */
+export function sessionE1rm(session, unit = 'lb', exercise = null) {
+  const values = sessionSets(session)
+    .map((s) => estimated1rm(setLoad(exercise, session, s.index), Number(s.reps)))
+    .filter((v) => v != null);
+  return values.length ? convertWeight(Math.max(...values), 'lb', unit) : null;
+}
+
+/**
+ * Strength sessions (newest first) -> one-line SessionHistory rows: detail = the sets line without unit, value = the
+ * session's Est. 1RM as a bare number (the list's column header says the unit; `valueLabel` + `valueUnit` keep both in
+ * the row's accessible name), `rank` = that number (the list marks the best row). No value when no set is eligible.
+ * Chart metrics: top (unit) and volume (unit).
+ */
+export function strengthRows(sessions, unit = 'lb', exercise = null) {
+  return (sessions || []).map((s) => {
+    const e1rm = sessionE1rm(s, unit, exercise);
+    return {
+      id: s.id,
+      date: s.workout_day,
+      detail: sessionSetsLine(s, unit, exercise),
+      metrics: { top: topSet(s, unit, exercise), volume: Math.round(convertWeight(sessionVolume(s, exercise), 'lb', unit)) },
+      ...(e1rm == null ? {} : { value: formatWeightNumber(e1rm, unit), valueLabel: 'Est. 1RM', valueUnit: normalizeUnit(unit), rank: Math.round(e1rm * 10) / 10 }),
+    };
+  });
 }
 
 /** Metric switch for strength rows. */
