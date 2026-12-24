@@ -140,6 +140,14 @@ describe('scroll position', () => {
 describe('table (opt-in)', () => {
   const table = [{ label: '100%', value: '177 lb' }, { label: '90%', value: '159.5 lb' }, { label: '80%', value: '141.5 lb' }];
 
+  test('two columns at most, one when the text is enlarged: a column is at least 6rem and at least 40% of the sheet', () => {
+    renderSheet({ ...full, table, tableLabel: 'Percentages of Est. 1RM' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    const list = screen.getByRole('list', { name: 'Percentages of Est. 1RM' });
+    expect(list).toHaveClass('grid', 'grid-cols-[repeat(auto-fit,minmax(max(6rem,40%),1fr))]');
+    expect(list.className).not.toMatch(/grid-cols-\d/);
+  });
+
   test('renders its rows in order, between the trend and the items', async () => {
     renderSheet({ ...full, table, tableLabel: 'Percentages of Est. 1RM' });
     await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
@@ -160,5 +168,56 @@ describe('table (opt-in)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open stat' }));
     await screen.findByRole('dialog', { name: 'This week' });
     expect(sections()).not.toContain('table');
+  });
+});
+
+// card-text 04: a second list under its own heading (PR history), rows as Link Rows
+describe('more + linkRows', () => {
+  const more = [
+    { id: 'a', date: '2026-11-28', detail: 'Est. 1RM · prev 240 lb', value: '247 lb', to: '/workouts/30' },
+    { id: 'b', date: '2026-11-20', detail: 'Heaviest · prev 175 lb', value: '185 lb', to: '/workouts/20' },
+  ];
+  const openWith = (props) => {
+    render(<MemoryRouter><NavigationProvider><Opener {...props} /></NavigationProvider></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Open stat' }));
+    return screen.findByRole('dialog');
+  };
+
+  test('more: heading + rows after the items, each a Link Row with a chevron', async () => {
+    const sheet = await openWith({ ...full, more, moreLabel: 'PR history', linkRows: true });
+    const section = sheet.querySelector('[data-section="more"]');
+    expect(within(section).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
+    const rows = within(section).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent('Heaviest · prev 175 lb');
+    expect(within(rows[1]).getByRole('link')).toHaveAttribute('href', '/workouts/20');
+    for (const row of rows) expect(row.querySelector('[data-chevron]')).toBeInTheDocument();
+    expect(sheet.querySelector('[data-section="items"] [data-chevron]')).toBeInTheDocument();
+    expect(sheet.querySelector('[data-section="items"]').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('the heading names the section and its list once; a row detail can carry fuller words for screen readers', async () => {
+    const sheet = await openWith({ ...full, more: [{ ...more[1], detailLabel: 'Heaviest · previous best 175 lb' }], moreLabel: 'PR history', linkRows: true });
+    const section = sheet.querySelector('[data-section="more"]');
+    const heading = within(section).getByRole('heading', { name: 'PR history' });
+    expect(section).toHaveAttribute('aria-labelledby', heading.id);
+    expect(section).not.toHaveAttribute('aria-label');
+    const list = within(section).getByRole('list', { name: 'PR history' });
+    expect(list).toHaveAttribute('aria-labelledby', heading.id);
+    expect(list).not.toHaveAttribute('aria-label');
+    expect(within(section).getByText('Heaviest · prev 175 lb')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(section).getByText('Heaviest · previous best 175 lb')).toHaveClass('sr-only');
+  });
+
+  test('a list named like the sheet itself is not wrapped in a section of the same name', async () => {
+    const sheet = await openWith({ title: 'PR history', value: '2', items: more, itemsLabel: 'PR history', linkRows: true });
+    expect(sheet.querySelector('[data-section="items"]')).not.toHaveAttribute('aria-label');
+    expect(within(sheet).getByRole('list', { name: 'PR history' })).toBeInTheDocument();
+  });
+
+  test('no more: no second section', async () => {
+    const sheet = await openWith(full);
+    expect(sheet.querySelector('[data-section="more"]')).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('heading', { name: 'More' })).not.toBeInTheDocument();
   });
 });

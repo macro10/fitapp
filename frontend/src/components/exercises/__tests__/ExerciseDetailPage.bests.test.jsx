@@ -72,21 +72,18 @@ test('no "Personal records" section; the other best is a Link tile with chevron 
   expect(chevron(tiles[0])).toBeInTheDocument();
 });
 
-test('PR history sits behind its toggle under the bests; rows are Link Rows with chevron, newest first', async () => {
+test('PR history is in the sheet behind the headline, not on the card; rows open their workout, newest first', async () => {
   await strength();
   expect(screen.queryByTestId('pr-row')).not.toBeInTheDocument();
-  const toggle = screen.getByRole('button', { name: 'PR history (2)' });
-  expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  fireEvent.click(toggle);
-  const list = screen.getByRole('list', { name: 'PR history' });
-  const rows = within(list).getAllByRole('listitem');
-  expect(within(list).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/30', '/workouts/20']);
-  rows.forEach((row) => expect(chevron(row)).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: /PR history/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Current Est\. 1RM/ }));
+  const sheet = await screen.findByRole('dialog', { name: /^Current Est\. 1RM/ });
+  expect(within(sheet).getByRole('heading', { name: 'PR history' })).toBeInTheDocument();
+  const more = within(sheet.querySelector('[data-section="more"]'));
+  const rows = more.getAllByRole('listitem');
+  expect(more.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/30', '/workouts/20']);
+  expect(rows[1]).toHaveTextContent('Heaviest');
   expect(rows[1]).toHaveTextContent('185 lb');
-  expect(screen.getByRole('button', { name: 'Hide PR history' })).toHaveAttribute('aria-expanded', 'true');
-  // above the chart and the sessions
-  const sessionsList = screen.getByRole('list', { name: 'Recent sessions' });
-  expect(list.compareDocumentPosition(sessionsList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test('session rows: Link Rows with chevron to their workout, the right number labelled', async () => {
@@ -109,12 +106,11 @@ test('How to is below Recent sessions', async () => {
   expect(sessionsList.compareDocumentPosition(howTo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test('the 100% cell is exactly the headline value; the others keep the 0.5 rounding', async () => {
+test('the headline is the 100%; the row under it starts at 90% and keeps the 0.5 rounding', async () => {
   await strength();
   expect(screen.getByTestId('best-e1rm')).toHaveTextContent('177.3 lb');
   const cells = screen.getAllByTestId('percent-row');
-  expect(cells[0]).toHaveTextContent('100%177.3');
-  expect(cells[1]).toHaveTextContent('90%159.5');
+  expect(cells.map((c) => c.textContent)).toEqual(['90%159.5', '80%142', '70%124', '60%106.5']);
 });
 
 test('numbers never break mid-value', async () => {
@@ -148,4 +144,9 @@ test('cardio: same order, tiles and rows link, rows keep their metrics', async (
   expect(row).toHaveTextContent('5 km');
   expect(row).not.toHaveTextContent('Est. 1RM');
   expect(chevron(row)).toBeInTheDocument();
+  expect(screen.queryByTestId('value-header')).not.toBeInTheDocument();
+  // no Est. 1RM headline: the PR history has its own row and sheet
+  fireEvent.click(screen.getByRole('button', { name: 'PR history, 2' }));
+  const sheet = await screen.findByRole('dialog', { name: /^PR history/ });
+  expect(within(sheet).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/workouts/62', '/workouts/61']);
 });

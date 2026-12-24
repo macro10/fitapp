@@ -95,3 +95,28 @@ it('Link Rows let the value wrap under the date with enlarged text; other rows k
   render(<SessionHistory rows={[{ id: 1, date: '2026-11-28', value: '180 lb' }]} compact />);
   expect(screen.getByText('180 lb')).toHaveClass('shrink-0', 'whitespace-nowrap');
 });
+
+// card-text 04: the value column is named once; the name stays in each link's accessible name
+describe('valueHeader', () => {
+  const linkRows = [
+    { id: 1, date: '2026-11-28', detail: '9 · 8 · 8 @ 190 lb', value: '247 lb', valueLabel: 'Est. 1RM', to: '/workouts/30' },
+    { id: 2, date: '2026-11-20', detail: '5 · 5 @ 175 lb', value: '204 lb', valueLabel: 'Est. 1RM', to: '/workouts/20' },
+  ];
+  it('shows the header once, hidden from screen readers; rows carry the label for them only', () => {
+    render(<MemoryRouter><SessionHistory compact linkRows rows={linkRows} valueHeader="Est. 1RM" label="Recent sessions" /></MemoryRouter>);
+    const headers = screen.getAllByTestId('value-header');
+    expect(headers).toHaveLength(1);
+    expect(headers[0]).toHaveTextContent('Est. 1RM');
+    expect(headers[0]).toHaveAttribute('aria-hidden', 'true');
+    const links = screen.getAllByRole('link');
+    expect(links[0]).toHaveAccessibleName(/Nov 28.*Est\. 1RM 247 lb/);
+    expect(links[0].querySelector('.sr-only')).toHaveTextContent('Est. 1RM');
+    expect(screen.getAllByText('Est. 1RM', { ignore: '.sr-only' })).toHaveLength(1);
+  });
+  it('no header without valueHeader or without link rows', () => {
+    const { rerender } = render(<MemoryRouter><SessionHistory compact linkRows rows={linkRows} label="Recent sessions" /></MemoryRouter>);
+    expect(screen.queryByTestId('value-header')).not.toBeInTheDocument();
+    rerender(<MemoryRouter><SessionHistory compact rows={linkRows} valueHeader="Est. 1RM" label="Recent sessions" /></MemoryRouter>);
+    expect(screen.queryByTestId('value-header')).not.toBeInTheDocument();
+  });
+});

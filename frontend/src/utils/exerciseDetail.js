@@ -1,9 +1,9 @@
 // Pure helpers for the exercise detail page (/exercises/:id).
-import { formatDistance, formatDuration } from './cardio';
+import { formatDistance, formatDuration, formatPace } from './cardio';
 import { convertWeight, formatWeight, formatWeightNumber, snapToStep } from './weight';
 import { glueUnits } from './sessionHistory';
 import { formatSet, isBodyweight, setLoad } from './setLoad';
-import { formatShortDate, parseDay } from './formatDate';
+import { parseDay } from './formatDate';
 
 export const PERCENTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
 
@@ -26,7 +26,7 @@ export function percentTable(e1rmLb, unit = 'lb') {
 }
 
 /** The page's compact row: the same weights as the full table, for these percents only. */
-export const COMPACT_PERCENTS = [100, 90, 80, 70, 60];
+export const COMPACT_PERCENTS = [90, 80, 70, 60];
 export function compactPercents(e1rmLb, unit = 'lb') {
   return percentTable(e1rmLb, unit).filter((row) => COMPACT_PERCENTS.includes(row.percent));
 }
@@ -48,18 +48,6 @@ export function allTimeLine(best, current, unit = 'lb') {
   if (shown(best) === shown(current)) return null;
   const when = formatMonthYear(best.workout_day);
   return `All-time ${formatWeight(best.value, unit, best.unit || 'lb')}${when ? ` · ${when}` : ''}`;
-}
-
-/**
- * The note under the Current Est. 1RM: its set and day ("8 × 140 lb · Dec 15"); when nothing was logged in
- * the last 90 days (basis "latest") it leads with the day: "Last trained Dec 26, 2025 · 9 × 140 lb".
- */
-export function currentE1rmNote(current, exercise = null, unit = 'lb', now = new Date()) {
-  if (!current) return '';
-  const set = formatBestSet(current.set, exercise, unit);
-  const day = formatShortDate(current.workout_day, now);
-  const parts = current.basis === 'latest' ? [day && `Last trained ${day}`, set] : [set, day];
-  return parts.filter(Boolean).join(' · ');
 }
 
 /**
@@ -105,25 +93,31 @@ export function formatPrValue(pr, v, unit = 'lb') {
 
 /**
  * The page's session rows (utils/sessionHistory rows of `sessions`): each opens its workout, and a strength
- * row's right side says what its number is: that session's Est. 1RM from the records `series`
- * ("Est. 1RM 177 lb"), or its top set when it has none ("Top 140 lb"). Cardio rows keep their value.
+ * row's right side is that session's Est. 1RM from the records `series` ("177 lb", `valueLabel` "Est. 1RM": the
+ * list names it once in its column header and in each row's accessible name), or its top set when it has none
+ * ("Top 140 lb"). Cardio rows keep their value (the distance); their detail is then duration and pace only
+ * ("28:00 · 7:22/km"), so the distance is there once.
  * The series has one value per workout: when a workout has the exercise twice, only its first row is labelled.
  */
 export function linkSessionRows(rows, sessions, { series = [], seriesUnit = 'lb', unit = 'lb', cardio = false } = {}) {
-  const workoutOf = new Map((sessions || []).map((s) => [s.id, s.workout_id]));
+  const sessionOf = new Map((sessions || []).map((s) => [s.id, s]));
   const e1rmOf = new Map((series || []).map((p) => [p.workout_id, p.value]));
   const labelled = new Set();
   return (rows || []).map((row) => {
-    const workoutId = workoutOf.get(row.id);
+    const session = sessionOf.get(row.id);
+    const workoutId = session?.workout_id;
     const linked = workoutId == null ? row : { ...row, to: `/workouts/${workoutId}` };
-    if (cardio) return linked;
+    if (cardio) {
+      if (row.value == null) return linked;
+      if (session?.duration_sec == null) return row.detail ? { ...linked, detail: '' } : linked;
+      const pace = formatPace(session.duration_sec, session.distance, session.distance_unit);
+      return { ...linked, detail: [formatDuration(session.duration_sec), pace].filter(Boolean).join(' · ') };
+    }
     if (workoutId != null && labelled.has(workoutId)) return { ...linked, value: null };
     labelled.add(workoutId);
     const e1rm = e1rmOf.get(workoutId);
     const top = row.metrics?.top;
-    const value = e1rm != null
-      ? `Est. 1RM ${glueUnits(formatWeight(e1rm, unit, seriesUnit))}`
-      : top != null ? `Top ${glueUnits(formatWeight(top, unit))}` : null;
-    return { ...linked, value };
+    if (e1rm != null) return { ...linked, value: glueUnits(formatWeight(e1rm, unit, seriesUnit)), valueLabel: 'Est. 1RM' };
+    return { ...linked, value: top != null ? `Top ${glueUnits(formatWeight(top, unit))}` : null };
   });
 }

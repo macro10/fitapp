@@ -41,6 +41,7 @@ const open = async (id, recs, sessions) => {
   await screen.findAllByText(/./);
 };
 const card = () => screen.findByRole('region', { name: 'Next time' });
+const pills = (region) => within(region).getAllByTestId('set-pill').map((p) => p.textContent);
 
 beforeEach(() => { mockUnit = 'lb'; jest.clearAllMocks(); });
 
@@ -48,13 +49,22 @@ describe('exercise detail: Next time card', () => {
   test('shows the last session, its date and the target, and opens that workout', async () => {
     await open(1, records(), [session([8, 8, 7], [140, 140, 140]), older]);
     const region = await card();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 9 × 140 lb');
-    expect(within(region).getByText('8 of 6-12 reps · add weight at 12')).toBeInTheDocument();
-    expect(within(region).getByText(/Nov 28/)).toBeInTheDocument();
-    expect(region).toHaveTextContent(/8 · 8 · 7 @ 140\slb/);
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('9 × 140 lb');
+    expect(within(region).getByText('Next time')).toBeInTheDocument();
+    const bar = within(region).getByRole('img', { name: '8 of 6-12 reps · add weight at 12' });
+    expect([...bar.querySelectorAll('[data-step]')].map((s) => s.dataset.step))
+      .toEqual(['filled', 'filled', 'filled', 'target', 'empty', 'empty', 'empty']);
+    expect(within(bar).getByText('6 reps')).toBeInTheDocument();
+    expect(within(bar).getByText('12, then more weight')).toBeInTheDocument();
+    expect(within(region).getByText('Nov 28')).toBeInTheDocument();
+    expect(pills(region)).toEqual(['8', '8', '7']);
+    expect(within(region).getByRole('list', { name: 'Sets last time' })).toBeInTheDocument();
+    // each fact once: no "Try", no sentence, no repeat of the target's weight
+    expect(region).not.toHaveTextContent(/Try|of 6-12|@/);
+    expect(region.textContent.match(/140/g)).toHaveLength(1);
     expect(within(region).getByRole('link', { name: /next time/i })).toHaveAttribute('href', '/workouts/30');
     expect(region.querySelector('[data-chevron]')).not.toBeNull();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 9 × 140');
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('9 × 140');
   });
 
   test('sits above the current bests', async () => {
@@ -67,15 +77,32 @@ describe('exercise detail: Next time card', () => {
   test('top of the range: more weight, back to 6', async () => {
     await open(1, records(), [session([12, 10], [140, 140])]);
     const region = await card();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 6 × 150 lb');
-    expect(within(region).getByText('Top of the range: more weight, back to 6')).toBeInTheDocument();
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('6 × 150 lb');
+    const bar = within(region).getByRole('img', { name: 'Top of the range: more weight, back to 6' });
+    expect(bar.querySelectorAll('[data-step="filled"]')).toHaveLength(7);
+    // the session's one weight differs from the target's: once beside the date, not on each pill
+    expect(within(region).getByText(/^Nov 28 · 140\slb$/)).toBeInTheDocument();
+    expect(pills(region)).toEqual(['12', '10']);
+  });
+
+  test('mixed weights: a pill names its weight only where it differs from the target', async () => {
+    await open(1, records(), [session([11, 12], [50, 45])]);
+    const region = await card();
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('12 × 50 lb');
+    expect(pills(region)).toEqual(['11', '12 @ 45\u00a0lb']);
+  });
+
+  test('under 6 reps: nothing filled, the bar still says where the set sits', async () => {
+    await open(1, records(), [session([4], [140])]);
+    const bar = within(await card()).getByRole('img', { name: 'Under 6-12 reps · one more rep' });
+    expect(bar.querySelectorAll('[data-step="filled"]')).toHaveLength(0);
   });
 
   test('a kg session with the lb preference stays in kg: sets and target', async () => {
     await open(1, records(), [session([8], [60], { weight_unit: 'kg' })]);
     const region = await card();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 9 × 60 kg');
-    expect(region).toHaveTextContent(/8 @ 60\skg/);
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('9 × 60 kg');
+    expect(pills(region)).toEqual(['8']);
     expect(region).not.toHaveTextContent(/lb/);
   });
 
@@ -83,22 +110,26 @@ describe('exercise detail: Next time card', () => {
     mockUnit = 'kg';
     await open(1, records(), [session([8], [135])]);
     const region = await card();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 9 × 135 lb');
-    expect(region).toHaveTextContent(/8 @ 135\slb/);
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('9 × 135 lb');
+    expect(pills(region)).toEqual(['8']);
     expect(region).not.toHaveTextContent(/kg/);
   });
 
   test('the exercise twice in the last workout: all its sets, top set across both rows', async () => {
     await open(1, records(), [session([8], [140], { id: 301 }), session([6, 6], [150, 150]), older]);
     const region = await card();
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('Try 7 × 150 lb');
-    expect(region).toHaveTextContent(/6 · 6 @ 150\slb · 8 @ 140\slb/);
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('7 × 150 lb');
+    expect(pills(region)).toEqual(['6', '6', '8 @ 140\u00a0lb']);
     expect(region).not.toHaveTextContent(/135/);
   });
 
   test('bodyweight without added weight: one more rep', async () => {
     await open(4, records(), [session([10, 9], [0, 0], { body_weight_used: 180, body_weight_used_unit: 'lb' })]);
-    expect(within(await card()).getByRole('heading', { level: 2 })).toHaveTextContent('Try 11 × BW');
+    const region = await card();
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('11 × BW');
+    const bar = within(region).getByRole('img', { name: 'One more rep than last time' });
+    expect(within(bar).getByText('12 reps')).toBeInTheDocument();
+    expect(pills(region)).toEqual(['10', '9']);
   });
 
   test('no card for cardio, for a never-done exercise, or when the last session has no countable set', async () => {
@@ -127,30 +158,29 @@ describe('exercise detail: Next time card', () => {
     expect(value.textContent).toMatch(/^1,?000\u00a0lb$/);
     expect(value).toHaveClass('whitespace-nowrap');
     const lead = value.previousElementSibling;
-    expect(lead).toHaveTextContent('Try 6 ×');
+    expect(lead).toHaveTextContent('6 ×');
     expect(lead).toHaveClass('whitespace-nowrap');
-    expect(value.parentElement.className).toMatch(/text-\[min\(1\.5rem,[\d.]+vw\)\]/);
-    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent(/Try 6 × 1,?000 lb/);
+    expect(value.parentElement.className).toMatch(/text-\[min\(1\.75rem,[\d.]+vw\)\]/);
+    expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent(/6 × 1,?000 lb/);
   });
 
   test('bodyweight without added weight: "BW" alone is the value', async () => {
     await open(4, records(), [session([10], [0])]);
     const value = within(await card()).getByTestId('next-time-value');
     expect(value.textContent).toBe('BW');
-    expect(value.previousElementSibling).toHaveTextContent('Try 11 ×');
+    expect(value.previousElementSibling).toHaveTextContent('11 ×');
   });
 
-  test('a row of the last workout without sets leaves no trailing separator', async () => {
+  test('a row of the last workout without sets adds no pill', async () => {
     await open(1, records(), [session([8], [140]), session([], [], { id: 301 })]);
-    const last = within(await card()).getByText(/^Last/).closest('p');
-    expect(last.textContent).toMatch(/: 8 @ 140\u00a0lb$/);
+    expect(pills(await card())).toEqual(['8']);
   });
 
   test('bodyweight with added weight wraps between "BW +" and the weight, never inside it', async () => {
     await open(4, records(), [session([8], [25])]);
     const value = within(await card()).getByTestId('next-time-value');
     const pieces = [...value.parentElement.children];
-    expect(pieces.map((p) => p.textContent)).toEqual(['Try 9 ×', 'BW +', '25\u00a0lb']);
+    expect(pieces.map((p) => p.textContent)).toEqual(['9 ×', 'BW +', '25\u00a0lb']);
     pieces.forEach((p) => expect(p).toHaveClass('whitespace-nowrap'));
   });
 });
