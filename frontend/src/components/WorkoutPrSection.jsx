@@ -61,14 +61,14 @@ function groupByExercise(prs) {
 const newPrs = (n) => (n === 1 ? "New PR" : `${n} new PRs`);
 
 // `linked` (own workout): each card opens its exercise detail page.
-export default function WorkoutPrSection({ prs, nameOf, className, heading = newPrs, linked = false }) {
+export default function WorkoutPrSection({ prs, nameOf, className, linked = false }) {
   const unit = useWeightUnit();
   if (!prs.length) return null;
   return (
     <section className={className} aria-label="Personal records">
       <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-foreground">
         <PrMark iconClassName="h-4 w-4" />
-        {heading(prs.length)}
+        {newPrs(prs.length)}
       </h2>
       <ul className="space-y-2">
         {groupByExercise(prs).map(({ exerciseId, items }) => linked ? (
