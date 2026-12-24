@@ -51,12 +51,16 @@ test('shows owner, name, stats, sets in the viewer unit, superset and cardio', a
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
   expect(await screen.findByRole('heading', { name: 'Chest and Back Workout' })).toBeInTheDocument();
-  expect(screen.getAllByText('Chest and Back Workout')).toHaveLength(1); // top bar title only (A35)
+  // short title, full name kept as the heading's name; one meta line instead of stat tiles (calmer-screens 02)
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Chest \+ Back$/);
+  expect(screen.getByRole('heading', { level: 1 }).className).not.toMatch(/line-clamp|truncate/);
+  expect(screen.queryByText('Chest and Back Workout')).toBeNull();
+  expect(screen.getByTestId('workout-meta')).toHaveTextContent(/^Fri, Dec 4(, 2026)? · 2,400 lb · 4 sets$/);
+  expect(screen.queryByRole('list', { name: 'Workout stats' })).toBeNull();
   expect(getFeedWorkout).toHaveBeenCalledWith(9);
   expect(screen.getByTestId('friend-workout-user')).toHaveTextContent('noah_b');
   // 60 kg shown in lb
-  const benchSets = screen.getByRole('list', { name: 'Bench Press sets' });
-  expect(within(benchSets).getByText('10 × 132.3 lb')).toBeInTheDocument();
+  expect(screen.getByText('10 · 8 @ 132.3 lb')).toBeInTheDocument();
   expect(screen.getByTestId('superset-group')).toHaveTextContent('Pull Up');
   expect(screen.getByTestId('cardio-line')).toBeInTheDocument();
 });
@@ -64,19 +68,15 @@ test('shows owner, name, stats, sets in the viewer unit, superset and cardio', a
 test('bodyweight sets read BW (no load, no body weight, no per-exercise volume)', async () => {
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
-  const sets = await screen.findByRole('list', { name: 'Pull Up sets' });
-  expect(within(sets).getByText('10 × BW')).toBeInTheDocument();
-  expect(within(sets).getByText('6 × BW + 25 lb')).toBeInTheDocument();
-  const card = screen.getByTestId('superset-group');
-  expect(within(card).getByText('2 sets')).toBeInTheDocument();
+  expect(await screen.findByText('10 × BW · 6 × BW + 25 lb')).toBeInTheDocument();
+  expect(screen.getAllByTestId('superset-member')[1].textContent).toBe('Pull Up10 × BW · 6 × BW + 25 lb');
 });
 
 test('converts bodyweight added weight to the viewer unit', async () => {
   mockUnit = 'kg';
   getFeedWorkout.mockResolvedValue(workout);
   renderAt();
-  const sets = await screen.findByRole('list', { name: 'Pull Up sets' });
-  expect(within(sets).getByText('6 × BW + 11.3 kg')).toBeInTheDocument();
+  expect(await screen.findByText('10 × BW · 6 × BW + 11.3 kg')).toBeInTheDocument();
 });
 
 test('no exercise-detail links and no delete / template / repeat actions', async () => {
@@ -124,14 +124,14 @@ test('own workout keeps exercise-detail links', async () => {
   expect(await screen.findByText('exercise detail')).toBeInTheDocument();
 });
 
-test('own workout hides per-exercise volume for bodyweight rows (no Body Weight Used in the feed payload)', async () => {
+test('own workout: bodyweight rows read BW too (no Body Weight Used in the feed payload)', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, is_own: true });
   renderAt();
   await screen.findByRole('link', { name: 'Pull Up' });
-  expect(screen.getByText('2 sets')).toBeInTheDocument();
+  expect(screen.getByText('10 × BW · 6 × BW + 25 lb')).toBeInTheDocument();
 });
 
-test('lists all PR badges (no overflow), valueless bodyweight e1rm, weights in the viewer unit', async () => {
+test('each lift\'s records are a trophy line in its own card: valueless bodyweight e1rm, weights in the viewer unit', async () => {
   mockUnit = 'kg';
   const prs = [
     { exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 220.46, unit: 'lb' },
@@ -142,20 +142,28 @@ test('lists all PR badges (no overflow), valueless bodyweight e1rm, weights in t
   ];
   getFeedWorkout.mockResolvedValue({ ...workout, prs });
   renderAt();
-  const section = await screen.findByRole('region', { name: 'Personal records' });
-  const badges = within(section).getAllByTestId('pr-badge');
-  expect(badges.map((b) => b.textContent)).toEqual([
-    'Bench Press · Heaviest 100 kg', 'Bench Press · Est. 1RM 120 kg', 'Pull Up · Most reps 12 reps',
-    'Pull Up · Est. 1RM', 'Run · Longest distance 6 km',
+  await screen.findByTestId('workout-meta');
+  const lines = screen.getAllByTestId('records-line').map((l) => l.textContent);
+  expect(lines).toEqual([
+    'Personal records: Heaviest 100 kg · Est. 1RM 120 kg',
+    'Personal records: Most reps 12 reps · Est. 1RM',
+    'Personal records: Longest distance 6 km',
   ]);
-  expect(screen.queryByTestId('pr-badge-more')).not.toBeInTheDocument();
+  const members = screen.getAllByTestId('superset-member');
+  expect(members[0]).toHaveTextContent(/^Bench Press.*Est\. 1RM 120 kg$/);
+  expect(members[1]).toHaveTextContent(/^Pull Up.*Est\. 1RM$/);
+  // each lift is named once: no separate records section or badges
+  expect(screen.queryByRole('region', { name: 'Personal records' })).toBeNull();
+  expect(screen.queryByTestId('pr-badge')).toBeNull();
+  expect(screen.getAllByText('Bench Press')).toHaveLength(1);
+  expect(screen.getAllByText('Pull Up')).toHaveLength(1);
 });
 
-test('no PRs → no PR section', async () => {
+test('no PRs → no trophy line', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, prs: [] });
   renderAt();
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
-  expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('records-line')).toBeNull();
 });
 
 const ana = { id: 5, username: 'ana' };
@@ -231,24 +239,24 @@ test('an answer without `reacted_by` (older server) lists Kudos', async () => {
 test('a friend\'s workout without visible volume shows no volume number', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, total_volume: 0, performed_exercises: [strength(11, pullup, [10], [0], { uses_body_weight: true })] });
   renderAt();
-  await screen.findByRole('heading', { name: 'Chest and Back Workout' });
-  expect(screen.queryByText('Volume')).not.toBeInTheDocument();
-  expect(screen.getByText('Exercises')).toBeInTheDocument();
+  expect(await screen.findByTestId('workout-meta')).toHaveTextContent(/^Fri, Dec 4(, 2026)? · 1 set$/);
 });
 
 test('own workout shows its volume, also at 0', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, is_own: true, total_volume: 0 });
   renderAt();
-  expect(await screen.findByText('Volume')).toBeInTheDocument();
+  expect(await screen.findByTestId('workout-meta')).toHaveTextContent(/· 0 lb · 4 sets$/);
 });
 
-test('a friend\'s rows show sets only: bodyweight exercise without a body weight, and any row at 0', async () => {
+test('a friend\'s rows never show Body Weight Used or a volume: legacy bodyweight row and a row at 0', async () => {
   const legacyPullup = strength(11, pullup, [10, 6], [0, 25]);
   const emptyBar = strength(12, bench, [10, 10, 10], [0, 0, 0]);
   getFeedWorkout.mockResolvedValue({ ...workout, performed_exercises: [legacyPullup, emptyBar] });
   renderAt();
-  expect(await screen.findByText('2 sets')).toBeInTheDocument();
-  expect(screen.getByText('3 sets')).toBeInTheDocument();
+  expect(await screen.findByText('3 × 10 @ 0 lb')).toBeInTheDocument();
+  const items = within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem');
+  expect(items[0]).toHaveTextContent(/^Pull Up/);
+  expect(items[0]).not.toHaveTextContent(/sets|load/);
 });
 
 test('the owner\'s name opens their page; of who reacted, only friends\' names do', async () => {
@@ -273,24 +281,14 @@ test('your own name on your own workout opens nothing', async () => {
   expect(screen.queryByRole('link', { name: 'lifter' })).not.toBeInTheDocument();
 });
 
-test('marks a set only where a PR names its row and set_index', async () => {
+test('no per-set PR marks; a record with a row id sits on that row', async () => {
   const prs = [
     { exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 132.28, unit: 'lb', performed_exercise_id: 10, set_index: 1 },
-    { exercise_id: 3, exercise_name: 'Pull Up', kind: 'e1rm', value: null, unit: 'lb', performed_exercise_id: null, set_index: null },
     { exercise_id: 4, exercise_name: 'Run', kind: 'distance', value: 5, unit: 'km', performed_exercise_id: 12, set_index: null },
   ];
   getFeedWorkout.mockResolvedValue({ ...workout, prs });
   renderAt();
-  await screen.findByRole('region', { name: 'Personal records' });
-  const marks = screen.getAllByText(', PR set');
-  expect(marks).toHaveLength(1);
-  expect(within(screen.getByRole('list', { name: 'Bench Press sets' })).getAllByRole('listitem')[1]).toContainElement(marks[0]);
-  expect(within(screen.getByRole('list', { name: 'Pull Up sets' })).queryByText(', PR set')).not.toBeInTheDocument();
-});
-
-test('an older answer without set_index marks no set', async () => {
-  getFeedWorkout.mockResolvedValue({ ...workout, prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 132.28, unit: 'lb' }] });
-  renderAt();
-  await screen.findByRole('region', { name: 'Personal records' });
+  const lines = await screen.findAllByTestId('records-line');
+  expect(lines.map((l) => l.textContent)).toEqual(['Personal records: Heaviest 132.3 lb', 'Personal records: Longest distance 5 km']);
   expect(screen.queryByText(', PR set')).not.toBeInTheDocument();
 });

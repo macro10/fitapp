@@ -307,7 +307,7 @@ export default function FinishSummaryPage() {
             {stats.exerciseCount > 0 && (
               <section className="mt-6" aria-labelledby="logged-exercises">
                 <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground" id="logged-exercises">Logged exercises</h2>
-                <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} />
+                <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} chips />
               </section>
             )}
 

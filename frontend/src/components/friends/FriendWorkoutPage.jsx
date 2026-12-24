@@ -11,15 +11,12 @@ import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
 import { PersonName } from "./PersonName";
-import PrBadges from "./PrBadges";
 import { useKeptData } from "../../hooks/useKeptData";
-import { SectionLabel } from "../ui/section-label";
 import { cn } from "../../lib/utils";
 import { friendWorkoutKey } from "../../utils/keptFriends";
-import { formatWorkoutDateTime } from "../../utils/formatDate";
-import { workoutStats } from "../../utils/workoutDetail";
+import { workoutMetaLine, workoutStats } from "../../utils/workoutDetail";
+import { shortWorkoutTitle } from "../../utils/shortNames";
 import { convertWeight } from "../../utils/weight";
-import { StatTiles, workoutStatItems } from "../ui/stat-tiles";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
 import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
@@ -105,12 +102,12 @@ export default function FriendWorkoutPage() {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-1 px-2">
+        <div className="mx-auto flex min-h-[3.5rem] max-w-2xl items-center gap-1 px-2">
           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={goBack} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           {ready ? (
-            <h1 className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold leading-5">{name}</h1>
+            <h1 className="min-w-0 flex-1 break-words py-1 text-[length:min(1rem,6vw)] font-semibold leading-[1.25]" aria-label={name}>{shortWorkoutTitle(name) || name}</h1>
           ) : (
             <span className="flex-1 truncate text-base font-semibold">Workout</span>
           )}
@@ -144,21 +141,14 @@ export default function FriendWorkoutPage() {
                 <PersonName user={workout.user} isFriend={!workout.is_own} area="after:-inset-y-3 after:-left-12 after:right-0" />
               </span>
             </div>
-            <p className="mt-3 text-sm text-muted-foreground">{formatWorkoutDateTime(workout)}</p>
-
-            <StatTiles label="Workout stats" items={workoutStatItems(stats, unit, { showVolume })} className="mt-4" />
-
-            {workout.prs?.length > 0 && (
-              <section className="mt-4" aria-label="Personal records">
-                <SectionLabel>Personal records</SectionLabel>
-                <PrBadges prs={workout.prs} />
-              </section>
-            )}
+            <p className="mt-3 break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
+              {workoutMetaLine(workout, unit, { showVolume })}
+            </p>
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <PerformedExerciseList workout={workout} social={!workout.is_own} prs={workout.prs || []} className="mt-4" />
+              <PerformedExerciseList workout={workout} social={!workout.is_own} prs={workout.prs || []} className="mt-3" />
             )}
             <ReactionsSection key={workout.workout_id} workout={workout} />
             <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />

@@ -1,5 +1,5 @@
 // Ticket 03 (tappable): cards that now open what they show; a friend's cards stay plain (InfoCard).
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import PerformedExerciseList from "../PerformedExerciseList";
 import WorkoutPrSection from "../WorkoutPrSection";
@@ -47,6 +47,31 @@ describe("exercise cards", () => {
     at(<PerformedExerciseList workout={workout([row(11, bench)])} social />);
     expect(screen.getByText("Bench Press")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+describe("sets line (calmer-screens 02): compact, the unit once", () => {
+  const lift = (extra) => workout([{ id: 11, exercise: bench, weight_unit: "lb", ...extra }]);
+  const line = (w, props) => {
+    at(<PerformedExerciseList workout={w} {...props} />);
+    return screen.getByTestId("sets-line").textContent;
+  };
+  test("equal sets fold", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [8, 8, 8], weights_per_set: [185, 185, 185] }))).toBe("3 × 8 @ 185 lb");
+  });
+  test("same weight, different reps", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [8, 8, 7], weights_per_set: [140, 140, 140] }))).toBe("8 · 8 · 7 @ 140 lb");
+  });
+  test("different weights", () => {
+    expect(line(lift({ sets: 3, reps_per_set: [10, 8, 6], weights_per_set: [50, 55, 60] }))).toBe("10 × 50 · 8 × 55 · 6 × 60 lb");
+  });
+  test("a friend's kg row reads in the viewer's unit", () => {
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 100], weight_unit: "kg" }), { social: true })).toBe("5 × 132.3 · 3 × 220.5 lb");
+  });
+  test("own row in the other unit keeps both units", () => {
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 60], weight_unit: "kg" }))).toBe("5 · 3 @ 60 kg (132.3 lb)");
+    cleanup();
+    expect(line(lift({ sets: 2, reps_per_set: [5, 3], weights_per_set: [60, 100], weight_unit: "kg" }))).toBe("1 × 5 @ 60 kg (132.3 lb) · 1 × 3 @ 100 kg (220.5 lb)");
   });
 });
 
