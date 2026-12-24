@@ -1,11 +1,12 @@
-// Merged exercise screen: header with exercise + set progress, logged sets list (tap to edit),
-// wheels with typed weight / ±step / step control (lb 0.5|2.5|5, kg 0.5|1.25|2.5), and a sticky bottom bar
-// (rest timer, History, "Log set N" / "Update set N", Done / Cancel edit).
+// Merged exercise screen: header with the short lift name + set progress, the "Last time" card (opens History),
+// logged sets list (tap to edit), wheels with typed weight / ±step / step control (lb 0.5|2.5|5, kg 0.5|1.25|2.5),
+// and a sticky bottom bar (rest timer once a set exists, "Log set N" / "Update set N", Done / Cancel edit).
 import { useEffect, useRef, useState } from "react";
-import { Check, History, Minus, Pencil, Plus, X } from "lucide-react";
+import { Check, Minus, Pencil, Plus, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { ChoiceGroup } from "../ui/choice-group";
 import { TopBar } from "../ui/top-bar";
+import { LinkCard } from "../ui/link-card";
 import { BottomActionBar } from "../ui/bottom-action-bar";
 import { SwipeableRow } from "../ui/swipeable-row";
 import { undoToast } from "../ui/undo-toast";
@@ -33,6 +34,8 @@ import { HowToButton } from "../exercises/HowTo";
 import { WeighInCard } from "./WeighInCard";
 import { WEIGHT_UNITS, formatOtherUnitHint, formatWeight, normalizeUnit, weightFieldLabel } from "../../utils/weight";
 import { formatShortDate } from "../../utils/formatDate";
+import { shortLiftName } from "../../utils/shortNames";
+import { lastTimeSummary } from "../../utils/sessionHistory";
 
 const fmt = (n) => String(Number(n));
 const options = (count, step, start = 0) =>
@@ -307,6 +310,42 @@ function SupersetStrip({ members, active, finished = [], onSelect, onFinish, onP
   );
 }
 
+/**
+ * What the last session of this exercise was, at the top of the screen; the whole card opens the History sheet.
+ * Sets of one weight are reps pills beside the weight, mixed weights one compact line. `failed`: the history
+ * didn't load (the sheet has the Retry).
+ */
+function LastTimeCard({ summary, failed, onOpen }) {
+  const spoken = failed ? "couldn't load" : summary.spoken;
+  return (
+    <LinkCard
+      onOpen={onOpen}
+      aria-label={`Last time: ${spoken}. History`}
+      className="px-4 py-2"
+      linkClassName="font-normal"
+      title={
+        <span className="flex min-h-[40px] flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="last-time">
+          <span className="mr-1 text-sm text-muted-foreground">Last time</span>
+          {failed ? (
+            <span className="text-sm text-muted-foreground">Couldn't load</span>
+          ) : summary.reps ? (
+            <>
+              {summary.reps.map((reps, i) => (
+                <span key={i} data-testid="last-time-rep" className="min-w-[30px] rounded-lg bg-muted px-2 py-1 text-center text-[15px] font-semibold num">
+                  {reps}
+                </span>
+              ))}
+              {summary.weight && <span className="text-[15px] font-medium num">{summary.weight}</span>}
+            </>
+          ) : (
+            <span className="text-[15px] font-medium num">{summary.line}</span>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
 export function ExerciseScreen({
   exercise,
   sets,
@@ -326,7 +365,6 @@ export function ExerciseScreen({
   weighIn = null,
   showRestTimer = true,
   restTimerStart = null,
-  lastSessionLine = null,
   lastSession = null,
   historySessions = [],
   // Records endpoint PRs of this exercise (History sheet marks), null = none
@@ -358,6 +396,9 @@ export function ExerciseScreen({
   const startWeight = bodyweight ? 0 : unitDefaultWeight(unit);
   const seed = seededValue(defaultReps ?? "10", defaultWeight ?? String(startWeight), unit, startWeight);
   const asRow = (set) => rowFromSets([set], unit, bodyweight ? bodyWeightEntry : null);
+  const lastTime = lastSession ? lastTimeSummary(lastSession, unit, exercise) : null;
+  const historyFailed = !lastTime && historyError && !historyLoading;
+  const weighInShown = !!(bodyweight && weighIn && !bodyWeightEntry);
   const [value, setValue] = useState(seed);
   const [step, setStep] = useState(() => stepFor(seed.weight, defaultStep(unit), unit));
   // True once the user changed the wheels for the next set; a late prefill
@@ -454,7 +495,8 @@ export function ExerciseScreen({
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
       <TopBar
-        title={exercise?.name || "Exercise"}
+        title={shortLiftName(exercise) || "Exercise"}
+        titleName={exercise?.name}
         subtitle={subtitle}
         onBack={onBack}
         backLabel="Back to workout"
@@ -472,7 +514,14 @@ export function ExerciseScreen({
           onPressEnd={onMemberPressEnd}
           onAdd={onAddSuperset}
         />
-        {bodyweight && weighIn && !bodyWeightEntry && <WeighInCard key={`${weighIn.unit}:${weighIn.initialWeight}`} {...weighIn} />}
+        {lastTime || historyFailed ? (
+          <LastTimeCard summary={lastTime} failed={historyFailed} onOpen={() => setHistoryOpen(true)} />
+        ) : sets.length === 0 && historyLoading && !firstSetHint && !weighInShown && (
+          // the card's place while the history loads, so its answer doesn't move the wheels;
+          // given up once the exercise is known as never done, or when the hint or the weigh-in card shows
+          <div className="min-h-[3.625rem]" aria-hidden="true" data-testid="last-time-slot" />
+        )}
+        {weighInShown && <WeighInCard key={`${weighIn.unit}:${weighIn.initialWeight}`} {...weighIn} />}
         {sets.length > 0 && (
           <ol className="divide-y rounded-lg border bg-card" aria-label="Logged sets">
             {sets.map((set, index) => {
@@ -530,15 +579,10 @@ export function ExerciseScreen({
             })}
           </ol>
         )}
-        {sets.length === 0 && (
-          <div className="mt-auto rounded-lg border border-dashed px-4 py-5 text-center" data-testid="no-sets">
-            <p className="font-medium">No sets logged yet</p>
-            {firstSetHint && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
-              </p>
-            )}
-          </div>
+        {sets.length === 0 && firstSetHint && (
+          <p className="text-center text-sm text-muted-foreground" data-testid="first-set-hint">
+            Dial in reps and weight, then tap <span className="font-medium text-foreground">Log set 1</span>.
+          </p>
         )}
 
         <div className={cn("space-y-3", sets.length > 0 && "mt-auto")}>
@@ -563,11 +607,6 @@ export function ExerciseScreen({
                   ? " (Today)"
                   : formatShortDate(bodyWeightEntry.date) ? ` (${formatShortDate(bodyWeightEntry.date)})` : ""}
               </button>
-            </p>
-          )}
-          {lastSessionLine && (
-            <p className="text-center text-sm text-muted-foreground num" data-testid="last-session-line">
-              {lastSessionLine}
             </p>
           )}
         </div>
@@ -597,18 +636,7 @@ export function ExerciseScreen({
           )
         }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {showRestTimer && <RestTimer startTime={restTimerStart} />}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto h-11"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <History className="h-4 w-4" />
-            History
-          </Button>
-        </div>
+        {showRestTimer && restTimerStart != null && <RestTimer startTime={restTimerStart} />}
       </BottomActionBar>
 
       <ExerciseHistoryDialog

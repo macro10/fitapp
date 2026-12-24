@@ -106,6 +106,9 @@ def test_changed_includes_uncommitted_work(monkeypatch):
 def test_back_skeletons_count_only_where_an_answer_was_kept():
     assert tap.back_skeletons(3, []) == 3
     assert tap.back_skeletons(3, [("**/api/feed/**", 200)]) == 3
+    # a mock can be a body instead of a status (screens.py: an empty list, a dict): an answer like any other
+    assert tap.back_skeletons(3, [("**/api/workouts/?summary=1**", [])]) == 3
+    assert tap.back_skeletons(3, [("**/api/exercises/*/records/**", {"prs": []})]) == 3
     assert tap.back_skeletons(3, [("**/api/feed/**", 500)]) == 0
 
 

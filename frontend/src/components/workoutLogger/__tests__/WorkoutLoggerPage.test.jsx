@@ -428,18 +428,19 @@ describe('exercise screen', () => {
     test('a user who never logged a set is told how; logging one is remembered for that user', () => {
       seedCurrent({ exercise: mockExercises[0], sets: [] });
       resumeAt('/log/e');
-      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.queryByText('No sets logged yet')).toBeNull();
+      expect(screen.queryByTestId('no-sets')).toBeNull();
       expect(screen.getByText(HOW)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
       expect(wasSeen(FIRST_SET_LOGGED, 'demo')).toBe(true);
       expect(wasSeen(FIRST_SET_LOGGED, 'someone-else')).toBe(false);
     });
 
-    test('once a set was logged, the next empty exercise only says "No sets logged yet"', () => {
+    test('once a set was logged, the next empty exercise says nothing', () => {
       rememberSeen(FIRST_SET_LOGGED, 'demo');
       seedCurrent({ exercise: mockExercises[0], sets: [] });
       resumeAt('/log/e');
-      expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+      expect(screen.queryByText('No sets logged yet')).toBeNull();
       expect(screen.queryByText(HOW)).toBeNull();
     });
 
@@ -450,7 +451,7 @@ describe('exercise screen', () => {
         mockWorkoutCtx.workouts = [{ id: 1, name: 'Chest Workout' }];
         seedCurrent({ exercise: mockExercises[0], sets: [] });
         resumeAt('/log/e');
-        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText('No sets logged yet')).toBeNull();
         expect(screen.queryByText(HOW)).toBeNull();
       });
 
@@ -458,7 +459,7 @@ describe('exercise screen', () => {
         mockWorkoutCtx.loaded = false;
         seedCurrent({ exercise: mockExercises[0], sets: [] });
         resumeAt('/log/e');
-        expect(screen.getByText('No sets logged yet')).toBeInTheDocument();
+        expect(screen.queryByText('No sets logged yet')).toBeNull();
         expect(screen.queryByText(HOW)).toBeNull();
       });
     });
@@ -503,15 +504,16 @@ describe('exercise screen', () => {
     expect(getDraft('e').current.sets.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
   });
 
-  test('timer is neutral before the first set, then counts up from each logged set', () => {
+  test('no timer and no timer note before the first set, then it counts up from each logged set', () => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     seedCurrent({ exercise: mockExercises[0], sets: [] });
     resumeAt('/log/e');
     const timer = () => screen.getByTestId('rest-timer').textContent;
-    expect(timer()).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
+    expect(screen.queryByText(/timer starts/i)).toBeNull();
     act(() => { jest.advanceTimersByTime(5000); });
-    expect(timer()).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }));
     expect(getDraft('e').restTimerStart).toBe(NOW + 5000);
@@ -583,7 +585,7 @@ describe('exercise screen', () => {
     // the selector hands the picked exercise back via route state
     renderPick('/log/e', mockExercises[1]);
     expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
-    expect(screen.getByTestId('rest-timer').textContent).toMatch(/starts after set 1/i);
+    expect(screen.queryByTestId('rest-timer')).toBeNull();
     expect(getDraft('e').restTimerStart).toBeNull();
   });
 
@@ -625,13 +627,108 @@ describe('exercise screen', () => {
     await waitFor(() => expect(getDraft('q').queue.map((q) => q.exercise.id)).toEqual([1]));
   });
 
-  test('History opens the history view for the exercise', async () => {
-    seedCurrent({ exercise: mockExercises[0], sets: [] });
+  describe('"Last time" card', () => {
+    const session = (reps, weights, extra = {}) => ({
+      id: 9, date: '2025-11-28T15:00:00Z', workout_day: '2025-11-28', sets: reps.length,
+      reps_per_set: reps, weights_per_set: weights, weight_unit: 'lb', ...extra,
+    });
+    const card = () => screen.findByRole('button', { name: /^last time/i });
+
+    test('one weight: reps as pills and the weight once; it opens the History sheet', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 8], [195, 195, 195])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      const button = await card();
+      expect(button).toHaveAccessibleName('Last time: 8, 8, 8 at 195 lb. History');
+      const shown = screen.getByTestId('last-time');
+      expect(within(shown).getAllByTestId('last-time-rep').map((p) => p.textContent)).toEqual(['8', '8', '8']);
+      expect(shown).toHaveTextContent(/Last time\s*8\s*8\s*8\s*@ 195\slb/);
+      fireEvent.click(button);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
+    });
+
+    test('uneven reps at one weight stay pills', async () => {
+      getExerciseHistory.mockResolvedValue([session([10, 8, 6], [135, 135, 135])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await card();
+      expect(screen.getAllByTestId('last-time-rep').map((p) => p.textContent)).toEqual(['10', '8', '6']);
+      expect(screen.getByTestId('last-time')).toHaveTextContent(/@ 135\slb/);
+    });
+
+    test('mixed weights fall back to a compact list', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 6], [195, 195, 185])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      const button = await card();
+      expect(screen.queryAllByTestId('last-time-rep')).toEqual([]);
+      expect(screen.getByTestId('last-time')).toHaveTextContent(/Last time\s*8 · 8 @ 195 · 6 @ 185\slb/);
+      expect(button).toHaveAccessibleName('Last time: 8, 8 at 195, 6 at 185 lb. History');
+    });
+
+    test('never done before: no card, and no History button or "Last:" line either', async () => {
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId('last-time')).toBeNull();
+      expect(screen.queryByRole('button', { name: /history/i })).toBeNull();
+      expect(screen.queryByTestId('last-session-line')).toBeNull();
+    });
+
+    describe('the reserved place of the card', () => {
+      const slot = () => screen.queryByTestId('last-time-slot');
+
+      test('kept only while the history loads; gone once the exercise is known as never done', async () => {
+        rememberSeen(FIRST_SET_LOGGED, 'demo');
+        let answer;
+        getExerciseHistory.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+        expect(slot()).toBeInTheDocument();
+        await act(async () => answer([]));
+        expect(slot()).toBeNull();
+        expect(screen.queryByTestId('last-time')).toBeNull();
+      });
+
+      test('not kept while the first-time hint shows', async () => {
+        getExerciseHistory.mockReturnValue(new Promise(() => {}));
+        seedCurrent({ exercise: mockExercises[0], sets: [] });
+        resumeAt('/log/e');
+        await waitFor(() => expect(getExerciseHistory).toHaveBeenCalled());
+        expect(screen.getByTestId('first-set-hint')).toBeInTheDocument();
+        expect(slot()).toBeNull();
+      });
+    });
+
+    test('with history the separate History button and the "Last:" line are gone', async () => {
+      getExerciseHistory.mockResolvedValue([session([8, 8, 8], [195, 195, 195])]);
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      await card();
+      expect(screen.getAllByRole('button', { name: /history/i })).toHaveLength(1);
+      expect(screen.queryByTestId('last-session-line')).toBeNull();
+      expect(screen.queryByText(/^Last:/)).toBeNull();
+    });
+
+    test('history that fails to load: the card says so and opens the sheet with Retry', async () => {
+      getExerciseHistory.mockRejectedValue(new Error('down'));
+      seedCurrent({ exercise: mockExercises[0], sets: [] });
+      resumeAt('/log/e');
+      fireEvent.click(await screen.findByRole('button', { name: /^last time: couldn.t load/i }));
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: /retry/i })).toBeInTheDocument();
+    });
+  });
+
+  test('the title is the short lift name; its accessible name keeps the full name and it still opens the exercise page', () => {
+    const bench = { id: 1, name: 'Barbell Bench Press - Medium Grip', muscle_group: 'chest' };
+    seedCurrent({ exercise: bench, sets: [] });
     resumeAt('/log/e');
-    fireEvent.click(screen.getByRole('button', { name: /history/i }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Bench Press history')).toBeInTheDocument();
-    expect(await within(dialog).findByTestId('history-empty')).toBeInTheDocument();
+    const title = screen.getByRole('button', { name: 'Barbell Bench Press - Medium Grip' });
+    expect(title).toHaveTextContent(/^Bench Press$/);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(title);
   });
 
   describe('editing a logged set', () => {
