@@ -180,6 +180,8 @@ def new_context(browser, base, state, theme, width, tokens, ids, **kw):
         init += f"localStorage.setItem('workoutDrafts', {json.dumps(draft_json(ids))});"
     for key, value in state.get("storage", {}).items():
         init += f"localStorage.setItem({json.dumps(key)}, {json.dumps(value)});"
+    if state.get("nav_state"):  # what the app passes along when it opens the page itself (React Router keeps it under `usr`)
+        init += f"if (!history.state) history.replaceState({{usr: {json.dumps(state['nav_state'])}}}, '');"
     ctx.add_init_script(init)
     return ctx
 

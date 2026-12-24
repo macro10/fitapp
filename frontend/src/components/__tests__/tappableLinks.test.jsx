@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import PerformedExerciseList from "../PerformedExerciseList";
-import WorkoutPrSection from "../WorkoutPrSection";
 import RecapWeek from "../recap/RecapWeek";
 import { StatTiles } from "../ui/stat-tiles";
 import { NavigationProvider, useNav } from "../../contexts/NavigationContext";
@@ -75,21 +74,6 @@ describe("sets line (calmer-screens 02): compact, the unit once", () => {
   });
 });
 
-describe("PR cards", () => {
-  const prs = [{ exercise_id: 1, kind: "heaviest", value: 225, previous_best: 215, unit: "lb", workout_id: 9 }];
-  test("own PR card opens the exercise page", () => {
-    at(<WorkoutPrSection prs={prs} nameOf={() => "Bench Press"} linked />);
-    fireEvent.click(screen.getByRole("link", { name: "Bench Press" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/exercises/1");
-  });
-
-  test("without linked it stays plain", () => {
-    at(<WorkoutPrSection prs={prs} nameOf={() => "Bench Press"} />);
-    expect(screen.getByText("Bench Press")).toBeInTheDocument();
-    expect(screen.queryByRole("link")).toBeNull();
-  });
-});
-
 describe("recap week crew card", () => {
   const none = { value: 0, usual: null };
   const recap = {
@@ -114,10 +98,6 @@ describe("plain cards are Info Cards (tappable 03)", () => {
   test("a friend's exercise card", () => {
     at(<PerformedExerciseList workout={workout([row(1, bench)])} exerciseMap={{ 1: bench }} social />);
     infoCardOf(screen.getByText("Bench Press").closest("li"));
-  });
-  test("an unlinked PR card", () => {
-    at(<WorkoutPrSection prs={[{ exercise_id: 1, kind: "heaviest", value: 140, previous_best: 135, unit: "lb", workout_id: 9 }]} nameOf={() => "Bench Press"} />);
-    infoCardOf(screen.getByTestId("pr-row"));
   });
   test("stat tiles", () => {
     at(<StatTiles items={[{ label: "Sets", value: 3 }, { label: "Exercises", value: 2 }]} />);

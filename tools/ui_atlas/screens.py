@@ -2,7 +2,8 @@
 
 A state: name, route (the App.jsx pattern it covers), path (format string over the ids atlas.py
 resolves from the seeded world), steps (done after the page loads), and options:
-themes, user (None = logged out), draft (put an in-progress workout in the browser), mock
+themes, user (None = logged out), draft (put an in-progress workout in the browser), nav_state (the navigation
+state the app would pass when it opens the page itself), mock
 (API answers to fake, for error and empty states: a status code, or a dict of dotted JSON fields to replace in the real answer).
 
 expect: "role:name regex" (no role = heading) that must be visible after the steps, else the state FAILS;
@@ -128,6 +129,9 @@ SCREENS = [
     S("Workout - delete confirm", "/workouts/:id", "/workouts/{workout}",
       steps=[("click", "more actions"), ("click", "delete")], expect="alertdialog:^delete “"),
     S("Workout summary", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH, storage=SEEN_SUMMARY_HINT),
+    # right after finishing: the duration comes in the navigation state and takes the day's place in the meta line
+    S("Workout summary (just finished)", "/workouts/:id/summary", "/workouts/{workout}/summary", themes=BOTH,
+      storage=SEEN_SUMMARY_HINT, nav_state={"durationMs": 47 * 60 * 1000}),
     # the once-only sentence not shown yet (it shows when the workout has nothing to compare with)
     S("Workout summary (first time)", "/workouts/:id/summary", "/workouts/{workout}/summary"),
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
@@ -317,6 +321,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
+    "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
     "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,

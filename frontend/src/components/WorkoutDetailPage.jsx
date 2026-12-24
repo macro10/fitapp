@@ -24,7 +24,7 @@ import { deleteDraft, draftFromTemplate, saveDraft } from "../utils/workoutDraft
 import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/workoutEdit";
 import { forgetPlace } from "../utils/keptPages";
 import PerformedExerciseList from "./PerformedExerciseList";
-import { exerciseIdOf, useRecords, workoutPRs } from "./WorkoutPrSection";
+import { exerciseIdOf, useRecords, workoutPRs } from "../hooks/useWorkoutRecords";
 import { repeatTemplateFromWorkout, workoutMetaLine, workoutStats } from "../utils/workoutDetail";
 import { shortWorkoutTitle } from "../utils/shortNames";
 import { useWeightUnit } from "../contexts/PreferencesContext";

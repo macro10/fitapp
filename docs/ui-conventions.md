@@ -74,7 +74,7 @@ through `ui/pr-mark.jsx`: the trophy icon and a short PR label ("PR", "2 PRs").
 Never gold backgrounds, cards, borders, headings, buttons or large text; a PR chip
 is neutral text on a barely-there tint (`prChip`). At most the PR items on a screen
 are gold; names, values and headings beside them stay neutral.
-- Best example: "Home" card "2 PRs" chip; "Workout summary" PR section.
+- Best example: "Home" card "2 PRs" chip; the trophy line of a lift card ("Workout", "Workout summary").
 
 ## 12. Three card kinds
 A card's look says whether it can be tapped, and the same look always behaves
