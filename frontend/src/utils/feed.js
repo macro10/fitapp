@@ -34,7 +34,7 @@ const WHAT = {
 };
 
 /** The real set behind an Estimated 1RM: "185 lb × 8"; a bodyweight one "8 × BW + 25 lb". */
-function realSet({ weight, reps, weight_unit, uses_body_weight }, unit) {
+export function realSet({ weight, reps, weight_unit, uses_body_weight }, unit) {
   const shown = formatWeight(weight, unit, weight_unit);
   if (!uses_body_weight) return `${shown} × ${reps}`;
   return Number(weight) > 0 ? `${reps} × BW + ${shown}` : `${reps} × BW`;

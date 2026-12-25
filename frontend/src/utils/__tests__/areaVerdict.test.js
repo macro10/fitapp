@@ -108,3 +108,59 @@ describe('sessions list: honest about how many there are', () => {
     expect(sessionsNote(5, undefined)).toBeNull();
   });
 });
+
+describe("area lifts wording", () => {
+  const { areaLiftsTitle, areaOfExercise, bestSetLine, liftRowLabel, trendWord } = require("../areaVerdict");
+  const now = new Date(2026, 11, 16);
+
+  it("titles the card with the group", () => {
+    expect(areaLiftsTitle("chest")).toBe("Chest lifts");
+  });
+
+  it.each([
+    [{ weight: 195, weight_unit: "lb", reps: 8, uses_body_weight: false }, "lb", "195 lb × 8"],
+    [{ weight: 60, weight_unit: "kg", reps: 5, uses_body_weight: false }, "kg", "60 kg × 5"],
+    [{ weight: 100, weight_unit: "kg", reps: 5, uses_body_weight: false }, "lb", "220.5 lb × 5"],
+    [{ weight: 0, weight_unit: "lb", reps: 10, uses_body_weight: true }, "lb", "10 × BW"],
+    [{ weight: 25, weight_unit: "lb", reps: 10, uses_body_weight: true }, "lb", "10 × BW + 25 lb"],
+  ])("best set %j in %s reads %s", (set, unit, line) => {
+    expect(bestSetLine(set, unit)).toBe(line);
+  });
+
+  it("no best set, no line", () => {
+    expect(bestSetLine(null, "lb")).toBe("");
+    expect(bestSetLine(undefined, "kg")).toBe("");
+  });
+
+  it.each([
+    ["rising", "Rising"],
+    ["stalled", "Steady"],
+    ["falling", "Easing"],
+    ["unknown", null],
+    [undefined, null],
+  ])("trend %s reads %s", (trend, word) => {
+    expect(trendWord({ trend, last_done: "2026-12-10" }, now)).toBe(word);
+  });
+
+  it("an old lift says since when, with the year when it is not this one", () => {
+    expect(trendWord({ trend: "old", last_done: "2026-08-31" }, now)).toBe("Not since Aug");
+    expect(trendWord({ trend: "old", last_done: "2026-10-01" }, now)).toBe("Not since Oct");
+    expect(trendWord({ trend: "old", last_done: "2026-11-20" }, new Date(2027, 0, 20))).toBe("Not since Nov 2026");
+    expect(trendWord({ trend: "old", last_done: null }, now)).toBeNull();
+  });
+
+  it("names a row for screen readers, leaving out what is missing", () => {
+    expect(liftRowLabel("Bench Press", "195 lb × 8", "Rising")).toBe("Bench Press, 195 lb × 8, rising");
+    expect(liftRowLabel("Cable Fly", "40 lb × 12", "Not since Aug")).toBe("Cable Fly, 40 lb × 12, not since Aug");
+    expect(liftRowLabel("Dips", "10 × BW", null)).toBe("Dips, 10 × BW");
+    expect(liftRowLabel("Dips", "", null)).toBe("Dips");
+  });
+
+  it("only a strength exercise with a muscle group has an area", () => {
+    expect(areaOfExercise({ muscle_group: "chest", category: "strength" })).toBe("chest");
+    expect(areaOfExercise({ muscle_group: "legs", category: "cardio" })).toBeNull();
+    expect(areaOfExercise({ muscle_group: "", category: "strength" })).toBeNull();
+    expect(areaOfExercise({ muscle_group: "neck", category: "strength" })).toBeNull();
+    expect(areaOfExercise(null)).toBeNull();
+  });
+});

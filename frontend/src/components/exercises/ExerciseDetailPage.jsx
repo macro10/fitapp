@@ -31,6 +31,7 @@ import { StatDetailSheet } from "../ui/stat-detail-sheet";
 import { toDateKey } from "../../utils/bodyWeight";
 import { DEFAULT_RANGE, pointsInRange, usableRange } from "../../utils/chartRange";
 import { bestSetChart, liftVerdict, sessionBestSet } from "../../utils/liftVerdict";
+import { allLiftsLabel, areaOfExercise } from "../../utils/areaVerdict";
 import { LoadError } from "../ui/load-error";
 import { LinkRow } from "../ui/link-card";
 import { useBack, useScreenState, useSheetState } from "../../contexts/NavigationContext";
@@ -85,6 +86,7 @@ export default function ExerciseDetailPage() {
   }, [exercise, loadExercises]);
 
   const cardio = exercise ? isCardio(exercise) : records?.series_unit === "km";
+  const areaGroup = areaOfExercise(exercise); // More card: back to the lifts of its area
   const bodyweight = isBodyweight(exercise); // header: small share figure + "70% of body weight"
   const best = records?.best_e1rm || null; // All-time Est. 1RM
   // Current Est. 1RM: the headline and the base of the percentages (kept data from before it existed has only the best)
@@ -217,7 +219,7 @@ export default function ExerciseDetailPage() {
 
             {/* What the page no longer shows itself: the Est. 1RM with its percentages and the PR history (every kind of best) in
                 their sheets, How to in a sheet of its own */}
-            {(headline || prs.length > 0 || hasHowTo(exercise)) && (
+            {(headline || prs.length > 0 || hasHowTo(exercise) || areaGroup) && (
               <section className="mt-4" aria-label="More">
                 <SectionLabel>More</SectionLabel>
                 <div className={GROUP}>
@@ -249,6 +251,14 @@ export default function ExerciseDetailPage() {
                       aria-label="How to do it"
                       aria-haspopup="dialog"
                       title={moreTitle("How to do it")}
+                    />
+                  )}
+                  {areaGroup && (
+                    <LinkRow
+                      className={ROW}
+                      to={`/areas/${areaGroup}`}
+                      afterRound="focus-visible:after:ring-inset"
+                      title={moreTitle(allLiftsLabel(areaGroup))}
                     />
                   )}
                 </div>

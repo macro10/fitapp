@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import AreaPage from '../AreaPage';
 import { NavigationProvider } from '../../../contexts/NavigationContext';
@@ -216,4 +216,64 @@ test('the top bar title stops growing at 6vw, so "Shoulders" stays whole at 320 
   getArea.mockResolvedValue({ ...legs, muscle_group: 'shoulders' });
   open('/areas/shoulders');
   expect(await screen.findByText('shoulders', { selector: 'span' })).toHaveClass('text-[length:min(1.125rem,6vw)]');
+});
+
+describe('lifts card', () => {
+  const set = (weight, reps, extra = {}) => ({ weight, weight_unit: 'lb', reps, uses_body_weight: false, ...extra });
+  const lifts = [
+    { exercise_id: 1, name: 'Barbell Bench Press - Medium Grip', is_custom: false, best_set: set(195, 8), last_done: '2026-12-14', trend: 'rising' },
+    { exercise_id: 2, name: 'Dumbbell Flyes', is_custom: false, best_set: set(40, 12), last_done: '2026-12-10', trend: 'stalled' },
+    { exercise_id: 3, name: 'Dips - Chest Version', is_custom: false, best_set: set(0, 10, { uses_body_weight: true }), last_done: '2026-12-01', trend: 'unknown' },
+    { exercise_id: 4, name: 'my Odd press - wide', is_custom: true, best_set: null, last_done: '2026-11-30', trend: 'falling' },
+    { exercise_id: 5, name: 'Cable Crossover', is_custom: false, best_set: set(50, 10), last_done: `${new Date().getFullYear()}-01-05`, trend: 'old' },
+  ];
+  const openChest = async (extra) => {
+    getArea.mockResolvedValue({ ...legs, muscle_group: 'chest', sessions: [], sessions_total: 0, last_vs_previous: null, ...extra });
+    open('/areas/chest');
+    await screen.findByRole('heading', { level: 1, name: 'Less than your usual' });
+  };
+  const card = () => screen.getByRole('region', { name: 'Chest lifts' });
+
+  test('rows in the given order: short name, best set, trend word; a row opens the exercise page', async () => {
+    await openChest({ lifts });
+    const rows = within(card()).getAllByRole('link');
+    expect(rows.map((row) => row.getAttribute('href'))).toEqual(
+      ['/exercises/1', '/exercises/2', '/exercises/3', '/exercises/4', '/exercises/5']);
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Bench Press, 195 lb × 8, rising',
+      'Dumbbell Flyes, 40 lb × 12, steady',
+      'Dips - Chest Version, 10 × BW', // shortLiftName only drops a grip or an equipment word
+      'my Odd press - wide, easing',
+      'Cable Crossover, 50 lb × 10, not since Jan',
+    ]);
+    expect(within(card()).getByText('195 lb × 8')).toBeInTheDocument();
+    expect(within(card()).getByText('10 × BW')).toBeInTheDocument();
+    expect(card().querySelectorAll('[data-chevron]')).toHaveLength(5);
+  });
+
+  test('only Rising is green; the other words are plain', async () => {
+    await openChest({ lifts });
+    expect(within(card()).getByText('Rising')).toHaveClass('text-primary');
+    ['Steady', 'Easing', 'Not since Jan'].forEach((word) => {
+      expect(within(card()).getByText(word)).toHaveClass('text-muted-foreground');
+      expect(within(card()).getByText(word)).not.toHaveClass('text-primary');
+    });
+  });
+
+  test('sits under the sessions card', async () => {
+    await openChest({
+      lifts, sessions: [{ workout_id: 40, workout_day: '2026-12-14', name: 'Chest Workout', area_volume: 5000 }], sessions_total: 1 });
+    const sessions = screen.getByText('Chest sessions');
+    expect(sessions.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('hidden without lifts, and with an answer kept from before lifts existed', async () => {
+    await openChest({ lifts: [] });
+    expect(screen.queryByText('Chest lifts')).not.toBeInTheDocument();
+  });
+
+  test('an answer without lifts still shows the page', async () => {
+    await openChest();
+    expect(screen.queryByText('Chest lifts')).not.toBeInTheDocument();
+  });
 });

@@ -95,3 +95,12 @@ test('How to do it opens the How to in a sheet: nothing expands inside the More 
   const sheet = await screen.findByRole('dialog', { name: 'How to' });
   expect(more).not.toContainElement(sheet);
 });
+
+// goal-scopes 05: from a lift back to its area
+test('the More card ends with "All chest lifts", a link to the Area page', async () => {
+  open();
+  const more = await screen.findByRole('region', { name: 'More' });
+  const row = within(more).getByRole('link', { name: 'All chest lifts' });
+  expect(row).toHaveAttribute('href', '/areas/chest');
+  expect(before(within(more).getByRole('button', { name: 'How to do it' }), row)).toBe(true);
+});

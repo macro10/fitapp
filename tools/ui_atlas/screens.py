@@ -22,10 +22,29 @@ def next_monday():
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
 
 
-def area_patch(state, sets, usual, volumes=(), versus=None, total=None):
+def area_lifts():
+    """The Area page's lifts card with every trend word: rising, steady, easing, a bodyweight lift (with and
+    without added weight) and one not done for months."""
+    import datetime as dt
+    today = dt.date.today()
+
+    def lift(i, name, weight, reps, trend, days_ago, body_weight=False):
+        return {"exercise_id": 9100 + i, "name": name, "is_custom": False, "trend": trend,
+                "last_done": (today - dt.timedelta(days=days_ago)).isoformat(),
+                "best_set": {"weight": weight, "weight_unit": "lb", "reps": reps, "uses_body_weight": body_weight}}
+    return [lift(0, "Barbell Bench Press - Medium Grip", 195, 8, "rising", 2),
+            lift(1, "Incline Dumbbell Press", 65, 10, "stalled", 6),
+            lift(2, "Dips - Chest Version", 25, 8, "unknown", 6, True),
+            lift(3, "Cable Crossover", 40, 12, "falling", 16),
+            lift(4, "Pushups", 0, 20, "stalled", 30, True),
+            lift(5, "Decline Barbell Bench Press", 155, 6, "old", 70)]
+
+
+def area_patch(state, sets, usual, volumes=(), versus=None, total=None, lifts=None):
     """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first;
     volumes = the sessions' area volumes (lb), newest first; versus = last_vs_previous;
-    total = sessions_total when older sessions exist beyond the listed ones."""
+    total = sessions_total when older sessions exist beyond the listed ones; lifts = the lifts card's rows
+    (default: area_lifts())."""
     import datetime as dt
     today = dt.date.today()
     weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
@@ -35,7 +54,8 @@ def area_patch(state, sets, usual, volumes=(), versus=None, total=None):
                  "name": names[i % len(names)], "area_volume": volume}
                 for i, volume in enumerate(volumes)]
     return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks, "sessions": sessions,
-            "sessions_total": total or len(sessions), "last_vs_previous": versus}
+            "sessions_total": total or len(sessions), "last_vs_previous": versus,
+            "lifts": area_lifts() if lifts is None else lifts}
 
 
 LIGHT = ("light",)
@@ -92,7 +112,7 @@ SCREENS = [
       mock=[("**/api/analytics/areas/**", area_patch("usual", [4, 5, 4, 5, 4, 5, 4, 5], 4.5,
                                                          [5010 - 15 * i for i in range(20)], {"direction": "same", "percent": 0}, 37))]),
     S("Area - not trained", "/areas/:group", "/areas/core",
-      mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None))]),
+      mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None, lifts=[]))]),
     S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
     # Friends
     S("Feed", "/friends", themes=BOTH),
