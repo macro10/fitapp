@@ -36,7 +36,7 @@ small comparison line ("usually 18") under the label.
 Rows in one rounded group (dividers, not a card per row) under a section label;
 current value on the right; chevron when the row opens something.
 - Use: `ui/grouped-rows` (ticket 04).
-- Best example: "Recap" (Your weeks); "Exercise detail - how to section" key/value rows.
+- Best example: "Recap" (Your weeks); "Exercise detail - how to sheet" key/value rows.
 
 ## 6. Long lists: 5 to 7 items, then "Show all"
 Group by date or kind; show the newest 5-7; a tappable "Show all" opens the

@@ -78,8 +78,9 @@ export function liveBests(exercise, records, sessions = [], historyComplete = fa
     : historyComplete ? (histValue ?? null) : null);
   const prKm = latestPr(records.prs, 'distance');
   const prPace = latestPr(records.prs, 'pace');
-  const seriesKm = records.series_unit === 'km' && records.series?.length
-    ? Math.max(...records.series.map((p) => Number(p.value))) : null;
+  // a session without a distance has a null value
+  const kms = records.series_unit === 'km' ? (records.series || []).filter((p) => p.value != null).map((p) => Number(p.value)) : [];
+  const seriesKm = kms.length ? Math.max(...kms) : null;
   return {
     heaviest: from(latestPr(records.prs, 'heaviest')?.value, hist.heaviest),
     reps: from(latestPr(records.prs, 'reps')?.value, hist.reps),

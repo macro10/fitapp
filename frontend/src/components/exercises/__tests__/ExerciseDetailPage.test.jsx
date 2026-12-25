@@ -55,7 +55,9 @@ const renderAt = (path) =>
     </MemoryRouter>
   );
 
-// card-text 04: set, dates and PR history live in the Stat Detail sheet behind the headline (needs the navigation)
+// goal-scopes 02: the Est. 1RM, its percentages and the PR history sit one tap deeper, behind the rows of the More card
+const moreCard = () => within(screen.getByRole('region', { name: 'More' }));
+// card-text 04: set, dates and PR history live in the Stat Detail sheet behind that row (needs the navigation)
 const renderNav = (path) =>
   render(
     <MemoryRouter initialEntries={['/prev', path]} initialIndex={1}><NavigationProvider>
@@ -67,7 +69,7 @@ const renderNav = (path) =>
     </NavigationProvider></MemoryRouter>
   );
 const openE1rmSheet = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Est\. 1RM and percentages/ }));
   return screen.findByRole('dialog', { name: /^Est\. 1RM/ });
 };
 // The PR history sheet, opened by its row in the Est. 1RM sheet (calmer-screens 04: the list is no longer inside that sheet)
@@ -93,17 +95,18 @@ test('strength: headline, % table, PR history newest first, recent sessions', as
   renderNav('/exercises/1');
   expect(screen.getByRole('status')).toHaveTextContent('Loading');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
-  expect(screen.getByRole('heading', { name: 'Bench Press' })).toBeInTheDocument();
-  // card-text 04: no set/date note and no PR toggle on the card; 90-60% only
+  expect(screen.getByText('Bench Press')).toBeInTheDocument();
+  // card-text 04: no set/date note on the page; goal-scopes 02: one PR history row on the More card, percentages in the sheet
   expect(screen.queryByText(/9 × 190 lb · Nov 28/)).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^PR history/ })).not.toBeInTheDocument();
-  const rows = screen.getAllByTestId('percent-row');
-  expect(rows.map((r) => r.textContent.slice(0, 3))).toEqual(['90%', '80%', '70%', '60%']);
+  expect(moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 247 lb' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /^PR history/ })).toHaveLength(1);
+  expect(moreCard().getByRole('button', { name: 'PR history, 2' })).toBeInTheDocument();
+  expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
 
   const sessions = screen.getAllByTestId('session-row');
   expect(sessions[0]).toHaveTextContent('9 @ 190 · 8 · 8 @ 185');
   expect(sessions[1]).toHaveTextContent('2 × 5 @ 176.4'); // logged in kg, shown in the Weight Unit of the header
-  expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /^(Best set|Reps|Load|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
   expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)); // today, for the 90-day window
 
   // the sheet behind the headline: set + date, the full 100-50% table, PR history newest first with what each beat
@@ -115,7 +118,7 @@ test('strength: headline, % table, PR history newest first, recent sessions', as
   showEvery5(sheet);
   const table = within(sheet).getAllByTestId('table-row');
   expect(table).toHaveLength(11);
-  expect(table[0]).toHaveTextContent(/^100%247$/);
+  expect(table[0]).toHaveTextContent(/^100%247( lb)?$/);
   expect(table[10]).toHaveTextContent(/^50%/);
   expect(within(sheet).queryByRole('heading', { name: 'PR history' })).not.toBeInTheDocument(); // one tap away, in its own sheet
   const prs = within(await openPrHistory(sheet)).getAllByTestId('session-row');
@@ -149,14 +152,15 @@ describe('bodyweight exercise', () => {
     mockApi(dipRecords, dipSessions);
     renderNav('/exercises/4');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('248 lb');
-    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('90%223');
-    expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^(Best set|Reps|Load|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
     // the best set and the PR history are in the sheet, not on the card
     expect(screen.queryByText(/10 × BW \+ 25 lb \(load 186 lb\)/)).not.toBeInTheDocument();
     const sheet = await openE1rmSheet();
     expect(sheet).toHaveTextContent(/10 × BW \+ 25 lb \(load 186 lb\)/);
     expect(sheet).toHaveTextContent('Nov 28');
-    expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%248$/);
+    expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%248( lb)?$/);
+    expect(within(sheet).getAllByTestId('table-row')[1]).toHaveTextContent(/^90%223/); // % table on the load
     const prs = within(await openPrHistory(sheet)).getAllByRole('listitem');
     expect(prs[0]).toHaveTextContent('Heaviest added · prev 10 lb');
     expect(prs[0]).toHaveTextContent('Heaviest added · previous best 10 lb'); // what screen readers hear
@@ -197,11 +201,11 @@ test('strength in kg: everything in the user unit, % table rounded to 0.5 kg', a
   mockApi(benchRecords, benchSessions);
   renderNav('/exercises/1');
   expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('112 kg'); // 247 lb = 112.04 kg
-  expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('90%101');
+  expect(moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 112 kg' })).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[1]).toHaveTextContent('2 × 5 @ 80');
-  expect(screen.getByTestId('value-header')).toHaveTextContent('Est. 1RM (kg)');
   const sheet = await openE1rmSheet();
   expect(within(sheet).getAllByTestId('table-row')[0]).toHaveTextContent(/^100%112/);
+  expect(within(sheet).getAllByTestId('table-row')[1]).toHaveTextContent(/^90%101/); // rounded to 0.5 kg
   const heaviest = within(await openPrHistory(sheet)).getAllByTestId('session-row')[1];
   expect(heaviest).toHaveTextContent('83.9 kg');
   expect(heaviest).toHaveTextContent('Heaviest · prev 79.4 kg');
@@ -237,7 +241,7 @@ test('cardio: distance/pace PRs, distance chart, sessions, no % table', async ()
   fireEvent.keyDown(prSheet, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByRole('heading', { name: 'Distance per workout' })).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /^(Best set|Reps|Load|Distance), .+: \d+ sessions?/ })).toBeInTheDocument();
   expect(screen.getAllByTestId('session-row')[0]).toHaveTextContent('28:00');
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
   expect(screen.queryByTestId('best-e1rm')).not.toBeInTheDocument();
@@ -250,7 +254,7 @@ test('never done: empty state', async () => {
   expect(screen.queryByTestId('session-row')).not.toBeInTheDocument();
 });
 
-test('done but no eligible set: sessions only, no headline, % table or chart', async () => {
+test('done but no eligible set: the explanation and the sessions, no headline or % table (the best-set chart may show)', async () => {
   mockApi(
     { exercise_id: 3, best_e1rm: null, prs: [], series: [], series_unit: 'lb' },
     [{ id: 1, workout_id: 5, date: '2026-11-28T18:00:00Z', workout_day: '2026-11-28', sets: 2, reps_per_set: [20, 15], weights_per_set: [0, 0], weight_unit: 'lb' }]
@@ -260,7 +264,6 @@ test('done but no eligible set: sessions only, no headline, % table or chart', a
   expect(screen.getByTestId('no-e1rm')).toBeInTheDocument();
   expect(screen.queryByTestId('best-e1rm')).not.toBeInTheDocument();
   expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
-  expect(screen.queryByRole('img', { name: /^(Est\. 1RM|Distance), .+: \d+ sessions?/ })).not.toBeInTheDocument();
   expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
 });
 
@@ -375,37 +378,39 @@ describe('layout (ui-polish 05)', () => {
     workout_day: `2026-10-${String(i + 1).padStart(2, '0')}`, kind, value, previous_best: value - 5, unit: 'lb',
   });
 
-  test('current best per record kind comes first, above How to, the headline with its label under the number, the others as rows', async () => {
+  test('the bests sit behind the More card: the Est. 1RM on its row, the best of the other kinds in PR history', async () => {
     mockApi(benchRecords, benchSessions);
-    renderAt('/exercises/1');
-    const bests = await screen.findByRole('region', { name: 'Current bests' });
-    const stats = within(bests).getAllByTestId('current-best');
-    expect(stats.map((s) => s.textContent)).toEqual([
-      expect.stringMatching(/^247 lbEst\. 1RM/),
-      expect.stringMatching(/^Heaviest.*185 lb/),
-    ]);
-    // "Current" left the card: it stays in the headline's accessible name
-    expect(within(bests).getByRole('button', { name: 'Current Est. 1RM, 247 lb' })).toBeInTheDocument();
-    expect(within(bests).getByTestId('best-e1rm')).toHaveTextContent('247 lb');
+    renderNav('/exercises/1');
+    await screen.findByTestId('best-e1rm');
+    expect(screen.queryByRole('region', { name: 'Current bests' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('current-best')).not.toBeInTheDocument();
+    const row = moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 247 lb' });
+    expect(within(row).getByTestId('best-e1rm')).toHaveTextContent('247 lb');
+    fireEvent.click(moreCard().getByRole('button', { name: 'PR history, 2' }));
+    const rows = within(await screen.findByRole('dialog', { name: /^PR history/ })).getAllByRole('listitem');
+    expect(rows[1]).toHaveTextContent('Heaviest');
+    expect(rows[1]).toHaveTextContent('185 lb');
   });
 
-  test('PR history is one newest-first timeline in the sheet behind the headline: not on the card, all of it there', async () => {
+  test('PR history is one newest-first timeline in its sheet: one row for it on the More card, the list not on the page, all of it there', async () => {
     const prs = [0, 1, 2, 3, 4, 5, 6].map((i) => pr(i, i % 2 ? 'heaviest' : 'e1rm', 200 + i));
     mockApi({ ...benchRecords, prs }, benchSessions);
     renderNav('/exercises/1');
     await screen.findByTestId('best-e1rm');
-    expect(screen.queryByText('PR history')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /PR history/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /PR history/ })).toHaveLength(1);
+    expect(moreCard().getByRole('button', { name: 'PR history, 7' })).toBeInTheDocument();
     expect(screen.queryByText('Personal records')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('session-row')).toHaveLength(benchSessions.length); // sessions only: no PR rows on the page
+    expect(screen.queryByText(/prev 20\d lb/)).not.toBeInTheDocument();
     const sheet = await openE1rmSheet();
     expect(within(sheet).queryByTestId('session-row')).not.toBeInTheDocument();
     const rows = within(await openPrHistory(sheet)).getAllByRole('listitem');
     expect(rows).toHaveLength(7);
     expect(rows[0]).toHaveTextContent('206 lb');
     expect(rows[6]).toHaveTextContent('200 lb');
-    // current bests: latest PR of each kind
-    const stats = screen.getAllByTestId('current-best');
-    expect(stats[1]).toHaveTextContent('205 lb');
+    // the current best of the other kind is the newest row of that kind
+    expect(rows[1]).toHaveTextContent('Heaviest');
+    expect(rows[1]).toHaveTextContent('205 lb');
   });
 
   test('sessions: one row per session, same-day sessions each dated', async () => {
@@ -418,15 +423,16 @@ describe('layout (ui-polish 05)', () => {
     expect(within(list).getAllByText('Nov 28')).toHaveLength(2);
   });
 
-  test('percentages are a grid of cells, the chart label names its unit', async () => {
+  test('no percentages on the page (they are in the Est. 1RM sheet); the chart label names its unit', async () => {
     mockApi(benchRecords, benchSessions);
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
-    expect(screen.getByTestId('percent-grid')).toHaveClass('flex', 'flex-wrap');
-    expect(screen.getByRole('heading', { name: 'Est. 1RM per workout' })).toBeInTheDocument();
+    expect(screen.queryByTestId('percent-grid')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Best set per session' })).toBeInTheDocument();
   });
 
-  test('cardio: current bests are distance and pace, chart label in the distance unit', async () => {
+  test('cardio: the bests are distance and pace, in PR history; chart label in the distance unit', async () => {
     const records = {
       best_e1rm: null, series_unit: 'km',
       series: [{ workout_id: 1, date: '2026-11-10T18:00:00Z', workout_day: '2026-11-10', value: 5 }],
@@ -436,12 +442,17 @@ describe('layout (ui-polish 05)', () => {
       ],
     };
     mockApi(records, [{ id: 1, workout_id: 3, workout_day: '2026-11-14', sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1800, distance: 6, distance_unit: 'km' }]);
-    renderAt('/exercises/7');
-    const stats = await screen.findAllByTestId('current-best');
-    expect(stats.map((s) => s.textContent)).toEqual([
+    renderNav('/exercises/7');
+    await screen.findByRole('region', { name: 'More' });
+    fireEvent.click(moreCard().getByRole('button', { name: 'PR history, 2' }));
+    const rows = within(await screen.findByRole('dialog', { name: /^PR history/ })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/Fastest pace/), expect.stringMatching(/Longest distance/),
     ]);
-    expect(screen.getByRole('heading', { name: 'Distance per workout' })).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent('5:00/km');
+    expect(rows[1]).toHaveTextContent('6 km');
+    expect(screen.queryByTestId('current-best')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Distance per workout', hidden: true })).toBeInTheDocument(); // behind the open sheet
   });
 });
 
@@ -453,23 +464,25 @@ describe('tappable 03: records open their workout', () => {
     const sheet = await openE1rmSheet();
     expect(hrefs(await openPrHistory(sheet))).toEqual(['/workouts/30', '/workouts/20']);
   });
-  test('Current bests: Heaviest opens its workout, Est. 1RM opens its Stat Detail sheet', async () => {
+  test('More card: Est. 1RM opens its Stat Detail sheet; Heaviest opens its workout from PR history', async () => {
     mockApi(benchRecords, benchSessions);
-    renderAt('/exercises/1');
+    renderNav('/exercises/1');
     await screen.findByTestId('best-e1rm');
-    const region = screen.getByRole('region', { name: 'Current bests' });
-    expect(within(region).getByRole('button', { name: /^Current Est\. 1RM/ })).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(within(region).getByRole('link', { name: /Heaviest/ })).toHaveAttribute('href', '/workouts/20');
+    expect(moreCard().getByRole('button', { name: /^Est\. 1RM and percentages/ })).toHaveAttribute('aria-haspopup', 'dialog');
+    const prRow = moreCard().getByRole('button', { name: 'PR history, 2' });
+    expect(prRow).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(prRow);
+    const heaviest = within(await screen.findByRole('dialog', { name: /^PR history/ })).getAllByRole('listitem')[1];
+    expect(heaviest).toHaveTextContent('Heaviest');
+    expect(within(heaviest).getByRole('link')).toHaveAttribute('href', '/workouts/20');
   });
-  test('each record link is a Link Row / Link tile with a chevron (ADR 0010), not a hand-made stretched link', async () => {
+  test('each record link is a Link Row with a chevron (ADR 0010), not a hand-made stretched link', async () => {
     mockApi(benchRecords, benchSessions);
     renderNav('/exercises/1');
     const prSheet = await openPrHistory(await openE1rmSheet());
-    const items = [
-      ...within(screen.getByRole('list', { name: 'Other bests', hidden: true })).getAllByRole('listitem', { hidden: true }),
-      ...within(prSheet).getAllByRole('listitem'),
-    ];
-    expect(items).toHaveLength(3);
+    expect(screen.queryByRole('list', { name: 'Other bests', hidden: true })).not.toBeInTheDocument(); // goal-scopes 02: all records are in the sheet
+    const items = within(prSheet).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
     for (const item of items) {
       // One link per item, holding its content (a tap anywhere opens it) and showing the chevron.
       const link = within(item).getByRole('link', { hidden: true });
@@ -514,27 +527,29 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
       </NavigationProvider></MemoryRouter>
     );
 
-  test('headline is the current number, the all-time best beside it, percentages based on the current one', async () => {
+  test('the More row is the current number, the all-time best is in its sheet, percentages based on the current one', async () => {
     mockApi(stale, benchSessions);
-    renderAt('/exercises/1');
+    renderNav('/exercises/1');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('177 lb');
-    expect(screen.getByTestId('all-time-e1rm').textContent).toBe('180 lbAll-time');
-    // set and dates are in the sheet (next test), the whole line in the accessible name
-    expect(screen.getAllByTestId('current-best')[0]).not.toHaveTextContent(/8 × 140 lb|Dec/);
-    expect(screen.getByRole('button', { name: 'Current Est. 1RM, 177 lb, all-time 180 lb' })).toBeInTheDocument();
+    // set, dates and the all-time number are in the sheet
+    const row = moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 177 lb' });
+    expect(row).not.toHaveTextContent(/8 × 140 lb|Dec|180/);
     expect(screen.queryByText(/All-time best/)).not.toBeInTheDocument();
-    const cells = screen.getAllByTestId('percent-row').map((c) => c.textContent);
-    expect(cells).toEqual(['90%159.5', '80%141.5', '70%124', '60%106']);
+    expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
     expect(getExerciseRecords).toHaveBeenCalledWith(1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+    const sheet = await openE1rmSheet();
+    expect(sheet).toHaveTextContent('All-time 180 lb');
+    const cells = within(sheet).getAllByTestId('table-row').map((r) => r.textContent.replace(/\s*lb$/, ''));
+    expect(cells).toEqual(['100%177', '90%159.5', '80%141.5', '70%124', '60%106', '50%88.5']);
   });
 
-  test('current equals all-time: no all-time value on the card; the sheet has one "Best set" row and no all-time', async () => {
+  test('current equals all-time: no all-time value on the page; the sheet has one "Best set" row and no all-time', async () => {
     mockApi({ ...benchRecords, current_e1rm: { ...benchRecords.best_e1rm, basis: 'recent' } }, benchSessions);
     renderNav('/exercises/1');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
     expect(screen.queryByTestId('all-time-e1rm')).not.toBeInTheDocument();
     expect(screen.queryByText(/All-time/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Current Est. 1RM, 247 lb' })).toBeInTheDocument();
+    expect(moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 247 lb' })).toBeInTheDocument();
     const sheet = await openE1rmSheet();
     expect(within(sheet).getByRole('link', { name: 'Best set, 9 × 190 lb, Nov 28' })).toHaveAttribute('href', '/workouts/30');
     expect(sheet).not.toHaveTextContent(/All-time/);
@@ -544,7 +559,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     mockApi({ ...stale, current_e1rm: { ...recent, basis: 'latest', workout_day: '2026-03-01' } }, benchSessions);
     renderNav('/exercises/1');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('177 lb');
-    expect(screen.getAllByTestId('current-best')[0]).not.toHaveTextContent(/Last trained/);
+    expect(moreCard().getByRole('button', { name: 'Est. 1RM and percentages, 177 lb' })).not.toHaveTextContent(/Last trained/);
     const sheet = await openE1rmSheet();
     expect(within(sheet).getByRole('link', { name: 'Last trained, 8 × 140 lb, Mar 1' })).toBeInTheDocument();
     expect(sheet).toHaveTextContent('All-time 180 lb');
@@ -559,20 +574,20 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
 
   test('kept data without current_e1rm: the best stands in', async () => {
     mockApi(benchRecords, benchSessions);
-    renderAt('/exercises/1');
+    renderNav('/exercises/1');
     expect(await screen.findByTestId('best-e1rm')).toHaveTextContent('247 lb');
-    expect(screen.getAllByTestId('percent-row')[0]).toHaveTextContent('90%222.5');
+    expect(within(await openE1rmSheet()).getAllByTestId('table-row')[1]).toHaveTextContent(/^90%222\.5/);
   });
 
-  test('tapping the headline opens the Stat Detail sheet: full table, set + date of current and all-time, PR history', async () => {
+  test('tapping the Est. 1RM row opens the Stat Detail sheet: full table, set + date of current and all-time, PR history', async () => {
     mockApi(stale, benchSessions);
     withNav('/exercises/1');
-    const opener = await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ });
+    const opener = await screen.findByRole('button', { name: /^Est\. 1RM and percentages, 177 lb/ });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(opener);
     const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     expect(sheet).toHaveTextContent('All-time 180 lb');
-    const rows = () => within(sheet).getAllByTestId('table-row').map((r) => r.textContent);
+    const rows = () => within(sheet).getAllByTestId('table-row').map((r) => r.textContent.replace(/\s*lb$/, ''));
     expect(rows()).toEqual(['100%177', '90%159.5', '80%141.5', '70%124', '60%106', '50%88.5']);
     // "Show every 5%" expands in place, becomes "Show less" and keeps the focus
     const more = within(sheet).getByRole('button', { name: 'Show every 5%' });
@@ -604,7 +619,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
   test('PR history opens on top of the Est. 1RM sheet; closing it returns there, with no back step added', async () => {
     mockApi(stale, benchSessions);
     withBack();
-    fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Est\. 1RM and percentages, 177 lb/ }));
     const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     within(sheet).getByRole('button', { name: 'PR history, 2' }).focus();
     const prSheet = await openPrHistory(sheet);
@@ -637,12 +652,12 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
         </Routes>
       </NavigationProvider></MemoryRouter>
     );
-  const headline = () => screen.getByRole('button', { name: /^Current Est\. 1RM, 177 lb/ });
+  const headline = () => screen.getByRole('button', { name: /^Est\. 1RM and percentages, 177 lb/ });
 
-  test('closing the sheet stays on the exercise page with focus back on the headline', async () => {
+  test('closing the sheet stays on the exercise page with focus back on the Est. 1RM row', async () => {
     mockApi(stale, benchSessions);
     withBack();
-    (await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ })).focus();
+    (await screen.findByRole('button', { name: /^Est\. 1RM and percentages, 177 lb/ })).focus();
     fireEvent.click(headline());
     const sheet = await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
@@ -658,7 +673,7 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
   test('back with the sheet open leaves the screen in one step (ADR 0009: a sheet is no back step)', async () => {
     mockApi(stale, benchSessions);
     withBack();
-    fireEvent.click(await screen.findByRole('button', { name: /^Current Est\. 1RM, 177 lb/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Est\. 1RM and percentages, 177 lb/ }));
     await screen.findByRole('dialog', { name: /^Est\. 1RM/ });
     fireEvent.click(screen.getByRole('button', { name: 'Nav back', hidden: true }));
     expect(await screen.findByText('home screen')).toBeInTheDocument();
@@ -669,24 +684,23 @@ describe('Current Est. 1RM (exercise-page 01)', () => {
     mockApi({ exercise_id: 7, best_e1rm: null, current_e1rm: null, prs: [], series: [{ workout_id: 1, workout_day: '2026-11-01', value: 5 }], series_unit: 'km' }, []);
     renderAt('/exercises/7');
     await screen.findByRole('heading', { name: 'Distance per workout' });
-    expect(screen.queryByRole('button', { name: /Current Est/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Est\. 1RM/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId('percent-row')).not.toBeInTheDocument();
   });
 });
 
 describe('card-text 04', () => {
-  test('Recent sessions: "Est. 1RM (lb)" once as the column header, rows show the bare number; one trophy on the best', async () => {
+  test('Recent sessions: no Est. 1RM column (goal-scopes 02: real sets before estimates); one trophy on the best', async () => {
     mockApi(benchRecords, benchSessions);
     renderAt('/exercises/1');
     await screen.findByTestId('best-e1rm');
-    const header = screen.getByTestId('value-header');
-    expect(header).toHaveTextContent(/^Est\. 1RM \(lb\)$/);
+    expect(screen.queryByTestId('value-header')).not.toBeInTheDocument();
     const rows = screen.getAllByTestId('session-row');
-    expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Est\. 1RM 247\slb/);
-    for (const row of rows) expect(within(row).queryAllByText(/Est\. 1RM|lb/, { ignore: '.sr-only' })).toHaveLength(0);
+    for (const row of rows) expect(within(row).queryAllByText(/Est\. 1RM/, { ignore: '.sr-only' })).toHaveLength(0);
     const list = screen.getByRole('list', { name: 'Recent sessions' });
     expect(within(list).getAllByTestId('pr-trophy')).toHaveLength(1);
-    expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Best Est\. 1RM 247\slb/);
+    expect(within(rows[0]).getByTestId('pr-trophy')).toBeInTheDocument();
+    expect(within(rows[0]).getByRole('link')).toHaveAccessibleName(/Best/);
     expect(within(list).queryByText('PR')).not.toBeInTheDocument();
   });
 

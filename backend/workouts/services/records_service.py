@@ -60,6 +60,7 @@ class _WorkoutBests:
         self.added = None  # heaviest added weight (lb), bodyweight rows with a Body Weight Used only
         self.at = {}  # kind -> (performed_exercise_id, set_index) of the set behind that best
         self.e1rm = None  # {'value' (lb), 'weight', 'reps', 'weight_unit'}
+        self.best_set = None  # the real best set: highest load (lb), then most reps; with or without an Est. 1RM
         self.dist = None  # {'km', 'unit', 'distance'}
         self.pace = None  # {'spk' (sec per km), 'unit'}
 
@@ -73,6 +74,8 @@ class _WorkoutBests:
             if reps >= 1 and (self.reps is None or reps > self.reps):
                 self.reps = reps
                 self.at['reps'] = (pe.id, i)
+            if reps >= 1 and (self.best_set is None or (lb, reps) > (self.best_set['load'], self.best_set['reps'])):
+                self.best_set = {'load': lb, 'weight': weight, 'weight_unit': unit, 'reps': reps}
             added = to_lb(weight, unit)
             if share is not None and added > 0 and reps >= 1 and (self.added is None or added > self.added):
                 self.added = added
@@ -81,7 +84,7 @@ class _WorkoutBests:
             if e is not None and (self.e1rm is None or e > self.e1rm['value']):
                 self.at['e1rm'] = (pe.id, i)
                 bw = pe.body_weight_used if share is not None else None
-                self.e1rm = {'value': e, 'weight': weight, 'reps': reps, 'weight_unit': unit,
+                self.e1rm = {'value': e, 'load': lb, 'weight': weight, 'reps': reps, 'weight_unit': unit,
                              'body_weight_share': share,
                              'body_weight_used': float(bw) if bw is not None else None,
                              'body_weight_used_unit': pe.body_weight_used_unit if bw is not None else None}
@@ -117,6 +120,12 @@ def _e1rm_set(best):
     """The real set behind a workout's best estimated 1RM, as entered."""
     return {key: best[key] for key in ('weight', 'reps', 'weight_unit', 'body_weight_share',
                                        'body_weight_used', 'body_weight_used_unit')}
+
+
+def _series_set(best):
+    """A chart point's best set in lb: the logged (added) weight and its load (share of body weight + added)."""
+    return {'weight_lb': _round2(to_lb(best['weight'], best['weight_unit'])),
+            'load_lb': _round2(best['load']), 'reps': best['reps']}
 
 
 CURRENT_E1RM_DAYS = 90
@@ -226,15 +235,14 @@ def compute_records(performed_exercises, is_cardio=False, is_bodyweight=False, t
                 if cur < prev:
                     prs.append(_event(b, 'pace', cur, prev, unit))
             prev_spk = b.pace['spk'] if prev_spk is None else min(prev_spk, b.pace['spk'])
-        # Chart series: best est. 1RM (lb) for strength, longest distance (km) for cardio
+        # Chart series: one point per workout that logged the exercise. Strength: the best set, and the best
+        # Est. 1RM (lb) as value, null when no set has one (over 12 reps, no load). Cardio: longest distance (km) or null.
+        point = {'workout_id': w.id, 'date': w.date, 'workout_day': w.workout_day}
         if is_cardio:
-            if b.dist is not None:
-                series.append({'workout_id': w.id, 'date': w.date, 'workout_day': w.workout_day,
-                               'value': _round2(b.dist['km'])})
-        elif b.e1rm is not None:
-            series.append({'workout_id': w.id, 'date': w.date, 'workout_day': w.workout_day,
-                           'value': _round2(b.e1rm['value'])})
-
+            series.append({**point, 'value': _round2(b.dist['km']) if b.dist is not None else None})
+        elif b.best_set is not None:
+            series.append({**point, 'value': _round2(b.e1rm['value']) if b.e1rm is not None else None,
+                           'set': _series_set(b.best_set)})
     return {
         'best_e1rm': best_e1rm,
         'current_e1rm': current_e1rm(e1rms, today or new_york_today()),

@@ -128,7 +128,8 @@ class ExerciseViewSet(viewsets.ModelViewSet):
         `best_e1rm` (lb, with its set as entered; null with no eligible set), chronological `prs`
         (`workout_id`, `date`, `kind` heaviest|e1rm|distance|pace, `value`, `previous_best`, `unit`:
         lb for weights, mi|km for distance, sec per mi|km for pace) and a per-workout chart `series`
-        (best est. 1RM in lb, or longest distance in km for cardio; see `series_unit`).
+        (one point per workout: best est. 1RM in lb, or longest distance in km for cardio, null when it has none;
+        strength points also carry the best `set`; see `series_unit`).
         `current_e1rm`: the Current Est. 1RM, shaped like `best_e1rm` plus `basis`: `recent` (best of the
         90 days up to `?today=`, the user's local date) or `latest` (none in that time: the latest workout's);
         null when `best_e1rm` is. A missing or invalid `today` (also one outside 2000-2100) means New York's date.

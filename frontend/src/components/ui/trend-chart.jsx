@@ -25,8 +25,13 @@ export const plainTick = (v, thousands = false) => (thousands && v !== 0 ? `${NU
 const STEPS = [1, 2, 2.5, 5, 10];
 const clean = (v) => +v.toFixed(10); // float noise: 0.1 * 3 -> 0.3
 
-/** Even, rounded y ticks covering every value (nulls ignored); `zero` starts the axis at 0. */
-export function niceScale(values, { zero = false, count = 4 } = {}) {
+const ROOM_UNDER = 0.15; // share of the plot kept free under a point whose label is written under it
+
+/**
+ * Even, rounded y ticks covering every value (nulls ignored); `zero` starts the axis at 0. `under`: values whose
+ * label is written under their point: the axis starts a step lower when one of them would sit on the x-axis labels.
+ */
+export function niceScale(values, { zero = false, count = 4, under = [] } = {}) {
   const nums = values.filter((v) => v != null && Number.isFinite(v));
   if (!nums.length) return { ticks: [0, 1], domain: [0, 1] };
   let lo = Math.min(...nums);
@@ -44,6 +49,10 @@ export function niceScale(values, { zero = false, count = 4 } = {}) {
   const last = Math.ceil(clean(hi / step));
   const ticks = [];
   for (let i = first; i <= last; i += 1) ticks.push(clean(i * step));
+  const lowest = Math.min(...under.filter((v) => v != null && Number.isFinite(v)));
+  while (ticks[0] > 0 && lowest - ticks[0] < ROOM_UNDER * (ticks[ticks.length - 1] - ticks[0])) {
+    ticks.unshift(clean(ticks[0] - step));
+  }
   return { ticks, domain: [ticks[0], ticks[ticks.length - 1]] };
 }
 
@@ -55,6 +64,25 @@ function secondaryPart(data, label, formatValue) {
   return `${label} ${fromTo(known[0].secondary, known[known.length - 1].secondary, formatValue)}`;
 }
 
+/**
+ * Where the label of the first or the last point is written, from its dot: beside the line, never on it. The first
+ * one grows to the right, the last one to the left, so both stay inside a narrow chart. A line that rises from the
+ * first point (or falls into the last) leaves the room under the point; otherwise the label sits above it.
+ */
+export function labelPlace(data, index) {
+  const last = data.length - 1;
+  if (index === 0 && last > 0) {
+    return data[1].value > data[0].value ? { dx: 8, dy: 16, anchor: "start" } : { dx: 0, dy: -10, anchor: "start" };
+  }
+  return data[last - 1]?.value > data[last].value ? { dx: -8, dy: 16, anchor: "end" } : { dx: -6, dy: -10, anchor: "end" };
+}
+
+/** The values of the first and last point when their `label` is written under them (they need room over the x-axis). */
+export function labelsUnder(data) {
+  const ends = [...new Set([0, data.length - 1])];
+  return ends.filter((i) => data[i]?.label && labelPlace(data, i).dy > 0).map((i) => data[i].value);
+}
+
 export function trendSummary(data, { label, formatValue, formatX = formatShortDate, average, secondaryLabel, range, gaps = [], noun = "entry" }) {
   const nouns = noun === "entry" ? "entries" : `${noun}s`;
   const name = range ? `${label}, ${range}` : label;
@@ -64,7 +92,8 @@ export function trendSummary(data, { label, formatValue, formatX = formatShortDa
   const best = Math.max(...data.map((d) => d.value));
   const n = data.length === 1 ? `1 ${noun}` : `${data.length} ${nouns}`;
   const span = data.length === 1 ? formatX(first.x) : `${formatX(first.x)} to ${formatX(last.x)}`;
-  const change = data.length === 1 ? formatValue(first.value) : `from ${formatValue(first.value)} to ${formatValue(last.value)}`;
+  const say = (d) => d.spoken || formatValue(d.value); // a point may bring its own words ("170 lb × 8")
+  const change = data.length === 1 ? say(first) : `from ${say(first)} to ${say(last)}`;
   return [
     `${name}: ${n}, ${span}, ${change}, best ${formatValue(best)}`,
     ...gaps.map((g) => `no ${nouns} for ${gapLabel(g.days, true)} before ${formatX(data[g.to].x)}`),
@@ -101,7 +130,7 @@ export function TrendChart({
   // recharts calls these with (value, index): pass the value alone (formatShortDate's 2nd argument is `now`)
   const xTick = (v) => formatX(v);
   const tooltipX = formatTooltipX ? (v) => formatTooltipX(v) : xTick;
-  const { ticks, domain } = niceScale([...data.flatMap((d) => [d.value, d.secondary]), average, reference?.value], { zero });
+  const { ticks, domain } = niceScale([...data.flatMap((d) => [d.value, d.secondary]), average, reference?.value], { zero, under: labelsUnder(data) });
   // sessions: the line is cut at every long gap into runs ("run0", "run1"…), the gap itself is a dashed segment
   const gaps = sessions ? longGaps(data) : [];
   const runOf = data.map((_, i) => gaps.filter((g) => g.to <= i).length);
@@ -121,8 +150,14 @@ export function TrendChart({
   const yTick = (v) => formatTick(v, thousands);
   const dot = (p) => {
     if (sessions && p.cy == null) return <g key={p.index} />; // a run draws no dot for another run's point
-    if (p.index === lastIndex) return <circle key="last" cx={p.cx} cy={p.cy} r={4} fill={PRIMARY} />;
-    if (sessions && p.cy != null) return <circle key={p.index} cx={p.cx} cy={p.cy} r={3} fill={PRIMARY} />;
+    // a point's `label` ("170 × 8") is written over the first and the last dot only
+    const place = labelPlace(data, p.index);
+    const text = p.payload?.label && (p.index === 0 || p.index === lastIndex) && (
+      <text x={p.cx + place.dx} y={p.cy + place.dy} textAnchor={place.anchor} fontSize={11}
+        fill="hsl(var(--foreground))" className="tabular-nums">{p.payload.label}</text>
+    );
+    if (p.index === lastIndex) return <g key="last"><circle cx={p.cx} cy={p.cy} r={4} fill={PRIMARY} />{text}</g>;
+    if (sessions && p.cy != null) return <g key={p.index}><circle cx={p.cx} cy={p.cy} r={3} fill={PRIMARY} />{text}</g>;
     return <g key={p.index} />;
   };
   const summary = trendSummary(data, {
@@ -143,7 +178,7 @@ export function TrendChart({
         )}
         <div className="min-h-0 flex-1">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart accessibilityLayer={false} data={rows} margin={gaps.length ? { ...MARGIN, top: Math.max(MARGIN.top ?? 0, 22) } : MARGIN}>
+            <ComposedChart accessibilityLayer={false} data={rows} margin={gaps.length || data.some((d) => d.label) ? { ...MARGIN, top: Math.max(MARGIN.top ?? 0, 22) } : MARGIN}>
               <defs>
                 <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={PRIMARY} stopOpacity={0.25} />
