@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { getMuscleBalance } from "../../../api";
 import { useKeptData } from "../../../hooks/useKeptData";
-import { useScreenState, useSheetState } from "../../../contexts/NavigationContext";
+import { useNav } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
 import { formatShortDate } from "../../../utils/formatDate";
@@ -11,7 +11,6 @@ import { Button } from "../../ui/button";
 import { usePreferences } from "../../../contexts/PreferencesContext";
 import { GENDERS } from "../../../utils/gender";
 import BodyMap, { BodyFigure } from "../charts/BodyMap";
-import MuscleGroupSheet, { setCount } from "./MuscleGroupSheet";
 
 const NEUTRAL = { fill: "fill-muted-foreground/75", dot: "bg-muted-foreground/75" };
 const COLORS = {
@@ -32,8 +31,10 @@ function stateLabel({ state, last_trained, recent_sets }) {
   return state === "less" ? "Less" : setCount(recent_sets);
 }
 
+const setCount = (n) => `${n} ${n === 1 ? "set" : "sets"}`;
+
 /** The body map; both figures to pick from until the user has chosen one. */
-function Figure({ fills, labels, outlined, onPick }) {
+function Figure({ fills, labels, onPick }) {
   const { gender, setGender, loadFailed, reload } = usePreferences();
   const [saveFailed, setSaveFailed] = useState(false);
   const area = useRef(null);
@@ -46,7 +47,7 @@ function Figure({ fills, labels, outlined, onPick }) {
 
   let content;
   if (gender) {
-    content = <BodyMap gender={gender} fills={fills} labels={labels} outlined={outlined} onPick={onPick} />;
+    content = <BodyMap gender={gender} fills={fills} labels={labels} onPick={onPick} />;
   } else if (gender === null) {
     content = (
       <div role="group" aria-labelledby="pick-figure" className="space-y-2">
@@ -83,29 +84,15 @@ function Figure({ fills, labels, outlined, onPick }) {
 }
 
 function Balance({ groups }) {
-  // The muscle group last opened (the sheet still shows it while closing); both reopen on return from a link in the sheet
-  const [picked, setPicked] = useScreenState("muscle-group", null);
-  const [open, setOpen] = useSheetState("muscle-group");
-  const rows = useRef({}); // muscle group -> its button
-  const fromMap = useRef(false);
-
-  const show = (group, { map = false } = {}) => {
-    fromMap.current = map;
-    setPicked(group);
-    setOpen(true);
-  };
-  const focusRow = (e) => {
-    e.preventDefault();
-    rows.current[picked]?.focus({ preventScroll: fromMap.current }); // after a tap on the map, the map stays in view
-  };
+  const nav = useNav();
+  const openArea = (group) => nav.go(`/areas/${group}`);
 
   return (
     <>
       <Figure
         fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
         labels={Object.fromEntries(groups.map((g) => [g.muscle_group, `${nameOf(g)}, ${stateLabel(g)}`]))}
-        outlined={open ? picked : null}
-        onPick={(group) => show(group, { map: true })}
+        onPick={openArea}
       />
       {/* Two columns; one where they would be too narrow for the names (large text) */}
       <ul aria-label="Muscle groups" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(7rem,40%)),1fr))] gap-x-4">
@@ -113,9 +100,7 @@ function Balance({ groups }) {
           <li key={g.muscle_group}>
             <button
               type="button"
-              ref={(el) => { rows.current[g.muscle_group] = el; }}
-              aria-haspopup="dialog"
-              onClick={() => show(g.muscle_group)}
+              onClick={() => openArea(g.muscle_group)}
               className="-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] flex-col justify-center rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex items-center gap-2">
@@ -127,7 +112,6 @@ function Balance({ groups }) {
           </li>
         ))}
       </ul>
-      <MuscleGroupSheet group={picked} open={open} onOpenChange={setOpen} onCloseAutoFocus={focusRow} />
     </>
   );
 }
