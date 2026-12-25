@@ -116,6 +116,21 @@ def _event(bests, kind, value, previous_best, unit):
     }
 
 
+def best_set_of(performed_exercises):
+    """The real best set of one workout's rows of one exercise, as entered: highest load, then most reps (as the
+    series' best set). `{weight, weight_unit, reps, uses_body_weight}`: `uses_body_weight` = a Bodyweight Exercise
+    (with or without a Body Weight Used), `weight` is then the added weight; rows with a Body Weight Used count
+    their share of it in the load. None without a set with reps."""
+    best = None
+    for pe in sorted(performed_exercises, key=lambda row: row.id):
+        bests = _WorkoutBests(pe.workout)
+        bests.add(pe)
+        candidate = bests.best_set
+        if candidate and (best is None or (candidate['load'], candidate['reps']) > (best['load'], best['reps'])):
+            best = {**candidate, 'uses_body_weight': pe.exercise.body_weight_share is not None}
+    return best and {key: best[key] for key in ('weight', 'weight_unit', 'reps', 'uses_body_weight')}
+
+
 def _e1rm_set(best):
     """The real set behind a workout's best estimated 1RM, as entered."""
     return {key: best[key] for key in ('weight', 'reps', 'weight_unit', 'body_weight_share',

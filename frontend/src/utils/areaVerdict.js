@@ -1,4 +1,8 @@
 // Words of the Area page (/areas/:group): its verdict comes from the group's Muscle balance state.
+import { isCardio } from "./cardio";
+import { realSet } from "./feed";
+import { parseDay } from "./formatDate";
+
 export const AREA_GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core"];
 
 const VERDICTS = {
@@ -56,3 +60,41 @@ export function sessionsToggleLabel(listed, total) {
 export function sessionsNote(listed, total) {
   return total > listed ? `Latest ${listed} of ${total} sessions` : null;
 }
+
+const capitalized = (group) => `${group.charAt(0).toUpperCase()}${group.slice(1)}`;
+
+/** Label of the lifts card: "Chest lifts". */
+export const areaLiftsTitle = (group) => `${capitalized(group)} lifts`;
+
+/** The row from a lift's page back to its area: "All chest lifts". */
+export const allLiftsLabel = (group) => `All ${group} lifts`;
+
+/** The Area an exercise belongs to: its muscle group when it is a strength exercise with one; null otherwise. */
+export function areaOfExercise(exercise) {
+  if (!exercise || isCardio(exercise)) return null;
+  return AREA_GROUPS.includes(exercise.muscle_group) ? exercise.muscle_group : null;
+}
+
+/** A lift's best set in the Weight Unit: "195 lb × 8"; bodyweight "10 × BW" / "10 × BW + 25 lb"; "" without a set. */
+export const bestSetLine = (bestSet, unit) => (bestSet ? realSet(bestSet, unit) : "");
+
+const TREND_WORDS = { rising: "Rising", stalled: "Steady", falling: "Easing" };
+
+/**
+ * The word beside a lift: its Lift Trend ("Rising" | "Steady" | "Easing"), or since when it has not been done
+ * ("Not since Aug", with the year when it is not this one). null when there is nothing to say.
+ */
+export function trendWord({ trend, last_done }, now = new Date()) {
+  if (trend !== "old") return TREND_WORDS[trend] ?? null;
+  const day = last_done ? parseDay(last_done) : null;
+  if (!day || Number.isNaN(day.getTime())) return null;
+  const month = day.toLocaleDateString("en-US", { month: "short" });
+  return day.getFullYear() === now.getFullYear() ? `Not since ${month}` : `Not since ${month} ${day.getFullYear()}`;
+}
+
+/** A lift row's accessible name: "Bench Press, 195 lb × 8, rising"; a missing part is left out. */
+export function liftRowLabel(name, setLine, word) {
+  const spoken = word ? `${word.charAt(0).toLowerCase()}${word.slice(1)}` : "";
+  return [name, setLine, spoken].filter(Boolean).join(", ");
+}
+

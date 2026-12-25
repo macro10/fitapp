@@ -7585,7 +7585,7 @@ class AreaAPITests(APITestCase):
         self.log(-1, self.squat, 7)  # after today: not counted
         area = self.area()
         self.assertEqual(set(area), {'muscle_group', 'state', 'recent_sets', 'usual_sets', 'weeks',
-                                     'sessions', 'sessions_total', 'last_vs_previous'})
+                                     'sessions', 'sessions_total', 'last_vs_previous', 'lifts'})
         self.assertEqual([week['sets'] for week in area['weeks']], [4, 0, 0, 0, 0, 0, 1.5, 6])
         self.assertEqual([week['ends_on'] for week in area['weeks']], [
             '2026-10-28', '2026-11-04', '2026-11-11', '2026-11-18', '2026-11-25', '2026-12-02', '2026-12-09', '2026-12-16'])
@@ -7736,3 +7736,139 @@ class AreaSessionsAPITests(APITestCase):
         self.assertEqual(len(many), len(few))
         self.assertEqual((len(area['sessions']), area['sessions_total']), (20, 22))
         self.assertEqual(area['sessions'][-1]['workout_day'], '2026-11-26')
+
+
+class AreaLiftsAPITests(APITestCase):
+    """The area endpoint's lifts: the group's strength exercises done in the last 26 weeks, each with the best set
+    of its latest session and its Lift Trend."""
+    today = AreaAPITests.today
+    log = AreaAPITests.log
+    area = AreaAPITests.area
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='lifts', password='password123')
+        self.client.force_authenticate(self.user)
+        self.bench = self.chest('Lifts bench')
+
+    def chest(self, name, **fields):
+        return Exercise.objects.create(**{'name': name, 'muscle_group': 'chest', **fields})
+
+    def lifts(self, group='chest'):
+        return self.area(group)['lifts']
+
+    def trend_of(self, sessions):
+        """The trend of a new chest lift logged as (days ago, weight) sessions."""
+        lift = self.chest(f'Lifts trend {Exercise.objects.count()}')
+        for days_ago, weight in sessions:
+            self.log(days_ago, lift, weight=weight)
+        return next(row for row in self.lifts() if row['exercise_id'] == lift.id)['trend']
+
+    def test_no_lifts(self):
+        self.assertEqual(self.lifts(), [])
+
+    def test_a_lift_row(self):
+        self.log(3, self.bench, weight=185)
+        self.assertEqual(self.lifts(), [{
+            'exercise_id': self.bench.id, 'name': 'Lifts bench', 'is_custom': False,
+            'best_set': {'weight': 185.0, 'weight_unit': 'lb', 'reps': 5, 'uses_body_weight': False},
+            'last_done': '2026-12-13', 'trend': 'unknown',
+        }])
+
+    def test_only_strength_exercises_of_the_group(self):
+        squat = Exercise.objects.create(name='Lifts squat', muscle_group='legs')
+        press = Exercise.objects.create(name='Lifts press', muscle_group='shoulders', secondaryMuscles=['chest'])
+        run = self.chest('Lifts run', category='cardio')
+        workout = self.log(1, self.bench)
+        self.log(1, squat)
+        self.log(1, press)  # chest only as a secondary muscle: not a chest lift
+        PerformedExercise.objects.create(
+            workout=workout, exercise=run, sets=0, reps_per_set=[], weights_per_set=[], duration_sec=600)
+        self.assertEqual([row['name'] for row in self.lifts()], ['Lifts bench'])
+        self.assertEqual([row['name'] for row in self.lifts('legs')], ['Lifts squat'])
+
+    def test_done_in_the_last_26_weeks_up_to_today(self):
+        inside, outside, future = self.chest('Lifts inside'), self.chest('Lifts outside'), self.chest('Lifts future')
+        self.log(181, inside)
+        self.log(182, outside)
+        self.log(-1, future)
+        self.assertEqual([row['name'] for row in self.lifts()], ['Lifts inside'])
+
+    def test_most_recently_done_first_then_by_name(self):
+        fly, dip = self.chest('Lifts fly'), self.chest('Lifts dip')
+        self.log(2, fly)
+        self.log(30, self.bench)
+        self.log(9, self.bench)
+        self.log(9, dip)
+        self.log(1, self.bench, user=User.objects.create_user(username='lifts-other', password='password123'))
+        self.assertEqual([(row['name'], row['last_done']) for row in self.lifts()], [
+            ('Lifts fly', '2026-12-14'), ('Lifts bench', '2026-12-07'), ('Lifts dip', '2026-12-07')])
+
+    def test_each_lift_trend(self):
+        self.assertEqual(self.trend_of([(40, 100), (5, 110)]), 'rising')
+        self.assertEqual(self.trend_of([(40, 100), (20, 100), (10, 100), (5, 100)]), 'stalled')
+        self.assertEqual(self.trend_of([(40, 100), (10, 90), (5, 90)]), 'falling')
+        self.assertEqual(self.trend_of([(40, 100), (5, 100)]), 'unknown')
+        self.assertEqual(self.trend_of([(5, 100)]), 'unknown')
+
+    def test_trend_is_old_when_last_done_8_weeks_ago_or_longer(self):
+        self.assertEqual(self.trend_of([(120, 100), (55, 110)]), 'unknown')
+        self.assertEqual(self.trend_of([(120, 100), (56, 110)]), 'old')
+        self.assertEqual(self.trend_of([(120, 100), (57, 110)]), 'old')
+
+    def test_best_set_of_the_latest_session_highest_load_then_reps(self):
+        self.log(10, self.bench, weight=300)  # an earlier session: not looked at
+        workout = self.log(2, self.bench, reps_per_set=[5, 8, 3], weights_per_set=[100, 100, 90])
+        self.assertEqual(self.lifts()[0]['best_set'],
+                         {'weight': 100.0, 'weight_unit': 'lb', 'reps': 8, 'uses_body_weight': False})
+        PerformedExercise.objects.create(  # a second row of it in the same workout
+            workout=workout, exercise=self.bench, sets=1, reps_per_set=[2], weights_per_set=[120], weight_unit='lb')
+        self.assertEqual(self.lifts()[0]['best_set']['weight'], 120.0)
+
+    def test_kg_rows_stay_as_entered(self):
+        self.log(2, self.bench, weight=60, weight_unit='kg')
+        self.assertEqual(self.lifts()[0]['best_set'],
+                         {'weight': 60.0, 'weight_unit': 'kg', 'reps': 5, 'uses_body_weight': False})
+
+    def test_bodyweight_rows_are_flagged_and_never_carry_the_body_weight(self):
+        dip = self.chest('Lifts bw dip', body_weight_share=70)
+        legacy = self.chest('Lifts legacy dip', body_weight_share=70)
+        self.log(1, dip, sets=2, reps_per_set=[10, 8], weights_per_set=[0, 25],
+                 body_weight_used=200, body_weight_used_unit='lb')
+        self.log(2, legacy, weight=10)  # no Body Weight Used: still a Bodyweight Exercise, 10 lb added
+        rows = self.lifts()
+        self.assertEqual([row['best_set'] for row in rows], [
+            {'weight': 25.0, 'weight_unit': 'lb', 'reps': 8, 'uses_body_weight': True},
+            {'weight': 10.0, 'weight_unit': 'lb', 'reps': 5, 'uses_body_weight': True}])
+        self.log(0, dip, sets=1, reps_per_set=[10], weights_per_set=[0], body_weight_used=200, body_weight_used_unit='lb')
+        self.assertEqual(self.lifts()[0]['best_set'],
+                         {'weight': 0.0, 'weight_unit': 'lb', 'reps': 10, 'uses_body_weight': True})
+
+    def test_bodyweight_exercise_without_body_weight_used_is_still_flagged(self):
+        """Weigh-in skipped or a legacy row, nothing added: the row reads "10 x BW", never "0 lb x 10"."""
+        pushup = self.chest('Lifts pushup', body_weight_share=70)
+        self.log(1, pushup, sets=1, reps_per_set=[10], weights_per_set=[0])
+        self.assertEqual(self.lifts()[0]['best_set'],
+                         {'weight': 0.0, 'weight_unit': 'lb', 'reps': 10, 'uses_body_weight': True})
+
+    def test_custom_lift_and_owner_only(self):
+        other = User.objects.create_user(username='lifts-stranger', password='password123')
+        mine = self.chest('Lifts my press', is_custom=True, owner=self.user)
+        theirs = self.chest('Lifts their press', is_custom=True, owner=other)
+        self.log(1, mine)
+        self.log(1, theirs, user=other)
+        self.log(1, self.bench, user=other)
+        self.assertEqual([(row['name'], row['is_custom']) for row in self.lifts()], [('Lifts my press', True)])
+
+    def test_query_count_does_not_grow_with_the_lifts(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.log(1, self.bench)
+        with CaptureQueriesContext(connection) as one:
+            self.lifts()
+        for i in range(4):
+            lift = self.chest(f'Lifts more {i}')
+            self.log(i + 2, lift)
+            self.log(i + 40, lift)
+        with CaptureQueriesContext(connection) as many:
+            self.assertEqual(len(self.lifts()), 5)
+        self.assertEqual(len(many), len(one))

@@ -9,6 +9,7 @@ import AreaSetsChart from "../analytics/charts/AreaSetsChart";
 import { LoadError } from "../ui/load-error";
 import { SectionLabel } from "../ui/section-label";
 import { TopBar } from "../ui/top-bar";
+import { AreaLiftsCard } from "./AreaLiftsCard";
 import { AreaSessionsCard } from "./AreaSessionsCard";
 import { StartAreaButton } from "./StartAreaButton";
 
@@ -42,6 +43,7 @@ function Area({ group }) {
             </section>
             <AreaSessionsCard group={group} sessions={area.sessions} total={area.sessions_total}
               lastVsPrevious={area.last_vs_previous} />
+            <AreaLiftsCard group={group} lifts={area.lifts} />
             {showsStartButton(area.state) && <StartAreaButton group={group} />}
           </div>
         )}

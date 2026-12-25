@@ -44,6 +44,9 @@ def area(request, group):
     The Area page of one muscle group, `?today=` (local date): `{muscle_group, state, recent_sets, usual_sets | null,
     weeks: [{ends_on, sets}]}`. State and both set counts as on the Muscle balance card (last 7 days against the
     usual); weeks: 8 windows of 7 days, oldest first, the last one ends today (= recent_sets). Unknown group: 404.
+    lifts: the group's strength exercises done in the last 26 weeks, most recently done first: `[{exercise_id, name,
+    is_custom, best_set: {weight, weight_unit, reps, uses_body_weight} (latest session, as entered), last_done,
+    trend: rising|stalled|falling|unknown|old (last done 8+ weeks ago)}]`.
     """
     if group not in MUSCLE_GROUPS:
         raise NotFound("Unknown muscle group.")

@@ -1,10 +1,15 @@
 """The facts behind one muscle group of the Muscle balance card, for its Area page. Computed on the fly."""
+from collections import defaultdict
 from datetime import timedelta
 
+from .lift_trend_service import lift_trend
 from .muscle_balance_service import MuscleBalanceService, set_shares, strength_rows
+from .records_service import best_set_of, compute_records
 
 AREA_WEEKS = 8  # windows of 7 days on the Area page, the last 7 days included
 AREA_SESSIONS = 20  # sessions listed on the Area page, newest first
+AREA_LIFT_WEEKS = 26  # a lift done in the last 6 months is listed on the Area page
+OLD_LIFT_WEEKS = 8  # last done this long ago or longer: the row says since when, not a Lift Trend
 SAME_WITHIN_PERCENT = 2  # the last session against the one before: this close reads "about the same"
 
 
@@ -35,7 +40,41 @@ class MuscleGroupService:
             'sessions': sessions,
             'sessions_total': sessions_total,
             'last_vs_previous': MuscleGroupService.last_vs_previous(sessions),
+            'lifts': MuscleGroupService.lifts(user, group, today),
         }
+
+    @staticmethod
+    def lifts(user, group, today):
+        """
+        The Area lifts: the strength exercises of `group` done in the last 26 weeks, most recently done first. Each
+        with the best set of its latest session (as entered) and its Lift Trend, or 'old' when it was last done 8 weeks
+        ago or longer. One query: the Lift Trend looks back 12 weeks, so the listed rows are all it needs.
+        """
+        rows = strength_rows(user, today).filter(
+            exercise__muscle_group=group, workout__workout_day__gt=today - timedelta(weeks=AREA_LIFT_WEEKS),
+        ).select_related('exercise', 'workout')
+        rows_of = defaultdict(list)
+        for row in rows:
+            rows_of[row.exercise_id].append(row)
+        lifts = []
+        for exercise_rows in rows_of.values():
+            exercise = exercise_rows[0].exercise
+            latest = max((row.workout for row in exercise_rows), key=lambda w: (w.workout_day, w.date, w.id))
+            if latest.workout_day <= today - timedelta(weeks=OLD_LIFT_WEEKS):
+                trend = 'old'
+            else:
+                series = compute_records(
+                    exercise_rows, is_bodyweight=exercise.body_weight_share is not None, today=today)['series']
+                trend = lift_trend([p for p in series if p['value'] is not None], today)
+            lifts.append({
+                'exercise_id': exercise.id,
+                'name': exercise.name,
+                'is_custom': exercise.is_custom,
+                'best_set': best_set_of(row for row in exercise_rows if row.workout_id == latest.id),
+                'last_done': latest.workout_day,
+                'trend': trend,
+            })
+        return sorted(sorted(lifts, key=lambda lift: lift['name']), key=lambda lift: lift['last_done'], reverse=True)
 
     @staticmethod
     def sessions(user, group, today):
