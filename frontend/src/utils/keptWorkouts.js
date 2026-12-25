@@ -13,7 +13,7 @@ export const recapKey = (monday) => `${RECAP_PREFIX}${monday}`; // a week's reca
 export const RECAPS_KEY = `${RECAP_PREFIX}list`;
 export const RECAP_CARD_KEY = "recap-card"; // never dropped: Home would jump; it refreshes the card quietly itself
 // The Progress cards worked out from sets
-const PROGRESS_KEYS = ["best-lifts", "next-step", "muscle-balance", "weekly-volume"];
+const PROGRESS_KEYS = ["best-lifts", "next-step", "muscle-balance"];
 
 /** After a delete: its own page is "not found", the Feed loses it, and what was worked out from it loads afresh. */
 export function forgetWorkout(id) {

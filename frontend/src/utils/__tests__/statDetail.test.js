@@ -1,7 +1,7 @@
-import { homeWeekStat, weeklyGoalStat, consistencyStat, strengthGoalStat } from '../statDetail';
-import { formatVolume, formatWeight } from '../weight';
+import { homeWeekStat, consistencyStat, strengthGoalStat } from '../statDetail';
+import { formatWeight } from '../weight';
 import { formatBest, formatGoalTarget } from '../strengthGoal';
-import { formatSetsByWeight } from '../sessionHistory';
+import { formatShortDate } from '../formatDate';
 
 const now = new Date(2026, 11, 23, 12); // Wed Dec 23
 
@@ -31,94 +31,126 @@ describe('homeWeekStat', () => {
 
 const week = (w, dayCount, goal = 3) => ({ week: w, dayCount, workoutCount: dayCount, goal });
 
-describe('weeklyGoalStat', () => {
-  const weeks = [week('2026-W50', 3), week('2026-W51', 2), week('2026-W52', 1)];
-
-  test('streak, full weeks as rows to their recap, longest', () => {
-    const stat = weeklyGoalStat({ days_per_week: 3, week: { done: 1 }, streak: { current: 4, longest: 6 } }, weeks);
-    expect([stat.value, stat.unit]).toEqual(['4', 'weeks in a row']);
-    expect(stat.meaning).toMatch(/3 days/);
-    expect(stat.items.map((r) => [r.id, r.to, r.value])).toEqual([
-      ['2026-12-14', '/recap/2026-12-14', '2 of 3 days'],
-      ['2026-12-07', '/recap/2026-12-07', '3 of 3 days'],
-    ]);
-    expect(stat.comparison).toBe('Longest streak: 6 weeks');
-  });
-
-  test('no streak yet: 0, no longest line', () => {
-    const stat = weeklyGoalStat({ days_per_week: 3, week: { done: 0 }, streak: null }, weeks);
-    expect([stat.value, stat.unit]).toEqual(['0', 'weeks in a row']);
-    expect(stat.comparison).toBeUndefined();
-  });
-});
-
-describe('weeklyGoalStat on a Break', () => {
-  test('says the streak is safe', () => {
-    const stat = weeklyGoalStat({ days_per_week: 3, week: { done: 0, status: 'break' }, streak: { current: 4, longest: 6 } }, []);
-    expect(stat.meaning).toMatch(/on a Break: your streak is safe/);
-  });
-});
-
 describe('consistencyStat', () => {
   const days = [1, 1, 1, 1, 3, 3, 3, 3, 2];
   const weeks = days.map((d, i) => week(`2026-W${43 + i}`, d)).concat(week('2026-W52', 1));
+  const goal = { days_per_week: 3, week: { done: 1 }, break: null, streak: { current: 1, longest: 6, forgiven: 2, recent: { met: 4, of: 6 } } };
 
-  test('average over full weeks, trend, weeks newest first, 4 vs 4 before', () => {
-    const stat = consistencyStat(weeks);
-    expect([stat.value, stat.unit]).toEqual(['2.0', 'days a week']);
-    expect(stat.trend.data).toHaveLength(9);
-    expect(stat.trend.zero).toBe(true);
-    expect(stat.items[0]).toMatchObject({ id: '2026-12-14', to: '/recap/2026-12-14', value: '2 days' });
-    expect(stat.items).toHaveLength(9);
-    expect(stat.comparison).toBe('Last 4 weeks: 2.8 a week. The 4 before: 1.5');
+  test('verdict = the Progress row sentence, one line of explanation, bars of the last 12 weeks', () => {
+    const stat = consistencyStat(weeks, goal);
+    expect(stat.title).toBe('Consistency');
+    expect(stat.verdict).toBe('2 days a week for 5 weeks');
+    expect(stat.meaning).toMatch(/^Your goal is 3 days\. You have trained 2 days every week since Nov 16(, 2026)?\.$/); // the run of the verdict, dated
+    expect(stat.value).toBeUndefined();
+    expect(stat.bars.weeks).toHaveLength(10);
+    expect(stat.bars.weeks[4]).toMatchObject({ id: '2026-11-16', dayCount: 3, goal: 3, met: true, current: false });
+    expect(stat.bars.weeks[9]).toMatchObject({ id: '2026-12-21', current: true });
+    expect(stat.bars.goal).toBe(3);
+    expect(stat.bars.label).toBe('Days trained per week, last 10 weeks. Goal met in 4 of 9 full weeks. The goal line is at 3 days. This week is still open: 1 day so far.');
   });
 
-  test('under 8 full weeks: no comparison', () => {
-    const stat = consistencyStat(weeks.slice(-4));
-    expect(stat.comparison).toBeUndefined();
-    expect(stat.items).toHaveLength(3);
+  test('rows: Streak, longest, forgiven weeks, recent weeks; nothing empty', () => {
+    expect(consistencyStat(weeks, goal).table).toEqual([
+      { label: 'Streak', value: '1 week' },
+      { label: 'Longest streak', value: '6 weeks' },
+      { label: 'Forgiven weeks', value: '2' },
+      { label: 'Goal met', value: '4 of 6 recent weeks' },
+    ]);
+    const bare = { ...goal, streak: { current: 0, longest: 0, forgiven: 0, recent: null } };
+    expect(consistencyStat(weeks, bare).table).toEqual([{ label: 'Streak', value: '0 weeks' }]);
+    expect(consistencyStat(weeks, { ...goal, streak: null }).table).toEqual([{ label: 'Streak', value: '0 weeks' }]);
   });
-});
 
-describe('trend values', () => {
-  test('home volume chart values are already in the Weight Unit', () => {
-    const stat = homeWeekStat([], now, 'kg');
-    expect(stat.trend.formatValue(1000)).toBe(formatVolume(1000, 'kg', { from: 'kg', label: true }));
+  test('All weeks: every week newest first behind a toggle, each to its recap, judged by the goal it had', () => {
+    const mixed = [week('2026-W49', 2, null), week('2026-W50', 3), { ...week('2026-W51', 0), onBreak: true }, week('2026-W52', 1)];
+    const stat = consistencyStat(mixed, goal);
+    expect(stat.itemsToggle).toEqual({ label: 'All weeks', aside: '4' });
+    expect(stat.items.map((r) => [r.id, r.to, r.dateLabel, r.value])).toEqual([
+      ['2026-12-21', '/recap/2026-12-21', 'This week', '1 of 3 days'],
+      ['2026-12-14', '/recap/2026-12-14', expect.stringMatching(/^Week of Dec 14/), 'Break'],
+      ['2026-12-07', '/recap/2026-12-07', expect.stringMatching(/^Week of Dec 7/), '3 of 3 days'],
+      ['2026-11-30', '/recap/2026-11-30', expect.stringMatching(/^Week of Nov 30/), '2 days'],
+    ]);
+    expect(stat.bars.weeks[2]).toMatchObject({ onBreak: true, met: null });
+  });
+
+  test('the action edits the weekly goal', () => {
+    const onEdit = jest.fn();
+    expect(consistencyStat(weeks, goal, { onEdit }).action).toEqual({ label: 'Edit weekly goal', onClick: onEdit, variant: 'outline' });
+    expect(consistencyStat(weeks, goal).action).toBeUndefined();
   });
 });
 
 describe('strengthGoalStat', () => {
   const exercise = { id: 3, name: 'Bench Press', muscle_group: 'chest', category: 'strength', body_weight_share: null };
   const goal = {
-    id: 7, exercise, weight: 200, weight_unit: 'lb', reps: 5,
+    id: 7, exercise, weight: 200, weight_unit: 'lb', reps: 5, trend: 'rising', projected_month: '2027-02', deadline: null,
+    deadline_outlook: null, target_e1rm: 233.3,
     best: { set: { weight: 185, reps: 5, weight_unit: 'lb' } },
     points: [{ workout_day: '2026-12-01', value: 200 }, { workout_day: '2026-12-08', value: 210 }],
   };
-  const session = { id: 11, workout_id: 5, date: '2026-12-08T10:00:00Z', workout_day: '2026-12-08', sets: 2, reps_per_set: [5, 5], weights_per_set: [185, 185], weight_unit: 'lb' };
 
-  test('best set against the target, Est. 1RM line by Workout Day, Edit goal', () => {
-    const stat = strengthGoalStat(goal, null, 'lb');
-    expect(stat.title).toBe('Bench Press');
-    expect(stat.value).toBe(formatBest(goal.best, exercise, 'lb'));
-    expect(stat.unit).toBe(`of ${formatGoalTarget(goal, 'lb')}`);
-    expect(stat.trend.data).toEqual([{ x: '2026-12-01', value: 200 }, { x: '2026-12-08', value: 210 }]);
-    expect(stat.trend.formatValue(210)).toBe(formatWeight(210, 'lb'));
-    expect(stat.items).toBeUndefined();
+  test('verdict = the outlook words, best against the target, the lift link, Edit goal; no session list', () => {
+    const stat = strengthGoalStat(goal, 'lb');
+    expect(stat.title).toBe('Bench Press goal');
+    expect(stat.verdict).toBe('Rising · around February');
+    expect(stat.meaning).toBe('Now 185 lb × 5. The goal is 200 lb × 5.');
+    expect(stat.meaning).toBe(`Now ${formatBest(goal.best, exercise, 'lb')}. The goal is ${formatGoalTarget(goal, 'lb')}.`);
+    expect(stat.links).toEqual([{ id: 'lift', detail: 'Open Bench Press', to: '/exercises/3' }]);
     expect(stat.action).toEqual({ label: 'Edit goal', to: '/goals/7' });
+    expect(stat.items).toBeUndefined();
+    expect(stat.trend).toBeUndefined();
   });
 
-  test('sessions from the history endpoint link to their workout', () => {
-    const stat = strengthGoalStat(goal, [session], 'lb');
-    expect(stat.items).toEqual([{ id: 11, date: '2026-12-08', detail: formatSetsByWeight(session, 'lb', exercise), to: '/workouts/5' }]);
+  test('verdict with a deadline, and without any words', () => {
+    expect(strengthGoalStat({ ...goal, deadline: '2027-02-01', deadline_outlook: 'ahead' }, 'lb').verdict).toBe('On track for February');
+    expect(strengthGoalStat({ ...goal, trend: 'stalled', projected_month: null }, 'lb').verdict).toBe('Steady');
+    expect(strengthGoalStat({ ...goal, trend: 'unknown', projected_month: null }, 'lb').verdict).toBe('No trend yet');
   });
 
-  test('kg: line converted from lb', () => {
-    const stat = strengthGoalStat(goal, null, 'kg');
-    expect(stat.trend.data[0].value).toBeCloseTo(90.7, 1);
+  test('short lift name, full when another goal would show the same', () => {
+    const barbell = { ...exercise, name: 'Barbell Bench Press' };
+    const stat = strengthGoalStat({ ...goal, exercise: barbell }, 'lb', { among: [barbell, { ...exercise, id: 4, name: 'Dumbbell Bench Press' }] });
+    expect(stat.links[0].detail).toBe('Open Barbell Bench Press');
+    expect(strengthGoalStat({ ...goal, exercise: barbell }, 'lb').links[0].detail).toBe('Open Bench Press');
   });
 
-  test('no best yet', () => {
-    expect(strengthGoalStat({ ...goal, best: null, points: [] }, [], 'lb').value).toBe('No best yet');
+  test('chart: points by Workout Day, the goal line named, a projection to the projected month', () => {
+    const chart = strengthGoalStat(goal, 'lb').goalChart;
+    expect(chart.points).toEqual([{ x: '2026-12-01', value: 200 }, { x: '2026-12-08', value: 210 }]);
+    expect(chart.goal).toEqual({ value: 233.3, label: 'goal 200 × 5' });
+    expect(chart.projection).toEqual({ x: '2027-02-28', label: 'Feb' });
+    expect(chart.nowLabel).toBe('185 × 5');
+    expect(chart.label).toBe(`Est. 1RM from ${formatWeight(200, 'lb')} on ${formatShortDate('2026-12-01')} to ${formatWeight(210, 'lb')} on ${formatShortDate('2026-12-08')}. `
+      + `The goal line is at ${formatWeight(233.3, 'lb')} (200 lb × 5). At this pace it meets the goal line in February.`);
+  });
+
+  test('no projection without a projected month, for a month already behind the line, or at the goal', () => {
+    const none = strengthGoalStat({ ...goal, projected_month: null }, 'lb').goalChart;
+    expect(none.projection).toBeNull();
+    expect(none.label).not.toMatch(/pace/);
+    expect(strengthGoalStat({ ...goal, projected_month: '2026-11' }, 'lb').goalChart.projection).toBeNull();
+    expect(strengthGoalStat({ ...goal, target_e1rm: 205 }, 'lb').goalChart.projection).toBeNull();
+  });
+
+  test('kg: line and goal line converted from lb', () => {
+    const chart = strengthGoalStat(goal, 'kg').goalChart;
+    expect(chart.points[0].value).toBeCloseTo(90.7, 1);
+    expect(chart.goal.value).toBeCloseTo(105.8, 1);
+  });
+
+  test('no best yet: said so, and no chart without points', () => {
+    const stat = strengthGoalStat({ ...goal, best: null, points: [] }, 'lb');
+    expect(stat.meaning).toBe('No best yet. The goal is 200 lb × 5.');
+    expect(stat.goalChart).toBeNull();
+  });
+
+  test('bodyweight goal: best with body weight, target as added weight', () => {
+    const pullUp = { ...exercise, name: 'Pull-Up', body_weight_share: 100 };
+    const best = { set: { weight: 25, reps: 5, weight_unit: 'lb', body_weight_used: 180, body_weight_used_unit: 'lb' } };
+    const stat = strengthGoalStat({ ...goal, exercise: pullUp, weight: 45, best }, 'lb');
+    expect(stat.meaning).toBe('Now BW + 25 lb × 5. The goal is +45 lb × 5.');
+    expect(strengthGoalStat({ ...goal, exercise: pullUp, weight: 0, reps: 10, best: null }, 'lb').meaning).toBe('No best yet. The goal is BW × 10.');
   });
 });
 
@@ -129,21 +161,14 @@ describe('weeks from the weekly-frequency endpoint', () => {
     { week: '2026-W51', workoutCount: 4, dayCount: 3, goal: 3 },
     { week: '2026-W52', workoutCount: 1, dayCount: 1, goal: 3 },
   ];
-  test('streak rows: "Week of" their Monday, recap by Monday, no "of" before a goal', () => {
-    const stat = weeklyGoalStat({ days_per_week: 3, streak: { current: 1, longest: 1, forgiven: 0, recent: { met: 1, of: 1 } } }, api);
-    expect(stat.value).toBe('1');
-    expect(stat.items.map((i) => [i.dateLabel, i.value, i.to])).toEqual([
-      ['Week of Dec 14', '3 of 3 days', '/recap/2026-12-14'],
-      ['Week of Dec 7', '3 days', '/recap/2026-12-07'],
+  test('week rows: this week first, then "Week of" their Monday', () => {
+    const stat = consistencyStat(api);
+    expect(stat.items.map((i) => [i.dateLabel, i.to])).toEqual([
+      ['This week', '/recap/2026-12-21'], ['Week of Dec 14', '/recap/2026-12-14'], ['Week of Dec 7', '/recap/2026-12-07'],
     ]);
   });
-  test('average rows: "Week of" their Monday', () => {
-    const stat = consistencyStat(api);
-    expect(stat.items.map((i) => [i.dateLabel, i.to])).toEqual([['Week of Dec 14', '/recap/2026-12-14'], ['Week of Dec 7', '/recap/2026-12-07']]);
-  });
-  test('average trend points are dated by their Monday', () => {
-    const stat = consistencyStat(api);
-    expect(stat.trend.data.map((p) => p.x)).toEqual(['2026-12-07', '2026-12-14']);
+  test('bars are keyed by their Monday, oldest first', () => {
+    expect(consistencyStat(api).bars.weeks.map((b) => b.id)).toEqual(['2026-12-07', '2026-12-14', '2026-12-21']);
   });
   test('home volumes carry the Weight Unit', () => {
     const stat = homeWeekStat([{ id: 1, workout_day: '2026-12-21', name: 'Legs Workout', total_volume: 4400 }], new Date(2026, 11, 22), 'lb');

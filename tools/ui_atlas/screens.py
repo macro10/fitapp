@@ -97,10 +97,10 @@ SCREENS = [
     # Progress
     S("Progress", "/analytics", themes=BOTH),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
-    S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:average"),
-    S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench"),
+    S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:^consistency"),
+    S("Progress - all weeks", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("click", "^all weeks")], expect="dialog:^consistency"),
+    S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench.*goal$"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
-    S("Weekly volume", "/analytics/volume", themes=BOTH),
     # Area page: the seeded answer with the state under test patched in
     S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
       mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4, [5420, 4985, 5010, 4630, 4410, 4275, 3980],
@@ -145,6 +145,7 @@ SCREENS = [
     S("Invite - invalid link", "/invite/:token", "/invite/not-a-real-token"),
     # Logger
     S("Log (redirect)", "/log"),
+    S("Weekly volume (redirect)", "/analytics/volume"),
     S("Logger - draft", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, themes=BOTH),
     S("Logger - menu", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, steps=[("click", "workout actions|more|actions")],
       expect="menu:workout actions"),
@@ -235,7 +236,6 @@ SCREENS = [
     S("Recap", "/recap", themes=BOTH),
     S("Recap - last week", "/recap/:monday", "/recap/{monday}"),
     # API errors (ui-07): every page that loads data shows what failed + Retry
-    S("Weekly volume - API error", "/analytics/volume", mock=[("**/api/analytics/**", 500)], expect="button:^retry$"),
     S("Manage friends - API error", "/friends/manage", mock=[("**/api/friends/**", 500)], expect="button:^retry$"),
     S("Crew - API error", "/friends/crew", mock=[("**/api/crew/**", 500)], expect="button:^retry$"),
     S("Friend profile - API error", "/friends/people/:id", "/friends/people/{friend}", mock=[("**/api/friends/**", 500)],
@@ -385,7 +385,6 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
-    "Weekly volume": "leaf: no child screen",
     "Crew": "leaf: no child screen",
     "Crew - propose challenge": "covered by Crew (same page, other mock)",
     "Friend workout": "leaf: social mode has no exercise links",
@@ -395,6 +394,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Invite - logged out": "logged out: message only",
     "Invite - invalid link": "leaf: message only",
     "Log (redirect)": "redirect: no screen of its own",
+    "Weekly volume (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",

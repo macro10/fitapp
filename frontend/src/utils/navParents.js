@@ -9,7 +9,11 @@ const PARENTS = [
   [/^\/(exercises\/[^/]+|body-weight|log\/[^/]+|workout\/.+|templates(\/.*)?)$/, "/"],
 ];
 
+// Old addresses that only redirect: the redirect replaces them, so a parent under them would be a dead back step
+const REDIRECTS = ["/analytics/volume"];
+
 export function parentOf(pathname) {
+  if (REDIRECTS.includes(pathname)) return null;
   const hit = PARENTS.find(([pattern]) => pattern.test(pathname));
   return hit ? pathname.replace(hit[0], hit[1]) : null;
 }

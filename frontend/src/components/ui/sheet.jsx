@@ -111,7 +111,7 @@ const SheetContent = React.forwardRef(({ className, overlayClassName, title, sub
         {/* header: at most a third of a short screen (large text), past that it scrolls, so content and actions keep their room */}
         {title !== undefined && (
           <SheetHeader className={cn("max-h-[35dvh] shrink-0 overflow-y-auto", headerAction && "pr-20")}>
-            <SheetTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="focus:outline-none">{title}</SheetTitle>
+            <SheetTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="min-w-0 break-words text-[length:min(1.125rem,7vw)] focus:outline-none">{title}</SheetTitle>
             {subtitle && <SheetDescription>{subtitle}</SheetDescription>}
           </SheetHeader>
         )}
@@ -148,7 +148,7 @@ const SheetDescription = React.forwardRef(({ className, ...props }, ref) => (
 ))
 SheetDescription.displayName = "SheetDescription"
 
-const sheetButtonClass = "h-12 w-full rounded-xl text-base"
+const sheetButtonClass = "h-auto min-h-[3rem] w-full whitespace-normal rounded-xl px-4 py-2.5 text-center text-base leading-6"
 
 /* ----------------------------- confirm sheet ----------------------------- */
 
