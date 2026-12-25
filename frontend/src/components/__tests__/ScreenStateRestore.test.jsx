@@ -1,7 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { NavigationProvider, useNav } from '../../contexts/NavigationContext';
-import { ExerciseList } from '../analytics/cards/MuscleGroupSheet';
 import { SessionHistory } from '../ui/session-history';
 import DraftWorkoutList from '../DraftWorkoutList';
 import { newDraft, saveDraft } from '../../utils/workoutDrafts';
@@ -34,29 +33,6 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   window.scrollTo = jest.fn();
-});
-
-describe('muscle group lists', () => {
-  const Row = ({ exercise }) => <span>{exercise.name}</span>;
-  const list = (prefix) => Array.from({ length: 5 }, (_, i) => ({ exercise_id: i + 1, name: `${prefix} ${i}` }));
-  const Group = ({ group }) => (
-    <section aria-label={group}>
-      <ExerciseList group={group} title="Exercises" exercises={list('ex')} first={2} Row={Row} />
-      <ExerciseList group={group} title="Also worked by" exercises={list('also')} first={2} Row={Row} />
-    </section>
-  );
-  const expanded = (group) =>
-    within(screen.getByRole('region', { name: group })).getAllByRole('button').map((b) => b.getAttribute('aria-expanded'));
-
-  it('expanding one list leaves the other list and the other group alone, and survives back', async () => {
-    renderAt(<><Group group="chest" /><Group group="back" /></>);
-    fireEvent.click(within(screen.getByRole('region', { name: 'chest' })).getAllByRole('button', { name: 'Show more' })[0]);
-    expect(expanded('chest')).toEqual(['true', 'false']);
-    expect(expanded('back')).toEqual(['false', 'false']);
-    await away();
-    expect(expanded('chest')).toEqual(['true', 'false']);
-    expect(expanded('back')).toEqual(['false', 'false']);
-  });
 });
 
 it('the session history metric switch comes back as chosen', async () => {

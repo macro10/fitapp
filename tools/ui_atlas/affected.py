@@ -34,6 +34,7 @@ ENTRIES = {
     "/friends/manage": [C + "friends/FriendsPage.jsx"],
     "/friends/people/:id": [C + "friends/FriendPage.jsx"],
     "/friends/workouts/:id": [C + "friends/FriendWorkoutPage.jsx"],
+    "/areas/:group": [C + "areas/AreaPage.jsx"],
     "/goals/:id": [C + "goals/SetGoalPage.jsx"],
     "/goals/new": [C + "goals/SetGoalPage.jsx"],
     "/goals/reached": [C + "goals/ReachedGoalsPage.jsx"],

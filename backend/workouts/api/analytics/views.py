@@ -39,17 +39,15 @@ def muscle_balance(request):
 )
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-def muscle_group(request, group):
+def area(request, group):
     """
-    One group of the Muscle balance card, `?today=` (local date): `{muscle_group, recent_sets, usual_sets | null,
-    weeks: [{start, sets}] oldest first, ending with the last 7 days, exercises: [{exercise_id, exercise_name,
-    last_day, best: {kind: heaviest|added|reps, set: {weight, reps, weight_unit}} | null}], also_worked_by:
-    [{exercise_id, exercise_name, last_day}], last_trained: {workout_id, workout_name, workout_day} | null}`.
-    Exercises: those of the last 26 weeks, latest first. Unknown group: 404.
+    The Area page of one muscle group, `?today=` (local date): `{muscle_group, state, recent_sets, usual_sets | null,
+    weeks: [{ends_on, sets}]}`. State and both set counts as on the Muscle balance card (last 7 days against the
+    usual); weeks: 8 windows of 7 days, oldest first, the last one ends today (= recent_sets). Unknown group: 404.
     """
     if group not in MUSCLE_GROUPS:
         raise NotFound("Unknown muscle group.")
-    return Response(MuscleGroupService.detail(request.user, group, parse_today(request.query_params)))
+    return Response(MuscleGroupService.area(request.user, group, parse_today(request.query_params)))
 
 
 @extend_schema(

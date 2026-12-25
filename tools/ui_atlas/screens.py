@@ -20,6 +20,15 @@ def next_monday():
     import datetime as dt
     today = dt.date.today()
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
+
+
+def area_patch(state, sets, usual):
+    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first."""
+    import datetime as dt
+    today = dt.date.today()
+    weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
+             for i, n in enumerate(sets)]
+    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks}
 LIGHT = ("light",)
 DRAFT_ID = "atlas-draft"
 # once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
@@ -58,13 +67,20 @@ SCREENS = [
     S("Home - API error", "/", mock=[("**/api/workouts/**", 500)]),
     # Progress
     S("Progress", "/analytics", themes=BOTH),
-    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest(?!,)")], expect="dialog:^chest"),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
     S("Progress - weekly goal stat sheet", "/analytics", steps=[("click", "^weekly goal")], themes=BOTH, expect="dialog:^streak"),
     S("Progress - consistency stat sheet", "/analytics", steps=[("click", "days a week, empty weeks")], themes=BOTH, expect="dialog:average"),
     S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
     S("Weekly volume", "/analytics/volume", themes=BOTH),
+    # Area page: the seeded answer with the state under test patched in
+    S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
+      mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4))]),
+    S("Area - less than usual", "/areas/:group", "/areas/legs",
+      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5))]),
+    S("Area - not trained", "/areas/:group", "/areas/core",
+      mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None))]),
+    S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
     # Friends
     S("Feed", "/friends", themes=BOTH),
     S("Feed - API error", "/friends", mock=[("**/api/feed/**", 500)]),
@@ -242,12 +258,22 @@ def F(name, steps, via=(), xfail=None):
 
 
 BACK = {
+    # Area page (goal-scopes 03): opened from Progress, back returns there where it was
+    "Area - above usual": [
+        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
+                                                 ("tap", "css:ul[aria-label='Muscle groups'] li:nth-child(2) button"),
+                                                 ("at", "^/areas/"), ("back", "p")], via=["/", "/analytics"]),
+    ],
     "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
                                                  ("back", "home")], via=["/workouts/:id"]),
              F("Home: profile -> log out -> back leaves the app", [
                  HOME, ("tap", "^open profile$"), ("tap", "^log out$"), ("at", "^/auth"),
                  ("backnot", APP_SCREEN)], via=["/auth"])],
     "Progress": [
+        F("Progress: muscle group -> area -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
+                                                     ("tap", "css:ul[aria-label='Muscle groups'] li:first-child button"),
+                                                     ("at", "^/areas/"), ("back", "p")],
+          via=["/", "/areas/:group"]),
         F("Progress: weekly volume -> back", [HOME, PROGRESS, ("scroll", 300), ("mark", "p"),
                                               ("tap", "^weekly volume$"), ("back", "p")],
           via=["/", "/analytics/volume"]),
@@ -323,6 +349,9 @@ BACK.update({
 })
 DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
+    "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
+    "Area - not trained": "same page as 'Area - above usual' with a mocked answer",
+    "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
     "Weekly volume": "leaf: no child screen",

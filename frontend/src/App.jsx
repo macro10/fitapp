@@ -14,6 +14,7 @@ import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
+import AreaPage from "./components/areas/AreaPage";
 import SetGoalPage from "./components/goals/SetGoalPage";
 import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
 import RecapPage from "./components/recap/RecapPage";
@@ -160,6 +161,14 @@ function App() {
                 element={
                   <RequireAuth>
                     <ExerciseDetailPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/areas/:group"
+                element={
+                  <RequireAuth>
+                    <AreaPage />
                   </RequireAuth>
                 }
               />
