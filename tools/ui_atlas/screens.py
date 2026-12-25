@@ -22,13 +22,22 @@ def next_monday():
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
 
 
-def area_patch(state, sets, usual):
-    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first."""
+def area_patch(state, sets, usual, volumes=(), versus=None, total=None):
+    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first;
+    volumes = the sessions' area volumes (lb), newest first; versus = last_vs_previous;
+    total = sessions_total when older sessions exist beyond the listed ones."""
     import datetime as dt
     today = dt.date.today()
     weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
              for i, n in enumerate(sets)]
-    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks}
+    names = ["Chest and Arms Workout", "Chest Workout", "Chest, Shoulders and Arms Workout", "Chest and Back Workout"]
+    sessions = [{"workout_id": 9000 + i, "workout_day": (today - dt.timedelta(days=2 + 4 * i)).isoformat(),
+                 "name": names[i % len(names)], "area_volume": volume}
+                for i, volume in enumerate(volumes)]
+    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks, "sessions": sessions,
+            "sessions_total": total or len(sessions), "last_vs_previous": versus}
+
+
 LIGHT = ("light",)
 DRAFT_ID = "atlas-draft"
 # once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
@@ -75,9 +84,14 @@ SCREENS = [
     S("Weekly volume", "/analytics/volume", themes=BOTH),
     # Area page: the seeded answer with the state under test patched in
     S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
-      mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4))]),
+      mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4, [5420, 4985, 5010, 4630, 4410, 4275, 3980],
+                                                         {"direction": "more", "percent": 9}))]),
     S("Area - less than usual", "/areas/:group", "/areas/legs",
-      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5))]),
+      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5, [2150, 6840],
+                                                         {"direction": "less", "percent": 69}))]),
+    S("Area - last session the same, older sessions", "/areas/:group", "/areas/chest", steps=[("click", "show latest 20")],
+      mock=[("**/api/analytics/areas/**", area_patch("usual", [4, 5, 4, 5, 4, 5, 4, 5], 4.5,
+                                                         [5010 - 15 * i for i in range(20)], {"direction": "same", "percent": 0}, 37))]),
     S("Area - not trained", "/areas/:group", "/areas/core",
       mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None))]),
     S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
@@ -350,6 +364,7 @@ BACK.update({
 DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
     "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
+    "Area - last session the same, older sessions": "same page as 'Area - above usual' with a mocked answer",
     "Area - not trained": "same page as 'Area - above usual' with a mocked answer",
     "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",

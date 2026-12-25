@@ -9,6 +9,7 @@ import AreaSetsChart from "../analytics/charts/AreaSetsChart";
 import { LoadError } from "../ui/load-error";
 import { SectionLabel } from "../ui/section-label";
 import { TopBar } from "../ui/top-bar";
+import { AreaSessionsCard } from "./AreaSessionsCard";
 import { StartAreaButton } from "./StartAreaButton";
 
 function Area({ group }) {
@@ -17,7 +18,8 @@ function Area({ group }) {
 
   return (
     <div className="min-h-screen bg-background pb-[env(safe-area-inset-bottom,0px)]">
-      <TopBar title={<span className="capitalize">{group}</span>} titleAs={status === "ready" ? "p" : undefined} onBack={goBack} />
+      {/* the title stops growing at 6vw, so a long name ("Shoulders") stays whole on a narrow screen with large text */}
+      <TopBar title={<span className="capitalize text-[length:min(1.125rem,6vw)]">{group}</span>} titleAs={status === "ready" ? "p" : undefined} onBack={goBack} />
       <main className="mx-auto max-w-3xl px-4 py-4">
         {status === "loading" && (
           <div className="py-16 text-center text-sm text-muted-foreground" role="status">Loading…</div>
@@ -38,6 +40,8 @@ function Area({ group }) {
               </div>
               <AreaSetsChart weeks={area.weeks} usualSets={area.usual_sets} />
             </section>
+            <AreaSessionsCard group={group} sessions={area.sessions} total={area.sessions_total}
+              lastVsPrevious={area.last_vs_previous} />
             {showsStartButton(area.state) && <StartAreaButton group={group} />}
           </div>
         )}

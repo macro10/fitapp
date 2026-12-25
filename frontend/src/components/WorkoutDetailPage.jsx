@@ -24,6 +24,7 @@ import { deleteDraft, draftFromTemplate, saveDraft } from "../utils/workoutDraft
 import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/workoutEdit";
 import { forgetPlace } from "../utils/keptPages";
 import PerformedExerciseList from "./PerformedExerciseList";
+import { AreaChips } from "./areas/AreaChips";
 import { exerciseIdOf, useRecords, workoutPRs } from "../hooks/useWorkoutRecords";
 import { repeatTemplateFromWorkout, workoutMetaLine, workoutStats } from "../utils/workoutDetail";
 import { shortWorkoutTitle } from "../utils/shortNames";
@@ -163,6 +164,7 @@ export default function WorkoutDetailPage() {
             <p className="break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
               {workoutMetaLine(workout, unit)}
             </p>
+            <AreaChips workout={workout} exerciseMap={exerciseMap} className="mt-2" />
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>

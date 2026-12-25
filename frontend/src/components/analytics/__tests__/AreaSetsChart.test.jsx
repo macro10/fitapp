@@ -60,12 +60,15 @@ describe('chartFit', () => {
     // "3" fits a 0.71 em column with 2 px each side at 24 px, not when 2 px is a quarter em
     expect(chartFit(8, [3, 3, 4, 5, 0, 6, 8, 3], 8).fits[7]).toBe(false);
   });
-  it('shows every number while neighbours stay apart', () => {
-    expect(chartFit(8, numbers, 24).shown).toEqual(numbers.map(() => true));
+  it('shows every number while neighbours stay 6 px apart', () => {
+    expect(chartFit(8, [3, 3, 4.5, 5, 0, 6, 8, 9], 24).shown).toEqual(numbers.map(() => true));
   });
-  it('when neighbours would touch: only the last bar and the tallest other', () => {
+  it('"8" and "10.5" 2 px apart: only the last bar and the tallest other clear of it', () => {
+    expect(chartFit(8, [3, 3, 4.5, 5, 0, 6, 8, 10.5], 24).shown).toEqual([false, false, false, false, false, true, false, true]);
+  });
+  it('the tallest bar next to the last one would touch it: the tallest one clear of the last instead', () => {
     expect(chartFit(8, [3, 3, 4.5, 5, 10.5, 12.5, 13, 11], 24).shown)
-      .toEqual([false, false, false, false, false, false, true, true]);
+      .toEqual([false, false, false, false, false, true, false, true]);
   });
   it('the tallest other is one whose number does not touch the last one', () => {
     expect(chartFit(8, [3, 3, 4.5, 5, 10.5, 11.5, 12.5, 10.5], 24).shown)
@@ -88,9 +91,9 @@ describe('AreaSetsChart', () => {
     const style = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '24px' });
     render(<AreaSetsChart weeks={weeks} usualSets={4.9} />);
     const numbers = [...screen.getByRole('img').querySelectorAll('[data-number]')];
-    expect(numbers.map((number) => number.textContent)).toEqual(['3', '3', '4.5', '5', '0', '6', '8', '10.5']);
-    expect(numbers[7]).toHaveAttribute('data-number', 'above');
-    expect(numbers[7]).toHaveClass('text-foreground');
+    expect(numbers.map((number) => number.textContent)).toEqual(['6', '10.5']);
+    expect(numbers[1]).toHaveAttribute('data-number', 'above');
+    expect(numbers[1]).toHaveClass('text-foreground');
     width.mockRestore();
     style.mockRestore();
   });
@@ -98,5 +101,26 @@ describe('AreaSetsChart', () => {
     render(<AreaSetsChart weeks={weeks} usualSets={null} />);
     expect(screen.getByRole('img')).not.toHaveTextContent('usual');
     expect(document.querySelector('[data-usual-line]')).toBeNull();
+  });
+});
+
+describe('numbers of neighbours keep 6 px between their boxes', () => {
+  const width = 8 * 0.9 + 7 * 0.67; // columns 0.9 em wide, not compact: two-digit neighbours are 0.45 em apart
+  const only = (...indexes) => Array.from({ length: 8 }, (_, i) => indexes.includes(i));
+
+  test('7.2 px apart (16 px text): all shown', () => {
+    expect(chartFit(width, [12, 12, 12, 12, 12, 12, 12, 12], 16).shown).toEqual(only(0, 1, 2, 3, 4, 5, 6, 7));
+  });
+
+  test('5.4 px apart (12 px text): only the last bar\'s number and the tallest other bar\'s', () => {
+    expect(chartFit(width, [10, 11, 25, 12, 13, 14, 15, 16], 12).shown).toEqual(only(2, 7));
+  });
+
+  test("the other number is the tallest bar's that stays 6 px clear of the last one", () => {
+    expect(chartFit(width, [10, 11, 12, 13, 14, 15, 99, 16], 12).shown).toEqual(only(5, 7));
+  });
+
+  test('one-digit numbers have room at the same size', () => {
+    expect(chartFit(width, [1, 2, 3, 4, 5, 6, 7, 8], 12).shown).toEqual(only(0, 1, 2, 3, 4, 5, 6, 7));
   });
 });

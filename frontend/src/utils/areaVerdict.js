@@ -31,3 +31,28 @@ export function areaChartSummary({ weeks, usual_sets }) {
   const summary = `Sets per week for the last ${weeks.length} weeks, oldest first: ${before}. Last 7 days: ${weeks[weeks.length - 1].sets}.`;
   return usual_sets ? `${summary} Your usual is ${shownUsual(usual_sets)}.` : summary;
 }
+
+/** Label of the sessions card: "Chest sessions". */
+export const areaSessionsTitle = (group) => `${group.charAt(0).toUpperCase()}${group.slice(1)} sessions`;
+
+const AGAINST_BEFORE = {
+  more: (percent) => `${percent}% more than`,
+  same: () => "about the same as",
+  less: (percent) => `${percent}% less than`,
+};
+
+/** "Last session: 6% more than the one before" from the endpoint's `last_vs_previous`; null with nothing to compare. */
+export function lastSessionLine(lastVsPrevious) {
+  const words = AGAINST_BEFORE[lastVsPrevious?.direction];
+  return words ? `Last session: ${words(lastVsPrevious.percent)} the one before` : null;
+}
+
+/** The sessions list's toggle: all of them, or, when there are more than the answer lists, the latest ones. */
+export function sessionsToggleLabel(listed, total) {
+  return total > listed ? `Show latest ${listed}` : `Show all ${listed}`;
+}
+
+/** Under the whole list when older sessions exist beyond it: "Latest 20 of 37 sessions"; else null. */
+export function sessionsNote(listed, total) {
+  return total > listed ? `Latest ${listed} of ${total} sessions` : null;
+}

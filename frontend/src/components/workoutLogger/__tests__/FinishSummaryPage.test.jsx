@@ -507,3 +507,10 @@ describe('the Crew day', () => {
     expect(isBefore(loggedExercises(), await card())).toBe(true);
   });
 });
+
+test('area chips under the meta line link to the areas trained', async () => {
+  renderAt();
+  const chips = await screen.findAllByRole('link', { name: / area$/ });
+  expect(chips.map((chip) => chip.textContent)).toEqual(['Chest', 'Back']);
+  expect(chips.map((chip) => chip.getAttribute('href'))).toEqual(['/areas/chest', '/areas/back']);
+});

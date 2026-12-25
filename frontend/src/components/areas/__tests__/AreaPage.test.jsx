@@ -19,6 +19,7 @@ const open = (path = '/areas/legs') => render(
       <Routes>
         <Route path="/areas/:group" element={<AreaPage />} />
         <Route path="/analytics" element={<div>Progress page</div>} />
+        <Route path="/workouts/:id" element={<div>Workout view</div>} />
         <Route path={START_WORKOUT_PATH} element={<Selector />} />
       </Routes>
     </NavigationProvider>
@@ -126,4 +127,93 @@ test('a brand-new user: not trained yet, empty bars without numbers, and the Sta
   expect(screen.getByRole('img', { name: /^Sets per week/ })).toBeInTheDocument();
   expect(screen.queryByText('0')).not.toBeInTheDocument();
   expect(screen.queryByText(/usual/)).not.toBeInTheDocument();
+});
+
+describe('sessions card', () => {
+  const session = (i) => ({
+    workout_id: 40 + i, workout_day: `2026-12-${String(19 - i).padStart(2, '0')}`, name: 'Chest and Arms Workout', area_volume: 5880 - i,
+  });
+  const chest = (count, extra = {}) => ({
+    ...legs, muscle_group: 'chest', sessions: Array.from({ length: count }, (_, i) => session(i)), sessions_total: count,
+    last_vs_previous: null, ...extra,
+  });
+  const openChest = async (area) => {
+    getArea.mockResolvedValue(area);
+    open('/areas/chest');
+    await screen.findByRole('heading', { level: 1, name: 'Less than your usual' });
+  };
+
+  test('lists date, short title and the area volume; a row opens the workout', async () => {
+    await openChest(chest(2));
+    expect(screen.getByText('Chest sessions')).toBeInTheDocument();
+    const rows = screen.getAllByRole('link', { name: /Chest \+ Arms/ });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(/Dec 19/);
+    expect(rows[0]).toHaveTextContent('5,880 lb');
+    expect(rows[1]).toHaveTextContent(/Dec 18/);
+    expect(rows[0]).toHaveAttribute('href', '/workouts/40');
+    fireEvent.click(rows[0]);
+    expect(await screen.findByText('Workout view')).toBeInTheDocument();
+  });
+
+  test.each([
+    [{ direction: 'more', percent: 6 }, 'Last session: 6% more than the one before'],
+    [{ direction: 'same', percent: 1 }, 'Last session: about the same as the one before'],
+    [{ direction: 'less', percent: 8 }, 'Last session: 8% less than the one before'],
+  ])('top line for %j', async (last_vs_previous, line) => {
+    await openChest(chest(2, { last_vs_previous }));
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  test('no top line without a comparison', async () => {
+    await openChest(chest(1));
+    expect(screen.getAllByRole('link', { name: /Chest \+ Arms/ })).toHaveLength(1);
+    expect(screen.queryByText(/Last session/)).not.toBeInTheDocument();
+  });
+
+  test('hidden without sessions, and with an answer that has none', async () => {
+    await openChest(chest(0));
+    expect(screen.queryByText('Chest sessions')).not.toBeInTheDocument();
+  });
+
+  test('an answer kept from before sessions existed still shows the page', async () => {
+    await openChest({ ...legs, muscle_group: 'chest' });
+    expect(screen.queryByText('Chest sessions')).not.toBeInTheDocument();
+  });
+
+  test('three sessions, then Show all N', async () => {
+    await openChest(chest(5));
+    expect(screen.getAllByRole('link', { name: /Chest \+ Arms/ })).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5' }));
+    expect(screen.getAllByRole('link', { name: /Chest \+ Arms/ })).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('more sessions than the 20 listed: "Show latest 20", then a quiet line with the total', async () => {
+    await openChest(chest(20, { sessions_total: 37 }));
+    expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Latest 20 of 37 sessions')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show latest 20' }));
+    expect(screen.getAllByRole('link', { name: /Chest \+ Arms/ })).toHaveLength(20);
+    expect(screen.getByText('Latest 20 of 37 sessions')).toHaveClass('text-muted-foreground');
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(screen.queryByText('Latest 20 of 37 sessions')).not.toBeInTheDocument();
+  });
+
+  test('exactly 20 sessions: "Show all 20" and no line', async () => {
+    await openChest(chest(20));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 20' }));
+    expect(screen.queryByText(/Latest 20 of/)).not.toBeInTheDocument();
+  });
+
+  test('three or fewer need no toggle', async () => {
+    await openChest(chest(3));
+    expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
+  });
+});
+
+test('the top bar title stops growing at 6vw, so "Shoulders" stays whole at 320 px with large text', async () => {
+  getArea.mockResolvedValue({ ...legs, muscle_group: 'shoulders' });
+  open('/areas/shoulders');
+  expect(await screen.findByText('shoulders', { selector: 'span' })).toHaveClass('text-[length:min(1.125rem,6vw)]');
 });
