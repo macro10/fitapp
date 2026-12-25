@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { StatDetailSheet } from "../../ui/stat-detail-sheet";
 import { LinkRow } from "../../ui/link-card";
 import { Card } from "../../ui/card";
@@ -54,12 +54,19 @@ export default function HabitGoalWeek({ goal, today, changes = 0, onEdit }) {
   const onBreak = goal.week.status === "break";
   const notes = [pendingText(goal.pending), goal.break && !onBreak && breakText(goal.break, today)].filter(Boolean);
   const [open, setOpen] = useSheetState("stat:consistency");
-  const { data: weeks, status, reload } = useConsistencyWeeks({ refreshOnVisible: true });
+  const { data: weeks, status, error, reload } = useConsistencyWeeks({ refreshOnVisible: true });
   useEffect(() => { if (changes) reload(); }, [changes, reload]); // quietly: the row stays while it loads
   const sentence = consistencySentence(markBreak(weeks || [], goal.break));
   // the row's room is kept while the weeks load; with nothing to say there is no row
   const waiting = !weeks && status === "loading";
-  const hasRow = Boolean(sentence) || waiting;
+  const failed = !weeks && status === "error";
+  const hasRow = Boolean(sentence) || waiting || failed;
+  const rowRef = useRef(null);
+  // Retry leaves the row while it asks: focus goes to what the row shows next, unless the user moved on
+  const retry = async () => {
+    await reload();
+    if (document.activeElement === document.body) rowRef.current?.querySelector("a, button")?.focus();
+  };
   return (
     <>
       <Card className={cn("flex flex-col gap-4 rounded-2xl p-5", hasRow && "pb-2")}>
@@ -83,7 +90,7 @@ export default function HabitGoalWeek({ goal, today, changes = 0, onEdit }) {
         <WeekDays days={days} label="Days trained this week" />
         {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
         {hasRow && (
-          <div className="border-t pt-1 [container-type:inline-size]">
+          <div ref={rowRef} className="border-t pt-1 [container-type:inline-size]">
             {sentence ? (
               <LinkRow
                 className="-mx-2 min-h-[52px] rounded-md px-2"
@@ -92,6 +99,16 @@ export default function HabitGoalWeek({ goal, today, changes = 0, onEdit }) {
                 leading={<WeekStrip weeks={weeks} />}
                 title={sentence}
               />
+            ) : failed ? (
+              <div className="flex min-h-[52px] items-center justify-between gap-3">
+                <p className="text-[15px] leading-[21px] text-muted-foreground">{"Couldn't load your weeks"}</p>
+                <Button
+                  type="button" variant="link" onClick={retry}
+                  className="-mr-3 h-11 min-h-[44px] min-w-[44px] px-3 text-[15px] font-semibold"
+                >
+                  Retry
+                </Button>
+              </div>
             ) : (
               <div aria-hidden="true" className="min-h-[52px]" />
             )}
@@ -101,9 +118,12 @@ export default function HabitGoalWeek({ goal, today, changes = 0, onEdit }) {
       <StatDetailSheet
         open={open}
         onOpenChange={setOpen}
-        {...consistencyStat(weeks || [])}
-        loading={open && !weeks && status !== "error"}
-        error={open && !weeks && status === "error"}
+        // without the weeks there is no verdict yet: the sheet waits, or says it couldn't load them (Retry)
+        {...(weeks
+          ? consistencyStat(weeks, goal, { onEdit: (e) => { setOpen(false); onEdit(e); } })
+          : { title: "Consistency", itemsLabel: "Consistency" })}
+        loading={!weeks && status === "loading"}
+        error={!weeks && status === "error" ? error || true : null}
         onRetry={reload}
       />
     </>

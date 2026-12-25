@@ -120,3 +120,45 @@ export function goalCardWords(goal, unit, today, among = []) {
     ].filter(Boolean).join('. '),
   };
 }
+
+/** The Strength goal sheet's verdict: the outlook words; without them the Lift Trend word, or "No trend yet". */
+export function goalVerdict(goal) {
+  const trend = goal.trend === 'unknown' ? '' : TREND_LABELS[goal.trend];
+  return goalOutlook(goal) || trend || 'No trend yet';
+}
+
+/** Under the verdict: "Now 195 lb × 8. The goal is 225 lb × 5." (bodyweight: "Now BW + 25 lb × 5. The goal is +45 lb × 5."). */
+export function goalSubline(goal, unit = 'lb') {
+  const best = formatBest(goal.best, goal.exercise, unit);
+  return `${best ? `Now ${best}` : 'No best yet'}. The goal is ${formatGoalTarget(goal, unit)}.`;
+}
+
+/**
+ * ui/goal-chart.jsx props: the goal's points (Est. 1RM, in `unit`) by Workout Day, the goal line at the target's
+ * Est. 1RM with its name, and a projection to the end of the projected month when there is one still ahead of the
+ * latest point and the line is under the goal. `label` is the picture in a sentence. null without points.
+ */
+export function goalChart(goal, unit = 'lb') {
+  const points = (goal.points || []).filter((p) => p.value != null)
+    .map((p) => ({ x: p.workout_day, value: convertWeight(p.value, 'lb', unit) }));
+  if (!points.length || goal.target_e1rm == null) return null;
+  const target = formatGoalTarget(goal, unit);
+  const value = convertWeight(goal.target_e1rm, 'lb', unit);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const end = goal.projected_month ? `${goal.projected_month.slice(0, 7)}-28` : null;
+  const projection = end && end > last.x && last.value < value ? { x: end, label: monthName(end).slice(0, 3) } : null;
+  const best = formatBest(goal.best, goal.exercise, unit);
+  const at = (p) => `${formatWeight(p.value, unit)} on ${formatShortDate(p.x)}`;
+  const label = `${[
+    points.length > 1 ? `Est. 1RM from ${at(first)} to ${at(last)}` : `Est. 1RM ${at(first)}`,
+    `The goal line is at ${formatWeight(value, unit)} (${target})`,
+    projection && `At this pace it meets the goal line in ${monthName(end)}`,
+  ].filter(Boolean).join('. ')}.`;
+  return {
+    points, projection, label,
+    goal: { value, label: `goal ${withoutUnit(target, unit)}` },
+    nowLabel: best ? withoutUnit(best, unit) : '',
+    firstLabel: formatShortDate(first.x), lastLabel: formatShortDate(last.x),
+  };
+}

@@ -82,17 +82,6 @@
   small { @apply text-sm text-muted-foreground; }
 }
 
-/* Remove mobile focus/tap highlight inside the weekly volume chart */
-.weekly-volume-chart:focus,
-.weekly-volume-chart :focus,
-.weekly-volume-chart :focus-visible {
-  outline: none !important;
-}
-.weekly-volume-chart,
-.weekly-volume-chart * {
-  -webkit-tap-highlight-color: transparent;
-}
-
 /*
  * Phones in landscape show the app in a centered, phone-width column (iPhone web apps can't be locked
  * to portrait); tablets are taller than 500px and keep the normal layout. Fixed elements don't follow #root's padding: edge to edge ones use .inset-x-column, and

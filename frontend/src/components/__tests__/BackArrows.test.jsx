@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import BodyWeightPage from "../BodyWeightPage";
 import WorkoutDetailPage from "../WorkoutDetailPage";
-import WeeklyVolumePage from "../analytics/WeeklyVolumePage";
 import ExerciseDetailPage from "../exercises/ExerciseDetailPage";
 import CrewPage from "../crew/CrewPage";
 import FriendsPage from "../friends/FriendsPage";
@@ -39,7 +38,6 @@ describe.each([
   ["/exercises/1", ExerciseDetailPage, "/"],
   ["/goals/reached", ReachedGoalsPage, "/analytics"],
   ["/goals/5", SetGoalPage, "/analytics"],
-  ["/analytics/volume", WeeklyVolumePage, "/analytics"],
   ["/friends/workouts/7", FriendWorkoutPage, "/friends"],
   ["/friends/manage", FriendsPage, "/friends"],
   ["/friends/crew", CrewPage, "/friends"],

@@ -134,14 +134,6 @@ export const updateWorkout = async (workoutId, data) => {
 };
 
 // Weekly analytics take local dates ('YYYY-MM-DD'); endDate = today, so the last week is the current one.
-export const getWeeklyVolumeAnalytics = async (startDate, endDate, config = {}) => {
-  const response = await api.get(
-    `analytics/weekly-volume/?start_date=${startDate}&end_date=${endDate}`,
-    config
-  );
-  return response.data;
-};
-
 export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {}) => {
   const response = await api.get(
     `analytics/weekly-frequency/?start_date=${startDate}&end_date=${endDate}`,

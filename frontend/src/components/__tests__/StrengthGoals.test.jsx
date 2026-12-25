@@ -81,22 +81,19 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('Strength goals on Progress', () => {
-  test('a goal opens its Stat Detail sheet: sessions open their workout, Edit goal its form', async () => {
+  test("a goal opens its sheet: verdict, best against the target, the lift's page and Edit goal, no session list", async () => {
     getStrengthGoals.mockResolvedValue([goal()]);
-    getExerciseHistory.mockResolvedValue([{
-      id: 11, workout_id: 5, date: '2026-12-08T10:00:00Z', workout_day: '2026-12-08', sets: 1, reps_per_set: [5],
-      weights_per_set: [205], weight_unit: 'lb', body_weight_used: null, body_weight_used_unit: null,
-    }]);
     renderCard();
     fireEvent.click(await screen.findByRole('button', { name: /Bench Press/ }));
-    const sheet = await screen.findByRole('dialog');
-    expect(getExerciseHistory).toHaveBeenCalledWith(1);
+    const sheet = await screen.findByRole('dialog', { name: 'Bench Press goal' });
+    expect(within(sheet).getByRole('heading', { name: 'No trend yet' })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent('Now 205 lb × 5. The goal is 225 lb × 5.');
+    expect(within(sheet).getByRole('link', { name: 'Open Bench Press' })).toHaveAttribute('href', '/exercises/1');
     expect(within(sheet).getByRole('link', { name: 'Edit goal' })).toHaveAttribute('href', '/goals/7');
-    await waitFor(() => expect(within(sheet).getAllByRole('link').some((a) => a.getAttribute('href') === '/workouts/5')).toBe(true));
-    fireEvent.click(within(sheet).getAllByRole('link').find((a) => a.getAttribute('href') === '/workouts/5'));
-    expect(await screen.findByText('workout view')).toBeInTheDocument();
-    click('Back');
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Bench Press');
+    // Sessions live on the exercise page only: no list here, nothing fetched for one.
+    expect(sheet).not.toHaveTextContent('Sessions');
+    expect(within(sheet).getAllByRole('link').some((a) => a.getAttribute('href').startsWith('/workouts/'))).toBe(false);
+    expect(getExerciseHistory).not.toHaveBeenCalled();
   });
 
   test('each goal shows its best set, target, deadline and bar', async () => {

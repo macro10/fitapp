@@ -24,8 +24,8 @@ C = "frontend/src/components/"
 ENTRIES = {
     "/": [C + "WorkoutListPage.jsx", C + "Layout.jsx"],
     "/analytics": [C + "analytics/AnalyticsPage.jsx", C + "Layout.jsx"],
+    "/analytics/volume": [C + "analytics/AnalyticsPage.jsx", C + "Layout.jsx"],  # redirects to /analytics
     "/friends": [C + "friends/FeedPage.jsx", C + "Layout.jsx"],
-    "/analytics/volume": [C + "analytics/WeeklyVolumePage.jsx"],
     "/auth": [C + "AuthPage.jsx"],
     "/body-weight": [C + "BodyWeightPage.jsx"],
     "/dev/components": [C + "dev/ComponentGallery.jsx"],
