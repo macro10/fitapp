@@ -26,7 +26,7 @@ const renderCard = () => {
   );
 };
 // List rows only: the map's buttons are named "Legs, Above" too
-const row = async (name) => within(await screen.findByRole('list', { name: 'Muscle groups' })).getByRole('button', { name: new RegExp(`^${name}`) });
+const row = async (name) => within(await screen.findByRole('list', { name: 'Areas by state' })).getByRole('link', { name: new RegExp(`^${name}`) });
 const opened = (group) => screen.findByRole('heading', { name: `Area ${group}` });
 
 beforeEach(() => {
@@ -101,6 +101,6 @@ describe('a tap on the map', () => {
   test('far from any muscle does nothing', async () => {
     await tap((x) => (x >= 130 ? 'arms' : 'none'));
     expect(await row('Legs')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /^Area/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Area / })).not.toBeInTheDocument();
   });
 });

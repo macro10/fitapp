@@ -77,8 +77,7 @@ SCREENS = [
     # Progress
     S("Progress", "/analytics", themes=BOTH),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
-    S("Progress - weekly goal stat sheet", "/analytics", steps=[("click", "^weekly goal")], themes=BOTH, expect="dialog:^streak"),
-    S("Progress - consistency stat sheet", "/analytics", steps=[("click", "days a week, empty weeks")], themes=BOTH, expect="dialog:average"),
+    S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:average"),
     S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
     S("Weekly volume", "/analytics/volume", themes=BOTH),
@@ -275,7 +274,7 @@ BACK = {
     # Area page (goal-scopes 03): opened from Progress, back returns there where it was
     "Area - above usual": [
         F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                 ("tap", "css:ul[aria-label='Muscle groups'] li:nth-child(2) button"),
+                                                 ("tap", "css:ul[aria-label='Areas by state'] li:nth-child(2) a"),
                                                  ("at", "^/areas/"), ("back", "p")], via=["/", "/analytics"]),
     ],
     "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
@@ -285,12 +284,9 @@ BACK = {
                  ("backnot", APP_SCREEN)], via=["/auth"])],
     "Progress": [
         F("Progress: muscle group -> area -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                     ("tap", "css:ul[aria-label='Muscle groups'] li:first-child button"),
+                                                     ("tap", "css:ul[aria-label='Areas by state'] a"),
                                                      ("at", "^/areas/"), ("back", "p")],
           via=["/", "/areas/:group"]),
-        F("Progress: weekly volume -> back", [HOME, PROGRESS, ("scroll", 300), ("mark", "p"),
-                                              ("tap", "^weekly volume$"), ("back", "p")],
-          via=["/", "/analytics/volume"]),
         F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
                                                                  ("scroll", 1200), ("mark", "p"),
                                                                  ("tap", "css:section[aria-labelledby=best-lifts-title] li:last-child a[href^='/exercises/']"),

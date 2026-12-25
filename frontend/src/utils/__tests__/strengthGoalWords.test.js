@@ -30,10 +30,10 @@ describe('goalCardWords', () => {
     trend: 'unknown', projected_month: null, deadline_outlook: null, points: [], ...extra,
   });
 
-  test('short name, target and best without the unit', () => {
-    expect(goalCardWords(goal(), 'lb', TODAY)).toMatchObject({ name: 'Bench Press', target: '225 × 5', best: 'Best 195 × 8' });
-    expect(goalCardWords(goal(), 'kg', TODAY)).toMatchObject({ target: '102.1 × 5', best: 'Best 88.5 × 8' });
-    expect(goalCardWords(goal({ best: null }), 'lb', TODAY).best).toBe('No best yet');
+  test('short name, target with the unit, best set without', () => {
+    expect(goalCardWords(goal(), 'lb', TODAY)).toMatchObject({ name: 'Bench Press', target: '225 lb × 5', now: 'now 195 × 8' });
+    expect(goalCardWords(goal(), 'kg', TODAY)).toMatchObject({ target: '102.1 kg × 5', now: 'now 88.5 × 8' });
+    expect(goalCardWords(goal({ best: null }), 'lb', TODAY).now).toBe('No best yet');
   });
 
   test('two goals that would share a short name keep their full names', () => {
@@ -44,27 +44,10 @@ describe('goalCardWords', () => {
     expect(goalCardWords(goal({ exercise: dumbbell }), 'lb', TODAY, among).name).toBe('Dumbbell Bench Press');
   });
 
-  test('no deadline: the Lift Trend alone; only rising is strong', () => {
-    expect(goalCardWords(goal({ trend: 'rising', projected_month: '2027-02' }), 'lb', TODAY))
-      .toMatchObject({ word: 'Rising', when: '', strong: true });
-    expect(goalCardWords(goal({ trend: 'stalled' }), 'lb', TODAY)).toMatchObject({ word: 'Steady', when: '', strong: false });
-    expect(goalCardWords(goal({ trend: 'falling' }), 'lb', TODAY)).toMatchObject({ word: 'Below your best', strong: false });
-  });
-
-  test('a deadline: the trend and the short date; ahead still shows the trend', () => {
-    const ahead = goal({ deadline: '2027-03-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'ahead' });
-    expect(goalCardWords(ahead, 'lb', TODAY)).toMatchObject({ word: 'Rising', when: 'Mar 1', strong: true });
-  });
-
-  test('likely after the deadline: "Behind", never strong, whatever the trend', () => {
-    const behind = goal({ deadline: '2027-01-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'behind' });
-    expect(goalCardWords(behind, 'lb', TODAY)).toMatchObject({ word: 'Behind', when: 'Jan 1', strong: false });
-  });
-
-  test('the label says it all in full: name, target with unit, date, best, trend, outlook', () => {
+  test('the label says it all in full: name, target with unit, date, best, outlook', () => {
     const behind = goal({ deadline: '2027-01-01', trend: 'rising', projected_month: '2027-02', deadline_outlook: 'behind' });
     expect(goalCardWords(behind, 'lb', TODAY).label).toBe(
-      'Barbell Bench Press - Medium Grip, goal 225 lb × 5 by Jan 1, 2027. Best 195 lb × 8. Rising. Likely after your date'
+      'Barbell Bench Press - Medium Grip, goal 225 lb × 5 by Jan 1, 2027. Now 195 lb × 8. A bit behind for January'
     );
     expect(goalCardWords(goal({ best: null }), 'lb', TODAY).label)
       .toBe('Barbell Bench Press - Medium Grip, goal 225 lb × 5. No best yet. Not enough yet to tell');
@@ -77,11 +60,9 @@ describe('an unknown Lift Trend', () => {
     progress: 0, trend: 'unknown', projected_month: null, deadline_outlook: null, points: [], ...extra,
   });
 
-  test('shows only the deadline, or nothing; the sentence stays in the accessible name', () => {
+  test('shows no outlook; the sentence stays in the accessible name', () => {
     const dated = goalCardWords(goal({ deadline: '2027-03-01' }), 'lb', TODAY);
-    expect([dated.word, dated.when]).toEqual(['', 'Mar 1']);
+    expect(dated.outlook).toBe('');
     expect(dated.label).toMatch(/Not enough yet to tell/);
-    const open = goalCardWords(goal(), 'lb', TODAY);
-    expect([open.word, open.when]).toEqual(['', '']);
   });
 });

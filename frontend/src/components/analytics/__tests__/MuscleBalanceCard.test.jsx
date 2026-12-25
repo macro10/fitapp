@@ -1,4 +1,4 @@
-// Muscle balance on Progress: six groups against the user's own usual, as a list with a decorative body map.
+// Areas on Progress: six groups against the user's own usual, listed under their state, with a decorative body map.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
@@ -48,16 +48,17 @@ const GROUPS = [
 ];
 const NEVER = GROUPS.map((g) => group(g.muscle_group, 'none'));
 const mockGroups = (groups) => getMuscleBalance.mockResolvedValue({ groups });
-const rows = async () => within(await screen.findByRole('list', { name: 'Muscle groups' })).getAllByRole('button');
+const rows = async () => within(await screen.findByRole('list', { name: 'Areas by state' })).getAllByRole('link');
 
 test('every group says in words how it compares; the map is decorative', async () => {
   mockGroups(GROUPS);
   const { container } = renderCard();
-  expect((await rows()).map((r) => r.textContent)).toEqual([
-    'Chest Above', 'Back Usual', 'Shoulders Last: Dec 4, 2025', 'Arms Less', 'Legs Less', 'Core Not yet',
+  expect((await rows()).map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Chest, more than usual', 'Back, as usual', 'Shoulders, less than usual', 'Arms, less than usual', 'Legs, less than usual', 'Core, not trained yet',
   ]);
+  expect((await rows()).map((r) => r.textContent)).toEqual(['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core']);
   expect(getMuscleBalance).toHaveBeenCalledWith('2026-12-16');
-  expect(screen.getByText('vs your usual')).toBeInTheDocument();
+  expect(screen.getByText('last 7 days vs your usual')).toBeInTheDocument();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 
   const fills = (name) => new Set([...container.querySelectorAll(`[data-group="${name}"]`)].map((el) => el.getAttribute('class')));
@@ -78,22 +79,24 @@ test('the near-tap on a figure is marked as a pointer aid around its group butto
   expect(within(figures[1]).queryAllByRole('button')).toHaveLength(0);
 });
 
-test('a week without strength training claims nothing: dates, in the neutral color', async () => {
+test('a week without strength training claims nothing: resting, in the neutral color', async () => {
   mockGroups([group('chest', 'resting', 0, 8, '2026-12-08'), group('arms', 'resting', 0, 2), ...NEVER.slice(2)]);
   const { container } = renderCard();
   const [chest, arms] = await rows();
-  expect(chest).toHaveTextContent('Chest Last: Dec 8');
-  expect(arms).toHaveTextContent('Arms 0 sets');
+  expect(chest).toHaveAccessibleName('Chest, resting');
+  expect(arms).toHaveAccessibleName('Arms, resting');
+  expect(within(screen.getByRole('list', { name: 'Resting' })).getAllByRole('link')).toHaveLength(2);
   const fill = (name) => container.querySelector(`[data-group="${name}"]`).getAttribute('class');
   expect(fill('chest')).toBe(fill('legs'));
 });
 
-test('with little history a group shows its sets, without a comparison', async () => {
+test('with little history a group has just started, without a comparison', async () => {
   mockGroups([group('chest', 'new', 1, null, '2026-12-15'), group('back', 'new', 4, null, '2026-12-15'), ...NEVER.slice(2)]);
   renderCard();
   const [chest, back] = await rows();
-  expect(chest).toHaveTextContent('Chest 1 set');
-  expect(back).toHaveTextContent('Back 4 sets');
+  expect(chest).toHaveAccessibleName('Chest, just started');
+  expect(back).toHaveAccessibleName('Back, just started');
+  expect(screen.queryByRole('list', { name: /usual/i })).not.toBeInTheDocument();
 });
 
 test('no strength workouts yet: a short invitation, no map or list', async () => {
@@ -117,12 +120,12 @@ test('a failed load can be retried', async () => {
 test('reopened: it refreshes quietly, and a failed refresh keeps the list', async () => {
   mockGroups(GROUPS);
   renderCard();
-  expect((await rows())[0]).toHaveTextContent('Chest Above');
+  expect((await rows())[0]).toHaveAccessibleName('Chest, more than usual');
 
   mockGroups([group('chest', 'usual', 9, 8, '2026-12-15'), ...GROUPS.slice(1)]);
   fireEvent(document, new Event('visibilitychange'));
-  expect(screen.getByRole('list', { name: 'Muscle groups' })).toBeInTheDocument(); // no flash while loading
-  expect(await screen.findByRole('button', { name: 'Chest Usual' })).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Areas by state' })).toBeInTheDocument(); // no flash while loading
+  expect(await screen.findByRole('link', { name: 'Chest, as usual' })).toBeInTheDocument();
 
   getMuscleBalance.mockRejectedValueOnce(new Error('offline'));
   await act(async () => { fireEvent(document, new Event('visibilitychange')); });
@@ -202,10 +205,10 @@ test('the map: each group one button, named as in the list; Enter opens its area
   await rows();
   const front = screen.getByRole('group', { name: 'Front' });
   const back = screen.getByRole('group', { name: 'Back' });
-  expect(within(front).getByRole('button', { name: 'Chest, Above' })).toHaveAttribute('tabindex', '0');
+  expect(within(front).getByRole('button', { name: 'Chest, more than usual' })).toHaveAttribute('tabindex', '0');
   const named = [...within(front).queryAllByRole('button'), ...within(back).queryAllByRole('button')].map((b) => b.getAttribute('aria-label'));
   expect(new Set(named).size).toBe(named.length);
-  fireEvent.keyDown(within(front).getByRole('button', { name: 'Legs, Less' }), { key: 'Enter' });
+  fireEvent.keyDown(within(front).getByRole('button', { name: 'Legs, less than usual' }), { key: 'Enter' });
   expect(await screen.findByRole('heading', { name: 'Area legs' })).toBeInTheDocument();
 });
 
@@ -213,7 +216,7 @@ test('the map: a click on a group button (screen reader, keyboard) picks that gr
   mockGroups(GROUPS);
   renderCard();
   await rows();
-  fireEvent.click(within(screen.getByRole('group', { name: 'Front' })).getByRole('button', { name: 'Legs, Less' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Front' })).getByRole('button', { name: 'Legs, less than usual' }));
   expect(await screen.findByRole('heading', { name: 'Area legs' })).toBeInTheDocument();
 });
 

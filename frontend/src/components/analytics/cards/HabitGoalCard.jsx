@@ -12,9 +12,9 @@ import HabitGoalDialog from "./HabitGoalDialog";
 import HabitGoalPicker from "./HabitGoalPicker";
 import HabitGoalWeek from "./HabitGoalWeek";
 
-/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onGoal(days | null)` tells the page; `onChange()` after a saved change;
+/** Habit Goal: this week against it, or a dismissible setup card (then a small link) without one. `onChange()` after a saved change;
  * `onAsking(bool)` while the setup card shows; `onReady()` once it has an answer or failed. */
-export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
+export default function HabitGoalCard({ onChange, onAsking, onReady }) {
   const { username } = useAuth();
   // { goal, today }: the answer and the local date it is for
   const { data: loaded, status, reload, setData: setLoaded } = useKeptData("habit-goal", async () => {
@@ -34,10 +34,6 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
   };
 
   const target = loaded ? loaded.goal.days_per_week : undefined;
-  useEffect(() => {
-    if (target !== undefined) onGoal?.(target);
-  }, [target, onGoal]);
-
   const asking = Boolean(loaded) && target === null && !setupHidden && !loaded.goal.pending;
   useEffect(() => { onAsking?.(asking); }, [asking, onAsking]);
 
@@ -56,11 +52,13 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
     section.current?.focus(); // "Not now" is gone after this
   };
 
+  const [changes, setChanges] = useState(0); // the weeks carry their goal: the row asks again after each one
   const change = async (request) => {
     const today = toDateKey();
     const goal = await request(today);
     moveFocus.current = (goal.days_per_week === null) !== (loaded.goal.days_per_week === null);
     setLoaded({ goal, today });
+    setChanges((n) => n + 1);
     setEditing(false);
     onChange?.();
   };
@@ -88,7 +86,7 @@ export default function HabitGoalCard({ onGoal, onChange, onAsking, onReady }) {
       </div>
     );
   } else if (hasGoal) {
-    content = <HabitGoalWeek goal={goal} today={loaded.today} onEdit={openEditor} />;
+    content = <HabitGoalWeek goal={goal} today={loaded.today} changes={changes} onEdit={openEditor} />;
   } else if (setupHidden || goal.pending) {
     content = (
       <div className="flex flex-wrap items-center gap-x-3">

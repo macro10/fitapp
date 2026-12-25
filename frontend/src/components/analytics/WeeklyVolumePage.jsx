@@ -1,4 +1,4 @@
-// Weekly volume (`/analytics/volume`), opened from the Consistency card on Progress.
+// Weekly volume (`/analytics/volume`): reached by its address only since Progress lost the Consistency card.
 import { TopBar } from "../ui/top-bar";
 import WeeklyVolumeChart from "./charts/WeeklyVolumeChart";
 import { useBack } from "../../contexts/NavigationContext";

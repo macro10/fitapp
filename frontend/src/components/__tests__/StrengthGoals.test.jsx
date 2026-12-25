@@ -109,15 +109,14 @@ describe('Strength goals on Progress', () => {
     ]);
     renderCard();
     const rows = await screen.findAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('225 × 5');
-    expect(rows[0]).toHaveTextContent('Best 205 × 5');
-    expect(rows[0]).toHaveTextContent(/Mar 1$/);
+    expect(rows[0]).toHaveTextContent('225 lb × 5');
+    expect(rows[0]).toHaveTextContent('now 205 × 5');
     expect(rows[0]).not.toHaveTextContent('Not enough yet to tell');
-    expect(rows[0]).not.toHaveTextContent(/goal by|lb|2027/); // the unit and the full date are in the name
-    expect(within(rows[0]).getByRole('button', { name: /^Bench Press, goal 225 lb × 5 by Mar 1, 2027\. Best 205 lb × 5\./ })).toBeInTheDocument();
+    expect(rows[0]).not.toHaveTextContent(/goal by|Mar|2027/); // the deadline is in the name
+    expect(within(rows[0]).getByRole('button', { name: /^Bench Press, goal 225 lb × 5 by Mar 1, 2027\. Now 205 lb × 5\./ })).toBeInTheDocument();
     expect(within(rows[0]).getByRole('progressbar', { name: 'Bench Press progress' })).toHaveAttribute('aria-valuenow', '46');
-    expect(rows[1]).toHaveTextContent('+45 × 5');
-    expect(rows[1]).toHaveTextContent('Best BW + 25 × 5');
+    expect(rows[1]).toHaveTextContent('+45 lb × 5');
+    expect(rows[1]).toHaveTextContent('now BW + 25 × 5');
     expect(within(rows[1]).getByRole('button', { name: /Pull Up/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add goal' })).toBeInTheDocument();
   });
@@ -139,14 +138,13 @@ describe('Strength goals on Progress', () => {
     renderCard();
     const rows = await screen.findAllByRole('listitem');
     expect(getStrengthGoals).toHaveBeenCalledWith('2026-12-16');
-    expect(within(rows[0]).getByText('Rising')).toHaveClass('text-primary');
-    expect(rows[0]).not.toHaveTextContent(/March/); // no deadline: the Lift Trend alone, the month is read out
-    expect(within(rows[0]).getByRole('button', { name: /Rising\. Around March 2027$/ })).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Rising · around March')).toHaveClass('text-primary'); // no deadline: Lift Trend, then the projected month
+    expect(within(rows[0]).getByRole('button', { name: /Rising · around March$/ })).toBeInTheDocument();
     const line = within(rows[0]).getByRole('img', { name: 'Bench Press strength over 12 weeks: Rising' });
     expect(line.querySelector('polyline')).toHaveAttribute('points', '4,28 80,4'); // the whole 12 weeks
     expect(within(rows[1]).getByText('Steady')).toHaveClass('text-muted-foreground');
     expect(within(rows[1]).queryByText(/Around|your date/)).not.toBeInTheDocument();
-    expect(within(rows[2]).getByText('Below your best')).toHaveClass('text-muted-foreground');
+    expect(within(rows[2]).getByText('Easing')).toHaveClass('text-muted-foreground');
     expect(within(rows[2]).queryByRole('img')).not.toBeInTheDocument(); // one point is no line
   });
 
@@ -158,13 +156,14 @@ describe('Strength goals on Progress', () => {
     ]);
     renderCard();
     const rows = await screen.findAllByRole('listitem');
-    expect(within(rows[0]).getByRole('button', { name: /Around December$/ })).toBeInTheDocument();
-    expect(rows[1]).toHaveTextContent('Rising · Mar 1');
-    expect(within(rows[1]).getByRole('button', { name: /by Mar 1, 2027\..*On pace for your date$/ })).toBeInTheDocument();
-    expect(rows[2]).toHaveTextContent('Behind · Jan 1');
-    expect(within(rows[2]).getByText('Behind')).toHaveClass('text-muted-foreground'); // calm: no warning color
-    expect(within(rows[2]).getByRole('button', { name: /Rising\. Likely after your date$/ })).toBeInTheDocument();
-    expect(screen.queryByText(/your date|December/)).not.toBeInTheDocument();
+    expect(within(rows[0]).getByRole('button', { name: /Rising · around December$/ })).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent('On track for March');
+    expect(within(rows[1]).getByRole('button', { name: /by Mar 1, 2027\..*On track for March$/ })).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent('A bit behind for January');
+    expect(within(rows[2]).getByText('A bit behind for January')).toHaveClass('text-muted-foreground'); // calm: no warning color
+    expect(within(rows[2]).getByRole('button', { name: /A bit behind for January$/ })).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Rising · around December')).toHaveClass('text-primary');
+    expect(screen.queryByText(/your date|2026/)).not.toBeInTheDocument();
     expect(screen.queryByText(/February/)).not.toBeInTheDocument();
   });
 
@@ -189,9 +188,9 @@ describe('Strength goals on Progress', () => {
     getStrengthGoals.mockResolvedValue([goal()]);
     renderCard();
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent('102.1 × 5');
-    expect(row).toHaveTextContent('Best 93 × 5');
-    expect(within(row).getByRole('button', { name: /goal 102\.1 kg × 5\. Best 93 kg × 5\./ })).toBeInTheDocument();
+    expect(row).toHaveTextContent('102.1 kg × 5');
+    expect(row).toHaveTextContent('now 93 × 5');
+    expect(within(row).getByRole('button', { name: /goal 102\.1 kg × 5\. Now 93 kg × 5\./ })).toBeInTheDocument();
   });
 
   test('three goals: no Add goal', async () => {

@@ -4,7 +4,6 @@ import { useKeptState } from "../../../hooks/useKeptData";
 import HabitGoalCard from "../cards/HabitGoalCard";
 import NextStepCard from "../cards/NextStepCard";
 import StrengthGoalsCard from "../cards/StrengthGoalsCard";
-import ConsistencyCard from "../cards/ConsistencyCard";
 import MuscleBalanceCard from "../cards/MuscleBalanceCard";
 import BestLiftsCard from "../cards/BestLiftsCard";
 
@@ -32,16 +31,14 @@ function useSettled(count) {
 }
 
 export default function OverallProgressTab() {
-  // Both kept: the first frame of a return must have the height the page was left with
-  const [daysPerWeek, setDaysPerWeek] = useKeptState("progress-goal", null); // the Habit Goal, for the line in Consistency
   const [habitChanges, setHabitChanges] = useState(0); // a new goal or Break can change the Next Step
+  // kept: the first frame of a return must have the height the page was left with
   const [asking, setAsking] = useKeptState("progress-asking", false); // the Habit Goal setup is open: one request at a time is enough
   const [settled, settle] = useSettled(3);
 
   return (
     <div className="grid grid-cols-1 gap-4">
       <HabitGoalCard
-        onGoal={setDaysPerWeek}
         onChange={() => setHabitChanges((n) => n + 1)}
         onAsking={setAsking}
         onReady={useCallback(() => settle("habit"), [settle])}
@@ -49,7 +46,6 @@ export default function OverallProgressTab() {
       <div className={settled ? "contents" : "hidden"}>
         <NextStepCard refresh={habitChanges} quiet={asking} late={settled} onReady={useCallback(() => settle("next"), [settle])} />
         <StrengthGoalsCard onReady={useCallback(() => settle("goals"), [settle])} />
-        <ConsistencyCard goal={daysPerWeek} />
         <MuscleBalanceCard />
         <BestLiftsCard />
         <LinkCard to="/recap" title="Earlier weeks" className="py-3" linkClassName="text-sm font-medium" />
