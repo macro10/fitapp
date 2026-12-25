@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { e1rmReference, ProgressChart } from "../ProgressChart";
+import { ProgressChart } from "../ProgressChart";
 import { TrendChart } from "../../ui/trend-chart";
 
 // jsdom has no layout: give the chart a fixed size so recharts draws it
@@ -61,11 +61,7 @@ test("range targets are 44 px and the chart has nothing to tap", () => {
   expect(container.querySelectorAll("a")).toHaveLength(0);
 });
 
-test("reference line: Current Est. 1RM, or Best when there is none; named above the chart, not inside the plot", () => {
-  expect(e1rmReference({ current_e1rm: { value: 177 }, best_e1rm: { value: 180 } }, "lb")).toEqual({ value: 177, label: "Current" });
-  expect(e1rmReference({ current_e1rm: null, best_e1rm: { value: 180 } }, "lb")).toEqual({ value: 180, label: "Best" });
-  expect(e1rmReference({ best_e1rm: null }, "lb")).toBeUndefined();
-  expect(e1rmReference({ best_e1rm: { value: 220.462 } }, "kg").value).toBeCloseTo(100, 1);
+test("reference line: named above the chart, not inside the plot", () => {
   const { container } = chart({ reference: { value: 177, label: "Current" } });
   const name = screen.getByText("Current");
   expect(container.querySelector(".recharts-wrapper").contains(name)).toBe(false);
@@ -192,4 +188,17 @@ test("cardio distance chart: range control and a dot per session, no reference l
   expect(screen.getByRole("img", { name: /^Distance, last 6 months: 2 sessions, .*from 3 km to 5 km, best 5 km$/ })).toBeInTheDocument();
   expect(circles(container)).toHaveLength(2);
   expect(container.querySelector(".recharts-reference-line")).toBeNull();
+});
+
+test("points with a label: the first and last shown dot are labelled, and the summary speaks the sets", () => {
+  const sets = [
+    { workout_day: "2026-11-20", value: 170, label: "170 × 8", spoken: "170 lb × 8" },
+    { workout_day: "2026-12-01", value: 180, label: "180 × 8", spoken: "180 lb × 8" },
+    { workout_day: "2026-12-15", value: 195, label: "195 × 8", spoken: "195 lb × 8" },
+  ];
+  render(<ProgressChart data={sets} label="Best set" unit="lb" formatValue={fmt} today={TODAY} />);
+  expect(screen.getByText("170 × 8")).toBeInTheDocument();
+  expect(screen.getByText("195 × 8")).toBeInTheDocument();
+  expect(screen.queryByText("180 × 8")).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Best set, last 6 months: 3 sessions, Nov 20 to Dec 15, from 170 lb × 8 to 195 lb × 8, best 195 lb" })).toBeInTheDocument();
 });

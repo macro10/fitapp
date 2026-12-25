@@ -36,18 +36,11 @@ test('PR values: weight converted from lb, distance and pace in their unit', () 
 });
 
 describe('Current Est. 1RM helpers (exercise-page 01)', () => {
-  const { allTimeLine, compactPercents, formatMonthYear } = require('../exerciseDetail');
+  const { allTimeLine, formatMonthYear } = require('../exerciseDetail');
   const best = { value: 180, unit: 'lb', set: { weight: 150, reps: 6, weight_unit: 'lb' }, workout_id: 5, workout_day: '2025-12-26' };
   const current = { value: 177, unit: 'lb', set: { weight: 140, reps: 8, weight_unit: 'lb' }, workout_id: 50, workout_day: '2026-12-15', basis: 'recent' };
   const now = new Date(2026, 11, 22);
 
-  test('compactPercents: 90/80/70/60 (the headline is the 100%) with the full table\'s weights', () => {
-    expect(compactPercents(177, 'lb')).toEqual([
-      { percent: 90, weight: 159.5 }, { percent: 80, weight: 141.5 },
-      { percent: 70, weight: 124 }, { percent: 60, weight: 106 },
-    ]);
-    expect(compactPercents(0)).toEqual([]);
-  });
   test('formatMonthYear', () => {
     expect(formatMonthYear('2025-12-26')).toBe('Dec 2025');
     expect(formatMonthYear('2026-01-01')).toBe('Jan 2026');

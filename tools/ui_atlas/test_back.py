@@ -92,7 +92,7 @@ def test_overlay_states_are_the_sheet_dialog_menu_ones():
     assert back.is_overlay(by["Home - profile sheet"])
     assert back.is_overlay(by["Workout - delete confirm"])
     assert not back.is_overlay(by["Home"])
-    assert not back.is_overlay(by["Exercise detail - how to section"])
+    assert back.is_overlay(by["Exercise detail - how to sheet"])  # a sheet since goal-scopes 02
 
 
 def flows():

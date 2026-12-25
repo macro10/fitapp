@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
  */
 export function TopBar({
   title,
+  titleAs: Title = "h1", // "p" on a page whose h1 is its verdict
   subtitle,
   onBack,
   backLabel = "Back",
@@ -53,7 +54,7 @@ export function TopBar({
         ) : onTitleClick ? (
           // 18 px at most on a narrow screen, so large text wraps between words, never inside one;
           // there the name is shown whole, however many lines it takes
-          <h1 className="text-[min(1.125rem,5.625vw)] font-semibold leading-tight">
+          <Title className="text-[min(1.125rem,5.625vw)] font-semibold leading-tight">
             {/* the button reaches 44 px high around the one text line; hover and focus show on the text only */}
             <button
               type="button"
@@ -65,9 +66,9 @@ export function TopBar({
                 {title}
               </span>
             </button>
-          </h1>
+          </Title>
         ) : (
-          <h1 className="line-clamp-2 break-words text-lg font-semibold leading-tight">{title}</h1>
+          <Title className="line-clamp-2 break-words text-lg font-semibold leading-tight">{title}</Title>
         )}
         {subtitle && (
           <p className="truncate text-sm text-muted-foreground num">{subtitle}</p>

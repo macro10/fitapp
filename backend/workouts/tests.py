@@ -1087,9 +1087,16 @@ class RecordsAPITests(APITestCase):
         self.log(1, [13, 5], [200, 0])
         data = self.get()
         self.assertIsNone(data["best_e1rm"])
-        self.assertEqual(data["series"], [])
+        self.assertEqual(data["prs"], [])
+        # the session still has a point: no Est. 1RM, but its best set (highest load)
+        self.assertEqual(len(data["series"]), 1)
+        self.assertIsNone(data["series"][0]["value"])
+        self.assertEqual(data["series"][0]["set"], {"weight_lb": 200, "load_lb": 200, "reps": 13})
         self.log(2, [12], [100])  # eligible: 140
-        self.assertEqual(self.get()["best_e1rm"]["value"], 140)
+        data = self.get()
+        self.assertEqual(data["best_e1rm"]["value"], 140)
+        self.assertEqual([p["value"] for p in data["series"]], [None, 140])
+        self.assertEqual(data["prs"], [])  # nothing with an Est. 1RM came before it
 
     def test_unlogged_trailing_sets_ignored(self):
         PerformedExercise.objects.create(
@@ -1161,6 +1168,76 @@ class RecordsAPITests(APITestCase):
             [(p["workout_id"], p["value"]) for p in self.get()["series"]],
             [(w1.id, 116.67), (w2.id, 120)],
         )
+
+    def test_series_points_carry_the_workouts_best_set_in_lb(self):
+        self.log(1, [5, 8], [100, 95])  # best set = the heaviest, with its own reps; the value stays the best est. 1RM (95 x 8)
+        self.log(2, [5], [50], unit="kg")
+        series = self.get()["series"]
+        self.assertEqual(series[0]["set"], {"weight_lb": 100, "load_lb": 100, "reps": 5})
+        self.assertEqual(series[0]["value"], 120.33)
+        self.assertEqual(series[1]["set"], {"weight_lb": 110.23, "load_lb": 110.23, "reps": 5})
+
+    def test_series_set_of_a_bodyweight_exercise_has_added_weight_and_load(self):
+        dip = Exercise.objects.create(name="Dip", muscle_group="chest", body_weight_share=70)
+        PerformedExercise.objects.create(
+            workout=self._workout(1), exercise=dip, sets=2, reps_per_set=[8, 6], weights_per_set=[25, 25],
+            weight_unit="lb", body_weight_used=200, body_weight_used_unit="lb")
+        series = self.client.get(f"/api/exercises/{dip.id}/records/").json()["series"]
+        self.assertEqual(series[0]["set"], {"weight_lb": 25, "load_lb": 165, "reps": 8})
+
+    def test_series_keeps_a_workout_without_an_eligible_set_with_a_null_value(self):
+        w1 = self.log(1, [5], [100])
+        w2 = self.log(2, [15, 14], [100, 100])  # over 12 reps: no est. 1RM
+        series = self.get()["series"]
+        self.assertEqual([(p["workout_id"], p["value"]) for p in series], [(w1.id, 116.67), (w2.id, None)])
+        self.assertEqual(series[1]["set"], {"weight_lb": 100, "load_lb": 100, "reps": 15})
+        self.assertEqual(series[1]["workout_day"], str(w2.workout_day))
+
+    def test_series_best_set_is_the_most_reps_at_the_same_weight(self):
+        self.log(1, [15, 12], [100, 100])  # only the 12 has an est. 1RM; the best set is the 15
+        point = self.get()["series"][0]
+        self.assertEqual(point["set"], {"weight_lb": 100, "load_lb": 100, "reps": 15})
+        self.assertEqual(point["value"], 140)
+
+    def test_series_keeps_a_zero_load_workout(self):
+        self.log(1, [10, 12], [0, 0])
+        data = self.get()
+        self.assertEqual([(p["value"], p["set"]) for p in data["series"]],
+                         [(None, {"weight_lb": 0, "load_lb": 0, "reps": 12})])
+        self.assertIsNone(data["best_e1rm"])
+        self.assertEqual(data["prs"], [])
+
+    def test_null_series_values_change_no_pr_or_best(self):
+        self.log(1, [5], [100])
+        self.log(2, [15], [100])
+        w3 = self.log(3, [5], [110])
+        data = self.get()
+        self.assertEqual([(p["workout_id"], p["kind"]) for p in data["prs"]], [(w3.id, "heaviest"), (w3.id, "e1rm")])
+        self.assertEqual(data["best_e1rm"]["value"], 128.33)
+
+    def test_series_keeps_a_legacy_bodyweight_workout_without_body_weight(self):
+        pushup = Exercise.objects.create(name="Push Up Y", muscle_group="chest", body_weight_share=70)
+        legacy = self._workout(1)
+        PerformedExercise.objects.create(workout=legacy, exercise=pushup, sets=1, reps_per_set=[10],
+                                         weights_per_set=[0], weight_unit="lb")
+        PerformedExercise.objects.create(
+            workout=self._workout(2), exercise=pushup, sets=2, reps_per_set=[15, 12], weights_per_set=[0, 0],
+            weight_unit="lb", body_weight_used=180, body_weight_used_unit="lb")
+        series = self.client.get(f"/api/exercises/{pushup.id}/records/").json()["series"]
+        self.assertEqual([(p["value"], p["set"]) for p in series], [
+            (None, {"weight_lb": 0, "load_lb": 0, "reps": 10}),
+            (176.4, {"weight_lb": 0, "load_lb": 126, "reps": 15}),
+        ])
+
+    def test_series_keeps_a_time_only_cardio_workout_with_a_null_value(self):
+        w1, w2 = self._workout(1), self._workout(2)
+        PerformedExercise.objects.create(workout=w1, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+                                         duration_sec=1500, distance=5, distance_unit="km")
+        PerformedExercise.objects.create(workout=w2, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[],
+                                         duration_sec=1200)
+        data = self.client.get(f"/api/exercises/{self.run.id}/records/").json()
+        self.assertEqual([(p["workout_id"], p["value"]) for p in data["series"]], [(w1.id, 5), (w2.id, None)])
+        self.assertEqual(data["prs"], [])
 
     def test_other_users_excluded(self):
         self.log(1, [5], [100])

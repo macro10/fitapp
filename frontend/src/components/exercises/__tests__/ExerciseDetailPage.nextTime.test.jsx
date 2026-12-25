@@ -67,11 +67,13 @@ describe('exercise detail: Next time card', () => {
     expect(within(region).getByRole('heading', { level: 2 })).toHaveTextContent('9 × 140');
   });
 
-  test('sits above the current bests', async () => {
+  test('sits above Recent sessions and the More card (goal-scopes 02: the one action, right after the evidence)', async () => {
     await open(1, records(), [session([8], [140])]);
     const region = await card();
-    const bests = screen.getByRole('region', { name: 'Current bests' });
-    expect(region.compareDocumentPosition(bests) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const after = (el) => region.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(after(screen.getByRole('list', { name: 'Recent sessions' }))).toBeTruthy();
+    expect(after(screen.getByRole('region', { name: 'More' }))).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Current bests' })).not.toBeInTheDocument();
   });
 
   test('top of the range: more weight, back to 6', async () => {

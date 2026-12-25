@@ -7,20 +7,15 @@ import { TrendChart } from "../ui/trend-chart";
 import { useScreenState } from "../../contexts/NavigationContext";
 import { toDateKey } from "../../utils/bodyWeight";
 import { CHART_RANGES, DEFAULT_RANGE, pointsInRange, rangeName, usableRange } from "../../utils/chartRange";
-import { convertWeight } from "../../utils/weight";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** The chart's reference line, in the user's unit: the Current Est. 1RM, or the all-time best ("Best") without one. */
-export function e1rmReference(records, unit) {
-  const e1rm = records?.current_e1rm ?? records?.best_e1rm;
-  if (!e1rm) return undefined;
-  return { value: convertWeight(e1rm.value, "lb", unit), label: records.current_e1rm ? "Current" : "Best" };
-}
-
-export function ProgressChart({ data, label, unit, formatValue, reference, today = toDateKey() }) {
-  const [wanted, setWanted] = useScreenState("chart-range", DEFAULT_RANGE);
-  const points = useMemo(() => data.map((p) => ({ x: p.workout_day, value: p.value })), [data]);
+// `range` + `onRangeChange`: the page owns the wanted range (its verdict follows it); without them the chart keeps its own.
+export function ProgressChart({ data, label, unit, formatValue, reference, range: pageRange, onRangeChange, today = toDateKey() }) {
+  const [ownRange, setOwnRange] = useScreenState("chart-range", DEFAULT_RANGE);
+  const wanted = pageRange ?? ownRange;
+  const setWanted = onRangeChange ?? setOwnRange;
+  const points = useMemo(() => data.map((p) => ({ x: p.workout_day, value: p.value, label: p.label, spoken: p.spoken })), [data]);
   const range = usableRange(points, wanted, today);
   const options = useMemo(() => CHART_RANGES.map((r) => ({
     value: r.key, label: r.label, ariaLabel: capital(r.name),

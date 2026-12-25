@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { TrendChart, niceScale, plainTick, trendSummary } from "../trend-chart";
+import { TrendChart, labelPlace, labelsUnder, niceScale, plainTick, trendSummary } from "../trend-chart";
 
 const fmt = (v) => `${v} lb`;
 const data = [{ x: "2026-07-04", value: 176 }, { x: "2026-08-18", value: 199 }, { x: "2026-09-04", value: 190 }];
@@ -72,4 +72,40 @@ test("the secondary series is part of the summary even with empty weeks", () => 
   const rows = [{ x: "a", value: 0, secondary: null }, { x: "b", value: 10, secondary: 5 }, { x: "c", value: 12, secondary: 6 }];
   expect(trendSummary(rows, { label: "Total volume", formatValue: fmt, formatX: (x) => x, secondaryLabel: "Average per workout" }))
     .toMatch(/Average per workout from 5 lb to 6 lb$/);
+});
+
+describe("labelPlace: the first and last point labels clear the line", () => {
+  const v = (...values) => values.map((value) => ({ value }));
+  test("first point: under and right of the dot when the line rises from it, above it otherwise", () => {
+    expect(labelPlace(v(155, 160, 195), 0)).toEqual({ dx: 8, dy: 16, anchor: "start" });
+    expect(labelPlace(v(150, 135, 140), 0)).toEqual({ dx: 0, dy: -10, anchor: "start" });
+    expect(labelPlace(v(150, 150), 0)).toEqual({ dx: 0, dy: -10, anchor: "start" });
+  });
+  test("last point: above and left of the dot, under it when the line falls into it; always growing leftwards", () => {
+    expect(labelPlace(v(155, 160, 195), 2)).toEqual({ dx: -6, dy: -10, anchor: "end" });
+    expect(labelPlace(v(155, 160, 150), 2)).toEqual({ dx: -8, dy: 16, anchor: "end" });
+    expect(labelPlace(v(155), 0)).toEqual({ dx: -6, dy: -10, anchor: "end" });
+  });
+});
+
+describe("a label under the lowest point clears the x-axis", () => {
+  const v = (...values) => values.map((value) => ({ value, label: `${value} × 10` }));
+  const share = (value, [lo, hi]) => (value - lo) / (hi - lo);
+  test("labelsUnder: the values of the end points whose label is written under them", () => {
+    expect(labelsUnder(v(100, 120))).toEqual([100]);
+    expect(labelsUnder(v(120, 100))).toEqual([100]); // falls into the last point
+    expect(labelsUnder(v(150, 135, 140))).toEqual([]);
+    expect(labelsUnder([{ value: 100 }, { value: 120 }])).toEqual([]); // no labels, no room needed
+  });
+  test("niceScale keeps room under such a point", () => {
+    expect(niceScale([100, 120]).domain[0]).toBe(100); // unchanged without labels
+    for (const values of [[100, 120], [100, 101], [185, 247], [40, 42.5, 45], [1000, 4000]]) {
+      const { ticks, domain } = niceScale(values, { under: [values[0]] });
+      expect(share(values[0], domain)).toBeGreaterThanOrEqual(0.15);
+      const steps = ticks.slice(1).map((t, i) => +(t - ticks[i]).toFixed(6));
+      expect(new Set(steps).size).toBe(1); // still even
+    }
+    expect(niceScale([102, 120], { under: [102] }).domain[0]).toBe(90); // room is added only where it is missing
+    expect(niceScale([109, 120], { under: [109] }).domain[0]).toBe(105);
+  });
 });
