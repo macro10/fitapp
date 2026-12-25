@@ -46,7 +46,7 @@ test('the new name is in the list, its cache and every kept page at once', async
   setKept(workoutKey(1), full);
   setKept(friendWorkoutKey(1), { workout_id: 1, name: 'Leg day', kudos: [] });
   setKept(FEED_KEY, { items: [{ workout_id: 1, name: 'Leg day' }, { workout_id: 2, name: 'Other' }] });
-  setKept('muscle-group:legs', { last_trained: { workout_id: 1, workout_name: 'Leg day' } });
+  setKept('area:legs', { last_trained: { workout_id: 1, workout_name: 'Leg day' } });
 
   await act(() => ctx.renameWorkout(1, 'Squats'));
 
@@ -56,7 +56,7 @@ test('the new name is in the list, its cache and every kept page at once', async
   expect(getKept(workoutKey(1))).toEqual(renamed);
   expect(getKept(friendWorkoutKey(1))).toEqual({ workout_id: 1, name: 'Squats', kudos: [] });
   expect(getKept(FEED_KEY).items.map((i) => i.name)).toEqual(['Squats', 'Other']);
-  expect(getKept('muscle-group:legs')).toBeUndefined();
+  expect(getKept('area:legs')).toBeUndefined();
 });
 
 test('a list asked for before the rename does not bring the old name back', async () => {

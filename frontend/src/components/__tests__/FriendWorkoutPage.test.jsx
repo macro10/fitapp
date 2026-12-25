@@ -292,3 +292,10 @@ test('no per-set PR marks; a record with a row id sits on that row', async () =>
   expect(lines.map((l) => l.textContent)).toEqual(['Personal records: Heaviest 132.3 lb', 'Personal records: Longest distance 5 km']);
   expect(screen.queryByText(', PR set')).not.toBeInTheDocument();
 });
+
+test('no area chips on a friend\'s workout: areas are private analytics', async () => {
+  getFeedWorkout.mockResolvedValue(workout);
+  renderAt();
+  await screen.findByTestId('workout-meta');
+  expect(screen.queryByRole('link', { name: / area$/ })).toBeNull();
+});

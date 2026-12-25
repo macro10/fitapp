@@ -1,17 +1,16 @@
-// "Muscle balance" on Progress: each muscle group's sets of the last 7 days against the user's own usual week.
-// The list says everything in words; the body map and dots only repeat it in color.
+// "Areas" on Progress: each muscle group's sets of the last 7 days against the user's own usual week.
+// The groups stand in words under the state they are in; the body map and swatches only repeat it in color.
 import { useRef, useState } from "react";
 import { getMuscleBalance } from "../../../api";
 import { useKeptData } from "../../../hooks/useKeptData";
-import { useScreenState, useSheetState } from "../../../contexts/NavigationContext";
+import { Link } from "react-router-dom";
+import { useNav } from "../../../contexts/NavigationContext";
 import { cn } from "../../../lib/utils";
 import { toDateKey } from "../../../utils/bodyWeight";
-import { formatShortDate } from "../../../utils/formatDate";
 import { Button } from "../../ui/button";
 import { usePreferences } from "../../../contexts/PreferencesContext";
 import { GENDERS } from "../../../utils/gender";
 import BodyMap, { BodyFigure } from "../charts/BodyMap";
-import MuscleGroupSheet, { setCount } from "./MuscleGroupSheet";
 
 const NEUTRAL = { fill: "fill-muted-foreground/75", dot: "bg-muted-foreground/75" };
 const COLORS = {
@@ -22,18 +21,21 @@ const colorOf = (group) => COLORS[group.state] ?? NEUTRAL;
 
 const nameOf = ({ muscle_group: name }) => name[0].toUpperCase() + name.slice(1);
 
-function stateLabel({ state, last_trained, recent_sets }) {
-  if (state === "above") return "Above";
-  if (state === "usual") return "Usual";
-  if (state === "none") return "Not yet";
-  if (state === "new") return setCount(recent_sets);
-  // less or resting. A date alone would read as "trained recently", so only for a group without sets this week
-  if (!recent_sets && last_trained) return `Last: ${formatShortDate(last_trained)}`;
-  return state === "less" ? "Less" : setCount(recent_sets);
-}
+// The order the states are listed in, with their words
+const STATES = [
+  ["above", "More than usual"],
+  ["usual", "As usual"],
+  ["less", "Less than usual"],
+  ["resting", "Resting"],
+  ["new", "Just started"],
+  ["none", "Not trained yet"],
+];
+const STATE_LABELS = Object.fromEntries(STATES);
+/** "Chest, more than usual": a group's name on the map and in the list. */
+const areaLabel = (group) => [nameOf(group), STATE_LABELS[group.state]?.toLowerCase()].filter(Boolean).join(", ");
 
 /** The body map; both figures to pick from until the user has chosen one. */
-function Figure({ fills, labels, outlined, onPick }) {
+function Figure({ fills, labels, onPick }) {
   const { gender, setGender, loadFailed, reload } = usePreferences();
   const [saveFailed, setSaveFailed] = useState(false);
   const area = useRef(null);
@@ -46,7 +48,7 @@ function Figure({ fills, labels, outlined, onPick }) {
 
   let content;
   if (gender) {
-    content = <BodyMap gender={gender} fills={fills} labels={labels} outlined={outlined} onPick={onPick} />;
+    content = <BodyMap gender={gender} fills={fills} labels={labels} onPick={onPick} />;
   } else if (gender === null) {
     content = (
       <div role="group" aria-labelledby="pick-figure" className="space-y-2">
@@ -83,51 +85,41 @@ function Figure({ fills, labels, outlined, onPick }) {
 }
 
 function Balance({ groups }) {
-  // The muscle group last opened (the sheet still shows it while closing); both reopen on return from a link in the sheet
-  const [picked, setPicked] = useScreenState("muscle-group", null);
-  const [open, setOpen] = useSheetState("muscle-group");
-  const rows = useRef({}); // muscle group -> its button
-  const fromMap = useRef(false);
-
-  const show = (group, { map = false } = {}) => {
-    fromMap.current = map;
-    setPicked(group);
-    setOpen(true);
-  };
-  const focusRow = (e) => {
-    e.preventDefault();
-    rows.current[picked]?.focus({ preventScroll: fromMap.current }); // after a tap on the map, the map stays in view
-  };
+  const nav = useNav();
+  const byState = STATES
+    .map(([state, label]) => ({ state, label, members: groups.filter((g) => g.state === state) }))
+    .filter(({ members }) => members.length > 0);
 
   return (
     <>
       <Figure
         fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
-        labels={Object.fromEntries(groups.map((g) => [g.muscle_group, `${nameOf(g)}, ${stateLabel(g)}`]))}
-        outlined={open ? picked : null}
-        onPick={(group) => show(group, { map: true })}
+        labels={Object.fromEntries(groups.map((g) => [g.muscle_group, areaLabel(g)]))}
+        onPick={(group) => nav.go(`/areas/${group}`)}
       />
-      {/* Two columns; one where they would be too narrow for the names (large text) */}
-      <ul aria-label="Muscle groups" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(7rem,40%)),1fr))] gap-x-4">
-        {groups.map((g) => (
-          <li key={g.muscle_group}>
-            <button
-              type="button"
-              ref={(el) => { rows.current[g.muscle_group] = el; }}
-              aria-haspopup="dialog"
-              onClick={() => show(g.muscle_group)}
-              className="-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] flex-col justify-center rounded-lg px-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="flex items-center gap-2">
-                <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf(g).dot)} />
-                {nameOf(g)}
-              </span>{" "}
-              <span className="pl-4 text-[13px] text-muted-foreground num">{stateLabel(g)}</span>
-            </button>
+      <ul aria-label="Areas by state" className="space-y-1">
+        {byState.map(({ state, label, members }) => (
+          <li key={state}>
+            <p className="flex items-center gap-2 text-[13px] leading-[18px] text-muted-foreground">
+              <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf({ state }).dot)} />
+              {label}
+            </p>
+            <ul aria-label={label} className="flex flex-wrap gap-x-5 pl-4">
+              {members.map((g) => (
+                <li key={g.muscle_group}>
+                  <Link
+                    to={`/areas/${g.muscle_group}`}
+                    aria-label={areaLabel(g)}
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-md text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {nameOf(g)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </li>
         ))}
       </ul>
-      <MuscleGroupSheet group={picked} open={open} onOpenChange={setOpen} onCloseAutoFocus={focusRow} />
     </>
   );
 }
@@ -150,10 +142,10 @@ export default function MuscleBalanceCard() {
   const trained = status === "ready" && groups.some((g) => g.state !== "none");
 
   return (
-    <section aria-labelledby="muscle-balance-title" className="space-y-3 rounded-2xl border bg-card p-5">
+    <section aria-labelledby="areas-title" className="space-y-3 rounded-2xl border bg-card p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="muscle-balance-title" className="text-lg font-semibold leading-6 tracking-normal md:text-lg">Muscle balance</h2>
-        {trained && <span className="text-[13px] leading-[18px] text-muted-foreground">vs your usual</span>}
+        <h2 id="areas-title" className="text-lg font-semibold leading-6 tracking-normal md:text-lg">Areas</h2>
+        {trained && <span className="text-[13px] leading-[18px] text-muted-foreground">last 7 days vs your usual</span>}
       </div>
       {status === "error" && (
         <div role="alert" className="space-y-2 text-sm">

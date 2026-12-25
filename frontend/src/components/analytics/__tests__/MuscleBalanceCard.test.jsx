@@ -1,15 +1,15 @@
-// Muscle balance on Progress: six groups against the user's own usual, as a list with a decorative body map.
+// Areas on Progress: six groups against the user's own usual, listed under their state, with a decorative body map.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MuscleBalanceCard from '../cards/MuscleBalanceCard';
 import { PreferencesProvider } from '../../../contexts/PreferencesContext';
 import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
 import { NavigationProvider } from '../../../contexts/NavigationContext';
-import { getMuscleBalance, getMuscleGroup, getProfile, updateProfile } from '../../../api';
+import { getMuscleBalance, getProfile, updateProfile } from '../../../api';
 
-jest.mock('../../../api', () => ({ getMuscleBalance: jest.fn(), getMuscleGroup: jest.fn(() => new Promise(() => {})), getProfile: jest.fn(), updateProfile: jest.fn() }));
+jest.mock('../../../api', () => ({ getMuscleBalance: jest.fn(), getProfile: jest.fn(), updateProfile: jest.fn() }));
 jest.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 
-const Workout = () => <h1>Workout {useParams().id}</h1>;
+const Area = () => <h1>Area {useParams().group}</h1>;
 const renderCard = () => {
   window.history.replaceState(null, '', '/analytics');
   return render(
@@ -18,7 +18,7 @@ const renderCard = () => {
           <PreferencesProvider>
             <Routes>
               <Route path="/analytics" element={<MuscleBalanceCard />} />
-              <Route path="/workouts/:id" element={<Workout />} />
+              <Route path="/areas/:group" element={<Area />} />
             </Routes>
           </PreferencesProvider>
         </NavigationProvider>
@@ -48,16 +48,17 @@ const GROUPS = [
 ];
 const NEVER = GROUPS.map((g) => group(g.muscle_group, 'none'));
 const mockGroups = (groups) => getMuscleBalance.mockResolvedValue({ groups });
-const rows = async () => within(await screen.findByRole('list', { name: 'Muscle groups' })).getAllByRole('button');
+const rows = async () => within(await screen.findByRole('list', { name: 'Areas by state' })).getAllByRole('link');
 
 test('every group says in words how it compares; the map is decorative', async () => {
   mockGroups(GROUPS);
   const { container } = renderCard();
-  expect((await rows()).map((r) => r.textContent)).toEqual([
-    'Chest Above', 'Back Usual', 'Shoulders Last: Dec 4, 2025', 'Arms Less', 'Legs Less', 'Core Not yet',
+  expect((await rows()).map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Chest, more than usual', 'Back, as usual', 'Shoulders, less than usual', 'Arms, less than usual', 'Legs, less than usual', 'Core, not trained yet',
   ]);
+  expect((await rows()).map((r) => r.textContent)).toEqual(['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core']);
   expect(getMuscleBalance).toHaveBeenCalledWith('2026-12-16');
-  expect(screen.getByText('vs your usual')).toBeInTheDocument();
+  expect(screen.getByText('last 7 days vs your usual')).toBeInTheDocument();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 
   const fills = (name) => new Set([...container.querySelectorAll(`[data-group="${name}"]`)].map((el) => el.getAttribute('class')));
@@ -72,31 +73,30 @@ test('the near-tap on a figure is marked as a pointer aid around its group butto
   renderCard();
   await rows();
   const figures = [screen.getByRole('group', { name: 'Front' }), screen.getByRole('group', { name: 'Back' })];
-  // An aid only on a figure with tappable groups; a figure without any gets no tap handler at all.
-  figures.forEach((svg) => {
-    const buttons = within(svg).queryAllByRole('button').length;
-    if (buttons) expect(svg).toHaveAttribute('data-tap-aid');
-    else expect(svg).not.toHaveAttribute('data-tap-aid');
-  });
-  expect(within(figures[0]).getAllByRole('button').length).toBeGreaterThan(0);
+  // Both figures take taps; the buttons are all on the front one, where every group is drawn.
+  figures.forEach((svg) => expect(svg).toHaveAttribute('data-tap-aid'));
+  expect(within(figures[0]).getAllByRole('button')).toHaveLength(6);
+  expect(within(figures[1]).queryAllByRole('button')).toHaveLength(0);
 });
 
-test('a week without strength training claims nothing: dates, in the neutral color', async () => {
+test('a week without strength training claims nothing: resting, in the neutral color', async () => {
   mockGroups([group('chest', 'resting', 0, 8, '2026-12-08'), group('arms', 'resting', 0, 2), ...NEVER.slice(2)]);
   const { container } = renderCard();
   const [chest, arms] = await rows();
-  expect(chest).toHaveTextContent('Chest Last: Dec 8');
-  expect(arms).toHaveTextContent('Arms 0 sets');
+  expect(chest).toHaveAccessibleName('Chest, resting');
+  expect(arms).toHaveAccessibleName('Arms, resting');
+  expect(within(screen.getByRole('list', { name: 'Resting' })).getAllByRole('link')).toHaveLength(2);
   const fill = (name) => container.querySelector(`[data-group="${name}"]`).getAttribute('class');
   expect(fill('chest')).toBe(fill('legs'));
 });
 
-test('with little history a group shows its sets, without a comparison', async () => {
+test('with little history a group has just started, without a comparison', async () => {
   mockGroups([group('chest', 'new', 1, null, '2026-12-15'), group('back', 'new', 4, null, '2026-12-15'), ...NEVER.slice(2)]);
   renderCard();
   const [chest, back] = await rows();
-  expect(chest).toHaveTextContent('Chest 1 set');
-  expect(back).toHaveTextContent('Back 4 sets');
+  expect(chest).toHaveAccessibleName('Chest, just started');
+  expect(back).toHaveAccessibleName('Back, just started');
+  expect(screen.queryByRole('list', { name: /usual/i })).not.toBeInTheDocument();
 });
 
 test('no strength workouts yet: a short invitation, no map or list', async () => {
@@ -120,12 +120,12 @@ test('a failed load can be retried', async () => {
 test('reopened: it refreshes quietly, and a failed refresh keeps the list', async () => {
   mockGroups(GROUPS);
   renderCard();
-  expect((await rows())[0]).toHaveTextContent('Chest Above');
+  expect((await rows())[0]).toHaveAccessibleName('Chest, more than usual');
 
   mockGroups([group('chest', 'usual', 9, 8, '2026-12-15'), ...GROUPS.slice(1)]);
   fireEvent(document, new Event('visibilitychange'));
-  expect(screen.getByRole('list', { name: 'Muscle groups' })).toBeInTheDocument(); // no flash while loading
-  expect(await screen.findByRole('button', { name: 'Chest Usual' })).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Areas by state' })).toBeInTheDocument(); // no flash while loading
+  expect(await screen.findByRole('link', { name: 'Chest, as usual' })).toBeInTheDocument();
 
   getMuscleBalance.mockRejectedValueOnce(new Error('offline'));
   await act(async () => { fireEvent(document, new Event('visibilitychange')); });
@@ -165,9 +165,7 @@ describe('the body figure', () => {
     renderCard();
     const choices = within(await picker()).getAllByRole('button');
     expect(choices.map((b) => b.textContent)).toEqual(['Female', 'Male']);
-    fireEvent.click((await rows())[0]);
-    expect(getMuscleGroup).toHaveBeenCalledWith('chest', '2026-12-16');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect((await rows()).length).toBeGreaterThan(0);
 
     await act(async () => { fireEvent.click(choices[1]); });
     expect(updateProfile).toHaveBeenCalledWith({ gender: 'male' });
@@ -201,72 +199,44 @@ describe('the body figure', () => {
   });
 });
 
-test('the map: each group one button, named as in the list; Enter opens its sheet', async () => {
+test('the map: each group one button, named as in the list; Enter opens its area page', async () => {
   mockGroups(GROUPS);
   renderCard();
   await rows();
   const front = screen.getByRole('group', { name: 'Front' });
   const back = screen.getByRole('group', { name: 'Back' });
-  expect(within(front).getByRole('button', { name: 'Chest, Above' })).toHaveAttribute('tabindex', '0');
+  expect(within(front).getByRole('button', { name: 'Chest, more than usual' })).toHaveAttribute('tabindex', '0');
   const named = [...within(front).queryAllByRole('button'), ...within(back).queryAllByRole('button')].map((b) => b.getAttribute('aria-label'));
   expect(new Set(named).size).toBe(named.length);
-  fireEvent.keyDown(within(front).getByRole('button', { name: 'Legs, Less' }), { key: 'Enter' });
-  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  fireEvent.keyDown(within(front).getByRole('button', { name: 'Legs, less than usual' }), { key: 'Enter' });
+  expect(await screen.findByRole('heading', { name: 'Area legs' })).toBeInTheDocument();
 });
 
 test('the map: a click on a group button (screen reader, keyboard) picks that group', async () => {
   mockGroups(GROUPS);
   renderCard();
   await rows();
-  getMuscleGroup.mockClear();
-  fireEvent.click(within(screen.getByRole('group', { name: 'Front' })).getByRole('button', { name: 'Legs, Less' }));
-  expect(await screen.findByRole('dialog')).toBeInTheDocument();
-  expect(getMuscleGroup).toHaveBeenCalledTimes(1);
-  expect(String(getMuscleGroup.mock.calls[0][0])).toMatch(/legs/i);
+  fireEvent.click(within(screen.getByRole('group', { name: 'Front' })).getByRole('button', { name: 'Legs, less than usual' }));
+  expect(await screen.findByRole('heading', { name: 'Area legs' })).toBeInTheDocument();
 });
 
-describe('the muscle group sheet', () => {
-  const sheet = () => screen.queryByRole('dialog');
+describe('a group opens its area page', () => {
   beforeEach(() => {
     jest.useRealTimers();
     mockGroups(GROUPS);
-    getMuscleGroup.mockResolvedValue({
-      weeks: [], exercises: [], also_worked_by: [],
-      last_trained: { workout_id: 7, workout_name: 'Push Day', workout_day: '2026-12-15' },
-    });
   });
-
   const wait = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-  const back = () => act(async () => { window.history.back(); await wait(); });
-  const forward = () => act(async () => { window.history.forward(); await wait(); });
 
-  test('left through its last workout link, it is open again on return', async () => {
+  test('from the list, as a screen: no sheet, and back returns to Progress', async () => {
     renderCard();
-    fireEvent.click((await rows())[0]);
-    fireEvent.click(await screen.findByRole('link', { name: /Push Day/ }));
-    expect(await screen.findByRole('heading', { name: 'Workout 7' })).toBeInTheDocument();
-    expect(sheet()).toBeNull();
+    const row = (await rows())[0];
+    expect(row).not.toHaveAttribute('aria-haspopup');
+    fireEvent.click(row);
+    expect(await screen.findByRole('heading', { name: 'Area chest' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    await back();
-    expect(await screen.findByRole('link', { name: /Push Day/ })).toBeInTheDocument();
-    expect(sheet()).toBeInTheDocument();
-  });
-
-  test('closed after coming back, it stays closed on the next visit and return', async () => {
-    renderCard();
-    fireEvent.click((await rows())[0]);
-    fireEvent.click(await screen.findByRole('link', { name: /Push Day/ }));
-    await screen.findByRole('heading', { name: 'Workout 7' });
-    await back();
-    await screen.findByRole('link', { name: /Push Day/ });
-    fireEvent.keyDown(sheet(), { key: 'Escape' });
-    await wait();
-    expect(sheet()).toBeNull();
-
-    await forward();
-    expect(await screen.findByRole('heading', { name: 'Workout 7' })).toBeInTheDocument();
-    await back();
-    expect(await screen.findByRole('list', { name: 'Muscle groups' })).toBeInTheDocument();
-    expect(sheet()).toBeNull();
+    await act(async () => { window.history.back(); await wait(); });
+    expect((await rows()).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

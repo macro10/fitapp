@@ -36,7 +36,7 @@ small comparison line ("usually 18") under the label.
 Rows in one rounded group (dividers, not a card per row) under a section label;
 current value on the right; chevron when the row opens something.
 - Use: `ui/grouped-rows` (ticket 04).
-- Best example: "Recap" (Your weeks); "Exercise detail - how to section" key/value rows.
+- Best example: "Recap" (Your weeks); "Exercise detail - how to sheet" key/value rows.
 
 ## 6. Long lists: 5 to 7 items, then "Show all"
 Group by date or kind; show the newest 5-7; a tappable "Show all" opens the
@@ -133,3 +133,25 @@ light a card may show 10 lines / 40 words, a list row 3 / 14, a Feed Item (`[dat
 workout row (`[data-testid=workout-row] [data-card]`) 3 / 9. Every visible word counts, also `aria-hidden` ones;
 accessible-only (sr-only) text does not. Exempt: cards in sheets, dialogs and menus, the `Dev - ` states, "How to"
 and "Comments" cards. A state with a card over it fails; `--no-text-budget` skips the check.
+
+## 14. One question per screen
+
+Every analytics screen answers one question, top to bottom:
+
+1. **Verdict**: one line in plain words, the screen's h1 ("Rising · around February", "On track this week").
+2. **Evidence**: one chart or one short list with one time window, named once.
+3. **Action**: at most one, and it agrees with the verdict (a rising lift never gets "Change goal" as its button).
+4. **Details**: one tap deeper (a sheet row, "All weeks", the lift's own page), never on the same screen.
+
+Real sets ("195 lb × 8") come before estimates (Est. 1RM). Calm words only: no red, no "bad", no warnings.
+Verdict wording lives in one pure util per scope (or in the backend service), never inline in JSX.
+
+The four scopes and their homes:
+
+- **Lift**: the exercise page (`/exercises/:id`).
+- **Area**: the area page (`/areas/:group`).
+- **Session**: the workout view and the finish summary.
+- **Everything**: Progress (`/analytics`).
+
+Examples in the atlas: "Progress - consistency stat sheet", "Progress - all weeks" (details one tap deeper),
+"Progress - strength goal stat sheet".

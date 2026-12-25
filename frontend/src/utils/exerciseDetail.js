@@ -25,11 +25,6 @@ export function percentTable(e1rmLb, unit = 'lb') {
 }
 
 /** The page's compact row: the same weights as the full table, for these percents only. */
-export const COMPACT_PERCENTS = [90, 80, 70, 60];
-export function compactPercents(e1rmLb, unit = 'lb') {
-  return percentTable(e1rmLb, unit).filter((row) => COMPACT_PERCENTS.includes(row.percent));
-}
-
 /** A workout day as "Dec 2025"; '' for a missing or invalid day. */
 export function formatMonthYear(day) {
   const d = day ? parseDay(day) : null;

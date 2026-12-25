@@ -4,12 +4,13 @@ import { formatShortDate, parseDay } from './formatDate';
 import { convertWeight, formatVolume, formatWeight, formatWeightNumber } from './weight';
 import { weekActivity, weekStart, ymd } from './workoutWeeks';
 import { weekMonday } from './isoWeek';
-import { formatBest, formatGoalTarget } from './strengthGoal';
-import { formatSetsByWeight } from './sessionHistory';
+import { consistencyExplanation, consistencySentence, markBreak, weekBars, weekBarsLabel } from './consistency';
+import { weekCount } from './habitGoal';
+import { goalChart, goalSubline, goalVerdict } from './strengthGoal';
+import { shortLiftName } from './shortNames';
 import { allTimeLine, formatBestSet, formatMonthYear, formatPrValue, percentTable, PR_LABEL } from './exerciseDetail';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const average = (weeks) => weeks.reduce((sum, w) => sum + w.dayCount, 0) / weeks.length;
 // weekly-frequency weeks are ISO weeks ("2026-W51"): rows show and link to their Monday
 const weekOf = (w) => `Week of ${formatShortDate(weekMonday(w.week))}`;
 const recapTo = (w) => `/recap/${weekMonday(w.week)}`;
@@ -59,64 +60,54 @@ export function homeWeekStat(workouts, now = new Date(), unit = 'lb') {
   };
 }
 
-/** Weekly goal: the Streak, recent full weeks against their goal, the longest Streak. */
-export function weeklyGoalStat(goal, weeks = []) {
-  const current = goal?.streak?.current ?? 0;
-  const longest = goal?.streak?.longest;
-  const target = goal?.days_per_week;
-  const full = weeks.slice(0, -1).reverse(); // the last week is still in progress
+/**
+ * Consistency (and the Streak): the Progress row's sentence as the verdict, one line of explanation, the last 12 weeks
+ * as bars against the goal, the Streak facts, every week (newest first, behind "All weeks") and the goal's editor.
+ * `weeks`: weekly-frequency weeks, the last one in progress; `goal`: the habit-goal answer.
+ */
+export function consistencyStat(weeks = [], goal = null, { onEdit } = {}) {
+  const marked = markBreak(weeks, goal?.break);
+  const goalDays = goal?.days_per_week || null;
+  const streak = goal?.streak;
+  const bars = weekBars(marked);
+  const items = [...marked].reverse().map((w, i) => ({
+    id: weekMonday(w.week), date: weekMonday(w.week), dateLabel: i === 0 ? 'This week' : weekOf(w), to: recapTo(w),
+    // judged by the goal the week had; a week before any goal: its days only
+    value: w.onBreak ? 'Break' : w.goal ? `${w.dayCount} of ${w.goal} days` : plural(w.dayCount, 'day'),
+  }));
   return {
-    title: 'Streak',
-    value: String(current),
-    unit: 'weeks in a row',
-    meaning: `Weeks in a row you hit ${plural(target, 'day')} since setting this goal. ${
-      goal?.week?.status === 'break' ? "You're on a Break: your streak is safe." : "A Break doesn't end it."}`,
-    items: full.map((w) => ({
-      id: weekMonday(w.week), date: weekMonday(w.week), dateLabel: weekOf(w), to: recapTo(w),
-      // a week before the Habit Goal had none: its days only
-      value: w.goal ? `${w.dayCount} of ${w.goal} days` : plural(w.dayCount, 'day'),
-    })),
-    itemsLabel: 'Recent weeks',
-    comparison: longest ? `Longest streak: ${plural(longest, 'week')}` : undefined,
+    title: 'Consistency',
+    verdict: consistencySentence(marked) || 'Nothing to count yet',
+    meaning: consistencyExplanation(marked, goalDays),
+    bars: { weeks: bars, goal: goalDays, label: weekBarsLabel(bars, goalDays) },
+    table: goalDays ? [
+      { label: 'Streak', value: weekCount(streak?.current ?? 0) },
+      streak?.longest > 0 && { label: 'Longest streak', value: weekCount(streak.longest) },
+      streak?.forgiven > 0 && { label: 'Forgiven weeks', value: String(streak.forgiven) },
+      streak?.recent?.of > 0 && { label: 'Goal met', value: `${streak.recent.met} of ${streak.recent.of} recent weeks` },
+    ].filter(Boolean) : [],
+    tableLabel: 'Streak',
+    tableColumns: 1,
+    items,
+    itemsLabel: 'All weeks',
+    itemsToggle: { label: 'All weeks', aside: String(items.length) },
+    action: onEdit ? { label: 'Edit weekly goal', onClick: onEdit, variant: 'outline' } : undefined,
   };
 }
 
-/** Consistency: average days a week over full weeks, days per week, last 4 weeks vs the 4 before. */
-export function consistencyStat(weeks = []) {
-  const full = weeks.slice(0, -1); // the last week is still in progress
-  const recent = full.slice(-4);
-  const before = full.slice(-8, -4);
+/**
+ * Strength goal sheet: "will I reach it?". Verdict = the row's outlook words, the best set against the target, the line
+ * with the goal line and the projection, the lift's own page (sessions live there), "Edit goal".
+ * `among`: the lifts shown together (short names). The lift link leaves the sheet open: Back from the lift returns to it.
+ */
+export function strengthGoalStat(goal, unit = 'lb', { among } = {}) {
+  const name = shortLiftName(goal.exercise, { among });
   return {
-    title: 'Average',
-    value: full.length ? average(full).toFixed(1) : '0.0',
-    unit: 'days a week',
-    meaning: 'Days you trained, averaged over full weeks, empty weeks included.',
-    trend: { data: full.map((w) => ({ x: weekMonday(w.week), value: w.dayCount })), label: 'Days trained', unit: 'days', zero: true, formatValue: (v) => plural(v, 'day') },
-    items: [...full].reverse().map((w) => ({ id: weekMonday(w.week), date: weekMonday(w.week), dateLabel: weekOf(w), value: plural(w.dayCount, 'day'), to: recapTo(w) })),
-    itemsLabel: 'Weeks',
-    comparison: before.length === 4
-      ? `Last 4 weeks: ${average(recent).toFixed(1)} a week. The 4 before: ${average(before).toFixed(1)}`
-      : undefined,
-  };
-}
-
-/** Strength goal: best set of the target, the 12-week line, sessions (fetched on open), "Edit goal". */
-export function strengthGoalStat(goal, history, unit = 'lb') {
-  const best = formatBest(goal.best, goal.exercise, unit);
-  return {
-    title: goal.exercise.name,
-    value: best || 'No best yet',
-    unit: `of ${formatGoalTarget(goal, unit)}`,
-    meaning: 'Your best set since the goal was set, against the target.',
-    trend: {
-      data: (goal.points || []).filter((p) => p.value != null).map((p) => ({ x: p.workout_day, value: convertWeight(p.value, 'lb', unit) })),
-      label: 'Est. 1RM', unit, formatValue: (v) => formatWeight(v, unit),
-    },
-    // history endpoint rows: { id, workout_id, workout_day, sets, reps_per_set, weights_per_set, weight_unit, ... }
-    items: history?.map((s) => ({
-      id: s.id, date: s.workout_day, detail: formatSetsByWeight(s, unit, goal.exercise), to: `/workouts/${s.workout_id}`,
-    })),
-    itemsLabel: 'Sessions',
+    title: `${name} goal`,
+    verdict: goalVerdict(goal),
+    meaning: goalSubline(goal, unit),
+    goalChart: goalChart(goal, unit),
+    links: [{ id: 'lift', detail: `Open ${name}`, to: `/exercises/${goal.exercise.id}` }],
     action: { label: 'Edit goal', to: `/goals/${goal.id}` },
   };
 }

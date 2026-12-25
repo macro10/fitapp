@@ -102,9 +102,9 @@ export function sessionE1rm(session, unit = 'lb', exercise = null) {
  * Strength sessions (newest first) -> one-line SessionHistory rows: detail = the sets line without unit, value = the
  * session's Est. 1RM as a bare number (the list's column header says the unit; `valueLabel` + `valueUnit` keep both in
  * the row's accessible name), `rank` = that number (the list marks the best row). No value when no set is eligible.
- * Chart metrics: top (unit) and volume (unit).
+ * Chart metrics: top (unit) and volume (unit). `e1rmColumn: false` (exercise page): no value, the best row is still ranked.
  */
-export function strengthRows(sessions, unit = 'lb', exercise = null) {
+export function strengthRows(sessions, unit = 'lb', exercise = null, { e1rmColumn = true } = {}) {
   return (sessions || []).map((s) => {
     const e1rm = sessionE1rm(s, unit, exercise);
     return {
@@ -112,7 +112,8 @@ export function strengthRows(sessions, unit = 'lb', exercise = null) {
       date: s.workout_day,
       detail: sessionSetsLine(s, unit, exercise),
       metrics: { top: topSet(s, unit, exercise), volume: Math.round(convertWeight(sessionVolume(s, exercise), 'lb', unit)) },
-      ...(e1rm == null ? {} : { value: formatWeightNumber(e1rm, unit), valueLabel: 'Est. 1RM', valueUnit: normalizeUnit(unit), rank: Math.round(e1rm * 10) / 10 }),
+      ...(e1rm == null || !e1rmColumn ? {} : { value: formatWeightNumber(e1rm, unit), valueLabel: 'Est. 1RM', valueUnit: normalizeUnit(unit) }),
+      ...(e1rm == null ? {} : { rank: Math.round(e1rm * 10) / 10 }),
     };
   });
 }

@@ -56,7 +56,9 @@ OK_CLICK = ("a,button,input,select,textarea,label,summary,[data-tap],[role=butto
             # A pointer aid (e.g. BodyMap near-tap) is fine only around real buttons that keyboard/SR users get.
             "[data-tap-aid]:has([role=button]),"
             # ... or next to them (e.g. the How to picture, a shortcut for the picture buttons below it).
-            "[data-tap-aid]:has(~ * button),[data-tap-aid]:has(~ * [role=button])")
+            "[data-tap-aid]:has(~ * button),[data-tap-aid]:has(~ * [role=button]),"
+            # ... or right after an aid that holds them (e.g. BodyMap's back figure: its groups are buttons on the front one).
+            "[data-tap-aid]:has([role=button]) + [data-tap-aid]")
 
 # Visible elements whose React props carry an onClick but which aren't buttons, links or tap surfaces.
 STRAYS = """ok => {

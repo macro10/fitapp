@@ -32,7 +32,6 @@ jest.mock('../../contexts/WorkoutContext', () => ({ useWorkouts: () => mockWorko
 jest.mock('../analytics/cards/HabitGoalCard', () => () => null);
 jest.mock('../analytics/cards/NextStepCard', () => () => null);
 jest.mock('../analytics/cards/StrengthGoalsCard', () => () => null);
-jest.mock('../analytics/cards/ConsistencyCard', () => () => null);
 jest.mock('../analytics/cards/MuscleBalanceCard', () => () => null);
 
 function Elsewhere() {

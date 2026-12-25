@@ -98,7 +98,7 @@ def group_state(recent, usual, days_since, resting):
     return 'usual'
 
 
-# --- Shared with the muscle group sheet (muscle_group_service) ---
+# --- Shared with the Area page (muscle_group_service) ---
 
 def strength_rows(user, today):
     """The user's strength exercises with sets, up to `today`."""

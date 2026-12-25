@@ -1,9 +1,9 @@
 // "Strength goals" on Progress: up to three goals, each with its best set and a bar from the best
 // when the goal was set to the target, its Lift Trend and when the target may be reached. A goal opens its form;
 // without goals, a short invitation. "Reached" opens the goals already reached, when there are any.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { getExerciseHistory, getReachedStrengthGoals, getStrengthGoals } from "../../../api";
+import { getReachedStrengthGoals, getStrengthGoals } from "../../../api";
 import { useSheetState } from "../../../contexts/NavigationContext";
 import { useWeightUnit } from "../../../contexts/PreferencesContext";
 import { useKeptData } from "../../../hooks/useKeptData";
@@ -23,23 +23,8 @@ function GoalRow({ goal, unit, today, among }) {
   const words = goalCardWords(goal, unit, today, among);
   const trend = TREND_LABELS[goal.trend];
   const trendColor = goal.trend === "rising" ? "text-primary" : "text-muted-foreground";
-  // the Stat Detail sheet; its sessions load on first open (Retry on failure)
+  // the Stat Detail sheet; its lift link leaves it open, so Back from the lift returns to it
   const [open, setOpen] = useSheetState(`stat:strength-goal-${goal.id}`);
-  const [history, setHistory] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const exerciseId = goal.exercise.id;
-  const load = useCallback(async () => {
-    setFailed(false);
-    try {
-      const sessions = await getExerciseHistory(exerciseId);
-      setHistory(Array.isArray(sessions) ? sessions : []);
-    } catch {
-      setFailed(true);
-    }
-  }, [exerciseId]);
-  useEffect(() => {
-    if (open && history == null) load();
-  }, [open, history, load]);
   return (
     <li>
       <button
@@ -69,20 +54,16 @@ function GoalRow({ goal, unit, today, among }) {
           </span>
         </span>
         <span className="flex flex-wrap justify-between gap-x-3 text-sm num">
-          <span className="whitespace-nowrap text-muted-foreground">{words.best}</span>
-          <span className="whitespace-nowrap">
-            {words.word && <span className={cn("font-semibold", words.strong ? "text-primary" : "text-muted-foreground")}>{words.word}</span>}
-            {words.when && <span className="text-muted-foreground">{words.word ? " · " : ""}{words.when}</span>}
-          </span>
+          {words.outlook && (
+            <span className={cn("font-semibold", words.strong ? "text-primary" : "text-muted-foreground")}>{words.outlook}</span>
+          )}
+          <span className="ml-auto whitespace-nowrap text-muted-foreground">{words.now}</span>
         </span>
       </button>
       <StatDetailSheet
         open={open}
         onOpenChange={setOpen}
-        {...strengthGoalStat(goal, history, unit)}
-        loading={open && history == null && !failed}
-        error={failed}
-        onRetry={load}
+        {...strengthGoalStat(goal, unit, { among })}
       />
     </li>
   );

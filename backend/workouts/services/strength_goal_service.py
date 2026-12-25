@@ -161,7 +161,8 @@ class StrengthGoalService:
         result = {}
         for goal in goals:
             records = _records(goal, rows[goal.exercise_id])
-            best, series = records['best_e1rm'], records['series']
+            best = records['best_e1rm']
+            series = [p for p in records['series'] if p['value'] is not None]  # sessions with an Est. 1RM
             start = goal.start_e1rm
             if start is None and series:
                 start = series[0]['value']

@@ -24,8 +24,8 @@ C = "frontend/src/components/"
 ENTRIES = {
     "/": [C + "WorkoutListPage.jsx", C + "Layout.jsx"],
     "/analytics": [C + "analytics/AnalyticsPage.jsx", C + "Layout.jsx"],
+    "/analytics/volume": [C + "analytics/AnalyticsPage.jsx", C + "Layout.jsx"],  # redirects to /analytics
     "/friends": [C + "friends/FeedPage.jsx", C + "Layout.jsx"],
-    "/analytics/volume": [C + "analytics/WeeklyVolumePage.jsx"],
     "/auth": [C + "AuthPage.jsx"],
     "/body-weight": [C + "BodyWeightPage.jsx"],
     "/dev/components": [C + "dev/ComponentGallery.jsx"],
@@ -34,6 +34,7 @@ ENTRIES = {
     "/friends/manage": [C + "friends/FriendsPage.jsx"],
     "/friends/people/:id": [C + "friends/FriendPage.jsx"],
     "/friends/workouts/:id": [C + "friends/FriendWorkoutPage.jsx"],
+    "/areas/:group": [C + "areas/AreaPage.jsx", C + "areas/AreaSessionsCard.jsx", C + "areas/AreaLiftsCard.jsx", C + "analytics/charts/AreaSetsChart.jsx"],
     "/goals/:id": [C + "goals/SetGoalPage.jsx"],
     "/goals/new": [C + "goals/SetGoalPage.jsx"],
     "/goals/reached": [C + "goals/ReachedGoalsPage.jsx"],
@@ -45,8 +46,8 @@ ENTRIES = {
     "/recap": [C + "recap/RecapsPage.jsx"],
     "/recap/:monday": [C + "recap/RecapPage.jsx"],
     "/workout/exercise-selector": [C + "workoutLogger/ExerciseSelectorPage.jsx"],
-    "/workouts/:id": [C + "WorkoutDetailPage.jsx"],
-    "/workouts/:id/summary": [C + "workoutLogger/FinishSummaryPage.jsx"],
+    "/workouts/:id": [C + "WorkoutDetailPage.jsx", C + "areas/AreaChips.jsx"],
+    "/workouts/:id/summary": [C + "workoutLogger/FinishSummaryPage.jsx", C + "areas/AreaChips.jsx"],
 }
 SHELL = ("frontend/src/index.js", "frontend/src/App.jsx")
 CSS_IMPORT = re.compile(r"""@import\s+(?:url\(\s*)?['"]([^'"]+)['"]""")

@@ -224,12 +224,13 @@ function HowToContent({ exercise, onPage = false }) {
   );
 }
 
-/** On the exercise page. A custom exercise always has it: its note is written here. */
+/** Whether the exercise page has a How to (no has_how_to at all: the previous server, which would drop a note without an error). */
+export const hasHowTo = (exercise) => exercise?.has_how_to !== undefined && Boolean(exercise.has_how_to || exercise.is_custom);
+
+/** On the exercise page, where there is no More card yet (loading, error, never done). A custom exercise always has it: its note is written here. */
 export function HowToSection({ exercise }) {
   const [open, setOpen] = useScreenState("how-to-open", false);
-  // No has_how_to at all: the previous server, which would drop a note without an error
-  if (exercise?.has_how_to === undefined) return null;
-  if (!exercise.has_how_to && !exercise.is_custom) return null;
+  if (!hasHowTo(exercise)) return null;
   return (
     <section className="mt-4 rounded-xl border bg-card">
       <h2>
@@ -238,7 +239,7 @@ export function HowToSection({ exercise }) {
           aria-expanded={open}
           aria-controls="how-to"
           onClick={() => setOpen(!open)}
-          className={cn("flex min-h-[48px] w-full items-center justify-between rounded-xl px-4 text-sm font-semibold", focusRing)}
+          className={cn("flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-4 text-left text-sm font-semibold", focusRing)}
         >
           How to
           <ChevronDown className={cn("h-5 w-5 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden="true" />
@@ -248,6 +249,23 @@ export function HowToSection({ exercise }) {
         {open && <HowToContent exercise={exercise} onPage />}
       </div>
     </section>
+  );
+}
+
+/** The How to in a sheet, opened by a row of the exercise page's More card (the opener owns `open`: useSheetState). */
+export function HowToSheet({ exercise, open, onOpenChange }) {
+  if (!hasHowTo(exercise)) return null;
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {/* At its final height from the start: an answer must not move it */}
+      <SheetContent className={exercise.is_custom ? "h-[50dvh]" : "h-[85dvh]"}>
+        <SheetHeader>
+          <SheetTitle>How to</SheetTitle>
+          <SheetDescription className="break-words">{exercise.name}</SheetDescription>
+        </SheetHeader>
+        <HowToContent exercise={exercise} />
+      </SheetContent>
+    </Sheet>
   );
 }
 

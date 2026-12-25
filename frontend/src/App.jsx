@@ -4,7 +4,6 @@ import WorkoutLoggerPage from "./components/workoutLogger/WorkoutLoggerPage";
 import AuthPage from "./components/AuthPage";
 import Layout from "./components/Layout";
 import AnalyticsPage from "./components/analytics/AnalyticsPage";
-import WeeklyVolumePage from "./components/analytics/WeeklyVolumePage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { PreferencesProvider } from "./contexts/PreferencesContext";
 import { WorkoutProvider } from "./contexts/WorkoutContext";
@@ -14,6 +13,7 @@ import WorkoutDetailPage from "./components/WorkoutDetailPage";
 import BodyWeightPage from "./components/BodyWeightPage";
 import FinishSummaryPage from "./components/workoutLogger/FinishSummaryPage";
 import ExerciseDetailPage from "./components/exercises/ExerciseDetailPage";
+import AreaPage from "./components/areas/AreaPage";
 import SetGoalPage from "./components/goals/SetGoalPage";
 import ReachedGoalsPage from "./components/goals/ReachedGoalsPage";
 import RecapPage from "./components/recap/RecapPage";
@@ -164,13 +164,14 @@ function App() {
                 }
               />
               <Route
-                path="/analytics/volume"
+                path="/areas/:group"
                 element={
                   <RequireAuth>
-                    <WeeklyVolumePage />
+                    <AreaPage />
                   </RequireAuth>
                 }
               />
+              <Route path="/analytics/volume" element={<Redirect to="/analytics" />} />
               <Route
                 path="/goals/new"
                 element={

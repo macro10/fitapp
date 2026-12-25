@@ -1,9 +1,13 @@
+import { useEffect, useRef } from "react";
 import { StatDetailSheet } from "../../ui/stat-detail-sheet";
-import { LinkCard } from "../../ui/link-card";
-import { useConsistencyWeeks } from "./ConsistencyCard";
-import { weeklyGoalStat } from "../../../utils/statDetail";
+import { LinkRow } from "../../ui/link-card";
+import { Card } from "../../ui/card";
+import { cn } from "../../../lib/utils";
+import { consistencySentence, markBreak } from "../../../utils/consistency";
+import { useConsistencyWeeks } from "../../../hooks/useConsistencyWeeks";
+import { consistencyStat } from "../../../utils/statDetail";
 import { useSheetState } from "../../../contexts/NavigationContext";
-import { breakText, goalWeekDays, pendingText, streakFacts, weekWords } from "../../../utils/habitGoal";
+import { breakText, goalWeekDays, heroWords, pendingText } from "../../../utils/habitGoal";
 import { Button } from "../../ui/button";
 import { ProgressRing } from "../../ui/progress-ring";
 import { WeekDays } from "../../ui/week-days";
@@ -20,71 +24,108 @@ function Ring({ done, target }) {
   );
 }
 
-/** Streak and recent weeks; nothing while there is nothing to show. */
-function StreakRow({ streak }) {
-  const facts = streakFacts(streak);
-  if (facts.length === 0) return null;
+const STRIP_WEEKS = 12;
+
+/** The last 12 weeks as small bars (decorative: the sentence beside it and the sheet say it in words).
+ * Hidden when the row is too narrow for it and the sentence (narrow screen, large text). */
+function WeekStrip({ weeks }) {
+  const shown = weeks.slice(-STRIP_WEEKS);
+  const top = Math.max(1, ...shown.map((w) => w.dayCount));
   return (
-    <dl className="grid grid-cols-2 gap-4 border-t pt-4">
-      {facts.map(({ value, label }) => (
-        <div key={label} className="flex min-w-0 flex-col-reverse justify-end">
-          <dt className="text-[13px] leading-[18px] text-muted-foreground">{label}</dt>
-          <dd className="text-xl font-semibold leading-[26px] tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div aria-hidden="true" data-testid="week-strip" className="flex h-7 w-[70px] shrink-0 items-end gap-[2px] [@container_(max-width:14rem)]:hidden">
+      {Array.from({ length: STRIP_WEEKS }, (_, i) => {
+        const count = shown[i - (STRIP_WEEKS - shown.length)]?.dayCount || 0;
+        return (
+          <span
+            key={i}
+            className={cn("flex-1 rounded-[1px]", count ? "bg-primary" : "bg-muted")}
+            style={{ height: count ? `${Math.max(20, (count / top) * 100)}%` : "2px" }}
+          />
+        );
+      })}
+    </div>
   );
 }
 
 /** This week against the Habit Goal. */
-export default function HabitGoalWeek({ goal, today, onEdit }) {
+export default function HabitGoalWeek({ goal, today, changes = 0, onEdit }) {
   const days = goalWeekDays(goal, today);
-  const { title, line } = weekWords(goal, days);
+  const { title, line } = heroWords(goal, days);
   const onBreak = goal.week.status === "break";
   const notes = [pendingText(goal.pending), goal.break && !onBreak && breakText(goal.break, today)].filter(Boolean);
-  // the Streak's Stat Detail sheet; its weeks are Consistency's (fetched once it opens)
-  const [open, setOpen] = useSheetState("stat:weekly-goal");
-  const { data: weeks, status, reload } = useConsistencyWeeks({ when: open });
-  const edit = (
-    <Button
-      type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
-      className="-my-2.5 -mr-1 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
-    >
-      Edit
-    </Button>
-  );
+  const [open, setOpen] = useSheetState("stat:consistency");
+  const { data: weeks, status, error, reload } = useConsistencyWeeks({ refreshOnVisible: true });
+  useEffect(() => { if (changes) reload(); }, [changes, reload]); // quietly: the row stays while it loads
+  const sentence = consistencySentence(markBreak(weeks || [], goal.break));
+  // the row's room is kept while the weeks load; with nothing to say there is no row
+  const waiting = !weeks && status === "loading";
+  const failed = !weeks && status === "error";
+  const hasRow = Boolean(sentence) || waiting || failed;
+  const rowRef = useRef(null);
+  // Retry leaves the row while it asks: focus goes to what the row shows next, unless the user moved on
+  const retry = async () => {
+    await reload();
+    if (document.activeElement === document.body) rowRef.current?.querySelector("a, button")?.focus();
+  };
   return (
     <>
-    <LinkCard
-      // very narrow (200% zoom): no chevron, and Edit drops under the title instead of breaking its words
-      className="p-5 max-[300px]:[&>div:first-child]:flex-wrap max-[300px]:[&>div:first-child>div:first-child]:min-w-[64px] max-[300px]:[&_[data-chevron]]:hidden"
-      title={<span className="text-[17px] leading-6">Weekly goal</span>}
-      onOpen={() => setOpen(true)}
-      actions={edit}
-      below={(
-      <div className="mt-4 flex flex-col gap-4">
-      {/* headline and line never wrap: they shrink with a narrow screen, and drop under the ring on a very narrow one */}
-      <div className="flex items-center gap-[18px] max-[340px]:gap-3 max-[300px]:flex-wrap">
-        <Ring done={goal.week.done} target={goal.days_per_week} />
-        <div className="min-w-0 flex-1">
-          {title && <p className="whitespace-nowrap text-[length:min(24px,6.5vw)] font-bold leading-[30px] tracking-tight">{title}</p>}
-          <p className={`whitespace-nowrap text-[length:min(15px,4.2vw)] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
+      <Card className={cn("flex flex-col gap-4 rounded-2xl p-5", hasRow && "pb-2")}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Weekly goal</h2>
+          <Button
+            type="button" variant="link" aria-label="Edit weekly goal" onClick={onEdit}
+            className="-my-2.5 -mr-3 h-11 min-w-[44px] px-3 text-[15px] font-semibold"
+          >
+            Edit
+          </Button>
         </div>
-      </div>
-      <WeekDays days={days} label="Days trained this week" />
-      {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
-      <StreakRow streak={goal.streak} />
-      </div>
-      )}
-    />
-    <StatDetailSheet
-      open={open}
-      onOpenChange={setOpen}
-      {...weeklyGoalStat(goal, weeks || [])}
-      loading={open && !weeks && status !== "error"}
-      error={open && !weeks && status === "error"}
-      onRetry={reload}
-    />
+        {/* the words wrap between words, and drop under the ring when there is no room beside it (narrow screen, large text) */}
+        <div className="flex flex-wrap items-center gap-x-[18px] gap-y-3 max-[340px]:gap-x-3">
+          <Ring done={goal.week.done} target={goal.days_per_week} />
+          <div className="min-w-[min(100%,7.5rem)] flex-1">
+            {title && <p className="text-[length:min(24px,6.5vw)] font-bold leading-[30px] tracking-tight">{title}</p>}
+            <p className={`text-[length:min(15px,4.2vw)] leading-[21px] text-muted-foreground ${title ? "mt-1" : ""}`}>{line}</p>
+          </div>
+        </div>
+        <WeekDays days={days} label="Days trained this week" />
+        {notes.map((note) => <p key={note} className="text-[13px] leading-[18px] text-muted-foreground">{note}</p>)}
+        {hasRow && (
+          <div ref={rowRef} className="border-t pt-1 [container-type:inline-size]">
+            {sentence ? (
+              <LinkRow
+                className="-mx-2 min-h-[52px] rounded-md px-2"
+                linkClassName="text-[15px] font-normal leading-[21px]"
+                onOpen={() => setOpen(true)}
+                leading={<WeekStrip weeks={weeks} />}
+                title={sentence}
+              />
+            ) : failed ? (
+              <div className="flex min-h-[52px] items-center justify-between gap-3">
+                <p className="text-[15px] leading-[21px] text-muted-foreground">{"Couldn't load your weeks"}</p>
+                <Button
+                  type="button" variant="link" onClick={retry}
+                  className="-mr-3 h-11 min-h-[44px] min-w-[44px] px-3 text-[15px] font-semibold"
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <div aria-hidden="true" className="min-h-[52px]" />
+            )}
+          </div>
+        )}
+      </Card>
+      <StatDetailSheet
+        open={open}
+        onOpenChange={setOpen}
+        // without the weeks there is no verdict yet: the sheet waits, or says it couldn't load them (Retry)
+        {...(weeks
+          ? consistencyStat(weeks, goal, { onEdit: (e) => { setOpen(false); onEdit(e); } })
+          : { title: "Consistency", itemsLabel: "Consistency" })}
+        loading={!weeks && status === "loading"}
+        error={!weeks && status === "error" ? error || true : null}
+        onRetry={reload}
+      />
     </>
   );
 }

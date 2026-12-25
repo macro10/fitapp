@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import OverallProgressTab from '../tabs/OverallProgressTab';
 
 let mockReady;
-jest.mock('../cards/HabitGoalCard', () => ({ onGoal, onChange, onAsking, onReady }) => {
+jest.mock('../cards/HabitGoalCard', () => ({ onChange, onAsking, onReady }) => {
   mockReady.habit = onReady;
   mockReady.asking = onAsking;
-  return <button onClick={() => { onGoal(3); onChange(); }}>habit</button>;
+  return <button onClick={() => onChange()}>habit</button>;
 });
 jest.mock('../cards/NextStepCard', () => ({ refresh, quiet, onReady }) => {
   mockReady.next = onReady;
@@ -16,23 +16,22 @@ jest.mock('../cards/StrengthGoalsCard', () => ({ onReady }) => {
   mockReady.goals = onReady;
   return <div>strength</div>;
 });
-jest.mock('../cards/ConsistencyCard', () => ({ goal }) => <div>consistency {String(goal)}</div>);
 jest.mock('../cards/MuscleBalanceCard', () => () => <div>muscles</div>);
 jest.mock('../cards/BestLiftsCard', () => () => <div>lifts</div>);
 
 beforeEach(() => { mockReady = {}; });
 afterEach(() => jest.useRealTimers());
 
-test('the Habit Goal comes first, and no card can widen the page', () => {
+test('the order: Weekly goal, Worth a look, Strength goals, Areas, Best lifts, Earlier weeks; no card can widen the page', () => {
   const { container } = render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
-  expect(container).toHaveTextContent(/^habitnext 0strengthconsistency nullmuscleslifts ?Earlier weeks$/);
+  expect(container).toHaveTextContent(/^habitnext 0strengthmuscleslifts ?Earlier weeks$/);
   expect(screen.getByText('habit').parentElement).toHaveClass('grid', 'grid-cols-1');
 });
 
-test('Consistency gets the Habit Goal for its line', () => {
+test('no separate Consistency card and no link to Weekly volume: the Weekly goal card has the row', () => {
   render(<MemoryRouter><OverallProgressTab /></MemoryRouter>);
-  fireEvent.click(screen.getByText('habit'));
-  expect(screen.getByText('consistency 3')).toBeInTheDocument();
+  expect(screen.queryByText(/consistency/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Weekly volume' })).not.toBeInTheDocument();
 });
 
 test('a changed Habit Goal or Break loads the Next Step again', () => {

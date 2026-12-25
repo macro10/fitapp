@@ -134,14 +134,6 @@ export const updateWorkout = async (workoutId, data) => {
 };
 
 // Weekly analytics take local dates ('YYYY-MM-DD'); endDate = today, so the last week is the current one.
-export const getWeeklyVolumeAnalytics = async (startDate, endDate, config = {}) => {
-  const response = await api.get(
-    `analytics/weekly-volume/?start_date=${startDate}&end_date=${endDate}`,
-    config
-  );
-  return response.data;
-};
-
 export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {}) => {
   const response = await api.get(
     `analytics/weekly-frequency/?start_date=${startDate}&end_date=${endDate}`,
@@ -158,12 +150,11 @@ export const getMuscleBalance = async (today) => {
   return response.data;
 };
 
-// One muscle group; today: local 'YYYY-MM-DD'. { muscle_group, recent_sets, usual_sets|null, weeks: [{ start, sets }]
-// oldest first and ending with the last 7 days, exercises: [{ exercise_id, exercise_name, last_day,
-// best: { kind: 'heaviest'|'added'|'reps', set }|null }], also_worked_by: [{ exercise_id, exercise_name, last_day }],
-// last_trained: { workout_id, workout_name, workout_day }|null }
-export const getMuscleGroup = async (group, today) => {
-  const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/${group}/`, { params: { today } });
+// The Area page of one muscle group; today: local 'YYYY-MM-DD'. { muscle_group, state (as getMuscleBalance),
+// recent_sets (last 7 days), usual_sets|null, weeks: [{ ends_on, sets }] 8 windows of 7 days, oldest first,
+// the last one ends today (= recent_sets) }
+export const getArea = async (group, today) => {
+  const response = await api.get(`${API_BASE}/api/analytics/areas/${group}/`, { params: { today } });
   return response.data;
 };
 

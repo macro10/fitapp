@@ -20,6 +20,44 @@ def next_monday():
     import datetime as dt
     today = dt.date.today()
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
+
+
+def area_lifts():
+    """The Area page's lifts card with every trend word: rising, steady, easing, a bodyweight lift (with and
+    without added weight) and one not done for months."""
+    import datetime as dt
+    today = dt.date.today()
+
+    def lift(i, name, weight, reps, trend, days_ago, body_weight=False):
+        return {"exercise_id": 9100 + i, "name": name, "is_custom": False, "trend": trend,
+                "last_done": (today - dt.timedelta(days=days_ago)).isoformat(),
+                "best_set": {"weight": weight, "weight_unit": "lb", "reps": reps, "uses_body_weight": body_weight}}
+    return [lift(0, "Barbell Bench Press - Medium Grip", 195, 8, "rising", 2),
+            lift(1, "Incline Dumbbell Press", 65, 10, "stalled", 6),
+            lift(2, "Dips - Chest Version", 25, 8, "unknown", 6, True),
+            lift(3, "Cable Crossover", 40, 12, "falling", 16),
+            lift(4, "Pushups", 0, 20, "stalled", 30, True),
+            lift(5, "Decline Barbell Bench Press", 155, 6, "old", 70)]
+
+
+def area_patch(state, sets, usual, volumes=(), versus=None, total=None, lifts=None):
+    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first;
+    volumes = the sessions' area volumes (lb), newest first; versus = last_vs_previous;
+    total = sessions_total when older sessions exist beyond the listed ones; lifts = the lifts card's rows
+    (default: area_lifts())."""
+    import datetime as dt
+    today = dt.date.today()
+    weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
+             for i, n in enumerate(sets)]
+    names = ["Chest and Arms Workout", "Chest Workout", "Chest, Shoulders and Arms Workout", "Chest and Back Workout"]
+    sessions = [{"workout_id": 9000 + i, "workout_day": (today - dt.timedelta(days=2 + 4 * i)).isoformat(),
+                 "name": names[i % len(names)], "area_volume": volume}
+                for i, volume in enumerate(volumes)]
+    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks, "sessions": sessions,
+            "sessions_total": total or len(sessions), "last_vs_previous": versus,
+            "lifts": area_lifts() if lifts is None else lifts}
+
+
 LIGHT = ("light",)
 DRAFT_ID = "atlas-draft"
 # once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
@@ -58,13 +96,24 @@ SCREENS = [
     S("Home - API error", "/", mock=[("**/api/workouts/**", 500)]),
     # Progress
     S("Progress", "/analytics", themes=BOTH),
-    S("Progress - muscle group sheet", "/analytics", steps=[("click", "^chest(?!,)")], expect="dialog:^chest"),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
-    S("Progress - weekly goal stat sheet", "/analytics", steps=[("click", "^weekly goal")], themes=BOTH, expect="dialog:^streak"),
-    S("Progress - consistency stat sheet", "/analytics", steps=[("click", "days a week, empty weeks")], themes=BOTH, expect="dialog:average"),
-    S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench"),
+    S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:^consistency"),
+    S("Progress - all weeks", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("click", "^all weeks")], expect="dialog:^consistency"),
+    S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench.*goal$"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
-    S("Weekly volume", "/analytics/volume", themes=BOTH),
+    # Area page: the seeded answer with the state under test patched in
+    S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
+      mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4, [5420, 4985, 5010, 4630, 4410, 4275, 3980],
+                                                         {"direction": "more", "percent": 9}))]),
+    S("Area - less than usual", "/areas/:group", "/areas/legs",
+      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5, [2150, 6840],
+                                                         {"direction": "less", "percent": 69}))]),
+    S("Area - last session the same, older sessions", "/areas/:group", "/areas/chest", steps=[("click", "show latest 20")],
+      mock=[("**/api/analytics/areas/**", area_patch("usual", [4, 5, 4, 5, 4, 5, 4, 5], 4.5,
+                                                         [5010 - 15 * i for i in range(20)], {"direction": "same", "percent": 0}, 37))]),
+    S("Area - not trained", "/areas/:group", "/areas/core",
+      mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None, lifts=[]))]),
+    S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
     # Friends
     S("Feed", "/friends", themes=BOTH),
     S("Feed - API error", "/friends", mock=[("**/api/feed/**", 500)]),
@@ -96,6 +145,7 @@ SCREENS = [
     S("Invite - invalid link", "/invite/:token", "/invite/not-a-real-token"),
     # Logger
     S("Log (redirect)", "/log"),
+    S("Weekly volume (redirect)", "/analytics/volume"),
     S("Logger - draft", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, themes=BOTH),
     S("Logger - menu", "/log/:draftId", f"/log/{DRAFT_ID}", draft=True, steps=[("click", "workout actions|more|actions")],
       expect="menu:workout actions"),
@@ -159,17 +209,18 @@ SCREENS = [
     S("Exercise detail - stale best", "/exercises/:id", "/exercises/{stale}", themes=BOTH),
     S("Exercise detail - no recent set", "/exercises/:id", "/exercises/{old}"),
     S("Exercise detail - top of range", "/exercises/:id", "/exercises/{top}", themes=BOTH),
-    S("Exercise detail - 1RM sheet", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^current est")],
+    S("Exercise detail - 1RM sheet", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^est. 1rm and percentages")],
       themes=BOTH, expect="dialog:^est. 1rm"),
     S("Exercise detail - 1RM sheet (every 5%)", "/exercises/:id", "/exercises/{stale}",
-      steps=[("click", "^current est"), ("click", "^show every 5%")], themes=BOTH, expect="dialog:^est. 1rm"),
+      steps=[("click", "^est. 1rm and percentages"), ("click", "^show every 5%")], themes=BOTH, expect="dialog:^est. 1rm"),
     S("Exercise detail - 1RM sheet (info)", "/exercises/:id", "/exercises/{stale}",
-      steps=[("click", "^current est"), ("click", "^what this number means")], expect="dialog:^est. 1rm"),
-    # from the Est. 1RM sheet's last row (cardio and no-eligible-set pages open it from the page: same sheet)
+      steps=[("click", "^est. 1rm and percentages"), ("click", "^what this number means")], expect="dialog:^est. 1rm"),
+    # from the More card's row (the Est. 1RM sheet's last row opens the same sheet)
     S("Exercise detail - PR history sheet", "/exercises/:id", "/exercises/{bench}",
-      steps=[("click", "^current est"), ("click", "^pr history")], expect="dialog:^pr history"),
+      steps=[("click", "^pr history")], expect="dialog:^pr history"),
     S("Exercise detail - API error", "/exercises/:id", "/exercises/{bench}", mock=[("**/api/exercises/*/records/**", 500)]),
-    S("Exercise detail - how to section", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to$")]),
+    S("Exercise detail - how to sheet", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to do it")],
+      expect="dialog:^how to"),
     S("Body weight", "/body-weight", themes=BOTH),
     # Goals and recap
     S("New goal", "/goals/new", themes=BOTH),
@@ -185,7 +236,6 @@ SCREENS = [
     S("Recap", "/recap", themes=BOTH),
     S("Recap - last week", "/recap/:monday", "/recap/{monday}"),
     # API errors (ui-07): every page that loads data shows what failed + Retry
-    S("Weekly volume - API error", "/analytics/volume", mock=[("**/api/analytics/**", 500)], expect="button:^retry$"),
     S("Manage friends - API error", "/friends/manage", mock=[("**/api/friends/**", 500)], expect="button:^retry$"),
     S("Crew - API error", "/friends/crew", mock=[("**/api/crew/**", 500)], expect="button:^retry$"),
     S("Friend profile - API error", "/friends/people/:id", "/friends/people/{friend}", mock=[("**/api/friends/**", 500)],
@@ -241,22 +291,29 @@ def F(name, steps, via=(), xfail=None):
 
 
 BACK = {
+    # Area page (goal-scopes 03): opened from Progress, back returns there where it was
+    "Area - above usual": [
+        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
+                                                 ("tap", "css:ul[aria-label='Areas by state'] li:nth-child(2) a"),
+                                                 ("at", "^/areas/"), ("back", "p")], via=["/", "/analytics"]),
+    ],
     "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
                                                  ("back", "home")], via=["/workouts/:id"]),
              F("Home: profile -> log out -> back leaves the app", [
                  HOME, ("tap", "^open profile$"), ("tap", "^log out$"), ("at", "^/auth"),
                  ("backnot", APP_SCREEN)], via=["/auth"])],
     "Progress": [
-        F("Progress: weekly volume -> back", [HOME, PROGRESS, ("scroll", 300), ("mark", "p"),
-                                              ("tap", "^weekly volume$"), ("back", "p")],
-          via=["/", "/analytics/volume"]),
+        F("Progress: muscle group -> area -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
+                                                     ("tap", "css:ul[aria-label='Areas by state'] a"),
+                                                     ("at", "^/areas/"), ("back", "p")],
+          via=["/", "/areas/:group"]),
         F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
                                                                  ("scroll", 1200), ("mark", "p"),
                                                                  ("tap", "css:section[aria-labelledby=best-lifts-title] li:last-child a[href^='/exercises/']"),
                                                                  ("back", "p")], via=["/", "/exercises/:id"]),
     ],
-    # Exercise detail: its own header Back must return to the opener where it was; its session rows and best
-    # tiles open workouts (exercise-page 03) and back must return to the same place.
+    # Exercise detail: its own header Back must return to the opener where it was; its session rows
+    # open workouts (exercise-page 03) and back must return to the same place.
     "Exercise detail - strength": [
         F("Exercise detail: header back -> workout", [
             HOME, CARD, ("scroll", 300), ("mark", "w"), EXERCISE_LINK, ("scroll", 400), ("tapback", "^back$", "w")],
@@ -265,9 +322,11 @@ BACK = {
             HOME, CARD, EXERCISE_LINK, ("scroll", 500), ("mark", "e"),
             ("tap", "css:[data-testid=session-row] a[href^='/workouts/']"), ("scroll", 200), ("back", "e")],
           via=["/", "/workouts/:id"]),
-        F("Exercise detail: best row -> workout -> back", [
-            HOME, CARD, EXERCISE_LINK, ("mark", "e"),
-            ("tap", "css:ul[aria-label='Other bests'] a[href^='/workouts/']"), ("back", "e")],
+        # a sheet is not a back step: back from the workout lands on the exercise page (its sheet shown again, as the
+        # sheet states check), and closing the sheet leaves the page we marked
+        F("Exercise detail: PR history row -> workout -> back", [
+            HOME, CARD, EXERCISE_LINK, ("scroll", 600), ("mark", "e"), ("tap", "^pr history"),
+            ("tap", "css:[role=dialog] a[href^='/workouts/']"), ("backnot", "^/workouts/"), ("tap", "^close$"), ("same", "e")],
           via=["/", "/workouts/:id"]),
     ],
     "Feed": [
@@ -318,11 +377,14 @@ BACK.update({
         HOME, FEED, ("tap", "^manage friends$"), ("mark", "m"), ("tap", "css:main a[href^='/friends/people/']"),
         ("back", "m")], via=["/", "/friends", "/friends/people/:id"])],
 })
-DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and best row"
+DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
+    "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
+    "Area - last session the same, older sessions": "same page as 'Area - above usual' with a mocked answer",
+    "Area - not trained": "same page as 'Area - above usual' with a mocked answer",
+    "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
-    "Weekly volume": "leaf: no child screen",
     "Crew": "leaf: no child screen",
     "Crew - propose challenge": "covered by Crew (same page, other mock)",
     "Friend workout": "leaf: social mode has no exercise links",
@@ -332,6 +394,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Invite - logged out": "logged out: message only",
     "Invite - invalid link": "leaf: message only",
     "Log (redirect)": "redirect: no screen of its own",
+    "Weekly volume (redirect)": "redirect: no screen of its own",
     "Logger - draft": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",
@@ -346,7 +409,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Exercise detail - top of range": DETAIL_LEAF,
     "Exercise detail - cardio": DETAIL_LEAF,
     "Exercise detail - never done": DETAIL_LEAF,
-    "Exercise detail - how to section": DETAIL_LEAF,
+    "Exercise detail - how to sheet": DETAIL_LEAF,
     "Body weight": "leaf: no child screen",
     "New goal": "form: the lift picker returns by replace, not a back step",
     "Goal": "leaf: no child screen",
