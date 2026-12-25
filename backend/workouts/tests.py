@@ -7584,7 +7584,8 @@ class AreaAPITests(APITestCase):
         self.log(8, self.deadlift, 3)  # counts half
         self.log(-1, self.squat, 7)  # after today: not counted
         area = self.area()
-        self.assertEqual(set(area), {'muscle_group', 'state', 'recent_sets', 'usual_sets', 'weeks'})
+        self.assertEqual(set(area), {'muscle_group', 'state', 'recent_sets', 'usual_sets', 'weeks',
+                                     'sessions', 'sessions_total', 'last_vs_previous'})
         self.assertEqual([week['sets'] for week in area['weeks']], [4, 0, 0, 0, 0, 0, 1.5, 6])
         self.assertEqual([week['ends_on'] for week in area['weeks']], [
             '2026-10-28', '2026-11-04', '2026-11-11', '2026-11-18', '2026-11-25', '2026-12-02', '2026-12-09', '2026-12-16'])
@@ -7616,3 +7617,122 @@ class AreaAPITests(APITestCase):
             self.assertEqual(self.client.get('/api/analytics/areas/legs/', params).status_code,
                              self.client.get('/api/analytics/muscle-balance/', params).status_code, params)
         self.assertEqual(self.client.get('/api/analytics/areas/legs/', {'today': 'soon'}).status_code, 400)
+
+
+class AreaSessionsAPITests(APITestCase):
+    """The area endpoint's sessions: workouts with a strength exercise of the group, each with that group's volume."""
+    today = AreaAPITests.today
+    log = AreaAPITests.log
+    area = AreaAPITests.area
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='sessions', password='password123')
+        self.client.force_authenticate(self.user)
+        self.bench = Exercise.objects.create(name='Area bench', muscle_group='chest', secondaryMuscles=['triceps'])
+        self.curl = Exercise.objects.create(name='Area curl', muscle_group='arms')
+        self.deadlift = Exercise.objects.create(
+            name='Area deadlift', muscle_group='back', secondaryMuscles=['hamstrings', 'glutes'])
+        self.dip = Exercise.objects.create(name='Area dip', muscle_group='chest', body_weight_share=70)
+        self.run = Exercise.objects.create(name='Area run', muscle_group='chest', category='cardio')
+
+    def add(self, workout, exercise, sets=2, weight=100, **fields):
+        return PerformedExercise.objects.create(**{
+            'workout': workout, 'exercise': exercise, 'sets': sets, 'reps_per_set': [5] * sets,
+            'weights_per_set': [weight] * sets, 'weight_unit': 'lb', **fields})
+
+    def cardio(self, workout):
+        return PerformedExercise.objects.create(
+            workout=workout, exercise=self.run, sets=0, reps_per_set=[], weights_per_set=[], duration_sec=600)
+
+    def test_no_sessions(self):
+        area = self.area('chest')
+        self.assertEqual((area['sessions'], area['sessions_total'], area['last_vs_previous']), ([], 0, None))
+
+    def test_a_session_has_a_strength_exercise_of_the_group_newest_first(self):
+        old = self.log(9, self.bench)
+        new = self.log(2, self.bench)
+        same_day = self.log(2, self.bench)
+        self.log(1, self.curl)
+        self.cardio(self.log(0, self.curl))  # cardio of the group never makes a session
+        area = self.area('chest')
+        self.assertEqual([s['workout_id'] for s in area['sessions']], [same_day.id, new.id, old.id])
+        self.assertEqual(area['sessions_total'], 3)
+        self.assertEqual(area['sessions'][0], {
+            'workout_id': same_day.id, 'workout_day': '2026-12-14', 'name': 'Leg day', 'area_volume': 1500})
+
+    def test_a_secondary_muscle_does_not_make_a_session(self):
+        self.log(1, self.deadlift)  # back; legs only as secondary muscles
+        self.assertEqual(self.area('legs')['sessions'], [])
+        self.assertEqual(self.area('back')['sessions_total'], 1)
+
+    def test_only_the_areas_rows_count_in_a_mixed_workout(self):
+        workout = self.log(1, self.bench, sets=3, weight=100)  # 1500
+        self.add(workout, self.bench, sets=1, weight=200)  # 1000
+        self.add(workout, self.curl, sets=2, weight=30)  # 300, arms
+        self.cardio(workout)
+        self.assertEqual(self.area('chest')['sessions'][0]['area_volume'], 2500)
+        self.assertEqual(self.area('arms')['sessions'][0]['area_volume'], 300)
+
+    def test_kg_rows_are_converted_and_bodyweight_rows_use_the_set_load(self):
+        from .models import to_lb
+        workout = self.log(1, self.bench, sets=3, weight=100, weight_unit='kg')
+        self.assertEqual(self.area('chest')['sessions'][0]['area_volume'], round(to_lb(1500, 'kg')))
+        self.add(workout, self.dip, sets=2, weight=25, body_weight_used=200, body_weight_used_unit='lb')
+        self.assertEqual(self.area('chest')['sessions'][0]['area_volume'], round(to_lb(1500, 'kg') + 10 * 165))
+        legacy = self.log(0, self.dip, sets=2, weight=25)  # no Body Weight Used: logged weight only
+        self.assertEqual(self.area('chest')['sessions'][0], {
+            'workout_id': legacy.id, 'workout_day': '2026-12-16', 'name': 'Leg day', 'area_volume': 250})
+
+    def test_last_against_the_one_before(self):
+        self.log(5, self.bench, sets=2, weight=500)  # older ones never matter
+        previous = self.log(3, self.bench, sets=2, weight=100)  # 1000
+        self.add(previous, self.curl, sets=2, weight=400)  # another area's rows change nothing
+        last = self.log(1, self.bench, sets=2, weight=100)
+        row = last.performed_exercises.get()
+        for weight, expected in ((106, ('more', 6)), (103, ('more', 3)), (102, ('same', 2)), (100, ('same', 0)),
+                                 (98, ('same', 2)), (97, ('less', 3)), (92, ('less', 8)), (0, ('less', 100)),
+                                 # the band is judged on the rounded percent: 2.4% reads 2 (same), 2.5% reads 3
+                                 (102.4, ('same', 2)), (102.5, ('more', 3)), (97.6, ('same', 2)), (97.5, ('less', 3))):
+            row.weights_per_set = [weight, weight]
+            row.save()
+            verdict = self.area('chest')['last_vs_previous']
+            self.assertEqual(set(verdict), {'direction', 'percent'})
+            self.assertEqual((verdict['direction'], verdict['percent']), expected, weight)
+
+    def test_one_session_or_a_previous_one_without_volume_has_no_comparison(self):
+        self.log(3, self.bench, sets=2, weight=0)
+        self.assertIsNone(self.area('chest')['last_vs_previous'])
+        self.log(1, self.bench)
+        area = self.area('chest')
+        self.assertEqual((area['sessions_total'], area['last_vs_previous']), (2, None))
+
+    def test_the_workout_day_orders_and_labels_in_any_time_zone(self):
+        early = self.log(3, self.bench)  # saved later on the clock, but an earlier day where the user was
+        Workout.objects.filter(pk=early.pk).update(date=datetime(2026, 12, 14, 3, tzinfo=dt_timezone.utc))
+        late = self.log(2, self.bench)
+        Workout.objects.filter(pk=late.pk).update(date=datetime(2026, 12, 13, 22, tzinfo=dt_timezone.utc))
+        for zone in ('UTC', 'Asia/Makassar', 'America/Los_Angeles'):
+            with timezone.override(zone):
+                sessions = self.area('chest')['sessions']
+            self.assertEqual([(s['workout_id'], s['workout_day']) for s in sessions],
+                             [(late.id, '2026-12-14'), (early.id, '2026-12-13')], zone)
+
+    def test_only_the_own_sessions(self):
+        other = User.objects.create_user(username='sessions-other', password='password123')
+        self.log(1, self.bench, user=other)
+        self.log(2, self.bench, user=other)
+        area = self.area('chest')
+        self.assertEqual((area['sessions'], area['sessions_total'], area['last_vs_previous']), ([], 0, None))
+
+    def test_twenty_sessions_at_most_with_the_same_number_of_queries(self):
+        for days_ago in (1, 2):
+            self.add(self.log(days_ago, self.bench), self.dip)
+        with CaptureQueriesContext(connection) as few:
+            self.area('chest')
+        for days_ago in range(3, 23):
+            self.add(self.log(days_ago, self.bench), self.dip)
+        with CaptureQueriesContext(connection) as many:
+            area = self.area('chest')
+        self.assertEqual(len(many), len(few))
+        self.assertEqual((len(area['sessions']), area['sessions_total']), (20, 22))
+        self.assertEqual(area['sessions'][-1]['workout_day'], '2026-11-26')

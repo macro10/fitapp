@@ -13,6 +13,7 @@ const COLUMN_GAP = 0.67;
 const COMPACT_GAP = 0.33;
 const COMPACT_SCALE = 0.75; // the numbers' size when they are too wide for their bars
 const SPARE_PX = 2; // on each side of a number inside its bar
+const NUMBER_GAP_PX = 6; // between the numbers of neighbours, or "10 10 10" reads as one number
 const MIDDLE_DATE_FROM = 18; // chart width from which three labels fit under the bars
 
 /**
@@ -33,8 +34,8 @@ const textWidth = (text) => [...text].reduce((sum, char) => sum + (char === "." 
  * What fits in a chart `width` em wide, its text `font` px tall (width null: not measured, all of it).
  * `compact`: the numbers are too wide for their columns, so they get smaller and the columns closer;
  * `middleDate`: room for a third date label; `fits[i]`: number i fits inside its bar with 2 px to spare on each
- * side; `shown[i]`: number i is shown: all of them, or, when neighbours would touch, the last bar's and the
- * tallest other bar's whose number stays clear of it. Numbers are never rounded.
+ * side; `shown[i]`: number i is shown: all of them, or, when neighbours would come within 6 px of each other, only
+ * the last bar's and the tallest other bar's whose number stays 6 px clear of the last one. Never rounded.
  */
 export function chartFit(width, numbers, font) {
   const all = numbers.map(() => true);
@@ -45,13 +46,17 @@ export function chartFit(width, numbers, font) {
   const column = (width - 7 * gap) / 8;
   const widths = full.map((text) => text * (compact ? COMPACT_SCALE : 1));
   const spare = font ? SPARE_PX / font : 0;
-  const touch = (a, b) => (widths[a] + widths[b]) / 2 >= (column + gap) * Math.abs(a - b);
+  const room = font ? NUMBER_GAP_PX / font : 0; // not measured: the numbers must only not touch
+  const close = (a, b) => {
+    const between = (column + gap) * Math.abs(a - b) - (widths[a] + widths[b]) / 2;
+    return between <= 0 || between < room;
+  };
   const last = numbers.length - 1;
   let shown = all;
-  if (compact && numbers.some((_, i) => i < last && touch(i, i + 1))) {
+  if (numbers.some((_, i) => i < last && close(i, i + 1))) {
     let tallest = -1;
     numbers.forEach((number, i) => {
-      if (i < last && !touch(i, last) && (tallest < 0 || number >= numbers[tallest])) tallest = i;
+      if (i < last && !close(i, last) && (tallest < 0 || number >= numbers[tallest])) tallest = i;
     });
     shown = numbers.map((_, i) => i === last || i === tallest);
   }

@@ -398,3 +398,27 @@ test('after delete there is no back step to the deleted workout', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'home' })).toBeInTheDocument());
   expect(screen.queryByRole('button', { name: /more actions/i })).not.toBeInTheDocument();
 });
+
+describe('area chips', () => {
+  beforeEach(() => getExerciseRecords.mockResolvedValue({ best_e1rm: null, prs: [], series: [], series_unit: 'lb' }));
+
+  test('under the meta line: links to the areas trained, in area order', async () => {
+    setWorkouts([workout]);
+    getWorkoutDetail.mockResolvedValue(workout);
+    renderAt(['/workouts/7']);
+    const chips = await screen.findAllByRole('link', { name: / area$/ });
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Chest', 'Back']);
+    expect(chips.map((chip) => chip.getAttribute('href'))).toEqual(['/areas/chest', '/areas/back']);
+  });
+
+  test('none for a cardio-only workout', async () => {
+    const running = { id: 4, name: 'Running', muscle_group: 'legs', category: 'cardio' };
+    const run = { ...workout, name: 'Cardio Workout', total_volume: 0,
+      performed_exercises: [{ id: 40, exercise: running, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1200 }] };
+    setWorkouts([run]);
+    getWorkoutDetail.mockResolvedValue(run);
+    renderAt(['/workouts/7']);
+    await screen.findByTestId('workout-meta');
+    expect(screen.queryByRole('link', { name: / area$/ })).toBeNull();
+  });
+});

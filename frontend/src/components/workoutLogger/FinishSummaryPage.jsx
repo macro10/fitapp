@@ -22,6 +22,7 @@ import { ProgressRing } from "../ui/progress-ring";
 import { pressClass, SurfaceLink } from "../ui/link-card";
 import SaveTemplateDialog from "../SaveTemplateDialog";
 import PerformedExerciseList from "../PerformedExerciseList";
+import { AreaChips } from "../areas/AreaChips";
 import { exerciseIdOf, useRecords, workoutPRs } from "../../hooks/useWorkoutRecords";
 import { toDateKey } from "../../utils/bodyWeight";
 import { crewDayText } from "../../utils/crew";
@@ -247,6 +248,7 @@ export default function FinishSummaryPage() {
               <p className="mt-1 max-w-full break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
                 {workoutMetaLine(workout, unit, { duration })}
               </p>
+              <AreaChips workout={workout} exerciseMap={exerciseMap} className="mt-2 justify-center" />
             </div>
 
             {reachedGoals.length > 0 && <ReachedGoals goals={reachedGoals} unit={unit} />}
