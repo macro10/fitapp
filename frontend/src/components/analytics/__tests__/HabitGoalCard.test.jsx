@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import HabitGoalCard from '../cards/HabitGoalCard';
-import { cancelBreak, changeBreak, getHabitGoal, planBreak, removeHabitGoal, setHabitGoal } from '../../../api';
+import { cancelBreak, changeBreak, getHabitGoal, getWeeklyFrequencyAnalytics, planBreak, removeHabitGoal, setHabitGoal } from '../../../api';
 import { clearKept } from '../../../utils/keptPages';
 
 jest.mock('../../../api', () => ({
   getHabitGoal: jest.fn(),
+  getWeeklyFrequencyAnalytics: jest.fn(),
   setHabitGoal: jest.fn(),
   removeHabitGoal: jest.fn(),
   planBreak: jest.fn(),
@@ -29,9 +30,14 @@ const breakOf = (starts_on, ends_on, weeks) => ({ id: 7, starts_on, ends_on, wee
 const streakOf = (current, longest, forgiven, met, of) => ({ current, longest, forgiven, recent: { met, of } });
 const noGoal = (more) => goalOf({ days: null, status: null, trained: [], ...more });
 
-const show = async (goal) => {
+// days trained per week, oldest first, ending with the current week (2026-W51)
+const weeksOf = (counts, goal = 3) => ({
+  weekly_frequency: counts.map((dayCount, i) => ({ week: `2026-W${51 - counts.length + 1 + i}`, dayCount, workoutCount: dayCount, goal })),
+});
+const show = async (goal, weeks = weeksOf([])) => {
   clearKept(); // each one is a newly opened app
   getHabitGoal.mockResolvedValue(goal);
+  getWeeklyFrequencyAnalytics.mockResolvedValue(weeks);
   const view = render(<HabitGoalCard />);
   await waitFor(() => expect(screen.queryByTestId('habit-goal-loading')).not.toBeInTheDocument());
   return view;
@@ -52,7 +58,7 @@ test('on track: ring, words and the seven days', async () => {
   await show(goalOf({ trained: [14, 15] }));
   expect(screen.getByRole('img', { name: '2 of 3 days this week' })).toBeInTheDocument();
   expect(screen.getByText("On track")).toBeInTheDocument();
-  expect(screen.getByText("1 more by Sunday")).toBeInTheDocument();
+  expect(screen.getByText("2 of 3 days")).toBeInTheDocument();
   expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual([
     'Monday, trained', 'Tuesday, trained', 'Wednesday, today', 'Thursday, upcoming', 'Friday, upcoming', 'Saturday, upcoming', 'Sunday, upcoming',
   ]);
@@ -61,20 +67,20 @@ test('on track: ring, words and the seven days', async () => {
 test('a day trained today is both checked and today', async () => {
   await show(goalOf({ trained: [16] }));
   expect(screen.getByRole('listitem', { name: 'Wednesday, today, trained' })).toBeInTheDocument();
-  expect(screen.getByText("2 more by Sunday")).toBeInTheDocument();
+  expect(screen.getByText("1 of 3 days")).toBeInTheDocument();
 });
 
 test('done', async () => {
   await show(goalOf({ status: 'done', trained: [14, 15, 16] }));
   expect(screen.getByText('Done')).toBeInTheDocument();
-  expect(screen.getByText('3 days trained')).toBeInTheDocument();
+  expect(screen.getByText('3 of 3 days')).toBeInTheDocument();
 });
 
 test.each([
-  ['several days left', 18, 4, [14], '3 more by Sunday'],
-  ['today already trained', 18, 4, [14, 18], '2 more by Sunday'],
-  ['only today left', 20, 3, [14, 15], '1 more today'],
-  ['only tomorrow left', 19, 3, [14, 19], '1 more by Sunday'],
+  ['several days left', 18, 4, [14], '1 of 4 days'],
+  ['today already trained', 18, 4, [14, 18], '2 of 4 days'],
+  ['only today left', 20, 3, [14, 15], '2 of 3 days'],
+  ['only tomorrow left', 19, 3, [14, 19], '2 of 3 days'],
 ])('last chance, %s', async (_, today, days, trained, line) => {
   at(today);
   await show(goalOf({ days, trained, status: 'last_chance' }));
@@ -279,29 +285,103 @@ describe('focus after the dialog closes', () => {
 });
 
 describe('Streak', () => {
-  const fact = (label) => screen.getByText(label).parentElement;
-
-  test('with a forgiven week and recent weeks on goal', async () => {
+  // the Streak is part of the line under the Week Status; forgiven weeks, the longest one and recent weeks are in the sheet
+  test('follows the count', async () => {
     await show(goalOf({ streak: streakOf(11, 11, 1, 11, 12) }));
-    expect(fact('Streak, 1 week forgiven')).toHaveTextContent('11 weeks');
-    expect(fact('Recent weeks on goal')).toHaveTextContent('11 of 12');
+    expect(screen.getByText('1 of 3 days · 11 weeks in a row')).toBeInTheDocument();
   });
 
-  test('nothing forgiven, first week just met: no "0 of 0"', async () => {
+  test('first week just met: one week, and no "0 of 0"', async () => {
     await show(goalOf({ status: 'done', streak: streakOf(1, 1, 0, 0, 0) }));
-    expect(fact('Streak')).toHaveTextContent(/1 week$/);
-    expect(screen.queryByText('Recent weeks on goal')).not.toBeInTheDocument();
+    expect(screen.getByText('1 of 3 days · 1 week in a row')).toBeInTheDocument();
+    expect(screen.queryByText(/0 of 0|Recent weeks/)).not.toBeInTheDocument();
   });
 
-  test('after one ends, only the longest is shown', async () => {
+  test('after one ends, the count stands alone', async () => {
     await show(goalOf({ streak: streakOf(0, 9, 0, 8, 12) }));
-    expect(fact('Longest streak')).toHaveTextContent('9 weeks');
-    expect(screen.queryByText(/^Streak|ended|lost|0 weeks/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 of 3 days')).toBeInTheDocument();
+    expect(screen.queryByText(/in a row|streak|ended|lost|0 weeks/i)).not.toBeInTheDocument();
   });
 
   test.each([['null', null], ['no finished week', streakOf(0, 0, 0, 0, 0)]])('hidden when there is nothing to show: %s', async (_, streak) => {
     await show(goalOf({ streak }));
-    expect(screen.queryByText(/streak|Recent weeks/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/streak|in a row|Recent weeks/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('consistency row', () => {
+  const strip = () => screen.queryByTestId('week-strip');
+
+  test('says the run in words beside a decorative strip of 12 weeks', async () => {
+    await show(goalOf({ trained: [14] }), weeksOf([1, 3, 3, 3, 1]));
+    expect(await screen.findByRole('button', { name: '3 days a week for 3 weeks' })).toBeInTheDocument();
+    expect(strip()).toHaveAttribute('aria-hidden', 'true');
+    expect(strip().children).toHaveLength(12);
+  });
+
+  test('back in front on a later day the row is asked for again; a failed refresh keeps what is shown', async () => {
+    const comeBack = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await show(goalOf({ trained: [14] }), weeksOf([1, 3, 3, 3, 1]));
+    expect(await screen.findByRole('button', { name: '3 days a week for 3 weeks' })).toBeInTheDocument();
+
+    getWeeklyFrequencyAnalytics.mockRejectedValue(new Error('offline'));
+    await comeBack();
+    expect(screen.getByRole('button', { name: '3 days a week for 3 weeks' })).toBeInTheDocument();
+
+    at(17);
+    getWeeklyFrequencyAnalytics.mockResolvedValue(weeksOf([1, 3, 3, 3, 3]));
+    await comeBack();
+    expect(await screen.findByRole('button', { name: '3 days a week for 4 weeks' })).toBeInTheDocument();
+    expect(getWeeklyFrequencyAnalytics).toHaveBeenLastCalledWith('2026-06-22', '2026-12-17');
+  });
+
+  test('after the goal is changed the row is asked for again, and stays meanwhile', async () => {
+    await show(goalOf({ trained: [14] }), weeksOf([1, 3, 3, 3, 1]));
+    expect(await screen.findByRole('button', { name: '3 days a week for 3 weeks' })).toBeInTheDocument();
+    setHabitGoal.mockResolvedValue(goalOf({ days: 4, trained: [14] }));
+    getWeeklyFrequencyAnalytics.mockResolvedValue(weeksOf([3, 0, 2, 1]));
+    fireEvent.click(button('Edit weekly goal'));
+    fireEvent.click(screen.getAllByRole('radio')[3]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Aim for 4/ })); });
+    expect(await screen.findByRole('button', { name: 'Averaging 2 days a week' })).toBeInTheDocument();
+    expect(getWeeklyFrequencyAnalytics).toHaveBeenCalledTimes(2);
+  });
+
+  test('the current week joins the run once it is there', async () => {
+    await show(goalOf({ status: 'done', trained: [14, 15, 16] }), weeksOf([1, 3, 3, 3, 3]));
+    expect(await screen.findByRole('button', { name: '3 days a week for 4 weeks' })).toBeInTheDocument();
+  });
+
+  test('no run: the average', async () => {
+    await show(goalOf(), weeksOf([3, 0, 2, 1]));
+    expect(await screen.findByRole('button', { name: 'Averaging 2 days a week' })).toBeInTheDocument();
+  });
+
+  test('no row with nothing to say, and the rest of the card stays', async () => {
+    await show(goalOf({ trained: [14] }), weeksOf([1]));
+    await waitFor(() => expect(getWeeklyFrequencyAnalytics).toHaveBeenCalled());
+    await act(async () => {});
+    expect(strip()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /a week/ })).not.toBeInTheDocument();
+    expect(screen.getByText('On track')).toBeInTheDocument();
+    expect(button('Edit weekly goal')).toBeInTheDocument();
+  });
+
+  test('no row when the weeks fail to load', async () => {
+    getHabitGoal.mockResolvedValue(goalOf());
+    clearKept();
+    getWeeklyFrequencyAnalytics.mockRejectedValue(new Error('offline'));
+    render(<HabitGoalCard />);
+    expect(await screen.findByText('On track')).toBeInTheDocument();
+    await act(async () => {});
+    expect(strip()).not.toBeInTheDocument();
+  });
+
+  test('without a goal there is no row and the weeks are not asked for', async () => {
+    await show(noGoal({ suggested: 3 }), weeksOf([3, 3, 3, 1]));
+    expect(screen.getByText('How many days a week do you want to train?')).toBeInTheDocument();
+    expect(strip()).not.toBeInTheDocument();
+    expect(getWeeklyFrequencyAnalytics).not.toHaveBeenCalled();
   });
 });
 
@@ -317,6 +397,14 @@ describe('Break', () => {
     expect(screen.getByRole('img', { name: '1 of 3 days this week' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(7);
     expect(screen.queryByText(/^Break from/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/in a row/)).not.toBeInTheDocument(); // the Break line stands alone
+  });
+
+  test('Break weeks are left out of the consistency row', async () => {
+    const brk = breakOf('2026-12-07', '2026-12-20', 2); // last week and this one
+    await show(goalOf({ status: 'break', trained: [], brk }), weeksOf([3, 3, 0, 0]));
+    expect(await screen.findByRole('button', { name: '3 days a week for 2 weeks' })).toBeInTheDocument();
+    expect(screen.getByText('On a break')).toBeInTheDocument();
   });
 
   test('a Break week without a Streak', async () => {

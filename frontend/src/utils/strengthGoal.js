@@ -1,5 +1,5 @@
 // Strength Goal display and form helpers. A goal and a best set read weight first ("225 lb × 5").
-import { formatMonth, formatShortDate, parseDay } from './formatDate';
+import { formatShortDate, parseDay } from './formatDate';
 import { convertWeight, formatWeight, normalizeUnit } from './weight';
 import { shortLiftName } from './shortNames';
 import { defaultStep, defaultWeight, maxWeight, snapWeight } from './setEntry';
@@ -20,14 +20,25 @@ export function formatGoalTarget(goal, unit = 'lb') {
 export const TREND_LABELS = {
   rising: 'Rising',
   stalled: 'Steady',
-  falling: 'Below your best',
+  falling: 'Easing',
   unknown: 'Not enough yet to tell',
 };
 
-/** When the target may be reached: against the deadline if there is one, else the month; '' when unknown. */
-export function formatOutlook(goal) {
-  if (goal.deadline_outlook) return goal.deadline_outlook === 'ahead' ? 'On pace for your date' : 'Likely after your date';
-  return goal.projected_month ? `Around ${formatMonth(goal.projected_month)}` : '';
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (date) => MONTHS[Number(date.slice(5, 7)) - 1]; // 'YYYY-MM' or 'YYYY-MM-DD', as written
+
+/**
+ * A goal's outlook in a few calm words. With a deadline that can be judged: "On track for February" or
+ * "A bit behind for February" (the deadline's month). Otherwise the Lift Trend, and without a deadline the projected
+ * month after it: "Rising · around February". '' when the Lift Trend is not known yet.
+ */
+export function goalOutlook(goal) {
+  if (goal.deadline && goal.deadline_outlook) {
+    return `${goal.deadline_outlook === 'ahead' ? 'On track' : 'A bit behind'} for ${monthName(goal.deadline)}`;
+  }
+  const trend = goal.trend === 'unknown' ? '' : (TREND_LABELS[goal.trend] ?? '');
+  if (!trend || goal.deadline || !goal.projected_month) return trend;
+  return `${trend} · around ${monthName(goal.projected_month)}`;
 }
 
 const rowOf = (set) => ({ ...set, reps_per_set: [set.reps], weights_per_set: [set.weight] });
@@ -88,28 +99,24 @@ export function formatDeadlineShort(deadline, today) {
 }
 
 /**
- * A goal's words on the Strength goals card: short lift name (`among`: the goals shown together) and target,
- * then one line: `best` left, `word` + `when` right: the Lift Trend and the deadline ("Rising · Feb 20"), or
- * "Behind · Feb 20" when the target looks likely after the deadline. Without a deadline the Lift Trend alone;
- * an unknown Lift Trend shows only the deadline (or nothing).
- * `label` says it all in full.
+ * A goal's words on the Strength goals card: short lift name (`among`: the goals shown together) and target
+ * ("225 lb × 5"), then under the bar the `outlook` (see goalOutlook; `strong` = good news, shown in green) and
+ * the best set as `now` ("now 195 × 8"). `label` says it all in full.
  */
 export function goalCardWords(goal, unit, today, among = []) {
   const best = formatBest(goal.best, goal.exercise, unit);
-  const bestLine = best ? `Best ${best}` : 'No best yet';
-  const trend = TREND_LABELS[goal.trend];
-  const outlook = formatOutlook(goal);
-  const behind = goal.deadline_outlook === 'behind';
+  const outlook = goalOutlook(goal);
+  const target = formatGoalTarget(goal, unit);
   return {
     name: shortLiftName(goal.exercise, { among }),
-    target: withoutUnit(formatGoalTarget(goal, unit), unit),
-    best: withoutUnit(bestLine, unit),
-    word: behind ? 'Behind' : (goal.trend === 'unknown' ? '' : trend), // an unknown trend is only read out
-    strong: !behind && goal.trend === 'rising',
-    when: goal.deadline ? formatDeadlineShort(goal.deadline, today) : '',
+    target,
+    now: best ? withoutUnit(`now ${best}`, unit) : 'No best yet',
+    outlook,
+    strong: outlook.startsWith('On track') || outlook.startsWith(TREND_LABELS.rising),
     label: [
-      `${goal.exercise.name}, goal ${formatGoalTarget(goal, unit)}${goal.deadline ? ` by ${formatShortDate(goal.deadline)}` : ''}`,
-      bestLine, trend, outlook,
+      `${goal.exercise.name}, goal ${target}${goal.deadline ? ` by ${formatShortDate(goal.deadline)}` : ''}`,
+      best ? `Now ${best}` : 'No best yet',
+      outlook || TREND_LABELS[goal.trend],
     ].filter(Boolean).join('. '),
   };
 }

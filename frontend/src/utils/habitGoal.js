@@ -48,24 +48,22 @@ export function weekWords(goal, days) {
   }
 }
 
+/**
+ * { title, line } for the Progress hero: the Week Status headline as in weekWords, and under it the count and the
+ * Streak ("3 of 3 days · 1 week in a row"; the Streak only when there is one). A Break keeps its own line.
+ */
+export function heroWords(goal, days) {
+  const { title, line } = weekWords(goal, days);
+  if (goal.week.status === 'break') return { title, line };
+  const count = `${goal.week.done} of ${dayCount(goal.days_per_week)}`;
+  const streak = goal.streak?.current > 0 ? `${weekCount(goal.streak.current)} in a row` : null;
+  return { title, line: [count, streak].filter(Boolean).join(' · ') };
+}
+
 /** "3 a week from Monday" / "No weekly goal from Monday"; null without a pending change. */
 export function pendingText(pending) {
   if (!pending) return null;
   return pending.days_per_week === null ? 'No weekly goal from Monday' : `${pending.days_per_week} a week from Monday`;
-}
-
-/** [{ value, label }]: the Streak (the longest when there is none now) and the recent weeks, each only if there is one. */
-export function streakFacts(streak) {
-  if (!streak) return [];
-  const { current, longest, forgiven, recent } = streak;
-  const facts = [];
-  if (current > 0) {
-    facts.push({ value: weekCount(current), label: forgiven > 0 ? `Streak, ${weekCount(forgiven)} forgiven` : 'Streak' });
-  } else if (longest > 0) {
-    facts.push({ value: weekCount(longest), label: 'Longest streak' });
-  }
-  if (recent.of > 0) facts.push({ value: `${recent.met} of ${recent.of}`, label: 'Recent weeks on goal' });
-  return facts;
 }
 
 const MAX_BREAK_WEEKS = 4;

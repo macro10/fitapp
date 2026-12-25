@@ -48,7 +48,7 @@ test('reopened: every card at once, without a wait or placeholders', async () =>
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.getByText('Set a weekly goal')).toBeInTheDocument();
   expect(screen.getByText('Add a strength goal').closest('.hidden')).toBeNull();
-  ['Try rows', 'Reached', 'Consistency', 'Muscle balance', 'Best lifts'].forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
+  ['Try rows', 'Reached', 'Areas', 'Best lifts'].forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
 });
 
 test('reopened: what changed elsewhere shows once the fresh answer is in', async () => {

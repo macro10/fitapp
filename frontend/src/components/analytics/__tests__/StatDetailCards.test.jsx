@@ -1,8 +1,7 @@
-// Progress stats that open a Stat Detail sheet: Weekly goal (Streak) and Consistency's Average.
+// Progress stats that open a Stat Detail sheet: the Weekly goal card's consistency row and Consistency's Average.
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { NavigationProvider, useNav } from '../../../contexts/NavigationContext';
-import ConsistencyCard from '../cards/ConsistencyCard';
 import HabitGoalCard from '../cards/HabitGoalCard';
 import { getHabitGoal, getWeeklyFrequencyAnalytics } from '../../../api';
 import { clearKept } from '../../../utils/keptPages';
@@ -42,27 +41,18 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test('the Weekly goal card opens the Streak sheet: a week opens its recap, back reopens the sheet', async () => {
+test('the Weekly goal card\'s consistency row opens the Consistency sheet: a week opens its recap, back reopens the sheet', async () => {
   renderIn(<HabitGoalCard />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Weekly goal' }));
-  const sheet = await screen.findByRole('dialog');
-  expect(sheet).toHaveTextContent('Streak');
-  expect(sheet).toHaveTextContent(/4\s*weeks in a row/);
-  await within(sheet).findAllByRole('link');
-  fireEvent.click(recapLink(sheet));
-  expect(await screen.findByText('recap page')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  expect(await screen.findByRole('dialog')).toHaveTextContent('Streak');
-});
-
-test('Consistency\'s Average opens its sheet: a week opens its recap, back reopens the sheet', async () => {
-  renderIn(<ConsistencyCard />);
-  fireEvent.click(await screen.findByRole('button', { name: /days a week/ }));
+  expect(await screen.findByText('1 of 3 days · 4 weeks in a row')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Weekly goal' })).not.toBeInTheDocument(); // the card itself opens nothing
+  fireEvent.click(await screen.findByRole('button', { name: /^(Averaging )?\d days? a week/ }));
   const sheet = await screen.findByRole('dialog');
   expect(sheet).toHaveTextContent('Average');
   expect(sheet).toHaveTextContent(/3\.0\s*days a week/);
+  await within(sheet).findAllByRole('link');
   fireEvent.click(recapLink(sheet));
   expect(await screen.findByText('recap page')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(await screen.findByRole('dialog')).toHaveTextContent('Average');
 });
+

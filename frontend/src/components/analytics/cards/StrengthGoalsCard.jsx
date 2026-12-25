@@ -69,11 +69,10 @@ function GoalRow({ goal, unit, today, among }) {
           </span>
         </span>
         <span className="flex flex-wrap justify-between gap-x-3 text-sm num">
-          <span className="whitespace-nowrap text-muted-foreground">{words.best}</span>
-          <span className="whitespace-nowrap">
-            {words.word && <span className={cn("font-semibold", words.strong ? "text-primary" : "text-muted-foreground")}>{words.word}</span>}
-            {words.when && <span className="text-muted-foreground">{words.word ? " · " : ""}{words.when}</span>}
-          </span>
+          {words.outlook && (
+            <span className={cn("font-semibold", words.strong ? "text-primary" : "text-muted-foreground")}>{words.outlook}</span>
+          )}
+          <span className="ml-auto whitespace-nowrap text-muted-foreground">{words.now}</span>
         </span>
       </button>
       <StatDetailSheet
