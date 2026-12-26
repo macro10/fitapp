@@ -1,6 +1,8 @@
 // Words and small numbers of the Session Glance (the summary card on the workout view), from
 // GET /api/workouts/:id/glance/. Pure: the card only lays them out. Calm words, "-" is a plain minus.
 
+import { formatWeightNumber, normalizeUnit } from './weight';
+
 const MAX_MARKS = 8;
 const MAX_RINGS = 3;
 const UP_KINDS = ['up', 'best'];
@@ -133,4 +135,89 @@ export function ghostGlance(areas, liftCount) {
     lifts: Array.from({ length: Math.max(1, Number(liftCount) || 0) }, () => ({ change: { kind: 'same' } })),
     volume: { total: 0, previous_total: 1, change_pct: 0, series: [] },
   };
+}
+
+// ---- Lift rows (session-glance 03): the chip and the trend line of one lift ----
+
+/** The glance's lift of a performed exercise (strength rows only), or null. */
+export function liftOf(glance, pe) {
+  if (pe?.id == null) return null;
+  return list(glance?.lifts).find((lift) => lift?.performed_exercise_id === pe.id) || null;
+}
+
+/** Green only for a gain (a best is one). */
+export const chipIsUp = (change, unit) => markIsUp(shownKind(change, unit));
+
+/** The longest usual chip: a row keeps this much room before the glance answers, so nothing moves when it does. */
+export const CHIP_ROOM = '+12.5 lb';
+
+// "5 lb" | "3 reps" | "1 rep" | "2%": how much, without a sign; '' when the glance gave no amount.
+function amountText(change, unit) {
+  const amount = Math.abs(Number(change?.amount));
+  if (change?.amount == null || !Number.isFinite(amount)) return '';
+  if (change.by === 'weight') {
+    const number = formatWeightNumber(amount, unit, normalizeUnit(change.unit || unit));
+    return number ? `${number} ${normalizeUnit(unit)}` : '';
+  }
+  if (change.by === 'reps') return plural(Math.round(amount), 'rep');
+  if (change.by === 'pct') return `${Math.round(amount)}%`;
+  return '';
+}
+
+// An amount that shows as 0 in the viewer's unit ("0 kg") is no change to the eye.
+const showsZero = (change, unit) => parseFloat(amountText(change, unit)) === 0;
+
+// The kind a row shows: up or lower by an amount that shows as 0 reads as "same".
+function shownKind(change, unit) {
+  const kind = change?.kind;
+  return (kind === 'up' || kind === 'lower') && showsZero(change, unit) ? 'same' : kind;
+}
+
+/** The chip of a lift row: "+5 lb" | "+3 reps" | "+2%" | "Same" | "-2 reps" | "Best" | "New"; '' without a change. */
+export function chipText(change, unit) {
+  switch (shownKind(change, unit)) {
+    case 'best': return 'Best';
+    case 'new': return 'New';
+    case 'same': return 'Same';
+    case 'up': return amountText(change, unit) ? `+${amountText(change, unit)}` : 'Up';
+    case 'lower': return amountText(change, unit) ? `-${amountText(change, unit)}` : 'Lower';
+    default: return '';
+  }
+}
+
+/** The chip in words: "up 5 lb vs last time" | "same as last time" | "down 2 reps vs last time" | "a new best" | "first time". */
+export function changeWords(change, unit) {
+  const amount = amountText(change, unit);
+  const versus = (word) => `${word}${amount ? ` ${amount}` : ''} vs last time`;
+  // a best can be lower than last time (heavier for fewer reps): then it is only a best
+  const gained = Boolean(amount) && Number(change?.amount) > 0 && !showsZero(change, unit);
+  switch (shownKind(change, unit)) {
+    case 'best': return gained ? `a new best, ${versus('up')}` : 'a new best';
+    case 'new': return 'first time';
+    case 'same': return 'same as last time';
+    case 'up': return versus('up');
+    case 'lower': return versus('down');
+    default: return '';
+  }
+}
+
+/** The accessible name of a lift row: "Bench Press, up 5 lb vs last time"; the name alone without a change. */
+export function liftRowLabel(name, change, unit) {
+  const words = changeWords(change, unit);
+  return words ? `${name}, ${words}` : name;
+}
+
+/**
+ * The trend line's points in a width x height box, oldest left: higher values higher up, `pad` kept free on every
+ * side (room for the last point's dot). One point sits at the right in the middle; a flat series is a level line.
+ */
+export function trendPoints(series, { width, height, pad = 4 }) {
+  const values = list(series).filter((point) => point?.value != null && Number.isFinite(Number(point.value))).map((point) => Number(point.value));
+  if (!values.length) return [];
+  const low = Math.min(...values);
+  const span = Math.max(...values) - low;
+  const round = (n) => Math.round(n * 10) / 10;
+  const x = (i) => (values.length === 1 ? width - pad : pad + (i * (width - 2 * pad)) / (values.length - 1));
+  const y = (value) => (span > 0 ? height - pad - ((value - low) / span) * (height - 2 * pad) : height / 2);
+  return values.map((value, i) => ({ x: round(x(i)), y: round(y(value)) }));
 }

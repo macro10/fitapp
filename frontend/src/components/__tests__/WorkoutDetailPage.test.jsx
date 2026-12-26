@@ -296,70 +296,171 @@ test('Rename in the menu opens the sheet and gives the focus back to the menu bu
   await waitFor(() => expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus());
 });
 
-const benchPr = {
-  workout_id: 7, date: '2026-12-03', kind: 'heaviest', value: 155, previous_best: 150, unit: 'lb',
-  performed_exercise_id: 30, set_index: 2,
-};
-
-const prsOf = (byExercise) => getExerciseRecords.mockImplementation((id) =>
-  Promise.resolve({ best_e1rm: null, series: [], prs: byExercise[String(id)] || [] }));
 const exerciseItems = () => within(screen.getByRole('list', { name: 'Exercises' })).getAllByRole('listitem');
 
-test('a lift\'s records of this workout are one trophy line inside its card', async () => {
-  prsOf({ 1: [
-    { ...benchPr, kind: 'e1rm', value: 183.7, previous_best: 180 },
-    benchPr,
-    { ...benchPr, workout_id: 3, value: 150 }, // another workout's record
-  ] });
-  renderAt(['/workouts/7']);
-  const line = await screen.findByTestId('records-line');
-  expect(line).toHaveTextContent(/Heaviest 155 lb · Est\. 1RM 183\.7 lb$/);
-  expect(screen.getAllByTestId('records-line')).toHaveLength(1);
-  const [benchCard, rowCard] = exerciseItems();
-  expect(benchCard).toContainElement(line);
-  expect(within(rowCard).queryByTestId('records-line')).toBeNull();
-  // nothing else about records: no section, no header count, no previous values, no per-set marks
-  expect(screen.queryByRole('region', { name: 'Personal records' })).toBeNull();
-  expect(screen.queryByTestId('pr-row')).toBeNull();
-  expect(screen.queryByText(/\bPRs?\b/)).toBeNull();
-  expect(screen.queryByText(/prev/)).toBeNull();
-  expect(screen.queryByText(', PR set')).toBeNull();
-  expect(screen.getAllByText('Bench Press')).toHaveLength(1); // the lift is named once
-});
+describe('lift rows (session-glance 03)', () => {
+  const liftRow = (id, change, values = [100, 105, 110]) => ({
+    performed_exercise_id: id, exercise_id: id,
+    change: { by: null, amount: null, unit: null, ...change },
+    series: values.map((value, i) => ({ workout_id: i + 1, value })),
+  });
+  const glanceOf = (lifts) => ({
+    areas: [{ muscle_group: 'chest', recent_sets: 6, usual_sets: 10, state: 'less' }],
+    volume: { total: 4980, previous_total: 4570, change_pct: 9, series: [
+      { workout_id: 3, workout_day: '2026-11-26', total_volume: 4570 },
+      { workout_id: 7, workout_day: '2026-12-03', total_volume: 4980 },
+    ] },
+    lifts,
+  });
+  const up5 = { kind: 'up', by: 'weight', amount: 5, unit: 'lb' };
+  const chips = () => screen.findAllByTestId('lift-chip');
 
-test('coming back: the trophy line is there at once, before the records answer again (full height for the scroll)', async () => {
-  prsOf({ 1: [benchPr] });
-  const first = renderAt(['/workouts/7']);
-  await screen.findByTestId('records-line');
-  first.unmount();
-  getExerciseRecords.mockReset();
-  getExerciseRecords.mockReturnValue(new Promise(() => {})); // never answers
-  renderAt(['/workouts/7']);
-  expect(screen.getByTestId('records-line')).toHaveTextContent('Heaviest 155 lb');
-  expect(getExerciseRecords).toHaveBeenCalled(); // still refreshed quietly
-});
+  test('one card; a strength row has its trend line and one chip, and says the change in its name', async () => {
+    getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(30, up5), liftRow(31, { kind: 'same' })]));
+    renderAt(['/workouts/7']);
+    expect((await chips()).map((chip) => chip.textContent)).toEqual(['+5 lb', 'Same']);
+    expect(screen.getAllByTestId('lift-list')).toHaveLength(1);
+    expect(screen.getByTestId('lift-list')).toBe(screen.getByRole('list', { name: 'Exercises' }));
+    const [benchItem, rowItem] = exerciseItems();
+    expect(exerciseItems()).toHaveLength(2);
+    for (const item of [benchItem, rowItem]) {
+      expect(within(item).getAllByTestId('lift-chip')).toHaveLength(1);
+      const trend = within(item).getByTestId('lift-trend');
+      expect(trend.querySelectorAll('polyline')).toHaveLength(1);
+      expect(trend.querySelectorAll('circle')).toHaveLength(1);
+      expect(trend.closest('[aria-hidden="true"]')).toBe(within(item).getByTestId('lift-viz')); // the name says it
+    }
+    // green only for a gain
+    const [upChip, sameChip] = screen.getAllByTestId('lift-chip');
+    expect(upChip.className).toMatch(/text-primary/);
+    expect(within(benchItem).getByTestId('lift-trend').getAttribute('class')).toMatch(/text-primary/);
+    expect(sameChip.className).not.toMatch(/primary/);
+    expect(within(rowItem).getByTestId('lift-trend').getAttribute('class')).not.toMatch(/primary/);
+    expect(screen.getByTestId('lift-list').innerHTML).not.toMatch(/red-|destructive|amber-|yellow-|orange-/);
+    expect(screen.getByRole('link', { name: 'Bench Press, up 5 lb vs last time' })).toHaveAttribute('href', '/exercises/1');
+    expect(screen.getByRole('link', { name: 'Renegade Row, same as last time' })).toHaveAttribute('href', '/exercises/5');
+    expect(screen.getAllByText('Bench Press')).toHaveLength(1); // the lift is named once
+    // the trophy line and everything else about records is gone from this page
+    expect(screen.queryByTestId('records-line')).toBeNull();
+    expect(screen.queryByText(/\bPRs?\b/)).toBeNull();
+    expect(getExerciseRecords).not.toHaveBeenCalled();
+  });
 
-test('an own workout without PRs has no trophy line', async () => {
-  renderAt(['/workouts/7']);
-  await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
-  expect(screen.queryByTestId('records-line')).toBeNull();
-  expect(screen.queryByRole('region', { name: 'Personal records' })).not.toBeInTheDocument();
-});
+  test('the chip follows the Weight Unit', async () => {
+    mockUnit = 'kg';
+    try {
+      getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(30, up5)]));
+      renderAt(['/workouts/7']);
+      expect((await chips()).map((chip) => chip.textContent)).toEqual(['+2.3 kg']);
+      expect(screen.getByRole('link', { name: 'Bench Press, up 2.3 kg vs last time' })).toBeInTheDocument();
+    } finally {
+      mockUnit = 'lb';
+    }
+  });
 
-test('a lift logged twice: each record sits on the row that set it, else on the first row', async () => {
-  setWorkouts([{ ...workout, performed_exercises: [
-    { id: 30, exercise: bench, sets: 1, reps_per_set: [8], weights_per_set: [145] },
-    { id: 31, exercise: bench, sets: 1, reps_per_set: [6], weights_per_set: [155] },
-  ] }]);
-  prsOf({ 1: [
-    { ...benchPr, performed_exercise_id: 31, set_index: 0 },
-    { ...benchPr, kind: 'e1rm', value: 183.7, performed_exercise_id: undefined, set_index: undefined },
-  ] });
-  renderAt(['/workouts/7']);
-  await screen.findAllByTestId('records-line');
-  const [first, second] = exerciseItems();
-  expect(within(first).getByTestId('records-line')).toHaveTextContent(/Est\. 1RM 183\.7 lb$/);
-  expect(within(second).getByTestId('records-line')).toHaveTextContent(/Heaviest 155 lb$/);
+  test('superset members take their own chip and say the change in their name', async () => {
+    setWorkouts([{ ...workout, performed_exercises: [
+      { id: 50, exercise: { id: 2, name: 'Squat', muscle_group: 'legs' }, sets: 1, reps_per_set: [5], weights_per_set: [225] },
+      { id: 51, exercise: bench, sets: 2, reps_per_set: [8, 8], weights_per_set: [145, 145], superset_group: 1 },
+      { id: 52, exercise: 5, sets: 2, reps_per_set: [10, 10], weights_per_set: [50, 50], superset_group: 1 },
+    ] }]);
+    getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(50, { kind: 'same' }), liftRow(51, up5), liftRow(52, { kind: 'same' })]));
+    renderAt(['/workouts/7']);
+    await chips();
+    const members = screen.getAllByTestId('superset-member');
+    expect(members.map((m) => within(m).getAllByTestId('lift-chip').map((c) => c.textContent))).toEqual([['+5 lb'], ['Same']]);
+    expect(within(members[0]).getByRole('link', { name: 'Bench Press, up 5 lb vs last time' })).toHaveAttribute('href', '/exercises/1');
+    expect(within(members[1]).getByRole('link', { name: 'Renegade Row, same as last time' })).toHaveAttribute('href', '/exercises/5');
+    expect(screen.getAllByTestId('lift-chip')).toHaveLength(3);
+  });
+
+  test('two rows of the same exercise each take their own chip, by performed exercise', async () => {
+    setWorkouts([{ ...workout, performed_exercises: [
+      { id: 30, exercise: bench, sets: 1, reps_per_set: [8], weights_per_set: [145] },
+      { id: 33, exercise: bench, sets: 1, reps_per_set: [6], weights_per_set: [135] },
+    ] }]);
+    getWorkoutGlance.mockResolvedValue(glanceOf([
+      { ...liftRow(30, up5), exercise_id: 1 }, { ...liftRow(33, { kind: 'same' }), exercise_id: 1 },
+    ]));
+    renderAt(['/workouts/7']);
+    expect((await chips()).map((chip) => chip.textContent)).toEqual(['+5 lb', 'Same']);
+    const links = screen.getAllByRole('link', { name: /^Bench Press, / });
+    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['Bench Press, up 5 lb vs last time', 'Bench Press, same as last time']);
+    for (const a of links) expect(a).toHaveAttribute('href', '/exercises/1');
+  });
+
+  test('a best is green and says "Best"; lower is a plain grey chip', async () => {
+    getWorkoutGlance.mockResolvedValue(glanceOf([
+      liftRow(30, { kind: 'best', by: 'weight', amount: 5, unit: 'lb' }),
+      liftRow(31, { kind: 'lower', by: 'reps', amount: -2 }),
+    ]));
+    renderAt(['/workouts/7']);
+    const [best, lower] = await chips();
+    expect(best).toHaveTextContent(/^Best$/);
+    expect(best.className).toMatch(/text-primary/);
+    expect(lower).toHaveTextContent(/^-2 reps$/);
+    expect(lower.className).not.toMatch(/primary/);
+    expect(screen.getByRole('link', { name: 'Bench Press, a new best, up 5 lb vs last time' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Renegade Row, down 2 reps vs last time' })).toBeInTheDocument();
+  });
+
+  test('a first time: "New", and one point is a dot without a line', async () => {
+    getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(30, { kind: 'new' }, [100])]));
+    renderAt(['/workouts/7']);
+    expect((await chips()).map((chip) => chip.textContent)).toEqual(['New']);
+    const trend = screen.getByTestId('lift-trend');
+    expect(trend.querySelectorAll('polyline')).toHaveLength(0);
+    expect(trend.querySelectorAll('circle')).toHaveLength(1);
+    // the row the glance has no lift for keeps its room, empty
+    const [, rowItem] = exerciseItems();
+    expect(within(rowItem).getByTestId('lift-viz')).toBeInTheDocument();
+    expect(within(rowItem).queryByTestId('lift-chip')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Renegade Row' })).toBeInTheDocument();
+  });
+
+  test('while the glance loads every strength row already keeps the room, with nothing in it', async () => {
+    getWorkoutGlance.mockReturnValue(new Promise(() => {})); // never answers
+    renderAt(['/workouts/7']);
+    await screen.findByRole('link', { name: 'Bench Press' });
+    expect(screen.getAllByTestId('lift-viz')).toHaveLength(2);
+    expect(screen.queryByTestId('lift-trend')).toBeNull();
+    expect(screen.queryByTestId('lift-chip')).toBeNull();
+    expect(exerciseItems()[0].textContent).not.toMatch(/12\.5/);
+  });
+
+  test('a failed glance leaves the rows as they are, quietly', async () => {
+    renderAt(['/workouts/7']); // the default glance mock rejects
+    await screen.findByRole('link', { name: 'Bench Press' });
+    await waitFor(() => expect(getWorkoutGlance).toHaveBeenCalled());
+    expect(screen.getAllByTestId('lift-viz')).toHaveLength(2);
+    expect(screen.queryByTestId('lift-chip')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a cardio row has no trend line or chip', async () => {
+    const run = { id: 9, name: 'Running', muscle_group: 'cardio', category: 'cardio' };
+    setWorkouts([{ ...workout, performed_exercises: [
+      ...workout.performed_exercises,
+      { id: 32, exercise: run, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1200 },
+    ] }]);
+    getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(30, up5), liftRow(31, { kind: 'same' })]));
+    renderAt(['/workouts/7']);
+    await chips();
+    const cardioItem = screen.getByTestId('cardio-line').closest('li');
+    expect(within(cardioItem).queryByTestId('lift-viz')).toBeNull();
+    expect(screen.getAllByTestId('lift-viz')).toHaveLength(2);
+  });
+
+  test('coming back: the chips are there at once, before the glance answers again (full height for the scroll)', async () => {
+    getWorkoutGlance.mockResolvedValue(glanceOf([liftRow(30, up5)]));
+    const first = renderAt(['/workouts/7']);
+    await chips();
+    first.unmount();
+    getWorkoutGlance.mockReset();
+    getWorkoutGlance.mockReturnValue(new Promise(() => {})); // never answers
+    renderAt(['/workouts/7']);
+    expect(screen.getByTestId('lift-chip')).toHaveTextContent('+5 lb');
+  });
 });
 
 test('cards show the short lift name; the link keeps the full one; clashing lifts keep their equipment', () => {
