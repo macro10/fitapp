@@ -52,6 +52,7 @@ from .services.body_weight_service import BodyWeightService
 from .services.habit_goal_service import BreakService, HabitGoalService
 from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService, parse_today as parse_records_today
+from .services.session_glance_service import SessionGlanceService, required_today
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.friend_page_service import FriendPageService
@@ -218,6 +219,23 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
+
+    @extend_schema(
+        parameters=[OpenApiParameter('today', OpenApiTypes.DATE, description="The user's local date", required=True)],
+        responses=OpenApiTypes.OBJECT,
+    )
+    @action(detail=True, methods=['get'])
+    def glance(self, request, pk=None):
+        """
+        The Session Glance of the user's own workout (else 404), `?today=` (local date, required): `{areas:
+        [{muscle_group, recent_sets, usual_sets | null, state}] (its strength groups, numbers as the Area page),
+        volume: {total, previous_total | null, change_pct | null, series: [{workout_id, workout_day, total_volume}]}
+        (lb; against the workouts before it that trained exactly the same groups, up to 6, oldest first),
+        lifts: [{performed_exercise_id, exercise_id, change: {kind: up|same|lower|new|best, by: weight|reps|pct | null,
+        amount | null, unit: lb|kg|reps | null}, series: [{workout_day, value}]}]}` (strength rows, workout order).
+        """
+        today = required_today(request.query_params.get('today'))
+        return Response(SessionGlanceService.glance(request.user, self.get_object(), today))
 
     @action(detail=True, methods=['put'])
     @transaction.atomic
