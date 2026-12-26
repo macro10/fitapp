@@ -386,6 +386,19 @@ BACK.update({
         HOME, FEED, ("tap", "^manage friends$"), ("mark", "m"), ("tap", "css:main a[href^='/friends/people/']"),
         ("back", "m")], via=["/", "/friends", "/friends/people/:id"])],
 })
+# Session Glance (session-glance 04): the two-area session is reached from its Home card, as a user would
+TWO_AREA_CARD = ("tap", "^chest and back")
+AREA_RING = ("tap", "css:[data-testid='session-glance'] a[href^='/areas/']")
+BACK["Workout view - two areas"] = [
+    F("Workout view: area ring -> Area -> back (history, then header Back)", [
+        HOME, TWO_AREA_CARD, ("scroll", 200), ("mark", "w"), AREA_RING, ("at", "^/areas/"), ("back", "w"),
+        AREA_RING, ("at", "^/areas/"), ("tapback", "^back$", "w")], via=["/", "/areas/:group"]),
+    F("Workout view: lift row -> exercise -> back", [
+        HOME, TWO_AREA_CARD, ("scroll", 500), ("mark", "w"), EXERCISE_LINK, ("at", "^/exercises/"), ("back", "w")],
+      via=["/", "/exercises/:id"]),
+]
+GLANCE_MOCKED = ("same page as 'Workout view - two areas' with a mocked glance answer (flows arrive by taps and carry "
+                 "no mocks); its rings and lift rows are covered by the 'Workout view: ...' flows")
 DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
     "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
@@ -408,6 +421,8 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Logger - live PR": "covered by 'Logger: exercise -> back -> workout ...'",
     "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
+    "Workout view - first of its kind": GLANCE_MOCKED,
+    "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
     "Exercise detail - chart all": DETAIL_LEAF,
