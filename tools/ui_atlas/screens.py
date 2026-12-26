@@ -68,6 +68,8 @@ MORE = [("click", "^more$"), ("wait", 400)]
 SUPERSET = EXERCISE + MORE + [("click", "start a superset"), ("wait", 800), ("search", "bent over barbell"), ("wait", 600),
                               ("click", "bent over barbell row"), ("wait", 600)]
 
+GLANCE = "**/api/workouts/*/glance/**"
+
 
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
     return {"name": name, "route": route, "path": path or route, "steps": list(steps), "themes": themes, **opts}
@@ -187,6 +189,13 @@ SCREENS = [
       steps=SUPERSET + MORE, expect="dialog:^more$"),
     # Workouts and exercises
     S("Workout", "/workouts/:id", "/workouts/{workout}", themes=BOTH),
+    # Session Glance (summary card): {workout} = one area; a seeded two-area session; the first of its kind is patched in
+    S("Workout view - two areas", "/workouts/:id", "/workouts/{two_area_workout}", themes=BOTH),
+    S("Workout view - first of its kind", "/workouts/:id", "/workouts/{two_area_workout}",
+      mock=[(GLANCE, {"volume": {"total": 9960, "previous_total": None, "change_pct": None,
+                                 "series": [{"workout_id": 0, "workout_day": "2026-01-01", "total_volume": 9960}]}})],
+      expect="img:the first of its kind"),
+    S("Workout view - glance error", "/workouts/:id", "/workouts/{two_area_workout}", mock=[(GLANCE, 500)]),
     S("Workout - more actions", "/workouts/:id", "/workouts/{workout}", steps=[("click", "more actions")], expect="menuitem:^rename"),
     S("Workout - rename sheet", "/workouts/:id", "/workouts/{workout}",
       steps=[("click", "more actions"), ("click", "rename")], expect="dialog:rename workout"),

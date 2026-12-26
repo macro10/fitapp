@@ -1,8 +1,8 @@
 // Full-screen detail page for a saved workout (/workouts/:id).
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Edit, Rename and Delete (⋯ menu).
-// Calm layout (calmer-screens 02): short workout title, one meta line (day · volume · sets), then one lift
-// card per performed exercise with its records of this workout as a trophy line inside the card.
+// Layout (session-glance 02): short workout title with its day in the top bar, the Session Glance summary card
+// (only with a strength lift), then one lift card per performed exercise.
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
@@ -24,11 +24,15 @@ import { deleteDraft, draftFromTemplate, saveDraft } from "../utils/workoutDraft
 import { editDraftId, getEditDraft, hasEditChanges, startEdit } from "../utils/workoutEdit";
 import { forgetPlace } from "../utils/keptPages";
 import PerformedExerciseList from "./PerformedExerciseList";
-import { AreaChips } from "./areas/AreaChips";
+import { trainedAreas } from "./areas/AreaChips";
+import { SessionGlanceCard, SessionGlanceSkeleton } from "./workoutDetail/SessionGlanceCard";
+import useSessionGlance from "../hooks/useSessionGlance";
 import { exerciseIdOf, useRecords, workoutPRs } from "../hooks/useWorkoutRecords";
 import { repeatTemplateFromWorkout, workoutMetaLine, workoutStats } from "../utils/workoutDetail";
-import { shortWorkoutTitle } from "../utils/shortNames";
 import { useWeightUnit } from "../contexts/PreferencesContext";
+import { shortWorkoutTitle } from "../utils/shortNames";
+import { formatWorkoutDay } from "../utils/formatDate";
+import { hasSummary } from "../utils/sessionGlance";
 
 function DetailSkeleton() {
   return (
@@ -40,7 +44,6 @@ function DetailSkeleton() {
 }
 
 export default function WorkoutDetailPage() {
-  const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const nav = useNav();
@@ -53,8 +56,18 @@ export default function WorkoutDetailPage() {
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
   const performed = Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : [];
   const exerciseIds = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))].sort((x, y) => x - y);
-  const { byId: records, ready: recordsReady } = useRecords(exerciseIds);
+  const { byId: records, ready: recordsReady } = useRecords(exerciseIds, { kept: true });
   const prs = recordsReady && workout ? workoutPRs(performed, records, workout.id) : [];
+  // Only a workout with a strength lift has a summary: a cardio-only one never asks, so it never shows a skeleton
+  const areas = trainedAreas(workout, exerciseMap);
+  const areaCount = areas.length;
+  const liftCount = (workout?.performed_exercises || []).filter((row) => row.sets > 0).length;
+  const { glance, status: glanceStatus } = useSessionGlance(id, status === "ready" && areaCount > 0);
+  const glanceLoading = areaCount > 0 && glanceStatus === "loading";
+  const showsGlance = areaCount > 0 && glanceStatus === "ready" && hasSummary(glance);
+  // Without a summary card (cardio only, or no answer) the volume and set count stay on the page as one muted line
+  const unit = useWeightUnit();
+  const metaLine = workout && !glanceLoading && !showsGlance ? workoutMetaLine(workout, unit, { showDay: false }) : "";
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -123,9 +136,12 @@ export default function WorkoutDetailPage() {
             <ArrowLeft className="h-5 w-5" />
           </Button>
           {status === "ready" ? (
-            <h1 className="min-w-0 flex-1 break-words py-1 text-[length:min(1rem,6vw)] font-semibold leading-[1.25]" aria-label={fullName}>
-              {shortWorkoutTitle(fullName) || fullName}
-            </h1>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 py-1">
+              <h1 className="min-w-0 break-words text-[length:min(1rem,6vw)] font-semibold leading-[1.25]" aria-label={fullName}>
+                {shortWorkoutTitle(fullName) || fullName}
+              </h1>
+              <span className="text-sm text-muted-foreground" data-testid="workout-day">{formatWorkoutDay(workout)}</span>
+            </div>
           ) : (
             <h1 className="min-w-0 flex-1 truncate text-base font-semibold leading-5">Workout</h1>
           )}
@@ -161,15 +177,18 @@ export default function WorkoutDetailPage() {
 
         {status === "ready" && workout && (
           <>
-            <p className="break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
-              {workoutMetaLine(workout, unit)}
-            </p>
-            <AreaChips workout={workout} exerciseMap={exerciseMap} className="mt-2" />
+            {glanceLoading && <SessionGlanceSkeleton areas={areas} liftCount={liftCount} />}
+            {showsGlance && <SessionGlanceCard glance={glance} />}
+            {metaLine && (
+              <p className="break-words text-sm text-muted-foreground tabular-nums" data-testid="workout-meta">
+                {metaLine}
+              </p>
+            )}
 
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className="mt-3" />
+              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className={glanceLoading || showsGlance || metaLine ? "mt-3" : undefined} />
             )}
           </>
         )}

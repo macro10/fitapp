@@ -4,7 +4,8 @@ import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import WorkoutDetailPage from '../WorkoutDetailPage';
 import WorkoutListPage from '../WorkoutListPage';
 import { ScrollKeeper } from '../../contexts/NavigationContext';
-import { getWorkoutDetail, createTemplate, getExerciseRecords } from '../../api';
+import { getWorkoutDetail, createTemplate, getExerciseRecords, getWorkoutGlance } from '../../api';
+import { dropKept, dropKeptStartingWith } from '../../utils/keptPages';
 import { getDraft } from '../../utils/workoutDrafts';
 
 import { NavigationProvider, useNav } from '../../contexts/NavigationContext';
@@ -12,6 +13,13 @@ jest.mock('../../api', () => ({
   getWorkoutDetail: jest.fn(),
   createTemplate: jest.fn(),
   getExerciseRecords: jest.fn(),
+  getWorkoutGlance: jest.fn(),
+}));
+
+let mockUnit = 'lb';
+jest.mock('../../contexts/PreferencesContext', () => ({
+  ...jest.requireActual('../../contexts/PreferencesContext'),
+  useWeightUnit: () => mockUnit,
 }));
 
 const mockToast = jest.fn();
@@ -77,6 +85,11 @@ beforeEach(() => {
   createTemplate.mockReset();
   getExerciseRecords.mockReset();
   getExerciseRecords.mockResolvedValue({ best_e1rm: null, prs: [], series: [] });
+  getWorkoutGlance.mockReset();
+  getWorkoutGlance.mockRejectedValue(new Error('no glance'));
+  dropKept('glance:7');
+  dropKeptStartingWith('records:');
+  mockUnit = 'lb';
   mockDeleteWorkout.mockReset();
   mockToast.mockReset();
   setWorkouts([workout]);
@@ -91,8 +104,10 @@ test('renders the workout from context: header, stats and grouped sets in logged
   expect(screen.getByRole('heading', { level: 1 }).className).not.toMatch(/line-clamp|truncate/);
   expect(screen.getByRole('banner').firstElementChild.className).not.toMatch(/(^| )h-14/);
   expect(screen.queryByText('Chest and Back Workout')).toBeNull();
-  // one meta line: day, volume, sets; no time of day, no stat tiles, no exercise count
-  expect(screen.getByTestId('workout-meta')).toHaveTextContent(/^Thu, Dec 3(, 2026)? · 4,980 lb · 5 sets$/);
+  // the day sits next to the title; no meta line, no time of day, no stat tiles, no exercise count
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  expect(within(screen.getByRole('banner')).getByTestId('workout-day')).toHaveTextContent(/^Thu, Dec 3(, 2026)?$/);
+  expect(screen.queryByTestId('workout-meta')).toBeNull();
   expect(screen.queryByText(/\d:\d\d/)).toBeNull();
   expect(screen.queryByRole('list', { name: 'Workout stats' })).toBeNull();
   expect(screen.queryByText('Volume')).toBeNull();
@@ -256,7 +271,6 @@ describe('superset grouping', () => {
       'Renegade Row2 × 10 @ 50 lb',
       'Cable Fly1 × 12 @ 30 lb',
     ]);
-    expect(screen.getByTestId('workout-meta')).toHaveTextContent(/· 6 sets$/);
   });
 
   test('a workout without supersets has no Superset label', () => {
@@ -313,6 +327,18 @@ test('a lift\'s records of this workout are one trophy line inside its card', as
   expect(screen.getAllByText('Bench Press')).toHaveLength(1); // the lift is named once
 });
 
+test('coming back: the trophy line is there at once, before the records answer again (full height for the scroll)', async () => {
+  prsOf({ 1: [benchPr] });
+  const first = renderAt(['/workouts/7']);
+  await screen.findByTestId('records-line');
+  first.unmount();
+  getExerciseRecords.mockReset();
+  getExerciseRecords.mockReturnValue(new Promise(() => {})); // never answers
+  renderAt(['/workouts/7']);
+  expect(screen.getByTestId('records-line')).toHaveTextContent('Heaviest 155 lb');
+  expect(getExerciseRecords).toHaveBeenCalled(); // still refreshed quietly
+});
+
 test('an own workout without PRs has no trophy line', async () => {
   renderAt(['/workouts/7']);
   await waitFor(() => expect(getExerciseRecords).toHaveBeenCalled());
@@ -367,7 +393,7 @@ test('a renamed workout shows as typed; a cardio-only one has no volume or set c
   ] }]);
   renderAt(['/workouts/7']);
   expect(screen.getByRole('heading', { level: 1, name: 'Push day' })).toHaveTextContent(/^Push day$/);
-  expect(screen.getByTestId('workout-meta')).toHaveTextContent(/^Thu, Dec 3(, 2026)?$/);
+  expect(screen.getByTestId('workout-day')).toHaveTextContent(/^Thu, Dec 3(, 2026)?$/);
   expect(screen.getByTestId('cardio-line')).toHaveTextContent(/30/);
 });
 
@@ -399,26 +425,132 @@ test('after delete there is no back step to the deleted workout', async () => {
   expect(screen.queryByRole('button', { name: /more actions/i })).not.toBeInTheDocument();
 });
 
-describe('area chips', () => {
-  beforeEach(() => getExerciseRecords.mockResolvedValue({ best_e1rm: null, prs: [], series: [], series_unit: 'lb' }));
+describe('session glance (summary card)', () => {
+  const lift = (id, kind) => ({ performed_exercise_id: id, exercise_id: id, change: { kind, by: null, amount: null, unit: null }, series: [] });
+  const glance = {
+    areas: [
+      { muscle_group: 'chest', recent_sets: 6, usual_sets: 10, state: 'less' },
+      { muscle_group: 'back', recent_sets: 4, usual_sets: null, state: 'new' },
+    ],
+    volume: { total: 4980, previous_total: 4570, change_pct: 9, series: [
+      { workout_id: 3, workout_day: '2026-11-26', total_volume: 4570 },
+      { workout_id: 7, workout_day: '2026-12-03', total_volume: 4980 },
+    ] },
+    lifts: [lift(30, 'up'), lift(31, 'same')],
+  };
+  const card = () => screen.findByTestId('session-glance');
 
-  test('under the meta line: links to the areas trained, in area order', async () => {
-    setWorkouts([workout]);
-    getWorkoutDetail.mockResolvedValue(workout);
+  test('volume against the last session of the kind, a mark per lift, a ring link per area', async () => {
+    getWorkoutGlance.mockResolvedValue(glance);
     renderAt(['/workouts/7']);
-    const chips = await screen.findAllByRole('link', { name: / area$/ });
-    expect(chips.map((chip) => chip.textContent)).toEqual(['Chest', 'Back']);
-    expect(chips.map((chip) => chip.getAttribute('href'))).toEqual(['/areas/chest', '/areas/back']);
+    const summary = within(await card());
+    expect(getWorkoutGlance).toHaveBeenCalledWith(7, expect.stringMatching(/^\d{4}-\d\d-\d\d$/));
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(summary.getByTestId('glance-headline')).toHaveTextContent(/^\+9%$/);
+    expect(summary.getByTestId('glance-headline').className).toMatch(/text-primary/);
+    expect(summary.getByTestId('glance-volume')).toHaveTextContent(/^4,980 lb$/);
+    expect(summary.getByText('vs last Chest + Back day')).toBeInTheDocument();
+    expect(summary.getByRole('img', { name: /last 2 Chest and Back sessions.*9% more/ })).toBeInTheDocument();
+    expect(summary.getByRole('img', { name: '1 lift up, 1 the same' }).querySelectorAll('[data-mark]')).toHaveLength(2);
+    expect(summary.getByText('1 of 2 lifts up')).toBeInTheDocument();
+    const rings = summary.getAllByRole('link');
+    expect(rings.map((ring) => ring.getAttribute('href'))).toEqual(['/areas/chest', '/areas/back']);
+    expect(rings.map((ring) => ring.getAttribute('aria-label'))).toEqual([
+      'Chest: 6 sets in the last 7 days, usual 10',
+      'Back: 4 sets in the last 7 days, no usual yet',
+    ]);
+    // the link's name carries the facts; the ring number and the usual are drawn next to it
+    expect(rings[0]).toHaveAccessibleName('Chest: 6 sets in the last 7 days, usual 10');
+    expect(rings[1]).toHaveAccessibleName('Back: 4 sets in the last 7 days, no usual yet');
+    expect(summary.getByText('usual 10')).toBeInTheDocument();
+    expect(summary.getByText('no usual yet')).toBeInTheDocument();
+    // calm: green is the only accent; the old meta line and area chips are gone from this page
+    expect((await card()).innerHTML).not.toMatch(/red-|destructive|amber-|yellow-|orange-/);
+    expect(screen.queryByTestId('workout-meta')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Areas trained' })).toBeNull();
   });
 
-  test('none for a cardio-only workout', async () => {
-    const running = { id: 4, name: 'Running', muscle_group: 'legs', category: 'cardio' };
-    const run = { ...workout, name: 'Cardio Workout', total_volume: 0,
-      performed_exercises: [{ id: 40, exercise: running, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1200 }] };
-    setWorkouts([run]);
-    getWorkoutDetail.mockResolvedValue(run);
+  test('the volume follows the Weight Unit', async () => {
+    mockUnit = 'kg';
+    getWorkoutGlance.mockResolvedValue(glance);
     renderAt(['/workouts/7']);
-    await screen.findByTestId('workout-meta');
-    expect(screen.queryByRole('link', { name: / area$/ })).toBeNull();
+    expect(within(await card()).getByTestId('glance-volume')).toHaveTextContent(/^[\d,.]+ kg$/);
+  });
+
+  test('first of its kind: the volume is the big number', async () => {
+    getWorkoutGlance.mockResolvedValue({ ...glance,
+      volume: { total: 4980, previous_total: null, change_pct: null, series: glance.volume.series.slice(1) } });
+    renderAt(['/workouts/7']);
+    const summary = within(await card());
+    expect(summary.getByTestId('glance-headline')).toHaveTextContent(/^4,980 lb$/);
+    expect(summary.queryByTestId('glance-volume')).toBeNull();
+    expect(summary.getByText('First Chest + Back day')).toBeInTheDocument();
+  });
+
+  test('less than last time is a plain number, not green', async () => {
+    getWorkoutGlance.mockResolvedValue({ ...glance, volume: { ...glance.volume, change_pct: -4 } });
+    renderAt(['/workouts/7']);
+    const headline = within(await card()).getByTestId('glance-headline');
+    expect(headline).toHaveTextContent(/^-4%$/);
+    expect(headline.className).not.toMatch(/text-primary/);
+  });
+
+  test('nine lifts: seven marks and "+2"', async () => {
+    getWorkoutGlance.mockResolvedValue({ ...glance, lifts: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => lift(n, n % 2 ? 'up' : 'new')) });
+    renderAt(['/workouts/7']);
+    const marks = within(await card()).getByTestId('glance-marks');
+    expect(marks.querySelectorAll('[data-mark]')).toHaveLength(7);
+    expect(marks).toHaveTextContent(/^\+2$/);
+  });
+
+  test('one area: one ring that says what its number is', async () => {
+    getWorkoutGlance.mockResolvedValue({ ...glance, areas: glance.areas.slice(0, 1) });
+    renderAt(['/workouts/7']);
+    const ring = within(await card()).getByRole('link');
+    expect(ring).toHaveAttribute('href', '/areas/chest');
+    expect(ring).toHaveAccessibleName('Chest: 6 sets in the last 7 days, usual 10');
+    expect(ring).toHaveTextContent('sets, last 7 days');
+    expect(within(await card()).getByText('usual 10')).toBeInTheDocument();
+  });
+
+  test('a skeleton holds the place while it loads; the lifts are already there', async () => {
+    let answer;
+    getWorkoutGlance.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderAt(['/workouts/7']);
+    expect(screen.getByTestId('glance-skeleton')).toBeInTheDocument();
+    expect(screen.queryAllByText('Bench Press').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('workout-meta')).toBeNull();
+    answer(glance);
+    await card();
+    expect(screen.queryByTestId('glance-skeleton')).toBeNull();
+    expect(screen.queryByTestId('workout-meta')).toBeNull();
+  });
+
+  test('a failed glance leaves the page without the card, quietly', async () => {
+    renderAt(['/workouts/7']);
+    await waitFor(() => expect(screen.queryByTestId('glance-skeleton')).toBeNull());
+    expect(getWorkoutGlance).toHaveBeenCalled();
+    expect(screen.queryByTestId('session-glance')).toBeNull();
+    expect(screen.queryAllByText('Bench Press').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
+  test('without the card the volume and set count stay as one muted line, without the day', async () => {
+    renderAt(['/workouts/7']);
+    const meta = await screen.findByTestId('workout-meta');
+    expect(meta).toHaveTextContent(/^[\d,.]+ lb · \d+ sets?$/);
+    expect(meta).not.toHaveTextContent(/Dec/);
+  });
+
+  test('a cardio-only workout has no card and never asks for one', async () => {
+    const running = { id: 4, name: 'Running', muscle_group: 'legs', category: 'cardio' };
+    setWorkouts([{ ...workout, name: 'Cardio Workout', total_volume: 0,
+      performed_exercises: [{ id: 40, exercise: running, sets: 0, reps_per_set: [], weights_per_set: [], duration_sec: 1200 }] }]);
+    renderAt(['/workouts/7']);
+    expect(screen.getByTestId('workout-day')).toBeInTheDocument();
+    expect(screen.queryByTestId('glance-skeleton')).toBeNull();
+    expect(screen.queryByTestId('session-glance')).toBeNull();
+    expect(getWorkoutGlance).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('workout-meta')).toBeNull();
   });
 });
