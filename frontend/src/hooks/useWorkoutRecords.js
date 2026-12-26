@@ -1,5 +1,5 @@
 // A workout's Personal Records: the records endpoint's PR events of that workout, per exercise. The finish
-// summary and the own workout view show them as the trophy line of each lift card (PerformedExerciseList).
+// summary shows them as the trophy line of each lift card (PerformedExerciseList).
 import { useEffect, useState } from "react";
 import { getExerciseRecords } from "../api";
 
@@ -25,7 +25,8 @@ export function useRecords(exerciseIds) {
     });
     return () => { alive = false; };
   }, [key]);
-  return { byId: state.key === key ? state.byId : {}, ready: !key || state.key === key };
+  const byId = state.key === key ? state.byId : undefined;
+  return { byId: byId || {}, ready: !key || byId !== undefined };
 }
 
 const PR_KINDS = ["reps", "heaviest", "added", "e1rm", "distance", "pace"];
