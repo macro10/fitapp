@@ -44,6 +44,9 @@ def resolve_ids(base, tok):
     ids = {}
     tries = {
         "workout": lambda: max(listify(get("workouts/?summary=1")), key=lambda w: (w["date"], w["id"]))["id"],
+        # the newest Chest and Back session: two areas, earlier sessions of the same kind (Session Glance)
+        "two_area_workout": lambda: max((w for w in listify(get("workouts/?summary=1")) if w["name"] == "Chest and Back Workout"),
+                                        key=lambda w: (w["date"], w["id"]))["id"],
         "friend_workout": lambda: next(i["workout_id"] for i in get("feed/")["results"] if not i["is_own"]),
         "friend": lambda: next(f["id"] for f in get("friends/")["friends"] if f["username"] == "Noah"),
         "invite": lambda: get("invite-link/")["token"],

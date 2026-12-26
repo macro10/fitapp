@@ -4,7 +4,7 @@ import { useAuth } from "./AuthContext";
 import { forgetWorkout, keepRenamed, keepReplaced } from "../utils/keptWorkouts";
 import { deleteDraft } from "../utils/workoutDrafts";
 import { editDraftId, hasContents, newestVersionOf, renameEditDraft } from "../utils/workoutEdit";
-import { keptSince } from "../utils/keptPages";
+import { dropKept, keptSince } from "../utils/keptPages";
 import { keepSteady } from "../utils/steadyScroll";
 
 const TTL_MS = 2 * 60 * 1000; // 2 minutes
@@ -235,6 +235,7 @@ export function WorkoutProvider({ children }) {
       if (newest && hasContents(newest, contents)) return newest; // saved before: only that answer got lost
       throw err;
     });
+    dropKept(`glance:${workoutId}`); // the Session Glance of the old contents must not show beside the edited lifts
     if (since === keptSince()) showVersion(saved);
   }, [showVersion]);
 

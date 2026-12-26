@@ -158,6 +158,13 @@ export const getArea = async (group, today) => {
   return response.data;
 };
 
+// The Session Glance of one own workout (summary card of the workout view); today: local 'YYYY-MM-DD'.
+// { volume, lifts, areas }: see utils/sessionGlance.js
+export const getWorkoutGlance = async (id, today) => {
+  const response = await api.get(`${API_BASE}/api/workouts/${id}/glance/`, { params: { today } });
+  return response.data;
+};
+
 // The best real set of each exercise, best first; today: local 'YYYY-MM-DD'. { lifts, bodyweight, cardio }, each
 // [{ exercise_id, exercise_name, set: { weight, reps, weight_unit }, workout_day, is_new }]; bodyweight rows also
 // have kind 'added'|'reps', lifts milestone: { kind: 'body_weight'|'plates' (a side), value } | null, cardio rows entry: { distance, distance_unit, duration_sec } instead of set
