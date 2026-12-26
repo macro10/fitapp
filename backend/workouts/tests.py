@@ -7872,3 +7872,217 @@ class AreaLiftsAPITests(APITestCase):
         with CaptureQueriesContext(connection) as many:
             self.assertEqual(len(self.lifts()), 5)
         self.assertEqual(len(many), len(one))
+
+
+class SessionGlanceAPITests(APITestCase):
+    """/api/workouts/<id>/glance/: one workout against the user's earlier ones (same kind, same lifts)."""
+    today = date(2026, 12, 16)
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='glance', password='password123')
+        self.other = User.objects.create_user(username='glance-other', password='password123')
+        self.client.force_authenticate(self.user)
+        self.bench = Exercise.objects.create(name='Glance bench', muscle_group='chest')
+        self.fly = Exercise.objects.create(name='Glance fly', muscle_group='chest')
+        self.curl = Exercise.objects.create(name='Glance curl', muscle_group='arms')
+        self.run = Exercise.objects.create(name='Glance run', muscle_group='legs', category='cardio')
+        self.pullup = Exercise.objects.create(name='Glance pull-up', muscle_group='back', body_weight_share=100)
+
+    def log(self, days_ago, *rows, volume=0, user=None):
+        """A workout `days_ago`; rows: (exercise, reps per set, weight[, weight unit]); the run is a cardio row."""
+        day = self.today - timedelta(days=days_ago)
+        workout = Workout.objects.create(user=user or self.user, workout_day=day, name='Glance', date=datetime(
+            day.year, day.month, day.day, 18, tzinfo=dt_timezone.utc))
+        for exercise, *facts in rows:
+            if exercise.category == 'cardio':
+                PerformedExercise.objects.create(workout=workout, exercise=exercise, sets=0, reps_per_set=[],
+                                                 weights_per_set=[], duration_sec=600)
+                continue
+            reps, weight, unit = (*facts, 'lb')[:3]
+            PerformedExercise.objects.create(
+                workout=workout, exercise=exercise, sets=len(reps), reps_per_set=reps,
+                weights_per_set=[weight] * len(reps), weight_unit=unit)
+        Workout.objects.filter(pk=workout.pk).update(total_volume=volume)
+        return workout
+
+    def glance(self, workout):
+        res = self.client.get(f'/api/workouts/{workout.id}/glance/', {'today': self.today})
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.json()
+
+    def change(self, exercise, previous, current, peak=None):
+        """The change of a lift: `peak` (an old, better session, so nothing later is a PR), `previous`, `current`."""
+        if peak:
+            self.log(30, (exercise, *peak))
+        if previous:
+            self.log(10, (exercise, *previous))
+        return self.glance(self.log(3, (exercise, *current)))['lifts'][0]['change']
+
+    def test_shape_for_the_owner(self):
+        workout = self.log(1, (self.bench, [5, 5], 100), volume=1000)
+        row = workout.performed_exercises.get()
+        glance = self.glance(workout)
+        self.assertEqual(set(glance), {'areas', 'volume', 'lifts'})
+        self.assertEqual([set(area) for area in glance['areas']], [{'muscle_group', 'recent_sets', 'usual_sets', 'state'}])
+        self.assertEqual(glance['volume'], {'total': 1000, 'previous_total': None, 'change_pct': None, 'series': [
+            {'workout_id': workout.id, 'workout_day': '2026-12-15', 'total_volume': 1000}]})
+        self.assertEqual(glance['lifts'], [{
+            'performed_exercise_id': row.id, 'exercise_id': self.bench.id,
+            'change': {'kind': 'new', 'by': None, 'amount': None, 'unit': None},
+            'series': [{'workout_day': '2026-12-15', 'value': 116.67}]}])
+
+    def test_another_users_and_unknown_workouts_are_not_found(self):
+        theirs = self.log(1, (self.bench, [5], 100), user=self.other)
+        for workout_id in (theirs.id, 999999):
+            res = self.client.get(f'/api/workouts/{workout_id}/glance/', {'today': self.today})
+            self.assertEqual(res.status_code, 404)
+
+    def test_today_is_required(self):
+        workout = self.log(1, (self.bench, [5], 100))
+        for params in ({}, {'today': 'soon'}, {'today': '2026-02-30'}):
+            self.assertEqual(self.client.get(f'/api/workouts/{workout.id}/glance/', params).status_code, 400, params)
+
+    def test_areas_are_the_area_pages_numbers_in_page_order(self):
+        for days_ago in (40, 30, 20, 9):
+            self.log(days_ago, (self.bench, [5, 5, 5], 100))
+        workout = self.log(2, (self.curl, [8, 8], 30), (self.bench, [5, 5, 5, 5], 100))
+        areas = self.glance(workout)['areas']
+        self.assertEqual([area['muscle_group'] for area in areas], ['chest', 'arms'])
+        for area in areas:
+            page = self.client.get(f"/api/analytics/areas/{area['muscle_group']}/", {'today': self.today}).json()
+            self.assertEqual(area, {key: page[key] for key in ('muscle_group', 'recent_sets', 'usual_sets', 'state')})
+        self.assertEqual(areas[0]['recent_sets'], 4)
+        self.assertIsNotNone(areas[0]['usual_sets'])
+
+    def test_volume_against_the_latest_same_kind_workout_before(self):
+        chest = [self.log(90 - 10 * i, (self.bench, [5], 100), volume=100 * (i + 1)) for i in range(8)]  # 100..800
+        self.log(25, (self.bench, [5], 100), (self.curl, [5], 30), volume=9999)  # chest + arms: another kind
+        self.log(25, (self.bench, [5], 100), volume=7777, user=self.other)
+        self.log(5, (self.bench, [5], 100), volume=5000)  # later: never counts
+        volume = self.glance(chest[-1])['volume']
+        self.assertEqual((volume['total'], volume['previous_total'], volume['change_pct']), (800, 700, 14))
+        self.assertEqual([point['total_volume'] for point in volume['series']], [300, 400, 500, 600, 700, 800])
+        self.assertEqual([point['workout_id'] for point in volume['series']], [w.id for w in chest[2:]])
+        self.assertEqual(volume['series'][-1]['workout_day'], '2026-11-26')
+        first = self.glance(chest[0])['volume']
+        self.assertEqual((first['previous_total'], first['change_pct'], len(first['series'])), (None, None, 1))
+
+    def test_volume_change_is_null_after_a_workout_without_volume_and_can_be_negative(self):
+        self.log(20, (self.pullup, [8], 0), volume=0)
+        second = self.log(10, (self.pullup, [8], 25), volume=200)
+        third = self.log(5, (self.pullup, [8], 20), volume=160)
+        volume = self.glance(second)['volume']
+        self.assertEqual((volume['previous_total'], volume['change_pct']), (0, None))
+        self.assertEqual(self.glance(third)['volume']['change_pct'], -20)
+
+    def test_same_day_workouts_are_ordered_by_id(self):
+        first = self.log(3, (self.bench, [5], 100), volume=100)
+        second = self.log(3, (self.bench, [5], 100), volume=150)
+        self.assertEqual(self.glance(first)['volume']['previous_total'], None)
+        self.assertEqual(self.glance(second)['volume']['previous_total'], 100)
+
+    def test_lift_new_without_an_earlier_session(self):
+        self.assertEqual(self.change(self.bench, None, ([5], 100)),
+                         {'kind': 'new', 'by': None, 'amount': None, 'unit': None})
+
+    def test_lift_best_when_the_workout_holds_a_pr(self):
+        self.assertEqual(self.change(self.bench, ([5], 100), ([5], 105)),
+                         {'kind': 'best', 'by': 'weight', 'amount': 5, 'unit': 'lb'})
+
+    def test_lift_same_weight_changes_by_reps(self):
+        peak = ([10], 300)
+        self.assertEqual(self.change(self.bench, ([5], 100), ([8], 100), peak),
+                         {'kind': 'up', 'by': 'reps', 'amount': 3, 'unit': 'reps'})
+        self.assertEqual(self.change(self.fly, ([8], 100), ([6], 100), peak),
+                         {'kind': 'lower', 'by': 'reps', 'amount': -2, 'unit': 'reps'})
+
+    def test_lift_same_reps_changes_by_weight_in_the_rows_unit(self):
+        change = self.change(self.bench, ([5], 220), ([5], 102.5, 'kg'), ([10], 300))
+        self.assertEqual(change, {'kind': 'up', 'by': 'weight', 'amount': 2.7, 'unit': 'kg'})  # 220 lb = 99.8 kg
+
+    def test_lift_otherwise_changes_by_est_1rm_percent(self):
+        peak = ([10], 300)
+        self.assertEqual(self.change(self.bench, ([5], 100), ([4], 110), peak),  # 116.67 -> 124.67
+                         {'kind': 'up', 'by': 'pct', 'amount': 7, 'unit': None})
+        self.assertEqual(self.change(self.fly, ([4], 110), ([5], 100), peak),
+                         {'kind': 'lower', 'by': 'pct', 'amount': -6, 'unit': None})
+
+    def test_lift_within_one_percent_or_unchanged_is_same(self):
+        same = {'kind': 'same', 'by': None, 'amount': None, 'unit': None}
+        peak = ([10], 300)
+        self.assertEqual(self.change(self.bench, ([6], 100), ([5], 103), peak), same)  # 120 -> 120.17
+        self.assertEqual(self.change(self.fly, ([5, 5], 100), ([5], 100), peak), same)
+
+    def test_lift_without_est_1rm_compares_weight(self):
+        change = self.change(self.bench, ([15], 100), ([14], 110), ([10], 300))
+        self.assertEqual(change, {'kind': 'up', 'by': 'weight', 'amount': 10, 'unit': 'lb'})
+
+    def test_bodyweight_lift_compares_reps_and_added_weight(self):
+        self.assertEqual(self.change(self.pullup, ([8], 0), ([10], 0), ([20], 0)),
+                         {'kind': 'up', 'by': 'reps', 'amount': 2, 'unit': 'reps'})
+        self.assertEqual(self.glance(self.log(1, (self.pullup, [22], 0)))['lifts'][0]['change']['kind'], 'best')
+
+    def test_lift_series_ends_with_this_workout_and_holds_six_sessions(self):
+        workouts = [self.log(70 - 10 * i, (self.bench, [5], 100 + 10 * i)) for i in range(7)]  # 100..160
+        self.log(2, (self.bench, [5], 500))  # later
+        series = self.glance(workouts[-1])['lifts'][0]['series']
+        self.assertEqual([point['value'] for point in series], [128.33, 140, 151.67, 163.33, 175, 186.67])
+        self.assertEqual(series[-1]['workout_day'], '2026-12-06')
+        self.assertEqual(series[0]['workout_day'], '2026-10-17')
+
+    def test_lift_series_uses_one_kind_of_value(self):
+        self.log(20, (self.bench, [15], 100), (self.fly, [5], 50))
+        workout = self.log(10, (self.bench, [15], 110), (self.fly, [15], 50))
+        bench, fly = self.glance(workout)['lifts']
+        self.assertEqual([point['value'] for point in bench['series']], [100, 110])  # no Est. 1RM: weights
+        self.assertEqual([point['value'] for point in fly['series']], [5, 15])  # same weight: reps
+
+    def test_cardio_rows_are_no_lifts_and_a_cardio_workout_has_nothing_to_compare(self):
+        mixed = self.log(10, (self.run,), (self.bench, [5], 100), volume=500)
+        glance = self.glance(mixed)
+        self.assertEqual([lift['exercise_id'] for lift in glance['lifts']], [self.bench.id])
+        self.assertEqual([area['muscle_group'] for area in glance['areas']], ['chest'])
+        self.log(8, (self.run,))
+        cardio = self.glance(self.log(5, (self.run,)))
+        self.assertEqual((cardio['areas'], cardio['lifts']), ([], []))
+        self.assertEqual(cardio['volume'], {'total': 0, 'previous_total': None, 'change_pct': None, 'series': []})
+
+    def test_later_workouts_never_change_an_older_answer(self):
+        self.log(40, (self.bench, [5], 100), (self.curl, [8], 30), volume=900)
+        workout = self.log(30, (self.bench, [5], 105), (self.curl, [8], 30), volume=1000)
+        before = self.glance(workout)
+        self.log(20, (self.bench, [5], 200), (self.curl, [12], 60), volume=4000)
+        self.log(10, (self.bench, [3], 250), (self.curl, [12], 60), volume=5000)
+        after = self.glance(workout)
+        self.assertEqual((after['volume'], after['lifts']), (before['volume'], before['lifts']))
+
+    def test_query_count_does_not_grow_with_history(self):
+        self.log(40, (self.bench, [5], 100), (self.curl, [8], 30))
+        workout = self.log(1, (self.bench, [5], 105), (self.curl, [8], 30), (self.fly, [8], 40))
+
+        def queries():
+            with CaptureQueriesContext(connection) as captured:
+                self.glance(workout)
+            return len(captured)
+
+        few = queries()
+        for days_ago in range(41, 71):
+            self.log(days_ago, (self.bench, [5], 100), (self.curl, [8], 30), (self.fly, [8], 40))
+        self.assertEqual(queries(), few)
+        self.assertLessEqual(few, 12)
+
+    def test_lifts_never_count_another_users_sessions(self):
+        self.log(20, (self.bench, [5], 300), user=self.other)
+        self.log(10, (self.bench, [5], 250), user=self.other)
+        lift = self.glance(self.log(3, (self.bench, [5], 100)))['lifts'][0]
+        self.assertEqual(lift['change'], {'kind': 'new', 'by': None, 'amount': None, 'unit': None})
+        self.assertEqual(lift['series'], [{'workout_day': '2026-12-13', 'value': 116.67}])
+
+    def test_volume_ignores_a_muscle_group_outside_the_six(self):
+        neck = Exercise.objects.create(name='Glance neck', muscle_group='neck')
+        self.log(30, (self.bench, [5], 100), volume=100)
+        before = self.log(20, (self.bench, [5], 100), volume=200)
+        workout = self.log(3, (self.bench, [5], 100), (neck, [5], 20), volume=900)
+        volume = self.glance(workout)['volume']
+        self.assertEqual([point['workout_id'] for point in volume['series']][-2:], [before.id, workout.id])
+        self.assertEqual((volume['previous_total'], volume['change_pct']), (200, 350))
