@@ -3,6 +3,9 @@
 // name), one sets line ("3 × 8 @ 185 lb") and, when the lift set records in this workout, one trophy line
 // ("Heaviest 185 lb · Est. 1RM 234.3 lb"). Superset members sit together under a "Superset" label with a
 // bracket, in member order.
+// `lifts` (the own workout view, session-glance 03): ONE card for the whole list, a row per performed exercise;
+// a strength row carries its trend line and one chip from the Session Glance (`lifts.glance`, may be missing
+// while it loads) instead of the trophy line. Without `lifts` everything is as before.
 // Own cards open the exercise detail page (tappable 03). `social` (a friend's workout, ADR 0004): no exercise-detail links (they'd open the viewer's own
 // records) and set weights with their unit. Feed rows (own or a friend's) carry only `uses_body_weight`,
 // never Body Weight Used, so rows that read as BW show no per-exercise volume (it would be wrong). A friend's
@@ -23,6 +26,8 @@ import { formatCardioLine, isCardioEntry } from "../utils/cardio";
 import { normalizeUnit } from "../utils/weight";
 import { formatSetWeight, readsAsBodyweight } from "../utils/setLoad";
 import { useWeightUnit } from "../contexts/PreferencesContext";
+import { liftOf, liftRowLabel } from "../utils/sessionGlance";
+import LiftTrend from "./workoutDetail/LiftTrend";
 
 const exerciseIdOf = (pe) => (pe?.exercise && typeof pe.exercise === "object" ? pe.exercise.id : pe?.exercise);
 // Own rows open the exercise detail page (the whole card); a friend's rows stay plain (ADR 0004).
@@ -74,12 +79,15 @@ function recordsLine(pe, prs, rows, unit) {
 const NAME_SIZE = "text-[length:min(1rem,6vw)]";
 const RECORDS_SIZE = "text-[length:min(0.875rem,5.25vw)]";
 
-function LiftCard({ Row = LinkRow, pe, exerciseMap, social, prs, rows, among, rowClassName, afterRound }) {
+function LiftCard({ Row = LinkRow, pe, exerciseMap, social, prs, rows, among, rowClassName, afterRound, lifts }) {
   const unit = useWeightUnit();
   const info = performedExerciseInfo(pe, exerciseMap);
   const name = info?.name || "Exercise";
   const short = shortLiftName(info || name, { among }) || name;
-  const records = recordsLine(pe, prs, rows, unit);
+  const records = lifts ? "" : recordsLine(pe, prs, rows, unit);
+  const lift = lifts ? liftOf(lifts.glance, pe) : null;
+  const trailing = lifts && !isCardioEntry(pe) ? <LiftTrend lift={lift} unit={unit} /> : undefined;
+  const plainLabel = short === name ? undefined : name;
   const lines = (
     <>
       {isCardioEntry(pe) ? (
@@ -97,12 +105,12 @@ function LiftCard({ Row = LinkRow, pe, exerciseMap, social, prs, rows, among, ro
   );
   if (linkedRow(pe, social)) {
     return (
-      <Row to={`/exercises/${exerciseIdOf(pe)}`} title={short} aria-label={short === name ? undefined : name} className={rowClassName} linkClassName={NAME_SIZE} afterRound={afterRound}>
+      <Row to={`/exercises/${exerciseIdOf(pe)}`} title={short} aria-label={lift ? liftRowLabel(name, lift.change, unit) : plainLabel} className={rowClassName} linkClassName={NAME_SIZE} afterRound={afterRound} trailing={trailing}>
         {lines}
       </Row>
     );
   }
-  return (
+  const plain = (
     <>
       {short === name ? (
         <span className={`block min-w-0 break-words ${NAME_SIZE} font-semibold`}>{name}</span>
@@ -115,12 +123,47 @@ function LiftCard({ Row = LinkRow, pe, exerciseMap, social, prs, rows, among, ro
       {lines}
     </>
   );
+  if (!trailing) return plain;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="min-w-[min(6.5rem,100%)] flex-1">{plain}</div>
+      {trailing}
+    </div>
+  );
 }
 
-export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false, prs = [] }) {
+// The own workout view's list: one card, rows divided by a line; a superset keeps its label and bracket inside it.
+function LiftRows({ workout, exerciseMap, className, lifts, among }) {
+  const card = (pe, props) => <LiftCard pe={pe} exerciseMap={exerciseMap} social={false} among={among} lifts={lifts} {...props} />;
+  return (
+    <ul className={`divide-y overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card ${className}`} aria-label="Exercises" data-testid="lift-list">
+      {displayItems(workout).map((item) =>
+        item.members ? (
+          <li key={item.key} data-testid="superset-group" className="px-4 py-3">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Superset</span>
+            <ul className="mt-2 space-y-3 border-l-2 border-primary/40 pl-3" aria-label={`Superset: ${item.members.map((pe) => performedExerciseInfo(pe, exerciseMap)?.name || "Exercise").join(", ")}`}>
+              {item.members.map((pe, i) => (
+                <li key={pe.id ?? i} data-testid="superset-member" className="relative">
+                  {card(pe, { rowClassName: "-mx-2 rounded-lg px-2 py-1", afterRound: "after:rounded-lg" })}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ) : (
+          <li key={item.key} className={linkedRow(item.pe, false) ? "relative" : "px-4 py-[13px]"}>
+            {card(item.pe, { rowClassName: "py-[13px]" })}
+          </li>
+        )
+      )}
+    </ul>
+  );
+}
+
+export default function PerformedExerciseList({ workout, exerciseMap, className = "", social = false, prs = [], lifts }) {
   const rows = orderedPerformedExercises(workout);
   // the lifts shown together: a short name another one would also show keeps its equipment word
   const among = rows.map((pe) => performedExerciseInfo(pe, exerciseMap)).filter(Boolean);
+  if (lifts && !social) return <LiftRows workout={workout} exerciseMap={exerciseMap} className={className} lifts={lifts} among={among} />;
   return (
     <ul className={`space-y-2 ${className}`} aria-label="Exercises">
       {displayItems(workout).map((item) =>

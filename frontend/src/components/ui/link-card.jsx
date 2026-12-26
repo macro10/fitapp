@@ -20,34 +20,47 @@ export function SurfaceLink({ className, ...props }) {
   return <Link data-tap="link" className={cn(stretched, className)} {...props} />
 }
 
+// The least width the text keeps beside a `trailing` picture: with less (narrow screen, large text) the picture
+// moves under the text, which then has the whole width. In rem, so it follows the text size.
+const TEXT_BESIDE = "min-w-[min(6.5rem,100%)]"
+
 // The whole surface is one link (`to`) or one button (`onOpen`, e.g. a sheet),
 // named by its title; `actions` sit above it. `titleAs` ("h2", "h3") wraps the
 // link in that heading, so the page keeps its heading levels.
 // `mark` = the data attribute the UI atlas finds the surface by for its text budget (`data-card`, `data-card-row`).
 // `leading` (e.g. a Progress Ring) sits before the title. `below` is content under the title row that takes the
-// surface's whole width (not narrowed by `actions` and the chevron).
-function Surface({ mark, to, onOpen, title, titleAs: Title, children, below, actions, leading, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
+// surface's whole width (not narrowed by `actions` and the chevron). `trailing` is drawn before the chevron, under
+// the link (a tap on it opens the row): pictures only, nothing to press.
+function Surface({ mark, to, onOpen, title, titleAs: Title, children, below, actions, trailing, leading, chevron = true, className, linkClassName, afterRound, ...linkProps }) {
   const opener = cn(
     stretched,
     "block break-words font-semibold text-foreground",
     afterRound,
     linkClassName,
   )
+  const text = (
+    <div className={cn("min-w-0 flex-1", trailing && TEXT_BESIDE)}>
+      {wrap(Title, onOpen ? (
+        <button type="button" data-tap="open" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>
+          {title}
+        </button>
+      ) : (
+        <Link to={to} data-tap="link" className={opener} {...linkProps}>
+          {title}
+        </Link>
+      ))}
+      {children}
+    </div>
+  )
   const row = (
     <>
       {leading}
-      <div className="min-w-0 flex-1">
-        {wrap(Title, onOpen ? (
-          <button type="button" data-tap="open" onClick={onOpen} className={cn(opener, "w-full text-left")} {...linkProps}>
-            {title}
-          </button>
-        ) : (
-          <Link to={to} data-tap="link" className={opener} {...linkProps}>
-            {title}
-          </Link>
-        ))}
-        {children}
-      </div>
+      {trailing ? (
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          {text}
+          {trailing}
+        </div>
+      ) : text}
       {actions && (
         <div className="relative z-10 flex shrink-0 items-center gap-2 [&>*]:min-h-[44px] [&>*]:min-w-[44px]">
           {actions}

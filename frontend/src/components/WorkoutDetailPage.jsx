@@ -2,7 +2,8 @@
 // Reads the workout from WorkoutContext; deep links / missing details fall back to
 // GET /api/workouts/:id/. Actions: Save as template, Repeat workout, Edit, Rename and Delete (⋯ menu).
 // Layout (session-glance 02): short workout title with its day in the top bar, the Session Glance summary card
-// (only with a strength lift), then one lift card per performed exercise.
+// (only with a strength lift), then the lift list: one card, a row per performed exercise
+// with its trend line and chip from the glance (session-glance 03).
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, BookmarkPlus, Pencil, RotateCcw, TextCursorInput, Trash2Icon, X } from "lucide-react";
@@ -27,7 +28,6 @@ import PerformedExerciseList from "./PerformedExerciseList";
 import { trainedAreas } from "./areas/AreaChips";
 import { SessionGlanceCard, SessionGlanceSkeleton } from "./workoutDetail/SessionGlanceCard";
 import useSessionGlance from "../hooks/useSessionGlance";
-import { exerciseIdOf, useRecords, workoutPRs } from "../hooks/useWorkoutRecords";
 import { repeatTemplateFromWorkout, workoutMetaLine, workoutStats } from "../utils/workoutDetail";
 import { useWeightUnit } from "../contexts/PreferencesContext";
 import { shortWorkoutTitle } from "../utils/shortNames";
@@ -54,10 +54,6 @@ export default function WorkoutDetailPage() {
   const { exerciseMap } = useExercises();
   const [deleting, setDeleting] = useState(false);
   const { workout, status, retry } = useWorkoutDetail(id, deleting);
-  const performed = Array.isArray(workout?.performed_exercises) ? workout.performed_exercises : [];
-  const exerciseIds = [...new Set(performed.map(exerciseIdOf).filter((x) => x != null))].sort((x, y) => x - y);
-  const { byId: records, ready: recordsReady } = useRecords(exerciseIds, { kept: true });
-  const prs = recordsReady && workout ? workoutPRs(performed, records, workout.id) : [];
   // Only a workout with a strength lift has a summary: a cardio-only one never asks, so it never shows a skeleton
   const areas = trainedAreas(workout, exerciseMap);
   const areaCount = areas.length;
@@ -188,7 +184,7 @@ export default function WorkoutDetailPage() {
             {stats.exerciseCount === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No exercises logged.</p>
             ) : (
-              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} prs={prs} className={glanceLoading || showsGlance || metaLine ? "mt-3" : undefined} />
+              <PerformedExerciseList workout={workout} exerciseMap={exerciseMap} lifts={{ glance }} className={glanceLoading || showsGlance || metaLine ? "mt-3" : undefined} />
             )}
           </>
         )}
