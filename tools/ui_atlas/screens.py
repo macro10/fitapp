@@ -300,8 +300,8 @@ APP_SCREEN = r"^/(?!auth|invite/)"  # any screen behind login (backnot: back aft
 SUMMARY_OR_LOG = r"^/workouts/\d+/summary|^/log"
 
 
-def F(name, steps, via=(), xfail=None):
-    return {"name": name, "steps": list(steps), "via": tuple(via), "xfail": xfail}
+def F(name, steps, via=(), xfail=None, xfail_bottom=None):
+    return {"name": name, "steps": list(steps), "via": tuple(via), "xfail": xfail, "xfail_bottom": xfail_bottom}
 
 
 BACK = {

@@ -46,6 +46,13 @@ Each state may have `back` flows (`BACK` in screens.py, logic in back.py): reach
 scroll, `mark` it, open a child, go back. On back the page must show the same URL, heading and scroll (within a few px),
 no skeletons, and add no history entry. `via` = other routes the flow passes; `--changed` picks the state when those change.
 `xfail="07: ..."` = a known failure (reports/back-audit.md) and the ticket that fixes it: reported as `expected-fail`, not a failure.
+A flow that scrolls right before a judged `mark` also runs from the bottom of that page: in a new tab with a fresh load, so
+nothing visited earlier hides a page that comes back short. If the page scrolls less than 50 px, the window shrinks to 600,
+500, then 400 px high. It has its own index line (`<flow>, at the bottom`) and its own known failure: `xfail_bottom="<numbers, reason>"`.
+`xfail_bottom` covers only what back shows: a step error, or a new tab that lands on another URL or heading, always fails.
+Every line shows the marked scroll (`marked home 900`). `scroll not tested (page fits)` = the flow meant to scroll but marked at
+most 4 px, which is the tolerance: no failure, but no proof either. `marked e 466 (scroll not compared)` = the flow ends in
+`same`, which checks URL and heading only: its pass says nothing about scroll, and it has no run at the bottom.
 Flows run before the shots, each in a fresh light touch context; workouts they create are deleted again.
 Overlay states (sheet/dialog/menu) check instead that Escape closes them and the page behind stays at its URL.
 index.md: per state `- back: pass|fail: ..|expected-fail (07..): ..` or `back: n/a`; head line counts; a `fail` puts the state in Failed.

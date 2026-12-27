@@ -216,3 +216,162 @@ def test_redirect_flows_and_logger_scroll_are_covered():
     steps = _flows("Logger - exercise screen")[0]["steps"]
     i = steps.index(("mark", "workout"))
     assert steps[i - 1][0] == "scroll"
+
+
+# --- marked scroll and the run at the bottom (loop-checks 03) ---
+DEEP = {"name": "L", "xfail": None, "steps": [("goto", "/"), ("scroll", 50), ("mark", "p"), ("tap", "^item$"), ("back", "p")]}
+
+
+def ran(marked=None, bottom=None, **flow):
+    """A flow as run_flow leaves it: marks taken, and the run at the bottom."""
+    marks = {"p": {**MARK, "y": 50, "max": 169, **(marked or {})}}
+    low = bottom is not None and {"mark": "p", "y": 169, "max": 169, "window": None, "probs": [], **bottom}
+    return {**DEEP, **flow, "marks": marks, **({"bottom": low} if low else {})}
+
+
+def test_result_shows_the_marked_scroll():
+    assert back.results(ran(), []) == [("L", "pass", "pass; marked p 50")]
+
+
+def test_meant_to_scroll_but_marked_0_is_not_a_silent_pass():
+    [(_, status, text)] = back.results(ran({"y": 0, "max": 0}), [])
+    assert status == "not-tested" and text.startswith("scroll not tested (page fits)")
+    assert status not in back.FAILING
+    [(_, status, text)] = back.results(ran({"y": 0}), [])
+    assert status == "not-tested" and "page fits" not in text  # it could scroll, the tap target pulled it to the top
+
+
+def test_a_problem_on_a_page_that_fits_still_fails():
+    [(_, status, _)] = back.results(ran({"y": 0, "max": 0}), ["overlay still open"])
+    assert status == "fail"
+
+
+def test_a_mark_without_a_scroll_step_may_be_0():
+    flow = {**ran({"y": 0, "max": 0}), "steps": [("goto", "/"), ("mark", "p"), ("tap", "x"), ("back", "p")]}
+    assert back.results(flow, []) == [("L", "pass", "pass; marked p 0")]
+
+
+def test_bottom_is_a_result_of_its_own():
+    short = ["back to p: scroll 90, was 169 (+-4)"]
+    top, low = back.results(ran(bottom={"probs": short, "window": 600}), [])
+    assert top[1] == "pass"
+    assert low == ("L, at the bottom", "fail", "fail: back to p: scroll 90, was 169 (+-4); marked p 169 (window 600 px high)")
+
+
+def test_xfail_bottom_covers_only_the_bottom():
+    short = ["back to p: scroll 90, was 169 (+-4)"]
+    known = {"xfail_bottom": "short on restore"}
+    top, low = back.results(ran(bottom={"probs": short}, **known), ["back to p: scroll 0, was 50 (+-4)"])
+    assert (top[1], low[1]) == ("fail", "expected-fail") and "short on restore" in low[2]
+    assert back.results(ran(bottom={}, **known), [])[1][1] == "xpass"
+
+
+def test_bottom_that_never_scrolls_is_not_tested():
+    low = back.results(ran(bottom={"y": 0, "max": 0, "window": 600}), [])[1]
+    assert low[1] == "not-tested" and low[2].startswith("scroll not tested (page fits)")
+
+
+def test_xfail_bottom_needs_a_judged_scroll():
+    import pytest
+    with pytest.raises(ValueError):
+        back.check_flow({"name": "x", "steps": [("goto", "/"), ("mark", "p"), ("back", "p")], "xfail_bottom": "y"})
+
+
+# A list 769 px high (or `full`) that opens an item and comes back `short` px high at the moment the scroll is restored.
+STATIC = """<body style="margin:0"><script>
+history.scrollRestoration = 'manual';
+let kept = 0;
+const list = h => { document.body.innerHTML =
+  `<div style="height:${h}px"><h1>List</h1><a href="#" onclick="open_(); return false">item</a></div>`; };
+function open_() { kept = scrollY; history.pushState({ idx: 1 }, '', '/item');
+  document.body.innerHTML = '<h1>Item</h1>'; scrollTo(0, 0); }
+onpopstate = () => { list(SHORT); scrollTo(0, kept); setTimeout(() => { document.body.firstChild.style.height = '769px'; }, 100); };
+history.replaceState({ idx: 0 }, ''); list(769);
+</script>"""
+
+
+def static_run(short, height, full=769, in_new_tab="", **known):
+    """Results of DEEP on the page above; `in_new_tab` = script that runs only in the tab of the run at the bottom."""
+    from playwright import sync_api
+    body = STATIC.replace("SHORT", str(short)).replace("769", str(full)).replace(
+        "</script>", "if (localStorage.seen) { %s }\nlocalStorage.seen = 1;\n</script>" % in_new_tab)
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 390, "height": height}, base_url="http://static.test")
+        ctx.route("**/*", lambda r: r.fulfill(content_type="text/html", body=body))
+        page, flow = ctx.new_page(), {**DEEP, **known}
+        out = back.results(flow, back.run_flow(page, flow))
+        assert page.viewport_size["height"] == height and len(ctx.pages) == 1  # the bottom has a tab of its own, closed again
+        browser.close()
+    return out
+
+
+def test_static_page_that_comes_back_short_fails_only_at_the_bottom():
+    top, low = static_run(short=690, height=600)
+    assert top[1:] == ("pass", "pass; marked p 50")
+    assert low[1] == "fail" and "scroll 90, was 169" in low[2]
+
+
+def test_static_page_that_fits_is_checked_in_a_shorter_window():
+    top, low = static_run(short=690, height=844)
+    assert top[1] == "not-tested"
+    assert low[1] == "fail" and "scroll 90, was 169" in low[2] and "600 px high" in low[2]
+
+
+def test_static_page_that_comes_back_right_passes():
+    top, low = static_run(short=769, height=844)
+    assert low[1:] == ("pass", "pass; marked p 169 (window 600 px high)")
+
+
+def test_window_gets_shorter_until_the_page_scrolls():
+    top, low = static_run(short=520, height=844, full=520)
+    assert low[1:] == ("pass", "pass; marked p 120 (window 400 px high)")
+
+
+def test_what_an_earlier_visit_kept_does_not_hide_a_short_page():
+    """The page is only short the first time it is come back to in one page load: the flow itself passes over it."""
+    top, low = static_run(short="(window.seen = (window.seen || 0) + 1) > 1 ? 769 : 690", height=600)
+    assert top[1] == "pass"
+    assert low[1] == "fail" and "scroll 90, was 169" in low[2]
+
+
+def test_a_marked_scroll_within_the_tolerance_is_not_tested():
+    """Back may land 4 px off, so a mark at 4 px or less passes wherever back lands."""
+    at4, at5 = {"y": 4, "max": 4}, {"y": 5, "max": 5}
+    assert [(s, t.split(";")[0]) for _, s, t in back.results(ran(at4, bottom=at4), [])] \
+        == [("not-tested", "scroll not tested (page fits)")] * 2
+    assert [s for _, s, _ in back.results(ran(at5, bottom=at5), [])] == ["pass", "pass"]
+
+
+DEAD_TAP = "document.querySelector('a').onclick = () => false;"
+
+
+def test_static_page_that_scrolls_3px_is_not_tested():
+    top, low = static_run(short=380, height=400, full=403)
+    assert (top[1], low[1]) == ("not-tested", "not-tested") and "marked p 3" in top[2] and "marked p 3" in low[2]
+    low = static_run(short=380, height=400, full=403, in_new_tab=DEAD_TAP)[1]
+    assert low[1] == "not-tested"  # nothing to prove there, so the lap is not walked
+
+
+def test_step_error_at_the_bottom_is_not_covered_by_xfail_bottom():
+    top, low = static_run(short=690, height=600, in_new_tab=DEAD_TAP, xfail_bottom="known short")
+    assert top[1] == "pass"
+    assert low[1] == "fail" and "covers no step error" in low[2] and "TimeoutError" in low[2]
+
+
+def test_new_tab_that_lands_on_another_page_fails():
+    elsewhere = "history.replaceState({ idx: 0 }, '', '/other'); document.body.innerHTML = '<h1>Other</h1>';"
+    low = static_run(short=769, height=600, in_new_tab=elsewhere, xfail_bottom="known short")[1]
+    assert low[1] == "fail" and "at /other ('Other'), expected / ('List')" in low[2]
+
+
+def test_new_tab_with_another_heading_fails():
+    low = static_run(short=769, height=600, in_new_tab="document.querySelector('h1').textContent = 'Sign in';")[1]
+    assert low[1] == "fail" and "at / ('Sign in'), expected / ('List')" in low[2]
+
+
+def test_a_mark_whose_scroll_is_not_compared_says_so():
+    """`same` skips the scroll, so the line must not read as a scroll pass."""
+    steps = [*DEEP["steps"][:-1], ("backnot", "^/item"), ("same", "p")]
+    assert back.results({**ran(), "steps": steps}, []) == [("L", "pass", "pass; marked p 50 (scroll not compared)")]
+    assert back.results({**ran({"y": 0, "max": 0}), "steps": steps}, [])[0][2] == "pass; marked p 0 (scroll not compared)"
