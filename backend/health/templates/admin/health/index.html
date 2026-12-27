@@ -1,0 +1,5 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<p><a href="{% url 'health-summary' %}">Health summary</a>: errors, screens and API speed at a glance.</p>
+{{ block.super }}
+{% endblock %}

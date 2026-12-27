@@ -24,9 +24,11 @@ from rest_framework_simplejwt.views import (
   TokenRefreshView,
 )
 from django.views.generic import TemplateView
+from health.admin import summary_view as health_summary
 from .views import FrontendAppView, service_worker
 
 urlpatterns = [
+    path('admin/health/summary/', admin.site.admin_view(health_summary), name='health-summary'),
     path('admin/', admin.site.urls),
     path('api/health/', include('health.urls')),
     path('api/', include('workouts.urls')),
