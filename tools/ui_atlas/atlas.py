@@ -209,7 +209,7 @@ def new_context(browser, base, state, theme, width, tokens, ids, **kw):
 
 
 def run_back(browser, base, state, width, tokens, ids):
-    """[(flow name, verdict)] for the state's back flows, each in a fresh touch context; created workouts deleted."""
+    """[(name, status, text)] (back.results) for the state's back flows, each in a fresh touch context; created workouts deleted."""
     user = state.get("user", "atlas")
     out = []
     for flow in state["back"]:
@@ -223,7 +223,7 @@ def run_back(browser, base, state, width, tokens, ids):
         for wid in flow.pop("created", ()):
             requests.delete(f"{base}/api/workouts/{wid}/", headers={"Authorization": f"Bearer {tokens[user]['access']}"},
                             timeout=20)
-        out.append((flow["name"], *back.verdict(probs, flow["xfail"])))
+        out += back.results(flow, probs)
     return out
 
 
