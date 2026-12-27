@@ -35,6 +35,24 @@ def login(base, user):
     return r.json()
 
 
+class FreshTokens(dict):
+    """Login tokens per user, renewed before they get old: an access token lives 5 minutes and a run takes longer,
+    so tokens kept from the start made later states load with 401s (the app recovers, the console lines stay)."""
+    MAX_AGE = 120  # seconds; leaves a state 3 minutes of its own
+
+    def __init__(self, base, users, login=None, clock=time.time):
+        super().__init__()
+        self.base, self.login, self.clock, self.at = base, login or globals()["login"], clock, {}
+        for user in users:
+            self[user]
+
+    def __getitem__(self, user):
+        if user not in self.at or self.clock() - self.at[user] > self.MAX_AGE:
+            self[user] = self.login(self.base, user)
+            self.at[user] = self.clock()
+        return super().__getitem__(user)
+
+
 def listify(x):
     return x.get("results", x) if isinstance(x, dict) else x
 
@@ -272,8 +290,10 @@ def capture(browser, base, state, theme, width, tokens, ids, png, text=False):
     ctx = new_context(browser, base, state, theme, width, tokens, ids)
     page = ctx.new_page()
     errors = []
-    page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
-    page.on("pageerror", lambda e: errors.append("PAGEERROR " + str(e)[:200]))
+    console_ok = state.get("console_ok")  # regex of console errors this state is meant to cause
+    expected = lambda text: bool(console_ok and re.search(console_ok, text, re.I))
+    page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" and not expected(m.text) else None)
+    page.on("pageerror", lambda e: None if expected(str(e)) else errors.append("PAGEERROR " + str(e)[:200]))
     for glob, status in state.get("mock", []):
         page.route(glob, fail_with(status))
     info = {"errors": errors, "error": None, "box": None}
@@ -379,7 +399,7 @@ def main():
         if not states:
             return
     users = {s.get("user", "atlas") for s in states} - {None}
-    tokens = {u: login(base, u) for u in users | {"atlas"}}
+    tokens = FreshTokens(base, users | {"atlas"})
     ids = resolve_ids(base, tokens["atlas"])
     start, md, shots, failed, back_counts = time.time(), [], [], [], {}
     with sync_playwright() as p:

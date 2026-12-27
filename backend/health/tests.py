@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 from unittest import mock
@@ -115,6 +116,73 @@ class ErrorIngestTests(HealthTestCase):
         self.assertIn('/invite/[redacted]', group.message)
         for secret in ('eyJ', 'bob@example.com', 'Sup3rSecretTok'):
             self.assertNotIn(secret, stored_text())
+
+    def test_huge_adversarial_reports_cost_no_time(self):
+        hard = [piece * (1_000_000 // len(piece)) for piece in ('a-', '"', "'a ", '\u201c', '\u2018', 'a.', 'a@', " '")]
+        for text in hard:  # cut before any pattern runs
+            started = time.perf_counter()
+            services.record_frontend_error({'message': text, 'stack': text, 'kind': 'error', 'route': '/'}, None, '')
+            self.assertLess(time.perf_counter() - started, 2, text[:6])
+        self.assertTrue(ErrorGroup.objects.exists())
+        for group in ErrorGroup.objects.all():
+            self.assertLessEqual((len(group.message), len(group.stack)), (300, 4000))
+        ErrorGroup.objects.all().delete()
+        with mock.patch('health.services.record_frontend_error') as record:  # a body over the limit: never parsed
+            started = time.perf_counter()
+            self.assertEqual(self.report(message=hard[0], stack=hard[0]).status_code, 204)
+            self.assertLess(time.perf_counter() - started, 2)
+        record.assert_not_called()
+        for piece in ('a-', "'a ", 'a.'):  # the biggest body that is accepted
+            cache.clear()
+            started = time.perf_counter()
+            self.report(message=piece * (7000 // len(piece)), stack=piece * (7000 // len(piece)))
+            self.assertLess(time.perf_counter() - started, 2, piece)
+        self.assertTrue(ErrorGroup.objects.exists())
+        for text in hard:  # the patterns themselves: a quadratic one takes 5 s or more at this length
+            started = time.perf_counter()
+            scrub(text[:50_000])
+            self.assertLess(time.perf_counter() - started, 2, text[:6])
+
+    def recorded(self, field, text):
+        """What would be stored of a message or stack, without writing it."""
+        data = {'message': 'boom', 'kind': 'error', 'route': '/', field: text}
+        with mock.patch('health.services._record_error') as record:
+            services.record_frontend_error(data, None, '')
+        return record.call_args.args[2 if field == 'message' else 3][:300 if field == 'message' else 4000]
+
+    @staticmethod
+    def front(length):
+        """Quoted filler: it shrinks to [redacted], so the place of the cut lands inside the final text."""
+        return f'No "{"w" * (length - 10)}" for '
+
+    def test_no_part_of_a_secret_on_the_cut_stays(self):
+        phrase = 'Squat day with Jane'
+        secrets = (  # the text with the secret, the part that must not stay
+            *((text, text) for text in ('jane.doe@example.com', 'зоя.bób@почта.рф', JWT, 'a1b2c3d4e5f6g7h8i9')),
+            ('/invite/Sup3rSecretTok', 'Sup3rSecretTok'),
+            (f'"{phrase}"', phrase), (f"'{phrase}'", phrase), (f'\u201c{phrase}\u201d', phrase),
+        )
+        for field, room in (('message', services.MESSAGE_CUT), ('stack', services.STACK_CUT)):
+            for text, secret in secrets:
+                pieces = [secret[i:i + 4] for i in range(len(secret) - 3)]
+                for at in range(len(text) + 2):
+                    result = self.recorded(field, f'{self.front(room - at)}{text} and then some more words')
+                    self.assertTrue(result.startswith('No [redacted] for'), result)
+                    self.assertEqual([p for p in pieces if p in result], [], (field, at, result))
+
+    def test_only_a_text_that_was_cut_loses_its_last_word(self):
+        for field, room in (('message', services.MESSAGE_CUT), ('stack', services.STACK_CUT)):
+            fits = f'{self.front(room - 9)}last word'
+            self.assertEqual(len(fits), room)
+            self.assertEqual(self.recorded(field, fits), 'No [redacted] for last word')
+            self.assertEqual(self.recorded(field, f'{fits}s'), 'No [redacted] for last [redacted]')
+            self.assertEqual(self.recorded(field, 'w' * (room + 1)), '[redacted]')
+
+    def test_emails_with_other_letters_are_redacted_whole(self):
+        for text in ('mail b\u00f3b@example.com bounced', 'mail \u0437\u043e\u044f@\u043f\u043e\u0447\u0442\u0430.\u0440\u0444 bounced'):
+            self.assertEqual(scrub(text), 'mail [redacted] bounced')
+        self.assertNotIn('carl', scrub('one a@b.+carl@d two'))
+        self.assertEqual(scrub('"\'ann\' secret'), '[redacted]')
 
     def test_user_agent_is_a_family(self):
         ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605 Version/17.0 Mobile/15E148 Safari/604.1'

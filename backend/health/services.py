@@ -19,6 +19,7 @@ RETENTION_DAYS = 90
 SLOW_MS = 500
 MAX_SCREEN_ITEMS = 50
 MAX_VIEWS_PER_ITEM = 1000
+MESSAGE_CUT, STACK_CUT = 2000, 2 * scrubbing.STACK_MAX  # what the scrub gets to see at most
 MAX_NEW_GROUPS_PER_DAY = 200  # per source (frontend, backend); setting HEALTH_SIGNALS_MAX_NEW_GROUPS_PER_DAY
 FRONTEND_KINDS = ('error', 'rejection', 'render', 'network')
 METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS')
@@ -132,14 +133,15 @@ def _record_error(source, kind, message, stack, frame, route, user, status, user
 def record_frontend_error(data, user, user_agent):
     """data: the parsed report. Anything malformed is dropped without a word."""
     message, stack, kind, status = data.get('message'), data.get('stack', ''), data.get('kind'), data.get('status')
-    if not isinstance(message, str) or not message.strip() or kind not in FRONTEND_KINDS:
+    if not isinstance(message, str) or not message[:MESSAGE_CUT].strip() or kind not in FRONTEND_KINDS:
         return
     if not isinstance(stack, str):
         stack = ''
     if not isinstance(status, int) or isinstance(status, bool) or not 100 <= status <= 599:
         status = None
-    message = scrubbing.scrub(message.strip()[:2000])
-    stack = scrubbing.scrub(stack[:20000])[:scrubbing.STACK_MAX]
+    # Cut, scrub, cut again: no pattern ever runs on more than this, whatever a client sends
+    message = scrubbing.scrub(scrubbing.cut(message, MESSAGE_CUT).strip())
+    stack = scrubbing.scrub(scrubbing.cut(stack, STACK_CUT))[:scrubbing.STACK_MAX]
     _record_error(
         ErrorGroup.FRONTEND, kind, message, stack, scrubbing.top_frame(stack),
         frontend_route(data.get('route')), user, status, user_agent,
