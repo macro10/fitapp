@@ -168,3 +168,12 @@ def test_real_range_selects_the_exercise_detail_states(rng):
 @pytest.mark.skipif(not _have("40005b4"), reason="commit not in this checkout")
 def test_three_dot_base_is_the_merge_base():
     assert affected.range_base("40005b4~1...40005b4") == affected.git("rev-parse", "40005b4~1").strip()
+
+
+def test_only_without_a_match_stops_before_touching_anything(tmp_path):
+    out = tmp_path / "atlas"
+    r = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("atlas.py")), "--url", "http://127.0.0.1:1",
+                        "--only", "no such state", "--out", str(out)], capture_output=True, text=True)
+    assert r.returncode == 1
+    assert "no state matches" in r.stderr and "Traceback" not in r.stderr
+    assert not out.exists()

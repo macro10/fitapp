@@ -65,6 +65,19 @@ stray and fails (overlay roots, backdrops and `.recharts-wrapper` internals exem
 checked), reported once per page, not again in each sheet-open state. index.md gets one line per state: `- tap: pass N | fail: <name>: <why> (skipped: ...)`; a failed state
 is listed as `<label> (tap)`.
 
+## Jump check
+
+`jump.py`: data that arrives late must not move what the user already sees. On by default for light 390 runs, `--no-jump` skips it; index.md gets `- jump: pass | FAIL: ... | expected-fail (...) | n/a (...)`.
+
+- Each page is opened with every GET under `/api/` held back. The answers are let in one endpoint at a time, always in the same order: profile first, then by path.
+- Before the first answer and after each one the app's clock is moved on 1 s at a time until that changes nothing (at most 4 times), so timers and later fetches are seen too.
+- A jump: visible text or a control that stays in the page and is more than 4 px higher or lower once the page is at rest again, also when it moves back later. Skeletons, "Loading…" lines, slide-ins and what is below the fold don't count. A change of only the query string is still the same screen.
+- States that open the same page share one check. A redirect is judged where it lands, unless a state of this run with the same user, data and mocks opens that page.
+- Known jumps are in `EXPECTED`: page, endpoint, an element that moves, measured px (+ is down), what moves. Another element, direction or endpoint fails, and so does a distance more than 10 px off; an entry whose distance depends on data (comments on a workout) has its own room in px as a third value. Every element is judged by itself, also when several have the same text. An entry whose jump is gone fails until it is removed.
+- More than 40 endpoints: the state fails and the line names what was not judged.
+- Not covered: what a state's steps load later (sheets); jumps that need another order of answers; moves before the first answer; timers over 1 s when nothing changes in between (a later answer may get the blame); a push undone within about 50 ms; a known push that first goes further than where it ends; rebuilt elements whose text is on the page more than once; a second block that pushes the same known element about as far after the same answer.
+- About 3 s per page; states that share a page cost nothing.
+
 ## Text budget check
 
 Every state at 390 px light also counts the text of its cards (`textbudget.py`; skip with `--no-text-budget`; other

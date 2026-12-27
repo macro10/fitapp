@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import back  # noqa: E402
+import jump  # noqa: E402
 import tap  # noqa: E402
 import textbudget  # noqa: E402
 from screens import DRAFT_ID, SCREENS  # noqa: E402
@@ -226,9 +227,13 @@ def run_back(browser, base, state, width, tokens, ids):
     return out
 
 
+def page_path(state, ids):
+    return re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
+
+
 def open_state(page, state, ids):
     """Open the state's path and run its steps; returns the path."""
-    path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
+    path = page_path(state, ids)
     page.goto(path, wait_until="load", timeout=20000)
     try:
         page.wait_for_load_state("networkidle", timeout=6000)
@@ -284,6 +289,35 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
         return tap.summary(passed, probs, skipped, capped), bool(probs)
     finally:
         ctx.close()
+
+
+def run_jump(browser, base, state, width, tokens, ids, seen, states):
+    """(index line, failed?) of the state's jump check (jump.py), once per page: `seen` = {page: the state it was judged
+    with}. `states` = this run's: a redirect to one of their pages is judged there."""
+    name = jump.page_name(state, SCREENS)
+    if name in seen:
+        return f"jump: n/a (same page as '{seen[name]}', judged as it opens, without steps)", False
+    seen[name] = state["name"]
+    ctx = new_context(browser, base, state, "light", width, tokens, ids)
+    page = ctx.new_page()
+    for glob, status in state.get("mock", []):
+        page.route(glob, fail_with(status))
+    judged = {page_path(s, ids) for s in states if jump.same_setting(s, state)}
+    try:
+        got = jump.check(page, page_path(state, ids), judged)
+    except Exception as e:
+        return f"jump: FAIL: {type(e).__name__}: {str(e).splitlines()[0][:150]}", True
+    finally:
+        ctx.close()
+    if got["redirect"] in judged:
+        return f"jump: n/a (redirect to {got['redirect']}, judged there)", False
+    if not got["answers"]:
+        return "jump: n/a (loads no data)", False
+    if got["redirect"]:  # judged here: the known jumps are those of the page it lands on
+        name = next((jump.page_name(s, SCREENS) for s in SCREENS
+                     if jump.same_setting(s, state) and page_path(s, ids) == got["redirect"]), name)
+    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"])
+    return f"jump: {text}", status in ("fail", "xpass")
 
 
 def capture(browser, base, state, theme, width, tokens, ids, png, text=False):
@@ -370,10 +404,15 @@ def main():
     ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
                     "working tree); see affected.py")
     ap.add_argument("--no-tap", action="store_true", help="skip the tap check (tap.py)")
+    ap.add_argument("--no-jump", action="store_true", help="skip the jump check (jump.py)")
     ap.add_argument("--no-text-budget", action="store_true", help="skip the text budget check (textbudget.py)")
     ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
                     "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
+    only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
+    states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
+    if not states:
+        sys.exit(f"no state matches --only {a.only!r}")
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
     t0 = time.time()
     if a.snapshot:
@@ -389,8 +428,6 @@ def main():
             shutil.rmtree(out / d, ignore_errors=True)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     themes = a.themes.split(",")
-    only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
-    states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
     if a.changed:
         import affected
         picked = set(affected.select(SCREENS, affected.changed_paths(a.changed), affected.base_screens(a.changed)))
@@ -414,6 +451,12 @@ def main():
         for s in ([] if a.no_tap else states):
             taps[s["name"]] = run_tap(browser, base, s, a.width, tokens, ids)
             print(f"{s['name']}: {taps[s['name']][0]}")
+        jumps, pages, t_jump = {}, {}, time.time()
+        if not a.no_jump and a.width == 390 and "light" in themes:
+            for s in states:
+                jumps[s["name"]] = run_jump(browser, base, s, a.width, tokens, ids, pages, states)
+                print(f"{s['name']}: {jumps[s['name']][0]}")
+            print(f"jump check: {len(pages)} pages, {(time.time() - t_jump) / len(states):.1f}s per state")
         k = 0
         for s in states:
             for theme in (themes if a.any_theme else [t for t in s["themes"] if t in themes]):
@@ -461,6 +504,10 @@ def main():
                         md.append(f"- {taps[s['name']][0]}")
                         if taps[s["name"]][1]:
                             failed.append(label + " (tap)")
+                    if s["name"] in jumps:
+                        md.append(f"- {jumps[s['name']][0]}")
+                        if jumps[s["name"]][1]:
+                            failed.append(label + " (jump)")
                 if "cards" in info:
                     lines, over = textbudget.report(s["name"], info["cards"], info.get("words", 0))
                     md.extend(lines)
