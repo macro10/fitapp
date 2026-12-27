@@ -51,3 +51,5 @@ yarn-error.log*
 # Local ticket/spec scratch (wt queues)
 .scratch/
 ui-atlas/
+# Django app templates are source (the rule above is for build output)
+!backend/health/templates/

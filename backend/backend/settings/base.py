@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'workouts',
+    'health',
     'drf_spectacular'
 ]
 
@@ -32,6 +33,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Last: times /api/ requests (health signals)
+    'health.middleware.HealthSignalsMiddleware',
 ]
 
 ROOT_URLCONF = 'backend.urls'
@@ -71,6 +74,10 @@ VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip()
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
 VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', '').strip()  # mailto:<address> or the site's https:// address
 PUSH_SENDER_THREAD = True
+# Health signals (private observability, `health` app): HEALTH_SIGNALS=0 turns all of it off.
+HEALTH_SIGNALS = os.environ.get('HEALTH_SIGNALS', '1') != '0'
+RELEASE = os.environ.get('RELEASE', '').strip()[:12]  # short git sha, set by the deploy
+
 SERVICE_WORKER_FILE = BASE_DIR / 'static' / 'sw.js'
 
 # `manage.py test` uses an isolated in-memory SQLite DB: no network/VPN, and no
@@ -86,6 +93,8 @@ if len(sys.argv) > 1 and sys.argv[1] == 'test':
     POPULATE_EXERCISES_FROM_NETWORK = False
     VAPID_PUBLIC_KEY = VAPID_PRIVATE_KEY = VAPID_SUBJECT = ''
     PUSH_SENDER_THREAD = False
+    # Off for the existing tests (no extra queries); the health app's tests turn it on.
+    HEALTH_SIGNALS = False
 
 # Static files
 STATIC_URL = '/static/'

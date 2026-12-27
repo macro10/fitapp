@@ -2,6 +2,7 @@
 
 A state: name, route (the App.jsx pattern it covers), path (format string over the ids atlas.py
 resolves from the seeded world), steps (done after the page loads), and options:
+console_ok: regex of console errors the state is meant to cause (not listed as errors).
 themes, user (None = logged out), draft (put an in-progress workout in the browser), nav_state (the navigation
 state the app would pass when it opens the page itself), mock
 (API answers to fake, for error and empty states: a status code, or a dict of dotted JSON fields to replace in the real answer).
@@ -143,6 +144,10 @@ SCREENS = [
     S("Friend workout - not available", "/friends/workouts/:id", "/friends/workouts/999999"),
     # Auth and invites
     S("Sign in", "/auth", user=None, themes=BOTH),
+    # The top-level error boundary (health signals): the dev crash hook throws while rendering once, Reload recovers.
+    S("Something went wrong", "/", storage={"devGallery": "1", "devCrash": "1"}, themes=BOTH,
+      expect="^something went wrong$", console_ok=r"dev crash",
+      back_na="error screen: Reload is the only way on"),
     S("Invite - logged out", "/invite/:token", "/invite/{invite}", user=None),
     S("Invite - invalid link", "/invite/:token", "/invite/not-a-real-token"),
     # Logger

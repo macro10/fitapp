@@ -1,4 +1,5 @@
 import axios from "axios";
+import { reportApiError } from "./utils/healthSignals";
 
 const api = axios.create({
   baseURL: `${process.env.REACT_APP_API_URL}/api/`,
@@ -36,6 +37,7 @@ const processQueue = (error, token = null) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    reportApiError(error); // health signals: network failures and 5xx only; never throws
     const originalRequest = error.config;
     if (error.response && error.response.status === 401 && !originalRequest._retry && !isAuthRequest(originalRequest)) {
       if (isRefreshing) {
