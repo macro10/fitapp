@@ -5,6 +5,17 @@ from django.db.utils import IntegrityError
 from rest_framework import status
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
+def _record_unexpected(exc, context):
+    """Health signals: note the unexpected exception. Can never change the response."""
+    try:
+        from django.conf import settings
+        if getattr(settings, 'HEALTH_SIGNALS', False):
+            from health.middleware import record_view_exception
+            record_view_exception(context.get('request'), exc)
+    except Exception:
+        pass
+
+
 def custom_exception_handler(exc, context):
     # Call REST framework's default exception handler first
     response = exception_handler(exc, context)
@@ -47,6 +58,7 @@ def custom_exception_handler(exc, context):
         return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
 
     # Handle unexpected errors
+    _record_unexpected(exc, context)
     error_data = {
         'error': {
             'code': 'server_error',

@@ -28,6 +28,7 @@ from .views import FrontendAppView, service_worker
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/health/', include('health.urls')),
     path('api/', include('workouts.urls')),
     path('api/login/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('api/login/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
