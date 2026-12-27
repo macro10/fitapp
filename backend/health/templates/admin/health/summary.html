@@ -1,0 +1,96 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Read on a phone: the page never scrolls sideways, a wide table scrolls inside its own box. */
+  #header, #container, #main, .main, #content, #content-main, div.breadcrumbs { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  #content-main { float: none; width: auto; }
+  #content-main .module p, #content-main .module li, #content-main .module h2, div.breadcrumbs { overflow-wrap: anywhere; }
+  #content-main .module p, #content-main .module h3 { padding: 0 10px; }
+  .hs-scroll { overflow-x: auto; max-width: 100%; margin-bottom: 12px; }
+  .hs-scroll table { margin-bottom: 0; }
+  .hs-scroll caption { text-align: left; white-space: normal; }
+  .hs-scroll th[scope="row"] { min-width: 9em; }
+  .hs-not-opened { columns: 3 14em; }
+  @media (max-width: 600px) { .hs-not-opened { columns: auto; } }
+</style>
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; {% if perms.health %}<a href="{% url 'admin:app_list' app_label='health' %}">Health</a>{% else %}Health{% endif %} &rsaquo; Summary</div>
+{% endblock %}
+{% block content %}
+<div id="content-main">
+
+<div class="module">
+  <h2>Errors, last {{ summary.error_days }} days</h2>
+  <p><strong>{{ summary.errors.notable }}</strong></p>
+  {% if summary.errors.rows %}
+  <div class="hs-scroll" role="region" tabindex="0" aria-label="Errors table">
+  <table>
+    <caption>Top {{ summary.top }} groups by count (a group's count is its total since it was first seen)</caption>
+    <thead><tr><th scope="col">Message</th><th scope="col">Source</th><th scope="col">Route</th><th scope="col">Count</th><th scope="col">Last seen</th><th scope="col">Release</th></tr></thead>
+    <tbody>
+    {% for row in summary.errors.rows %}
+      <tr><th scope="row">{{ row.message }}</th><td>{{ row.source }}</td><td>{{ row.route|default:"-" }}</td><td>{{ row.count }}</td><td>{{ row.last_seen|date:"M j, H:i" }}</td><td>{{ row.release|default:"-" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if perms.health.view_errorgroup %}<p><a href="{% url 'admin:health_errorgroup_changelist' %}">All error groups</a></p>{% endif %}
+  {% endif %}
+</div>
+
+<div class="module">
+  <h2>Screens, last {{ summary.screen_days }} days</h2>
+  <p><strong>{{ summary.screens.notable }}</strong></p>
+  {% if summary.screens.rows %}
+  <div class="hs-scroll" role="region" tabindex="0" aria-label="Screens table">
+  <table>
+    <caption>Share = users who opened the screen out of {{ summary.screens.active_users }} with any screen view</caption>
+    <thead><tr><th scope="col">Route</th><th scope="col">Views</th><th scope="col">Users</th><th scope="col">Share of active users</th></tr></thead>
+    <tbody>
+    {% for row in summary.screens.rows %}
+      <tr><th scope="row">{{ row.route }}</th><td>{{ row.views }}</td><td>{{ row.users }}</td><td>{{ row.share }}%</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  {% if summary.screens.not_opened %}
+  <h3>Not opened</h3>
+  <ul class="hs-not-opened">
+    {% for route in summary.screens.not_opened %}<li>{{ route }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+
+<div class="module">
+  <h2>API, last {{ summary.api_days }} days</h2>
+  <p><strong>{{ summary.api.notable }}</strong></p>
+  {% if summary.api.rows %}
+  <div class="hs-scroll" role="region" tabindex="0" aria-label="Slowest API routes table">
+  <table>
+    <caption>{{ summary.top }} slowest routes by average (slow = 500 ms or more)</caption>
+    <thead><tr><th scope="col">Route</th><th scope="col">Requests</th><th scope="col">Avg ms</th><th scope="col">Max ms</th><th scope="col">Slow</th><th scope="col">5xx</th></tr></thead>
+    <tbody>
+    {% for row in summary.api.rows %}
+      <tr><th scope="row">{{ row.method }} {{ row.route }}</th><td>{{ row.count }}</td><td>{{ row.avg_ms }}</td><td>{{ row.max_ms }}</td><td>{{ row.slow_pct }}%</td><td>{{ row.errors }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="hs-scroll" role="region" tabindex="0" aria-label="Requests per day table">
+  <table>
+    <caption>Requests per day</caption>
+    <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
+    <tbody>
+    {% for day in summary.api.days %}
+      <tr><th scope="row">{{ day.date|date:"D, M j" }}</th><td>{{ day.count }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+
+</div>
+{% endblock %}
