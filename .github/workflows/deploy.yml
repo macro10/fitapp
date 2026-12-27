@@ -61,4 +61,4 @@ jobs:
       - name: Deploy
         working-directory: backend
         if: env.FLY_API_TOKEN != ''
-        run: flyctl deploy --remote-only
+        run: flyctl deploy --remote-only --env RELEASE=${GITHUB_SHA::7}
