@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import api from "../apiClient";
 import { clearFormMemory } from "../hooks/useFormMemory";
+import { endHealthSession } from "../utils/healthSignals";
 import { clearPendingInvite } from "../utils/inviteLink";
 import { clearKept } from "../utils/keptPages";
 import { clearNavTrace } from "../utils/navTrace";
@@ -52,7 +53,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    endPushOnLogout(); // first, as it needs the tokens; goes on by itself
+    endHealthSession(); // these two first, as they need the tokens; both go on by themselves
+    endPushOnLogout();
     clearPendingInvite(); // a later login on this tab must not redeem it
     clearKept();
     clearFormMemory();

@@ -1,5 +1,6 @@
 import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, UNSAFE_NavigationContext as RouterNavigation, useInRouterContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { countScreen } from "../utils/healthSignals";
 import { getKept, keepPlace, keptSince, placeOf, setKept, subscribeKept } from "../utils/keptPages";
 import { parentOf } from "../utils/navParents";
 import { insideSlide, keepOrder, opensForward, pageShown, slidePage } from "../utils/pageMotion";
@@ -111,10 +112,18 @@ export function NavigationProvider({ seed = true, children }) {
     setReady(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const countedRef = useRef(null);
   useLayoutEffect(() => {
     const stack = stackRef.current;
     const entry = { key: location.key, path: location.pathname };
     const current = stack.entries[stack.index];
+    // Health signals: every screen entry counts once (a sheet or dialog is not a location, so it never gets here).
+    // The same path again under a new key is the deep-link seed re-entering the page, not a second visit.
+    const counted = countedRef.current;
+    if (counted?.key !== entry.key) {
+      if (counted?.path !== entry.path) countScreen(entry.path);
+      countedRef.current = entry;
+    }
     if (TAB_PATHS.includes(entry.path)) {
       setLastTab(entry.path);
       sessionStorage.setItem(LAST_TAB_KEY, entry.path);
