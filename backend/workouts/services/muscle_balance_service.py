@@ -111,6 +111,19 @@ def recent_start_of(today):
     return today - timedelta(days=RECENT_DAYS - 1)
 
 
+def sets_per_window(user, today, weeks):
+    """{group: its Weekly Sets in each of the last `weeks` windows of 7 days}, oldest first; the last ends on `today`."""
+    first_day = today - timedelta(weeks=weeks) + timedelta(days=1)
+    windows = {group: [0.0] * weeks for group in MUSCLE_GROUPS}
+    performed = strength_rows(user, today).filter(workout__workout_day__gte=first_day).values_list(
+        'exercise__muscle_group', 'exercise__secondaryMuscles', 'workout__workout_day', 'sets')
+    for muscle_group, secondary_muscles, day, sets in performed:
+        for group, share in set_shares(muscle_group, secondary_muscles).items():
+            if group in windows:
+                windows[group][(day - first_day).days // 7] += share * sets
+    return windows
+
+
 class MuscleBalanceService:
     @staticmethod
     def overview(user, today):

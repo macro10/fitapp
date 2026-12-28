@@ -6,8 +6,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from ...analytics import get_weekly_volume_data, parse_day_range, parse_today
 from ...services.best_lifts_service import BestLiftsService
-from ...services.muscle_balance_service import MUSCLE_GROUPS, MuscleBalanceService
+from ...services.muscle_balance_service import MUSCLE_GROUPS
 from ...services.muscle_group_service import MuscleGroupService
+from ...services.set_goal_service import SetGoalService
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -28,9 +29,12 @@ def weekly_volume_analytics(request):
 def muscle_balance(request):
     """
     `?today=` (local date): `{groups: [{muscle_group, recent_sets, usual_sets | null, last_trained | null,
-    days_since | null, state: above|usual|less|resting|none|new}]}`, always the six groups in the same order.
+    days_since | null, state: above|usual|less|resting|none|new, level: focus|normal|maintain|off, goal (sets in
+    7 days) | null, suggested}], order: [muscle_group], next_area: muscle_group | null}`. `groups`: always the six in the
+    same order; `order`: what to train first. `suggested`: not picked by the user, but from their
+    history (Normal until there is enough of it).
     """
-    return Response({'groups': MuscleBalanceService.overview(request.user, parse_today(request.query_params))})
+    return Response(SetGoalService.overview(request.user, parse_today(request.query_params)))
 
 
 @extend_schema(

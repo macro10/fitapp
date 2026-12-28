@@ -144,9 +144,18 @@ export const getWeeklyFrequencyAnalytics = async (startDate, endDate, config = {
 
 // Weekly Sets per muscle group against the user's own usual:
 // { groups: [{ muscle_group, recent_sets, usual_sets|null, last_trained|null, days_since|null,
-//   state: 'above'|'usual'|'less'|'none'|'new' }] }
+//   state: 'above'|'usual'|'less'|'resting'|'none'|'new',
+//   level: 'focus'|'normal'|'maintain'|'off', goal (sets in 7 days)|null, suggested (not picked by the user) }],
+//   order: [muscle_group] what to train first, next_area: muscle_group|null }
 export const getMuscleBalance = async (today) => {
   const response = await api.get(`${API_BASE}/api/analytics/muscle-balance/`, { params: { today } });
+  return response.data;
+};
+
+// Set Goal of one muscle group; level: 'focus'|'normal'|'maintain'|'off', today: local 'YYYY-MM-DD'.
+// Applies at once and answers like getMuscleBalance.
+export const saveSetGoal = async (group, level, today) => {
+  const response = await api.put(`${API_BASE}/api/set-goals/${group}/`, { level, today });
   return response.data;
 };
 

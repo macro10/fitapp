@@ -6,7 +6,7 @@ from zoneinfo import available_timezones
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
-from .models import CrewChallenge, Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
+from .models import SetGoal, CrewChallenge, Kudos, WorkoutComment, Exercise, Workout, PerformedExercise, WorkoutTemplate, TemplateExercise, UserProfile, BodyWeightEntry, FriendRequest, StrengthGoal, GENDERS, WEIGHT_UNITS, fallback_workout_day
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
@@ -567,6 +567,12 @@ class StrengthGoalBestQuerySerializer(StrengthGoalSerializer):
 class HabitGoalSerializer(serializers.Serializer):
     """Input of a Habit Goal change."""
     days_per_week = serializers.IntegerField(min_value=1, max_value=7)
+
+
+class SetGoalSerializer(serializers.Serializer):
+    """Input of a Set Goal change."""
+    level = serializers.ChoiceField(choices=SetGoal.Level.choices)
+    today = serializers.DateField()
 
 
 class BreakLengthSerializer(serializers.Serializer):

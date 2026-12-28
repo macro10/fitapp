@@ -9,6 +9,7 @@ from rest_framework import viewsets, generics, mixins
 from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from .models import Exercise, Workout, PerformedExercise, StrengthGoal, WorkoutTemplate, UserProfile
 from .serializers import (
+    SetGoalSerializer,
     ExerciseSerializer,
     ExerciseSummarySerializer,
     WorkoutSerializer, 
@@ -50,9 +51,11 @@ from .services.performed_exercise_service import PerformedExerciseService, body_
 from .services.workout_template_service import WorkoutTemplateService
 from .services.body_weight_service import BodyWeightService
 from .services.habit_goal_service import BreakService, HabitGoalService
+from .services.muscle_balance_service import MUSCLE_GROUPS
 from .services.next_step_service import NextStepService
 from .services.records_service import RecordsService, parse_today as parse_records_today
 from .services.session_glance_service import SessionGlanceService, required_today
+from .services.set_goal_service import SetGoalService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.friend_page_service import FriendPageService
@@ -587,6 +590,23 @@ def dismiss_next_step(request):
     today = parse_today({'today': str(serializer.validated_data['today'])}, changing=True)
     NextStepService.dismiss(request.user, serializer.validated_data['topic'], today)
     return Response(status=204)
+
+
+@extend_schema(request=SetGoalSerializer, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def set_goal(request, group):
+    """
+    The Set Goal of one muscle group: `{level: focus|normal|maintain|off, today}`. Applies at once; answers like
+    `analytics/muscle-balance/`. Unknown group: 404.
+    """
+    if group not in MUSCLE_GROUPS:
+        raise Http404
+    serializer = SetGoalSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    today = parse_today({'today': str(serializer.validated_data['today'])}, changing=True)
+    SetGoalService.set_level(request.user, group, serializer.validated_data['level'])
+    return Response(SetGoalService.overview(request.user, today))
 
 
 # --- Social: Friendships and Friend Requests (ADR 0004: users appear only as PublicUserSerializer) ---

@@ -301,6 +301,32 @@ class HabitGoal(models.Model):
     return f"{self.user.username}: {self.days_per_week or 'no'} days per week from {self.starts_on}"
 
 
+class SetGoal(models.Model):
+  """
+  How many Weekly Sets a user aims for in one muscle group (the numbers: set_goal_service). Private.
+  `suggested`: worked out from their history, not picked by them. No row: too little training to suggest one yet.
+  Only the current goal is kept.
+  """
+  class Level(models.TextChoices):
+    FOCUS = 'focus', 'Focus'
+    NORMAL = 'normal', 'Normal'
+    MAINTAIN = 'maintain', 'Maintain'
+    OFF = 'off', 'Off'
+
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='set_goals')
+  muscle_group = models.CharField(max_length=20, choices=Exercise.MUSCLE_GROUPS)
+  level = models.CharField(max_length=10, choices=Level.choices)
+  suggested = models.BooleanField(default=False)
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'muscle_group'], name='unique_set_goal_per_user_group'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username}: {self.muscle_group} {self.level}"
+
+
 class Break(models.Model):
   """
   1-4 whole weeks off from `starts_on` (a Monday), skipped by the Streak. A user's Breaks have at least one week

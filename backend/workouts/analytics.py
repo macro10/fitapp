@@ -41,10 +41,15 @@ def _parse_today(params, name):
     return day
 
 
+def is_today_somewhere(day):
+    """Can `day` be the local date of a user right now, in any time zone?"""
+    return abs(day - timezone.now().astimezone(dt_timezone.utc).date()) <= timedelta(days=1)
+
+
 def parse_today(params, changing=False):
     """The user's local date from `today`. `changing` data takes only a date that is today somewhere on Earth."""
     today = _parse_today(params, 'today')
-    if changing and abs(today - timezone.now().astimezone(dt_timezone.utc).date()) > timedelta(days=1):
+    if changing and not is_today_somewhere(today):
         raise ValidationError({'today': "This doesn't match the current date."})
     return today
 
