@@ -13,7 +13,7 @@ pytest tools/ui_atlas                                           # fails when a r
 ```
 Output: `ui-atlas/index.md`, `ui-atlas/sheets/NN.png` (6 states per sheet, labelled), `ui-atlas/shots/*.png` (full page;
 the viewport when a sheet, dialog or menu is open, as the page behind is scroll-locked). A contact-sheet tile shows the
-top of the page, or the open sheet/dialog/menu. A full run (no `--only`) clears `shots/` and `sheets/` first.
+top of the page, or the open sheet/dialog/menu. A full run (no `--only`: plain comma-separated parts of state names, no regex) clears `shots/` and `sheets/` first.
 A failing state (a step fails, or its `expect` isn't visible) is listed as FAILED in index.md; the run goes on.
 
 ### Fast per-ticket runs
@@ -84,6 +84,24 @@ is listed as `<label> (tap)`.
 - More than 40 endpoints: the state fails and the line names what was not judged.
 - Not covered: what a state's steps load later (sheets); jumps that need another order of answers; moves before the first answer; timers over 1 s when nothing changes in between (a later answer may get the blame); a push undone within about 50 ms; a known push that first goes further than where it ends; rebuilt elements whose text is on the page more than once; a second block that pushes the same known element about as far after the same answer.
 - About 3 s per page; states that share a page cost nothing.
+
+## Big text check
+
+`bigtext.py`: at 320 px with the root font at 200% everything stays readable. On by default for light 390 runs (it opens its own 320 px page), `--no-bigtext` skips it; index.md gets `- bigtext: pass | known N | FAIL: ... | n/a (...)`, a failed state is listed as `<label> (bigtext)`.
+
+- Problems: `cut` (text cut off by its box, or a placeholder, typed value or choice by its field), `overlap` (text on other text, an icon or a control), `broken` (a word split over lines, unless it is wider than the content), `narrow` (wrapped text in a column of less than 6 characters), `sideways` (the page scrolls sideways).
+- An ellipsis is fine when the text is in a control or whole elsewhere on the screen, 6 characters stay and no digit is lost.
+- Not judged: sr-only text, svg text, wheel pickers, textareas, the text of a read-only or a date field, what scrolls under a fixed bar or out of a sheet, the page behind a sheet, `Dev - ` states. States that show the same page share one check.
+- **A failure: fix the layout** (let the row wrap, stack the columns, drop a fixed width or height). Never update the known list for new work.
+- `bigtext_known.json` holds the problems the app had when the check came in: per state the kind, the element (numbers, months and weekdays as `#`, "# reps" as "# rep"; for an overlap both names in alphabetical order, `Friends / Progress`) and how many. Another kind or element fails. One more than recorded fails too. Only a text with a number, date, age or greeting in it (for an overlap: in one of the two) has a rough count, because the seeded weeks and dates that collide shift from day to day: it fails at more than twice as many and at least 3 more.
+- Fixed one? The run prints `bigtext fixed: remove from the known list: ...` (also at the top of index.md); it does not fail. Remove the entry or lower its count, or run `--only "<part of its name>" --update-bigtext-known` when that state has no new problems. That flag is all that writes the file, for the states of the run only.
+- About 2 to 3.5 s per page, nearly all of it opening the page.
+
+`--no-back` skips the back flows and the overlay-close checks, for example in dark or 320 px runs that would repeat them.
+
+Dates, ages ("2d", "Yesterday", "This week"), greetings and numbers count as the same text on every day. An update run
+also opens each page on the next Monday morning and the Sunday evening after it (three times the time) and records what
+only shows there as `some_days`; such an entry is never listed as gone.
 
 ## Text budget check
 
