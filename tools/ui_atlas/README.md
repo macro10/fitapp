@@ -13,7 +13,7 @@ pytest tools/ui_atlas                                           # fails when a r
 ```
 Output: `ui-atlas/index.md`, `ui-atlas/sheets/NN.png` (6 states per sheet, labelled), `ui-atlas/shots/*.png` (full page;
 the viewport when a sheet, dialog or menu is open, as the page behind is scroll-locked). A contact-sheet tile shows the
-top of the page, or the open sheet/dialog/menu. A full run (no `--only`) clears `shots/` and `sheets/` first.
+top of the page, or the open sheet/dialog/menu. A full run (no `--only`: plain comma-separated parts of state names, no regex) clears `shots/` and `sheets/` first.
 A failing state (a step fails, or its `expect` isn't visible) is listed as FAILED in index.md; the run goes on.
 
 ### Fast per-ticket runs
@@ -46,6 +46,13 @@ Each state may have `back` flows (`BACK` in screens.py, logic in back.py): reach
 scroll, `mark` it, open a child, go back. On back the page must show the same URL, heading and scroll (within a few px),
 no skeletons, and add no history entry. `via` = other routes the flow passes; `--changed` picks the state when those change.
 `xfail="07: ..."` = a known failure (reports/back-audit.md) and the ticket that fixes it: reported as `expected-fail`, not a failure.
+A flow that scrolls right before a judged `mark` also runs from the bottom of that page: in a new tab with a fresh load, so
+nothing visited earlier hides a page that comes back short. If the page scrolls less than 50 px, the window shrinks to 600,
+500, then 400 px high. It has its own index line (`<flow>, at the bottom`) and its own known failure: `xfail_bottom="<numbers, reason>"`.
+`xfail_bottom` covers only what back shows: a step error, or a new tab that lands on another URL or heading, always fails.
+Every line shows the marked scroll (`marked home 900`). `scroll not tested (page fits)` = the flow meant to scroll but marked at
+most 4 px, which is the tolerance: no failure, but no proof either. `marked e 466 (scroll not compared)` = the flow ends in
+`same`, which checks URL and heading only: its pass says nothing about scroll, and it has no run at the bottom.
 Flows run before the shots, each in a fresh light touch context; workouts they create are deleted again.
 Overlay states (sheet/dialog/menu) check instead that Escape closes them and the page behind stays at its URL.
 index.md: per state `- back: pass|fail: ..|expected-fail (07..): ..` or `back: n/a`; head line counts; a `fail` puts the state in Failed.
@@ -56,7 +63,8 @@ After the back flows, every state runs a tap check (`tap.py`; skip with `--no-ta
 elements of the screen (or of the top open sheet): `[data-tap]` (LinkCard/LinkRow set `link` or `open`), surfaces with a
 `[data-chevron]`, and the shared press class. Up to 8 per state, deduped by role + name (digits count as one), destructive
 names skipped; a press container and the SurfaceLink inside it count once; candidates over the cap are listed as
-`(not tapped: N: ...)`. One browser context per state; the state is opened again (goto + steps) before each tap. A tap
+`(not tapped: N: ...)`. The state is opened (goto + steps) once to find the candidates and again before each tap, each
+time in a new browser context: what an earlier opening kept in localStorage can change what the page shows. A tap
 must open a page, open a sheet, or change the screen because of it (an action): the text is sampled twice ~300 ms apart
 before the tap and lines that changed by themselves (timers, relative times) are ignored.
 After a page, history back must return to the same screen and scroll; after a sheet, Escape must close it (sheets are no
@@ -64,6 +72,38 @@ history entries, ADR 0009). A React `onClick` on anything that is not a link, bu
 stray and fails (overlay roots, backdrops and `.recharts-wrapper` internals exempt; elements inside sheets are
 checked), reported once per page, not again in each sheet-open state. index.md gets one line per state: `- tap: pass N | fail: <name>: <why> (skipped: ...)`; a failed state
 is listed as `<label> (tap)`.
+
+## Jump check
+
+`jump.py`: data that arrives late must not move what the user already sees. On by default for light 390 runs, `--no-jump` skips it; index.md gets `- jump: pass | FAIL: ... | expected-fail (...) | n/a (...)`.
+
+- Each page is opened with every GET under `/api/` held back. The answers are let in one endpoint at a time, always in the same order: profile first, then by path.
+- Before the first answer and after each one the app's clock is moved on 1 s at a time until that changes nothing (at most 4 times), so timers and later fetches are seen too.
+- A jump: visible text or a control that stays in the page and is more than 4 px higher or lower once the page is at rest again, also when it moves back later. Skeletons, "Loading…" lines, slide-ins and what is below the fold don't count. A change of only the query string is still the same screen.
+- States that open the same page share one check. A redirect is judged where it lands, unless a state of this run with the same user, data and mocks opens that page.
+- Known jumps are in `EXPECTED`: page, endpoint, an element that moves, measured px (+ is down), what moves. Another element, direction or endpoint fails, and so does a distance more than 10 px off; an entry whose distance depends on data (comments on a workout) has its own room in px as a third value. Every element is judged by itself, also when several have the same text. An entry whose jump is gone fails until it is removed.
+- More than 40 endpoints: the state fails and the line names what was not judged.
+- Not covered: what a state's steps load later (sheets); jumps that need another order of answers; moves before the first answer; timers over 1 s when nothing changes in between (a later answer may get the blame); a push undone within about 50 ms; a known push that first goes further than where it ends; rebuilt elements whose text is on the page more than once; a second block that pushes the same known element about as far after the same answer.
+- About 3 s per page; states that share a page cost nothing.
+
+## Big text check
+
+`bigtext.py`: at 320 px with the root font at 200% everything stays readable. On by default for light 390 runs (it opens its own 320 px page), `--no-bigtext` skips it; index.md gets `- bigtext: pass | known N | FAIL: ... | n/a (...)`, a failed state is listed as `<label> (bigtext)`.
+
+- Problems: `cut` (text cut off by its box, or a placeholder, typed value or choice by its field), `overlap` (text on other text, an icon or a control), `broken` (a word split over lines, unless it is wider than the content), `narrow` (wrapped text in a column of less than 6 characters), `sideways` (the page scrolls sideways).
+- An ellipsis is fine when the text is in a control or whole elsewhere on the screen, 6 characters stay and no digit is lost.
+- Not judged: sr-only text, svg text, wheel pickers, textareas, the text of a read-only or a date field, what scrolls under a fixed bar or out of a sheet, the page behind a sheet, `Dev - ` states. States that show the same page share one check. A redirect is judged where it lands, with the known problems of that page, unless a state of this run opens it.
+- **A failure: fix the layout** (let the row wrap, stack the columns, drop a fixed width or height). Never update the known list for new work.
+- `bigtext_known.json` holds the problems the app had when the check came in: per state the kind, the element (numbers, months and weekdays as `#`, "# reps" as "# rep"; for an overlap both names in alphabetical order, `Friends / Progress`) and how many. Another kind or element fails. One more than recorded fails too. Only a text with a number, date, age or greeting in it (for an overlap: in one of the two) has a rough count, because the seeded weeks and dates that collide shift from day to day: it fails at more than twice as many and at least 3 more.
+- A lift or a seeded workout inside a longer text is `{lift}` or `{workout}` there (`{lift}: # lb, heaviest yet`), because cards name another one each week. The lifts are all exercises the running app returns (`GET /api/exercises/`, read once per run; without them the run stops). The workouts are listed in `bigtext.py` (`SEEDED_WORKOUTS`): add those you add to `seed.py`. Such a text has a strict count, and a text that is only a name keeps it. A name that is cut short in the text itself is not recognised.
+- Fixed one? The run prints `bigtext fixed: remove from the known list: ...` (also at the top of index.md); it does not fail. Remove the entry or lower its count, or run `--only "<part of its name>" --update-bigtext-known` when that state has no new problems. That flag is all that writes the file, for the states of the run only.
+- About 2 to 3.5 s per page, nearly all of it opening the page.
+
+`--no-back` skips the back flows and the overlay-close checks, for example in dark or 320 px runs that would repeat them.
+
+Dates, ages ("2d", "Yesterday", "This week"), greetings and numbers count as the same text on every day. An update run
+also opens each page on the next Monday morning and the Sunday evening after it (three times the time) and records what
+only shows there as `some_days`; such an entry is never listed as gone.
 
 ## Text budget check
 
@@ -94,6 +134,8 @@ the budget: shorten it (ui-conventions rule 13) before raising a number.
 
 `--changed <range>` always adds uncommitted work (`git diff HEAD` + untracked files) to the range.
 
-Runtime (Dec 22, Home 15 states / Progress 11, --snapshot, both themes): before (new context per tap) ~14 s/state with
-tap vs ~6 without; after (one context per state) Home 10.1 s/state (152 s), Progress 11.3 s/state (124 s), Home
---no-tap 5.5 s/state (82 s). Changes to `tap.py` or `back.py` select all states in `--changed`.
+Runtime: a whole light run with all checks took about 40 minutes for 118 states (Dec 27), before the tap check got a new
+context per opening; not measured since. Older figures (Dec 22, Home 15 states / Progress 11, --snapshot, both themes)
+are from the earlier design with one context per state: Home 10.1 s/state (152 s), Progress 11.3 s/state (124 s), Home
+--no-tap 5.5 s/state (82 s); with a new context per tap it was ~14 s/state before that.
+Changes to `tap.py` or `back.py` select all states in `--changed`.

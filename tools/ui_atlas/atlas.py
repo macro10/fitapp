@@ -19,6 +19,8 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import back  # noqa: E402
+import bigtext  # noqa: E402
+import jump  # noqa: E402
 import tap  # noqa: E402
 import textbudget  # noqa: E402
 from screens import DRAFT_ID, SCREENS  # noqa: E402
@@ -91,6 +93,18 @@ def resolve_ids(base, tok):
     today = dt.date.today()
     ids["monday"] = (today - dt.timedelta(days=today.weekday() + 7)).isoformat()
     return ids
+
+
+def lift_names(base, tok):
+    """The names of the app's exercises, for the big text check. Without them the run stops."""
+    url = base + "/api/exercises/"
+    try:
+        r = requests.get(url, headers={"Authorization": "Bearer " + tok["access"]}, timeout=30)
+        r.raise_for_status()
+        names = [e["name"] for e in r.json()]
+    except (requests.RequestException, ValueError, TypeError, KeyError) as e:
+        sys.exit(f"big text check: could not read the exercise names from {url}: {type(e).__name__}: {e}")
+    return names or sys.exit(f"big text check: no exercise names at {url}")
 
 
 def draft_json(ids):
@@ -208,7 +222,7 @@ def new_context(browser, base, state, theme, width, tokens, ids, **kw):
 
 
 def run_back(browser, base, state, width, tokens, ids):
-    """[(flow name, verdict)] for the state's back flows, each in a fresh touch context; created workouts deleted."""
+    """[(name, status, text)] (back.results) for the state's back flows, each in a fresh touch context; created workouts deleted."""
     user = state.get("user", "atlas")
     out = []
     for flow in state["back"]:
@@ -222,13 +236,17 @@ def run_back(browser, base, state, width, tokens, ids):
         for wid in flow.pop("created", ()):
             requests.delete(f"{base}/api/workouts/{wid}/", headers={"Authorization": f"Bearer {tokens[user]['access']}"},
                             timeout=20)
-        out.append((flow["name"], *back.verdict(probs, flow["xfail"])))
+        out += back.results(flow, probs)
     return out
+
+
+def page_path(state, ids):
+    return re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
 
 
 def open_state(page, state, ids):
     """Open the state's path and run its steps; returns the path."""
-    path = re.sub(r"\{(\w+)\}", lambda m: str(ids[m.group(1)]), state["path"])
+    path = page_path(state, ids)
     page.goto(path, wait_until="load", timeout=20000)
     try:
         page.wait_for_load_state("networkidle", timeout=6000)
@@ -243,20 +261,21 @@ SEEN_STRAYS = {}  # state path -> strays already reported (tap.new_strays)
 
 
 def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
-    """(index line, failed?) of the state's tap check (tap.py): one context per state, the state opened again
-    (goto + steps) before collecting and before each tap."""
-    ctx = new_context(browser, base, state, "light", width, tokens, ids, has_touch=True)
-    pages = []
+    """(index line, failed?) of the state's tap check (tap.py): the state is opened (goto + steps) before collecting and
+    before each tap, each time in a new context. What an earlier opening kept in localStorage can change what a page
+    shows (/log goes to Home with the kept list already loaded, and Home then holds back its "Your week" card)."""
+    contexts = []
+
+    def close():
+        while contexts:
+            contexts.pop().close()
 
     def fresh():
-        if not pages:
-            page = ctx.new_page()
-            for glob, status in state.get("mock", []):
-                page.route(glob, fail_with(status))
-            pages.append(page)
-        page = pages[0]
-        if page.url.startswith("http"):
-            page.evaluate("sessionStorage.clear()")
+        close()
+        contexts.append(new_context(browser, base, state, "light", width, tokens, ids, has_touch=True))
+        page = contexts[0].new_page()
+        for glob, status in state.get("mock", []):
+            page.route(glob, fail_with(status))
         open_state(page, state, ids)
         page.wait_for_timeout(600)
         return page
@@ -265,8 +284,6 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
         try:
             return fn(fresh())
         except Exception as e:
-            if pages:
-                pages.pop().close()
             return [f"{type(e).__name__}: {str(e).splitlines()[0][:120]}"]
 
     try:
@@ -283,10 +300,107 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
                 passed += 1
         return tap.summary(passed, probs, skipped, capped), bool(probs)
     finally:
+        close()
+
+
+def run_jump(browser, base, state, width, tokens, ids, seen, states):
+    """(index line, failed?) of the state's jump check (jump.py), once per page: `seen` = {page: the state it was judged
+    with}. `states` = this run's: a redirect to one of their pages is judged there."""
+    name = jump.page_name(state, SCREENS)
+    if name in seen:
+        return f"jump: n/a (same page as '{seen[name]}', judged as it opens, without steps)", False
+    seen[name] = state["name"]
+    ctx = new_context(browser, base, state, "light", width, tokens, ids)
+    page = ctx.new_page()
+    for glob, status in state.get("mock", []):
+        page.route(glob, fail_with(status))
+    judged = {page_path(s, ids) for s in states if jump.same_setting(s, state)}
+    try:
+        got = jump.check(page, page_path(state, ids), judged)
+    except Exception as e:
+        return f"jump: FAIL: {type(e).__name__}: {str(e).splitlines()[0][:150]}", True
+    finally:
         ctx.close()
+    if got["redirect"] in judged:
+        return f"jump: n/a (redirect to {got['redirect']}, judged there)", False
+    if not got["answers"]:
+        return "jump: n/a (loads no data)", False
+    if got["redirect"]:  # judged here: the known jumps are those of the page it lands on
+        name = next((jump.page_name(s, SCREENS) for s in SCREENS
+                     if jump.same_setting(s, state) and page_path(s, ids) == got["redirect"]), name)
+    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"])
+    return f"jump: {text}", status in ("fail", "xpass")
 
 
-def capture(browser, base, state, theme, width, tokens, ids, png, text=False):
+def open_big(browser, base, state, tokens, ids, shift=0):
+    """(page, path it asked for) of a state at 320 px with 200% text, its clock moved by `shift` ms. The caller closes
+    page.context."""
+    ctx = new_context(browser, base, state, "light", bigtext.WIDTH, tokens, ids)
+    ctx.add_init_script(bigtext.BIG_FONT)
+    if shift:
+        ctx.add_init_script(bigtext.clock_js(shift))
+    page = ctx.new_page()
+    for glob, status in state.get("mock", []):
+        page.route(glob, fail_with(status))
+    try:
+        return page, open_state(page, state, ids)
+    except Exception:
+        ctx.close()
+        raise
+
+
+def on_other_days(browser, base, state, tokens, ids):
+    """(problems per other day, days on which the state could not be opened)"""
+    found, failed = [], 0
+    for shift in bigtext.other_days():
+        page = None
+        try:
+            page, _ = open_big(browser, base, state, tokens, ids, shift)
+            found.append(bigtext.problems_of(bigtext.look(page)))
+        except Exception:  # a step can ask for something that only today shows
+            failed += 1
+        finally:
+            if page:
+                page.context.close()
+    return found, failed
+
+
+def run_bigtext(browser, base, state, tokens, ids, seen, states, known):
+    """(index line, failed?) of the state's big text check (bigtext.py), once per page and steps: `seen` = {page: the state
+    it was judged with}. `states` = this run's: a redirect to one of their pages is judged there.
+    `known`: bigtext.Known."""
+    if state["name"].startswith("Dev - "):
+        return "bigtext: n/a (developer page)", False
+    name = bigtext.page_name(state, SCREENS)
+    if name in seen:
+        return f"bigtext: n/a (shows the same as '{seen[name]}')", False
+    seen[name] = state["name"]
+    page = None
+    try:
+        page, path = open_big(browser, base, state, tokens, ids)
+        if state.get("expect"):
+            check_expect(page, state["expect"])
+        landed = page.url.replace(base, "")
+        if not state["steps"] and landed != path and any(
+                not s["steps"] and jump.same_setting(s, state) and page_path(s, ids) == landed for s in states):
+            return f"bigtext: n/a (redirect to {landed}, judged there)", False
+        if not state["steps"] and landed != path:  # judged here: the known problems are those of the page it lands on
+            name = next((bigtext.page_name(s, SCREENS) for s in SCREENS
+                         if not s["steps"] and jump.same_setting(s, state) and page_path(s, ids) == landed), name)
+        got = bigtext.look(page)
+    except Exception as e:
+        return f"bigtext: FAIL: {type(e).__name__}: {str(e).splitlines()[0][:150]}", True
+    finally:
+        if page:
+            page.context.close()
+    if not any(i["kind"] == "text" for i in got["items"]):
+        return "bigtext: FAIL: not judged, no text on the page", True
+    others, unopened = on_other_days(browser, base, state, tokens, ids) if known.update else ([], 0)
+    text, failed = known.verdict(name, bigtext.problems_of(got), others)
+    return f"bigtext: {text}" + (f" (not opened on {unopened} other days)" if unopened else ""), failed
+
+
+def capture(browser, base, state, theme, width, tokens, ids, png, text=False, overlay_back=True):
     ctx = new_context(browser, base, state, theme, width, tokens, ids)
     page = ctx.new_page()
     errors = []
@@ -322,7 +436,7 @@ def capture(browser, base, state, theme, width, tokens, ids, png, text=False):
             page.screenshot(path=str(png), full_page=not info.get("box"))
     except Exception as e:
         info["error"] = info["error"] or f"screenshot: {e}"
-    if back.is_overlay(state) and theme == state["themes"][0] and not info["error"]:
+    if overlay_back and back.is_overlay(state) and theme == state["themes"][0] and not info["error"]:
         try:
             info["overlay_back"] = back.overlay_closes(page)
         except Exception as e:
@@ -370,10 +484,22 @@ def main():
     ap.add_argument("--changed", metavar="RANGE", help="only the states a git range touches (A..B, or one rev = vs the "
                     "working tree); see affected.py")
     ap.add_argument("--no-tap", action="store_true", help="skip the tap check (tap.py)")
+    ap.add_argument("--no-jump", action="store_true", help="skip the jump check (jump.py)")
+    ap.add_argument("--no-bigtext", action="store_true", help="skip the big text check (bigtext.py)")
+    ap.add_argument("--update-bigtext-known", action="store_true", help="record the big text problems of this run's states "
+                    "as known (bigtext_known.json); never for new work")
+    ap.add_argument("--no-back", action="store_true", help="skip the back flows and the overlay-close checks (back.py)")
     ap.add_argument("--no-text-budget", action="store_true", help="skip the text budget check (textbudget.py)")
     ap.add_argument("--snapshot", action="store_true", help="restore the seeded-database snapshot for this port, or "
                     "run seed.py and save one (snapshot.py)")
     a = ap.parse_args()
+    big_text = not a.no_bigtext and a.width == 390 and "light" in a.themes.split(",")
+    if a.update_bigtext_known and not big_text:
+        ap.error("--update-bigtext-known needs the big text check: --width 390, light, no --no-bigtext")
+    only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
+    states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
+    if not states:
+        sys.exit(f"no state matches --only {a.only!r}")
     base, out = a.url.rstrip("/"), pathlib.Path(a.out)
     t0 = time.time()
     if a.snapshot:
@@ -389,8 +515,6 @@ def main():
             shutil.rmtree(out / d, ignore_errors=True)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     themes = a.themes.split(",")
-    only = [o.strip().lower() for o in a.only.split(",")] if a.only else None
-    states = [s for s in SCREENS if not only or any(o in s["name"].lower() for o in only)]
     if a.changed:
         import affected
         picked = set(affected.select(SCREENS, affected.changed_paths(a.changed), affected.base_screens(a.changed)))
@@ -401,12 +525,14 @@ def main():
     users = {s.get("user", "atlas") for s in states} - {None}
     tokens = FreshTokens(base, users | {"atlas"})
     ids = resolve_ids(base, tokens["atlas"])
+    if big_text:
+        bigtext.use_lifts(lift_names(base, tokens["atlas"]))
     start, md, shots, failed, back_counts = time.time(), [], [], [], {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
         backs, done = {}, set()
         for s in states:
-            if s.get("back"):
+            if s.get("back") and not a.no_back:
                 backs[s["name"]] = run_back(browser, base, s, a.width, tokens, ids)
                 for name, _, text in backs[s["name"]]:
                     print(f"back {name}: {text}")
@@ -414,6 +540,22 @@ def main():
         for s in ([] if a.no_tap else states):
             taps[s["name"]] = run_tap(browser, base, s, a.width, tokens, ids)
             print(f"{s['name']}: {taps[s['name']][0]}")
+        jumps, pages, t_jump = {}, {}, time.time()
+        if not a.no_jump and a.width == 390 and "light" in themes:
+            for s in states:
+                jumps[s["name"]] = run_jump(browser, base, s, a.width, tokens, ids, pages, states)
+                print(f"{s['name']}: {jumps[s['name']][0]}")
+            print(f"jump check: {len(pages)} pages, {(time.time() - t_jump) / len(states):.1f}s per state")
+        bigs, pages, t_big, known = {}, {}, time.time(), bigtext.Known(a.update_bigtext_known)
+        if big_text:
+            for s in states:
+                bigs[s["name"]] = run_bigtext(browser, base, s, tokens, ids, pages, states, known)
+                print(f"{s['name']}: {bigs[s['name']][0]}")
+            if a.update_bigtext_known:
+                known.save()
+            if known.fixed:
+                print(f"bigtext fixed: remove from the known list: {', '.join(known.fixed)}")
+            print(f"big text check: {len(pages)} pages, {(time.time() - t_big) / len(states):.1f}s per state")
         k = 0
         for s in states:
             for theme in (themes if a.any_theme else [t for t in s["themes"] if t in themes]):
@@ -422,7 +564,7 @@ def main():
                 png = out / "shots" / f"{k:02d}-{slug}-{theme}.png"
                 # the text budget is set for 390 px light: other widths wrap differently, dark shows the same text
                 text = not a.no_text_budget and a.width == 390 and theme == "light"
-                info = capture(browser, base, s, theme, a.width, tokens, ids, png, text=text)
+                info = capture(browser, base, s, theme, a.width, tokens, ids, png, text=text, overlay_back=not a.no_back)
                 print(f"{k:02d} {s['name']} [{theme}] {'FAIL ' + info['error'] if info['error'] else 'ok'}")
                 label = f"{k:02d} {s['name']}" + (" (dark)" if theme == "dark" else "")
                 shots.append((label, png, info.get("box")))
@@ -455,12 +597,22 @@ def main():
                         back_counts[status] = back_counts.get(status, 0) + 1
                         if status in back.FAILING:
                             failed.append(label + " (back)")
-                    if not results:
+                    if a.no_back:
+                        md.append("- back: skipped (--no-back)")
+                    elif not results:
                         md.append(f"- back: n/a ({back.na_reason(s) or 'NO REASON GIVEN'})")
                     if s["name"] in taps:
                         md.append(f"- {taps[s['name']][0]}")
                         if taps[s["name"]][1]:
                             failed.append(label + " (tap)")
+                    if s["name"] in jumps:
+                        md.append(f"- {jumps[s['name']][0]}")
+                        if jumps[s["name"]][1]:
+                            failed.append(label + " (jump)")
+                    if s["name"] in bigs:
+                        md.append(f"- {bigs[s['name']][0]}")
+                        if bigs[s["name"]][1]:
+                            failed.append(label + " (bigtext)")
                 if "cards" in info:
                     lines, over = textbudget.report(s["name"], info["cards"], info.get("words", 0))
                     md.extend(lines)
@@ -479,6 +631,8 @@ def main():
             f"{len(failed)} failed, {took:.0f}s. Sheets: `sheets/NN.png` (6 states each, top ~1000 px of each shot, or the open sheet/dialog/menu).\n",
             "Back: " + (", ".join(f"{n} {k}" for k, n in sorted(back_counts.items())) or "none") + "\n",
             f"Failed: {', '.join(failed) or 'none'}\n"]
+    if known.fixed:
+        head.append(f"Bigtext fixed: remove from the known list: {', '.join(known.fixed)}\n")
     (out / "index.md").write_text("\n".join(head + md))
     print(f"{len(shots)} states, {len(failed)} failed, {took:.0f}s shots, {time.time() - t0:.0f}s total -> {out}/index.md")
 

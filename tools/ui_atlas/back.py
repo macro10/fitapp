@@ -12,6 +12,9 @@ into view), ("back", mark) = history back, then judge, ("tapback", label, mark) 
 the same way, ("same", mark) = judge where we are now, without scroll or history entry (a Done that replaces),
 ("at", "path regex") = we must be on a matching path now, ("backnot", "path regex") = history back must leave to
 about:blank or a screen whose path does not match (a redirect that replaced: logout, summary Done).
+A flow that scrolls right before a judged mark goes once more from the bottom of that page (at_bottom), freshly loaded in
+its own tab, so nothing the flow loaded before hides a page that is short while the scroll is restored. A page that hardly
+scrolls gets a shorter window. It is a result of its own ("<flow>, at the bottom"), with its own known failure: `xfail_bottom="..."`.
 `via` = the routes the flow passes through besides the state's own (affected.py: --changed picks the state for them).
 """
 import re
@@ -22,15 +25,23 @@ SKELETON = ".animate-pulse:visible, [aria-busy=true]:visible"
 ROLES = ("link", "button", "menuitem", "tab")
 STEPS = ("goto", "tap", "tap?", "tapback", "fill", "scroll", "mark", "back", "same", "at", "backnot")
 FAILING = ("fail", "xpass")  # statuses that fail the run
+TOLERANCE = 4  # px that back may land off the mark; a mark no deeper than this proves nothing about scroll
+SHORT_WINDOWS = (600, 500, 400)  # px high, for the run at the bottom: the first in which the page scrolls enough
+MIN_SCROLL = 50  # px; a page that scrolls less gets a shorter window
+
+
+def judge_page(mark, now):
+    """[] when `now` is the page of `mark` (URL and h1)."""
+    if (now["url"], now["h1"]) == (mark["url"], mark["h1"]):
+        return []
+    return [f"at {now['url']} ('{now['h1']}'), expected {mark['url']} ('{mark['h1']}')"]
 
 
 def judge(mark, now, scroll=True, history=True):
     """What is wrong with `now` (where back landed) against `mark` (the screen we left); [] = pass."""
-    probs = []
-    if (now["url"], now["h1"]) != (mark["url"], mark["h1"]):
-        probs.append(f"at {now['url']} ('{now['h1']}'), expected {mark['url']} ('{mark['h1']}')")
-    elif scroll and abs(now["y"] - mark["y"]) > 4:
-        probs.append(f"scroll {now['y']}, was {mark['y']} (+-4)")
+    probs = judge_page(mark, now)
+    if not probs and scroll and abs(now["y"] - mark["y"]) > TOLERANCE:
+        probs.append(f"scroll {now['y']}, was {mark['y']} (+-{TOLERANCE})")
     if now["overlay"]:
         probs.append("overlay still open")
     if now.get("skeletons"):
@@ -69,6 +80,38 @@ def verdict(probs, xfail):
     return "fail", "fail: " + "; ".join(probs)
 
 
+def scrolled_marks(steps):
+    """{mark: its index} of the marks a flow means to take on a scrolled page (a scroll step right before)."""
+    return {s[1]: i for i, s in enumerate(steps) if i and s[0] == "mark" and steps[i - 1][0] == "scroll"}
+
+
+def compared_marks(steps):
+    """The marks whose scroll is compared: `same` checks the page only."""
+    return {s[-1] for s in steps if s[0] in ("back", "tapback")}
+
+
+def results(flow, probs):
+    """[(name, status, index text)] of a flow that ran: the flow itself, then its run at the bottom if it had one."""
+    marks, low = flow.pop("marks", {}), flow.pop("bottom", None)
+    status, text = verdict(probs, flow["xfail"])
+    compared = compared_marks(flow["steps"])
+    flat = [marks[n] for n in scrolled_marks(flow["steps"]) if n in marks and n in compared and marks[n]["y"] <= TOLERANCE]
+    if flat and status == "pass":
+        why = "tap target at the top" if any(m["max"] > TOLERANCE for m in flat) else "page fits"
+        status, text = "not-tested", f"scroll not tested ({why})"
+    if marks:
+        text += "; marked " + ", ".join(
+            f"{n} {m['y']}" + ("" if n in compared else " (scroll not compared)") for n, m in marks.items())
+    out = [(flow["name"], status, text)]
+    if low:
+        status, text = verdict(low["probs"], flow.get("xfail_bottom"))
+        if low["y"] <= TOLERANCE and not low["probs"]:
+            status, text = "not-tested", "scroll not tested (page fits)"
+        window = f" (window {low['window']} px high)" if low["window"] else ""
+        out.append((flow["name"] + ", at the bottom", status, f"{text}; marked {low['mark']} {low['y']}{window}"))
+    return out
+
+
 def is_overlay(state):
     role = (state.get("expect") or "").rpartition(":")[0]
     return role in OVERLAY_ROLES + ("menuitem", "option")  # a menu's item / a listbox's option = that overlay is open
@@ -101,12 +144,15 @@ def check_flow(flow):
             checks += step[0] == "backnot"
     if not checks:
         raise ValueError(f"{flow['name']}: no back or same check")
+    if flow.get("xfail_bottom") and not compared_marks(flow["steps"]) & scrolled_marks(flow["steps"]).keys():
+        raise ValueError(f"{flow['name']}: xfail_bottom, but no scrolled mark is judged")
 
 
 # --- running (Playwright page) ---
 def snap(page):
     h1 = page.locator("h1")
     return {"url": page.evaluate("location.pathname + location.search"), "y": page.evaluate("Math.round(scrollY)"),
+            "max": page.evaluate("Math.max(0, document.documentElement.scrollHeight - innerHeight)"),
             "overlay": page.locator(OVER).count(), "idx": page.evaluate("history.state && history.state.idx"),
             "h1": (h1.first.inner_text(timeout=1000).strip()[:60] if h1.count() else "")}
 
@@ -174,9 +220,77 @@ def uncover(target):
         target.evaluate(UNCOVER)
 
 
+def judge_back(page, mark):
+    most = skeletons(page)
+    page.wait_for_timeout(500)
+    return judge(mark, {**snap(page), "skeletons": most})
+
+
+def scroll_to_bottom(page):
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    settle_scroll(page)
+
+
+def loaded(page):
+    """Wait until a freshly opened page has its answers and shows no placeholders."""
+    page.wait_for_load_state("networkidle", timeout=8000)
+    page.wait_for_function("!document.querySelector('.animate-pulse, [aria-busy=true]')", timeout=4000)
+
+
+def at_bottom(page, name, mark, steps):
+    """Go through `steps` (from the mark to its back) from the bottom of the page we are on, in a new tab: the app keeps
+    answers in memory, so there only what this one visit loads is kept. The flow's own tab stays as it is.
+    An error, or a tab that lands on another page than `mark`, is a step error: xfail_bottom never covers it."""
+    low = {"mark": name, "y": 0, "max": 0, "window": None, "probs": []}
+    tab = page.context.new_page()
+    try:
+        tab.goto(page.url)
+        loaded(tab)
+        wrong = judge_page(mark, snap(tab))
+        low["probs"] = ([f"step at the bottom, new tab: {p}" for p in wrong]
+                        or [f"back to {name}: {p}" for p in lap(tab, steps, low)])
+    except Exception as e:
+        low["probs"] = [f"step at the bottom: {type(e).__name__}: {str(e).splitlines()[0][:120]}"]
+    finally:
+        tab.close()
+    return low
+
+
+def lap(page, steps, low):
+    """Problems of one lap from the bottom; the mark and the window it needed go to `low`. Taps are DOM clicks: a real
+    tap would first scroll its target into view."""
+    size, url = page.viewport_size, page.url
+    scroll_to_bottom(page)
+    for height in SHORT_WINDOWS:
+        if snap(page)["max"] >= MIN_SCROLL:
+            break
+        if height < size["height"]:
+            low["window"] = height
+            page.set_viewport_size({**size, "height": height})
+            scroll_to_bottom(page)
+    mark = snap(page)
+    low.update(y=mark["y"], max=mark["max"])
+    if mark["y"] <= TOLERANCE:
+        return []
+    for step in steps:
+        if step[0] in ("tap", "tapback"):
+            locate(page, step[1]).evaluate("e => e.click()")
+        if step[0] == "tap":
+            page.wait_for_url(lambda now: now != url, timeout=4000)
+            page.wait_for_timeout(300)
+        elif step[0] == "scroll":
+            page.evaluate(f"scrollTo(0, {step[1]})")
+            page.wait_for_timeout(100)
+        elif step[0] == "back":
+            page.go_back(timeout=4000)
+    return judge_back(page, mark)
+
+
 def run_flow(page, flow):
-    """Problems of one flow ([] = pass). Ids of workouts it created (summary URLs) go to flow['created']."""
+    """Problems of one flow ([] = pass). Ids of workouts it created (summary URLs) go to flow['created'], the marks and
+    the run at the bottom to flow['marks'] and flow['bottom'] (for results())."""
     marks, pending, probs = {}, None, []
+    flow["marks"], deep = marks, scrolled_marks(flow["steps"])
     for i, step in enumerate(flow["steps"]):
         kind, arg = step[0], (step[1] if len(step) > 1 else None)
         skipped = False
@@ -200,9 +314,7 @@ def run_flow(page, flow):
                     marks[pending] = snap(page)
                 target.click(timeout=4000)
                 if kind == "tapback":
-                    most = skeletons(page)
-                    page.wait_for_timeout(500)
-                    probs += [f"{arg} to {step[2]}: {p}" for p in judge(marks[step[2]], {**snap(page), "skeletons": most})]
+                    probs += [f"{arg} to {step[2]}: {p}" for p in judge_back(page, marks[step[2]])]
                 else:
                     page.wait_for_timeout(900)
             elif kind == "fill":
@@ -215,9 +327,7 @@ def run_flow(page, flow):
                 marks[arg] = snap(page)
             elif kind == "back":
                 page.go_back(timeout=4000)
-                most = skeletons(page)
-                page.wait_for_timeout(500)
-                probs += [f"back to {arg}: {p}" for p in judge(marks[arg], {**snap(page), "skeletons": most})]
+                probs += [f"back to {arg}: {p}" for p in judge_back(page, marks[arg])]
             elif kind == "at":
                 probs += judge_at(page.url, arg)
             elif kind == "backnot":
@@ -226,6 +336,9 @@ def run_flow(page, flow):
                 probs += [f"back: {p}" for p in judge_not(page.url, arg)]
             elif kind == "same":
                 probs += [f"{arg}: {p}" for p in judge(marks[arg], snap(page), scroll=False, history=False)]
+            if kind in ("back", "tapback") and step[-1] in deep and snap(page)["url"] == marks[step[-1]]["url"]:
+                start = deep.pop(step[-1])  # once per mark
+                flow["bottom"] = at_bottom(page, step[-1], marks[step[-1]], flow["steps"][start + 1:i + 1])
         except Exception as e:
             probs.append(f"step {i + 1} {kind} '{arg}': {type(e).__name__}: {str(e).splitlines()[0][:120]}")
             break

@@ -141,7 +141,8 @@ SCREENS = [
     S("Own workout in feed (comments)", "/friends/workouts/:id", "/friends/workouts/{workout}"),
     S("Friend workout - delete comment confirm", "/friends/workouts/:id", "/friends/workouts/{friend_workout}",
       steps=[("click", "delete comment|comment actions|delete")], expect="alertdialog:delete this comment"),
-    S("Friend workout - not available", "/friends/workouts/:id", "/friends/workouts/999999"),
+    S("Friend workout - not available", "/friends/workouts/:id", "/friends/workouts/999999",
+      console_ok=r"status of 404"),
     # Auth and invites
     S("Sign in", "/auth", user=None, themes=BOTH),
     # The top-level error boundary (health signals): the dev crash hook throws while rendering once, Reload recovers.
@@ -300,8 +301,8 @@ APP_SCREEN = r"^/(?!auth|invite/)"  # any screen behind login (backnot: back aft
 SUMMARY_OR_LOG = r"^/workouts/\d+/summary|^/log"
 
 
-def F(name, steps, via=(), xfail=None):
-    return {"name": name, "steps": list(steps), "via": tuple(via), "xfail": xfail}
+def F(name, steps, via=(), xfail=None, xfail_bottom=None):
+    return {"name": name, "steps": list(steps), "via": tuple(via), "xfail": xfail, "xfail_bottom": xfail_bottom}
 
 
 BACK = {

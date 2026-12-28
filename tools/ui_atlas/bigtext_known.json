@@ -1,0 +1,1669 @@
+{
+ "Area - above usual": [
+  {
+   "kind": "broken",
+   "element": "Chest, Shoulders and Arms Workout",
+   "count": 1
+  }
+ ],
+ "Area - last session the same, older sessions": [
+  {
+   "kind": "broken",
+   "element": "Chest, Shoulders and Arms Workout",
+   "count": 5
+  }
+ ],
+ "Body weight": [
+  {
+   "kind": "overlap",
+   "element": "# / # lb",
+   "count": 7
+  },
+  {
+   "kind": "overlap",
+   "element": "# / an icon",
+   "count": 6,
+   "some_days": true
+  }
+ ],
+ "Crew": [
+  {
+   "kind": "cut",
+   "element": "Iron Crew",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Exercise detail - 1RM sheet": [
+  {
+   "kind": "narrow",
+   "element": "# × # lb",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Exercise detail - 1RM sheet (every 5%)": [
+  {
+   "kind": "narrow",
+   "element": "# × # lb",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Exercise detail - 1RM sheet (info)": [
+  {
+   "kind": "narrow",
+   "element": "# × # lb",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Exercise detail - API error": [
+  {
+   "kind": "cut",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  }
+ ],
+ "Exercise detail - bodyweight": [
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - chart all": [
+  {
+   "kind": "cut",
+   "element": "Dumbbell Bench Press",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - custom with note": [
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - no recent set": [
+  {
+   "kind": "narrow",
+   "element": "# @ # lb",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - stale best": [
+  {
+   "kind": "cut",
+   "element": "Dumbbell Bench Press",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - strength": [
+  {
+   "kind": "cut",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise detail - top of range": [
+  {
+   "kind": "cut",
+   "element": "Dumbbell Shoulder Press",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# @ # lb",
+   "count": 3
+  },
+  {
+   "kind": "overlap",
+   "element": "Est. #RM and percentages / an icon",
+   "count": 1
+  }
+ ],
+ "Exercise selector": [
+  {
+   "kind": "cut",
+   "element": "#/# Hamstring",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ab Crunch Machine",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Adductor/Groin",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Advanced Kettlebell Windmill",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "All Fours Quad Stretch",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Hammer Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Heel Touchers",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Incline Dumbbell Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Leg Diagonal Bound",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Cable Shoulder Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Deltoid Raise",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Floor Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hang Clean",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hanging Knee Raises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Renegade Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Split Squat Jumps",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ankle On The Knee",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anterior Tibialis-SMR",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anti-Gravity Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Arnold Dumbbell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Around The Worlds",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Assault Runner",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Atlas Stone Trainer",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back Flyes - With Bands",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Body only · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Drag",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Medicine Ball Throw",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Band Assisted Pull-Up",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Cardio · Other · #",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Landmine Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Search exercises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Body only",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Dumbbell",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Kettlebells",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Medicine ball",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Wide-Grip Lat Pulldown",
+   "count": 1
+  }
+ ],
+ "Exercise selector - API error": [
+  {
+   "kind": "cut",
+   "element": "Search exercises",
+   "count": 1
+  }
+ ],
+ "Exercise selector - custom exercise sheet": [
+  {
+   "kind": "broken",
+   "element": "Arms",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Back",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Cardio",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Chest",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Core",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Legs",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Shoulders",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Strength",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "e.g., {lift}",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Shoulders",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Strength",
+   "count": 1
+  }
+ ],
+ "Exercise selector - edit custom exercise sheet": [
+  {
+   "kind": "broken",
+   "element": "Arms",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Back",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Chest",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Core",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Legs",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Shoulders",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Landmine Press",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Shoulders",
+   "count": 1
+  }
+ ],
+ "Feed": [
+  {
+   "kind": "broken",
+   "element": "Back + Shoulders",
+   "count": 3
+  },
+  {
+   "kind": "broken",
+   "element": "Together # back sets",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Barbell Squat",
+   "count": 3
+  },
+  {
+   "kind": "cut",
+   "element": "Bench Press",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 4
+  },
+  {
+   "kind": "cut",
+   "element": "Landmine Press",
+   "count": 3
+  },
+  {
+   "kind": "cut",
+   "element": "Maya",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Noah",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "# of # day",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  }
+ ],
+ "Feed - API error": [
+  {
+   "kind": "broken",
+   "element": "Together # back sets",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Maya",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Noah",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "# of # day",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  }
+ ],
+ "Friend profile": [
+  {
+   "kind": "broken",
+   "element": "Noah",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 4,
+   "some_days": true
+  }
+ ],
+ "Friend profile - menu": [
+  {
+   "kind": "broken",
+   "element": "Noah",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 4
+  }
+ ],
+ "Friend workout": [
+  {
+   "kind": "broken",
+   "element": "Nice one!",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "# h ago",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "Nice one!",
+   "count": 1
+  }
+ ],
+ "Goal": [
+  {
+   "kind": "cut",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  }
+ ],
+ "Goals reached": [
+  {
+   "kind": "broken",
+   "element": "Reached #",
+   "count": 1
+  }
+ ],
+ "Home": [
+  {
+   "kind": "broken",
+   "element": "#k",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Good #, atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "{lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "M / T",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "T / W",
+   "count": 2
+  }
+ ],
+ "Home - API error": [
+  {
+   "kind": "cut",
+   "element": "Good #, atlas",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  }
+ ],
+ "Home - draft actions menu": [
+  {
+   "kind": "broken",
+   "element": "#k",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "# exercise",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Good #, atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "{lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "M / T",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "More actions for Untitled Workout / · #",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "T / W",
+   "count": 2
+  },
+  {
+   "kind": "overlap",
+   "element": "an icon / · #",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Home - profile sheet": [
+  {
+   "kind": "broken",
+   "element": "Female",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Male",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "atlas",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "# lb · #",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Home - profile sheet, nav trace on": [
+  {
+   "kind": "broken",
+   "element": "Female",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Male",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "atlas",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "# lb · #",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Home - start workout (template picker)": [
+  {
+   "kind": "cut",
+   "element": "{lift}, {lift}",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "# exercise / an icon",
+   "count": 2
+  }
+ ],
+ "Home - week stat sheet": [
+  {
+   "kind": "overlap",
+   "element": "# / #k lb",
+   "count": 4,
+   "some_days": true
+  }
+ ],
+ "Home - with draft": [
+  {
+   "kind": "broken",
+   "element": "#k",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "# exercise",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Good #, atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "{lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "M / T",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "T / W",
+   "count": 2
+  },
+  {
+   "kind": "overlap",
+   "element": "an icon / · #",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Home - workout actions menu": [
+  {
+   "kind": "broken",
+   "element": "#k",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "cut",
+   "element": "Good #, atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Your week",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "{lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "M / T",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "T / W",
+   "count": 2
+  }
+ ],
+ "Logger - add exercise": [
+  {
+   "kind": "cut",
+   "element": "#/# Hamstring",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ab Crunch Machine",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Adductor/Groin",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Advanced Kettlebell Windmill",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "All Fours Quad Stretch",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Hammer Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Heel Touchers",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Incline Dumbbell Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Leg Diagonal Bound",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Cable Shoulder Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Deltoid Raise",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Floor Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hang Clean",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hanging Knee Raises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Renegade Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Split Squat Jumps",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ankle On The Knee",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anterior Tibialis-SMR",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anti-Gravity Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Arnold Dumbbell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Around The Worlds",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Assault Runner",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Atlas Stone Trainer",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back Flyes - With Bands",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Body only · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Drag",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Medicine Ball Throw",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Band Assisted Pull-Up",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Cardio · Other · #",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Landmine Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Search exercises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Body only",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Dumbbell",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Kettlebells",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Medicine ball",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Wide-Grip Lat Pulldown",
+   "count": 1
+  }
+ ],
+ "Logger - draft": [
+  {
+   "kind": "broken",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "# · #/# done · #k vol",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Chest Workout",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# × #",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#k lb",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  }
+ ],
+ "Logger - live PR": [
+  {
+   "kind": "broken",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "# · #/# done · #k vol",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Chest Workout",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# × #",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#k lb",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  }
+ ],
+ "Logger - menu": [
+  {
+   "kind": "broken",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "# · #/# done · #k vol",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Chest Workout",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Discard workout",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# × #",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#k lb",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Barbell Bench Press - Medium Grip",
+   "count": 1
+  }
+ ],
+ "Manage friends": [
+  {
+   "kind": "cut",
+   "element": "Exact username",
+   "count": 1
+  }
+ ],
+ "Manage friends - API error": [
+  {
+   "kind": "cut",
+   "element": "Exact username",
+   "count": 1
+  }
+ ],
+ "New goal": [
+  {
+   "kind": "cut",
+   "element": "#/# Hamstring",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ab Crunch Machine",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Adductor/Groin",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Advanced Kettlebell Windmill",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "All Fours Quad Stretch",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Hammer Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Heel Touchers",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Incline Dumbbell Curl",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternate Leg Diagonal Bound",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Cable Shoulder Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Deltoid Raise",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Floor Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hang Clean",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Hanging Knee Raises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Kettlebell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Renegade Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Alternating Split Squat Jumps",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Ankle On The Knee",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anterior Tibialis-SMR",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Anti-Gravity Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Arnold Dumbbell Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Around The Worlds",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Atlas Stone Trainer",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back Flyes - With Bands",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Back · Body only · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Drag",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Backward Medicine Ball Throw",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Band Assisted Pull-Up",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Band Good Morning",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Band Good Morning (Pull Through)",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Landmine Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Legs · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Search exercises",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Barbell · #",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Body only",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Dumbbell",
+   "count": 2
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Kettlebells",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Shoulders · Medicine ball",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Wide-Grip Lat Pulldown",
+   "count": 1
+  }
+ ],
+ "Own workout in feed (comments)": [
+  {
+   "kind": "broken",
+   "element": "Maya",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Noah",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Pull-ups # together?",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Solid session, those rows are moving.",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "Thanks! Felt strong #.",
+   "count": 1
+  },
+  {
+   "kind": "broken",
+   "element": "atlas",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 3,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "# h ago",
+   "count": 3,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "Pull-ups # together?",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Solid session, those rows are moving.",
+   "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "Thanks! Felt strong #.",
+   "count": 1
+  }
+ ],
+ "Progress": [
+  {
+   "kind": "cut",
+   "element": "Aqua Jogging",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Barbell Bench Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Barbell Squat",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Dumbbell Bench Press",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Wide-Grip Lat Pulldown",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  }
+ ],
+ "Progress - API error": [
+  {
+   "kind": "overlap",
+   "element": "Friends / Progress",
+   "count": 1
+  }
+ ],
+ "Progress - all weeks": [
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 7
+  },
+  {
+   "kind": "narrow",
+   "element": "Goal met",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "# / # of # day",
+   "count": 2,
+   "some_days": true
+  }
+ ],
+ "Progress - consistency stat sheet": [
+  {
+   "kind": "narrow",
+   "element": "Goal met",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Recap": [
+  {
+   "kind": "broken",
+   "element": "# workout",
+   "count": 7,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "# workout · so far",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "narrow",
+   "element": "#",
+   "count": 7,
+   "some_days": true
+  },
+  {
+   "kind": "overlap",
+   "element": "# / # day trained",
+   "count": 7,
+   "some_days": true
+  }
+ ],
+ "Recap - last week": [
+  {
+   "kind": "broken",
+   "element": "Wide-Grip Lat Pulldown",
+   "count": 1,
+   "some_days": true
+  },
+  {
+   "kind": "broken",
+   "element": "{lift}, heaviest yet",
+   "count": 1,
+   "some_days": true
+  }
+ ],
+ "Template picker - template actions menu": [
+  {
+   "kind": "cut",
+   "element": "{lift}, {lift}",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "# exercise / More actions for Push Day",
+   "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "# exercise / an icon",
+   "count": 2
+  }
+ ],
+ "Workout - rename sheet": [
+  {
+   "kind": "cut",
+   "element": "Back Workout",
+   "count": 1
+  }
+ ],
+ "Workout summary - save template sheet": [
+  {
+   "kind": "cut",
+   "element": "Back Workout",
+   "count": 1
+  },
+  {
+   "kind": "cut",
+   "element": "Bent Over Barbell Row",
+   "count": 1
+  }
+ ]
+}
