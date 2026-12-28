@@ -25,10 +25,12 @@ from rest_framework_simplejwt.views import (
 )
 from django.views.generic import TemplateView
 from health.admin import summary_view as health_summary
+from workouts.admin import strength_check_view
 from .views import FrontendAppView, service_worker
 
 urlpatterns = [
     path('admin/health/summary/', admin.site.admin_view(health_summary), name='health-summary'),
+    path('admin/strength-check/', admin.site.admin_view(strength_check_view), name='strength-check'),
     path('admin/', admin.site.urls),
     path('api/health/', include('health.urls')),
     path('api/', include('workouts.urls')),
