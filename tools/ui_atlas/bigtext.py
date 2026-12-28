@@ -29,6 +29,12 @@ TIMES = "|".join([  # every way the app writes a day, a week or an age
 CHANGING = re.compile(rf"(?<![\d.,])\b(?:{TIMES})\b|^(?:[Jj]ust )?now$|\d+(?:[.,:]\d+)*|(?<=\bGood )(?:morning|afternoon|evening)\b")
 COUNTED = "minute|hour|day|week|month|year|workout|exercise|set|rep|PR|lift|draft|event|request|comment|friend|like|session"
 PLURAL = re.compile(rf"((?:# (?:more )?(?:friend )?|^)(?:{COUNTED}))s\b")  # after its number, or a label under it
+# The workouts that seed.py logs: which of them a card names changes from week to week.
+SEEDED_WORKOUTS = (
+    "Cardio Workout",
+    "Back Workout", "Back and Shoulders Workout", "Chest Workout", "Chest and Back Workout",
+    "Chest and Shoulders Workout", "Legs Workout",
+)
 ZONE = zoneinfo.ZoneInfo("America/New_York")  # of the seed and of the atlas browser
 
 # Sets the root font before the page draws anything.
@@ -291,6 +297,34 @@ def clash(text, other, inner, outer):
     return not (holds and other["kind"] in ("icon", "field"))  # the number in a ring, the unit in a field
 
 
+def named(names):
+    """Finds one of these names (the longest that fits), or a longer name that only contains it (`longer`: "Decline Dumbbell Flyes")."""
+    name = rf"(?:{'|'.join(map(re.escape, sorted(names, key=len, reverse=True)))})(?!\w)(?! ?[-(]| [A-Z])"
+    return re.compile(rf"(?<!\w){name}|(?P<longer>(?:\b[A-Z][\w-]* |\band ){name})")
+
+
+NAMES = {"{workout}": (frozenset(SEEDED_WORKOUTS), named(SEEDED_WORKOUTS))}  # and "{lift}", from use_lifts()
+
+
+def use_lifts(names):
+    """Sets the exercise names, those of the running app (atlas.lift_names): which of them a card names changes from week to week."""
+    if not names:
+        raise ValueError("no exercise names")
+    NAMES["{lift}"] = (frozenset(names), named(names))
+
+
+def unnamed(text):
+    """A text with the lifts and workouts in it as {lift} and {workout}. One that is nothing but a name keeps it: lists show many
+    of those, and each is a problem of its own."""
+    if "{lift}" not in NAMES:
+        raise RuntimeError("the big text check has no exercise names: call use_lifts() first")
+    if any(text in names for names, _ in NAMES.values()):
+        return text
+    for word in ("{lift}", "{workout}"):
+        text = NAMES[word][1].sub(lambda m: m[0] if m["longer"] else word, text)
+    return text
+
+
 def steady(text):
     """A text with numbers, dates, ages and the time of day, which change with the day and the seeded data, as #."""
     return PLURAL.sub(r"\1", CHANGING.sub("#", text))
@@ -298,12 +332,13 @@ def steady(text):
 
 def element_of(text):
     """A text as the known list names it."""
-    return steady(text)[:40]
+    return steady(unnamed(text))[:40]
 
 
-def changes(text):
-    """Whether a text can read differently on another day. Asked of the whole text: its name in the known list is shortened."""
-    return steady(text) != text
+def changes(*texts):
+    """Whether one of these texts can read differently on another day, so that its count is a rough one. Asked of the whole
+    text: its name in the known list is shortened. Not with a lift or workout in it: all lifts share one entry, so it counts strictly."""
+    return any(steady(t) != t for t in texts) and all(unnamed(t) == t for t in texts)
 
 
 def problems_of(got):
@@ -315,7 +350,7 @@ def problems_of(got):
     def add(kind, name, text, item=None, element=None, other=""):
         lines = item and item.get("lines") or [item["box"] if item and "box" in item else [0, 0, WIDTH, 0]]
         box = [f(line[n] for line in lines) for n, f in enumerate((min, min, max, max))]
-        out.append({"kind": kind, "name": name[:40], "element": element or element_of(name), "changes": changes(name) or changes(other),
+        out.append({"kind": kind, "name": name[:40], "element": element or element_of(name), "changes": changes(name, other),
                     "text": text, "box": box})
     if got["sideways"] > 1:  # 1 px is rounding
         add("sideways", got["wide"], f"the page scrolls sideways by {got['sideways']} px, up to \"{got['wide'][:40]}\"")
@@ -340,7 +375,8 @@ def problems_of(got):
         what = f"\"{other['text'][:40]}\"" if other["kind"] == "text" else other["name"] if other["kind"] == "icon" \
             else f"the control \"{other['name']}\""
         add("overlap", text["text"], f"\"{text['text'][:40]}\" overlaps {what}", text,
-            element=" / ".join(sorted(element_of(i["text"] if i["kind"] == "text" else i["name"]) for i in (text, other))),
+            element=" / ".join(sorted(element_of(i["text"] if i["kind"] == "text" else unnamed(i.get("whole") or i["name"])[:40])
+                                      for i in (text, other))),
             other=other.get("text") or other.get("whole") or other["name"])
     return out
 
