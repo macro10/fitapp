@@ -63,7 +63,8 @@ After the back flows, every state runs a tap check (`tap.py`; skip with `--no-ta
 elements of the screen (or of the top open sheet): `[data-tap]` (LinkCard/LinkRow set `link` or `open`), surfaces with a
 `[data-chevron]`, and the shared press class. Up to 8 per state, deduped by role + name (digits count as one), destructive
 names skipped; a press container and the SurfaceLink inside it count once; candidates over the cap are listed as
-`(not tapped: N: ...)`. One browser context per state; the state is opened again (goto + steps) before each tap. A tap
+`(not tapped: N: ...)`. The state is opened (goto + steps) once to find the candidates and again before each tap, each
+time in a new browser context: what an earlier opening kept in localStorage can change what the page shows. A tap
 must open a page, open a sheet, or change the screen because of it (an action): the text is sampled twice ~300 ms apart
 before the tap and lines that changed by themselves (timers, relative times) are ignored.
 After a page, history back must return to the same screen and scroll; after a sheet, Escape must close it (sheets are no
@@ -132,6 +133,8 @@ the budget: shorten it (ui-conventions rule 13) before raising a number.
 
 `--changed <range>` always adds uncommitted work (`git diff HEAD` + untracked files) to the range.
 
-Runtime (Dec 22, Home 15 states / Progress 11, --snapshot, both themes): before (new context per tap) ~14 s/state with
-tap vs ~6 without; after (one context per state) Home 10.1 s/state (152 s), Progress 11.3 s/state (124 s), Home
---no-tap 5.5 s/state (82 s). Changes to `tap.py` or `back.py` select all states in `--changed`.
+Runtime: a whole light run with all checks took about 40 minutes for 118 states (Dec 27), before the tap check got a new
+context per opening; not measured since. Older figures (Dec 22, Home 15 states / Progress 11, --snapshot, both themes)
+are from the earlier design with one context per state: Home 10.1 s/state (152 s), Progress 11.3 s/state (124 s), Home
+--no-tap 5.5 s/state (82 s); with a new context per tap it was ~14 s/state before that.
+Changes to `tap.py` or `back.py` select all states in `--changed`.

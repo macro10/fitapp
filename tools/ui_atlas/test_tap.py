@@ -193,3 +193,55 @@ def test_the_dev_gallery_shows_skeletons_by_design():
     assert tap.back_skeletons(2, [], "http://localhost:8071/dev/components") == 0
     assert tap.back_skeletons(2, [], "http://localhost:8071/dev/components?x=1#a") == 0
     assert tap.back_skeletons(2, [], "http://localhost:8071/exercises/3") == 2
+
+
+BUTTON = "<h1>Home</h1><button data-tap='link' onclick=\"this.textContent = 'Done'\">Your week</button>"
+FIRST_VISIT_ONLY = "<h1>Home</h1><script>if (!localStorage.seen) document.write(`%s`); localStorage.seen = 1;</script>" % BUTTON
+
+
+def _run_tap_on(html_of_visit):
+    """run_tap on a page served by a small local server; html_of_visit(n) is the page's n-th answer (from 1)."""
+    import http.server
+    import threading
+    sync_api = __import__("pytest").importorskip("playwright.sync_api")
+    import atlas
+    visits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            page = self.path == "/"
+            if page:
+                visits.append(1)
+            self.send_response(200 if page else 404)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            if page:
+                self.wfile.write(html_of_visit(len(visits)).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with sync_api.sync_playwright() as p:
+            browser = p.chromium.launch()
+            state = {"name": "Home", "path": "/", "steps": [], "user": None}
+            out = atlas.run_tap(browser, f"http://127.0.0.1:{server.server_port}", state, 390, {}, {}, seen={})
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(visits) == 2  # collected, then opened again for the tap
+    return out
+
+
+def test_each_tap_opens_the_page_as_the_first_time():
+    """What the first opening left in localStorage must not hide a target (Home's "Your week" card, opened through /log)."""
+    line, failed = _run_tap_on(lambda n: FIRST_VISIT_ONLY)
+    assert not failed, line
+
+
+def test_a_target_that_really_disappears_fails():
+    line, failed = _run_tap_on(lambda n: BUTTON if n == 1 else "<h1>Home</h1>")
+    assert failed and "Your week: not found in a fresh page" in line

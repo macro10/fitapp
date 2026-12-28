@@ -249,20 +249,21 @@ SEEN_STRAYS = {}  # state path -> strays already reported (tap.new_strays)
 
 
 def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
-    """(index line, failed?) of the state's tap check (tap.py): one context per state, the state opened again
-    (goto + steps) before collecting and before each tap."""
-    ctx = new_context(browser, base, state, "light", width, tokens, ids, has_touch=True)
-    pages = []
+    """(index line, failed?) of the state's tap check (tap.py): the state is opened (goto + steps) before collecting and
+    before each tap, each time in a new context. What an earlier opening kept in localStorage can change what a page
+    shows (/log goes to Home with the kept list already loaded, and Home then holds back its "Your week" card)."""
+    contexts = []
+
+    def close():
+        while contexts:
+            contexts.pop().close()
 
     def fresh():
-        if not pages:
-            page = ctx.new_page()
-            for glob, status in state.get("mock", []):
-                page.route(glob, fail_with(status))
-            pages.append(page)
-        page = pages[0]
-        if page.url.startswith("http"):
-            page.evaluate("sessionStorage.clear()")
+        close()
+        contexts.append(new_context(browser, base, state, "light", width, tokens, ids, has_touch=True))
+        page = contexts[0].new_page()
+        for glob, status in state.get("mock", []):
+            page.route(glob, fail_with(status))
         open_state(page, state, ids)
         page.wait_for_timeout(600)
         return page
@@ -271,8 +272,6 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
         try:
             return fn(fresh())
         except Exception as e:
-            if pages:
-                pages.pop().close()
             return [f"{type(e).__name__}: {str(e).splitlines()[0][:120]}"]
 
     try:
@@ -289,7 +288,7 @@ def run_tap(browser, base, state, width, tokens, ids, seen=SEEN_STRAYS):
                 passed += 1
         return tap.summary(passed, probs, skipped, capped), bool(probs)
     finally:
-        ctx.close()
+        close()
 
 
 def run_jump(browser, base, state, width, tokens, ids, seen, states):
