@@ -1,0 +1,104 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Read on a phone in portrait: tables use the full width and wrap, nothing scrolls sideways. */
+  #header, #container, #main, .main, #content, #content-main, div.breadcrumbs { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  #content-main { float: none; width: auto; overflow-wrap: anywhere; }
+  #content-main .module p, #content-main .module ul { margin: 8px 10px; padding: 0; }
+  #content-main .module li { list-style: none; }
+  #content-main table { width: 100%; }
+  #content-main th, #content-main td { padding: 6px 4px; vertical-align: top; font-size: 14px; line-height: 1.35; }
+  #content-main p, #content-main li, #content-main summary { font-size: 15px; line-height: 1.4; }
+  #content-main thead th, #content-main small { font-size: 13px; }
+  #content-main thead th { text-transform: none; }
+  #content-main table { overflow-wrap: normal; }
+  #content-main tbody th { overflow-wrap: anywhere; }
+  #content-main .module table { margin-bottom: 8px; }
+  #content-main .sc-summary tbody th { overflow-wrap: normal; }
+  @media (min-width: 361px) { .sc-set { white-space: nowrap; } }
+  @media (max-width: 360px) {
+    #content { padding-left: 10px; padding-right: 10px; }
+    #content-main th, #content-main td { padding-left: 2px; padding-right: 2px; }
+  }
+  #content-main .sc-summary tbody { border-top: 2px solid var(--hairline-color); }
+  #content-main summary { padding: 12px 10px; font-weight: 600; cursor: pointer; }
+  .sc-number { font-weight: 600; white-space: nowrap; }
+  .sc-line { display: block; width: 100%; max-width: 160px; height: 32px; }
+  .sc-line polyline { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+</style>
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Strength check</div>
+{% endblock %}
+{% block content %}
+<div id="content-main">
+
+<div class="module">
+  <h2>Your own history, up to {{ check.today|date:"M j, Y" }}</h2>
+  <p>The number is how much stronger your lifts are now than at the start of the period, and a flag marks a number that may be wrong.</p>
+  <table class="sc-summary">
+    <thead><tr><th scope="col">Muscle</th><th scope="col">Period</th><th scope="col">Plain mean</th><th scope="col">By sets</th><th scope="col">12 reps or fewer</th><th scope="col">Flags</th></tr></thead>
+    {% for group in check.groups %}
+    <tbody>
+    {% for period in group.periods %}
+      <tr>{% if forloop.first %}<th scope="rowgroup" rowspan="{{ group.periods|length }}">{{ group.label }}</th>{% endif %}<th scope="row">{{ period.label }}</th>{% for variant in period.variants %}<td class="sc-number">{{ variant.score_text|default:"-" }}</td>{% endfor %}<td>{{ period.flag_count|default:"-" }}</td></tr>
+    {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  <ul>
+    <li><strong>Plain mean:</strong> every lift counts the same. It is the average of the changes listed below.</li>
+    <li><strong>By sets:</strong> a lift with more sets counts more.</li>
+    <li><strong>12 reps or fewer:</strong> longer sets are left out.</li>
+    <li><strong>Flags</strong> (of the plain mean): a change of more than 5 points between two training days, or a lift that goes against its Lift Trend (last 4 weeks against the 8 before). The trend covers only the last 12 weeks, so on 6M and 1Y that second flag can be fine.</li>
+  </ul>
+</div>
+
+{% for group in check.groups %}
+<div class="module">
+  <h2>{{ group.label }}</h2>
+  {% for period in group.periods %}
+  <details{% if forloop.first %} open{% endif %}>
+    <summary>{{ group.label }}, {{ period.label }}{% if period.since %}, since {{ period.since|date:"M j, Y" }}{% endif %}</summary>
+    {% if not period.since %}<p>Log 3 sessions of a lift to see your strength here</p>{% else %}
+    <table>
+      <thead><tr><th scope="col">Variant</th><th scope="col">Score</th><th scope="col">Lifts</th><th scope="col">Line</th></tr></thead>
+      <tbody>
+      {% for variant in period.variants %}
+        <tr><th scope="row">{{ variant.name }}</th><td class="sc-number">{{ variant.score_text|default:"-" }}</td><td>{{ variant.lift_count }}</td>
+        <td>{% if variant.line %}<svg class="sc-line" viewBox="0 0 {{ check.line_width }} {{ check.line_height }}" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{ variant.line }}"/></svg>{% else %}-{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <ul>
+    {% for variant in period.variants %}{% for jump in variant.jumps %}
+      <li>Flag, {{ variant.name }}: {{ jump.points_text }} points from {{ jump.from|date:"M j" }} to {{ jump.to|date:"M j" }}{% if jump.lift %}, mostly {{ jump.lift }}{% endif %}</li>
+    {% endfor %}{% endfor %}
+    </ul>
+    <table>
+      <thead><tr><th scope="col">Lift</th><th scope="col">Start, now</th><th scope="col">Change</th><th scope="col">Trend</th></tr></thead>
+      <tbody>
+      {% for lift in period.lifts %}
+        <tr><th scope="row">{{ lift.name }}</th>
+        <td><span class="sc-set">{{ lift.start }}</span><br><span class="sc-set">{{ lift.now }}</span></td>
+        <td class="sc-number">{{ lift.change }}</td>
+        <td>{{ lift.trend }}{% if lift.disagrees %}<br><strong>Flag: against the change</strong>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if period.left_out %}
+    <p><strong>Left out of the score:</strong></p>
+    <ul>
+    {% for lift in period.left_out %}
+      <li>{{ lift.name }}: {{ lift.reason }}</li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+  </details>
+  {% endfor %}
+</div>
+{% endfor %}
+
+</div>
+{% endblock %}
