@@ -13,6 +13,18 @@ import atlas  # noqa: E402
 import bigtext  # noqa: E402
 from screens import SCREENS  # noqa: E402
 
+# Some names of the app's exercise list, which a run reads from the app (atlas.lift_names).
+LIFTS = ["Dumbbell Flyes", "Incline Dumbbell Flyes", "Dumbbell Shoulder Press", "Barbell Squat", "Barbell Squat To A Bench", "Deadlift",
+         "Barbell Bench Press - Medium Grip", "Dips - Chest Version", "Landmine Press", "Bent Over Barbell Row", "Wide-Grip Lat Pulldown",
+         "Calf Raise (Seated)"]
+
+
+@pytest.fixture(autouse=True)
+def lifts(monkeypatch):
+    monkeypatch.setattr(bigtext, "NAMES", dict(bigtext.NAMES))
+    bigtext.use_lifts(LIFTS)
+
+
 # --- the judging ---
 
 
@@ -239,6 +251,86 @@ def test_an_overlap_with_a_control_looks_at_its_whole_name(known, name, whole, l
     assert feed_verdict(known, now * 2, now[0]["element"])[1] is not loose
 
 
+@pytest.mark.parametrize("texts, element", [
+    (("Bent Over Barbell Row: 185 lb, heaviest yet", "Landmine Press: 105 lb, heaviest yet"), "{lift}: # lb, heaviest yet"),
+    (("Barbell Bench Press - Medium Grip, Landmine Press", "Barbell Squat, Wide-Grip Lat Pulldown"), "{lift}, {lift}"),
+    (("More actions for Back and Shoulders Workout", "More actions for Legs Workout"), "More actions for {workout}")],
+    ids=["record", "template", "workout"])
+def test_a_seeded_name_inside_a_text_does_not_matter(texts, element):
+    assert {bigtext.element_of(t) for t in texts} == {element}
+
+
+@pytest.mark.parametrize("words", [
+    "Landmine Press", "Back Workout",  # nothing but the name: lists show many, each is its own problem
+    "Decline Dumbbell Flyes", "Dumbbell Flyes - With Bands", "Chest, Arms and Back Workout",  # another name around it
+    "Cable Crossover: heaviest yet", "More actions for Untitled Workout"])  # not a name of the app or the seed
+def test_other_names_are_kept(words):
+    assert bigtext.element_of(words) == words[:40]
+
+
+@pytest.mark.parametrize("name", LIFTS)
+def test_every_lift_of_the_app_is_found_whole(name):
+    assert bigtext.element_of(f"{name}: 105 lb, heaviest yet") == "{lift}: # lb, heaviest yet"
+    assert bigtext.element_of(name) == name
+
+
+def test_a_name_that_is_cut_short_is_not_taken_for_the_lift():
+    assert bigtext.element_of("Barbell Bench Press - Medi: 105 lb") == "Barbell Bench Press - Medi: # lb"
+    assert bigtext.element_of("Landmine Pre…, heaviest yet") == "Landmine Pre…, heaviest yet"
+
+
+def test_nothing_is_judged_without_the_names_of_the_app(monkeypatch):
+    monkeypatch.setattr(bigtext, "NAMES", {})
+    with pytest.raises(RuntimeError, match="use_lifts"):
+        bigtext.element_of("Barbell Squat: 105 lb")
+    with pytest.raises(ValueError):
+        bigtext.use_lifts([])
+
+
+def answer(status=200, body=None):
+    r = atlas.requests.Response()
+    r.status_code, r._content = status, json.dumps(body).encode()
+    return r
+
+
+def test_the_lift_names_are_those_the_app_returns(monkeypatch):
+    get = mock.Mock(return_value=answer(body=[{"id": 1, "name": "Deadlift"}, {"id": 2, "name": "Barbell Squat"}]))
+    monkeypatch.setattr(atlas.requests, "get", get)
+    assert atlas.lift_names("http://atlas.test", {"access": "abc"}) == ["Deadlift", "Barbell Squat"]
+    assert get.call_args[0] == ("http://atlas.test/api/exercises/",) and get.call_args[1]["headers"] == {"Authorization": "Bearer abc"}
+
+
+@pytest.mark.parametrize("got", [answer(500, []), answer(body=[]), answer(body={"detail": "no"}), answer(body=[{"id": 1}]),
+                                 atlas.requests.ConnectionError("refused")], ids=["500", "empty", "no list", "no name", "no app"])
+def test_a_run_stops_when_the_app_gives_no_lift_names(monkeypatch, got):
+    monkeypatch.setattr(atlas.requests, "get", mock.Mock(side_effect=[got]))
+    with pytest.raises(SystemExit, match="exercise names"):
+        atlas.lift_names("http://atlas.test", {"access": "abc"})
+
+
+ROW, PRESS = "Bent Over Barbell Row: 185 lb, heaviest yet", "Landmine Press: 105 lb, heaviest yet"
+
+
+def test_a_known_problem_with_another_lift_is_known_and_everything_else_fails(known):
+    def verdict(*found):
+        k = known()
+        k.pages = {"Home": [{"kind": "narrow", "element": bigtext.element_of(ROW), "count": 1}]}
+        return k.verdict("Home", problems(*found))[1]
+    row, press = ("narrow", ROW), ("narrow", PRESS)
+    assert not verdict(row) and not verdict(press)
+    assert verdict(row, press) and verdict(press, press)  # a higher count, strictly: two lifts now share an entry
+    assert verdict(("cut", PRESS))  # another kind
+    assert verdict(press, ("narrow", "Your week"))  # another element
+    assert verdict(("narrow", "Landmine Press: 105 lb, lightest yet"))  # new words
+    assert verdict(("narrow", "Landmine Press"))
+
+
+def test_an_overlap_with_a_control_masks_a_name_that_its_shortened_name_cuts():
+    whole = "More actions for the finished Back and Shoulders Workout"
+    other = {"kind": "control", "id": 5, "name": whole[:40], "whole": whole, "box": [100, 90, 150, 140], "layer": 0, "within": [], "frames": []}
+    assert elements(text("Maya"), other) == ["Maya / More actions for the finished {workout}"]
+
+
 def test_a_page_without_an_entry_has_no_known_problems(known):
     assert known().verdict("Profile", problems(TWO_DATES[0])) == ("FAIL: cut Mon, Dec 1", True)
 
@@ -278,7 +370,7 @@ def test_the_known_list_has_no_dead_entries():
 def test_a_long_overlap_is_no_dead_entry_but_one_with_a_dead_half_is():
     def dead(kind, element):
         return dead_elements({**bigtext.Known().pages, "Made up": [{"kind": kind, "element": element, "count": 1}]})
-    bench, press = "Barbell Bench Press on the bench", "Dumbbell Shoulder Press seated"
+    bench, press = "Barbell Bench Press on the bench", "Dumbbell Incline Press seated"
     [pair] = elements(text(bench), text(press, [(100, 110, 200, 146)], id=2))
     assert pair == f"{bench} / {press}" and len(pair) > 40
     assert dead("overlap", pair) == []
@@ -402,11 +494,12 @@ def judge(browser, known, monkeypatch):
         return look(page)
     monkeypatch.setattr(bigtext, "look", looked)
 
-    def judge(body, update=False, **state):
+    def judge(body, update=False, others=(), in_run=False, **state):
         judge.body = body
         state = {"name": "Page", "path": "/", "user": None, "steps": [], **state}
-        monkeypatch.setattr(atlas, "SCREENS", [state])
-        return atlas.run_bigtext(Routed(), "http://atlas.test", state, {}, {}, {}, [state], known(update=update))
+        monkeypatch.setattr(atlas, "SCREENS", [state, *others])
+        states = atlas.SCREENS if in_run else [state]
+        return atlas.run_bigtext(Routed(), "http://atlas.test", state, {}, {}, {}, states, known(update=update))
     judge.sizes, judge.shifts, judge.contexts = sizes, shifts, contexts
     yield judge
     assert contexts and all(c.closed for c in contexts)
@@ -417,6 +510,18 @@ def test_a_state_is_judged_at_320_px_with_200_percent_text(judge):
     assert judge.sizes == [(320, "32px")]
     line, failed = judge("<p style='width:130px;overflow:hidden;white-space:nowrap'>Chest and back</p>")  # fits at 100%
     assert failed and line.startswith('bigtext: FAIL: "Chest and back" is cut off')
+
+
+def test_a_redirect_is_judged_as_the_page_it_lands_on(judge):
+    cut = "<p style='width:60px;overflow:hidden;white-space:nowrap'>%s</p>"
+    body = "<script>history.replaceState(0, '', '/home')</script>" + cut % "Mon, Dec 1" + cut % "Thursday, January 12"
+    home = {"name": "Home", "path": "/home", "user": None, "steps": []}
+    log = {"name": "Log (redirect)", "path": "/log", "others": [home]}
+    assert judge(body, **log) == ("bigtext: known 2", False)  # Home is not in this run
+    line, failed = judge(body + cut % "Chest and back", **log)
+    assert failed and "Chest and back" in line and "January" not in line
+    assert judge(body, in_run=True, **log) == ("bigtext: n/a (redirect to /home, judged there)", False)
+    assert judge(body, **{**log, "others": []})[1]  # a page that no state shows has no known problems
 
 
 def test_an_update_opens_the_page_today_and_on_the_other_days(judge):
@@ -454,7 +559,7 @@ def test_only_the_missing_workout_may_log_a_404():
 def run(monkeypatch, tmp_path):
     """Runs atlas.main over two states without an app: {function name: mock}, the text of index.md."""
     fakes = {"run_back": [("flow", "pass", "pass")], "run_tap": ("tap: pass", False), "run_jump": ("jump: pass", False),
-             "run_bigtext": ("bigtext: FAIL: x", True), "resolve_ids": {}, "login": {"access": "a", "refresh": "r"},
+             "run_bigtext": ("bigtext: FAIL: x", True), "resolve_ids": {}, "lift_names": LIFTS, "login": {"access": "a", "refresh": "r"},
              "capture": {"errors": [], "error": None}}
     mocks = {name: mock.Mock(return_value=value) for name, value in fakes.items()}
     for name, fake in mocks.items():

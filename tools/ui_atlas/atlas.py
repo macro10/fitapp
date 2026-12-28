@@ -95,6 +95,18 @@ def resolve_ids(base, tok):
     return ids
 
 
+def lift_names(base, tok):
+    """The names of the app's exercises, for the big text check. Without them the run stops."""
+    url = base + "/api/exercises/"
+    try:
+        r = requests.get(url, headers={"Authorization": "Bearer " + tok["access"]}, timeout=30)
+        r.raise_for_status()
+        names = [e["name"] for e in r.json()]
+    except (requests.RequestException, ValueError, TypeError, KeyError) as e:
+        sys.exit(f"big text check: could not read the exercise names from {url}: {type(e).__name__}: {e}")
+    return names or sys.exit(f"big text check: no exercise names at {url}")
+
+
 def draft_json(ids):
     """A workout in progress with one exercise done, as the app keeps it: an empty one is pruned on Home."""
     started = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)
@@ -372,6 +384,9 @@ def run_bigtext(browser, base, state, tokens, ids, seen, states, known):
         if not state["steps"] and landed != path and any(
                 not s["steps"] and jump.same_setting(s, state) and page_path(s, ids) == landed for s in states):
             return f"bigtext: n/a (redirect to {landed}, judged there)", False
+        if not state["steps"] and landed != path:  # judged here: the known problems are those of the page it lands on
+            name = next((bigtext.page_name(s, SCREENS) for s in SCREENS
+                         if not s["steps"] and jump.same_setting(s, state) and page_path(s, ids) == landed), name)
         got = bigtext.look(page)
     except Exception as e:
         return f"bigtext: FAIL: {type(e).__name__}: {str(e).splitlines()[0][:150]}", True
@@ -510,6 +525,8 @@ def main():
     users = {s.get("user", "atlas") for s in states} - {None}
     tokens = FreshTokens(base, users | {"atlas"})
     ids = resolve_ids(base, tokens["atlas"])
+    if big_text:
+        bigtext.use_lifts(lift_names(base, tokens["atlas"]))
     start, md, shots, failed, back_counts = time.time(), [], [], [], {}
     with sync_playwright() as p:
         browser = p.chromium.launch()

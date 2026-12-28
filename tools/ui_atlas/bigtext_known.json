@@ -401,7 +401,7 @@
   },
   {
    "kind": "cut",
-   "element": "e.g., Romanian Deadlift",
+   "element": "e.g., {lift}",
    "count": 1
   },
   {
@@ -633,13 +633,13 @@
   },
   {
    "kind": "narrow",
-   "element": "Bent Over Barbell Row: # lb, heaviest ye",
+   "element": "Your week",
    "count": 1,
    "some_days": true
   },
   {
    "kind": "narrow",
-   "element": "Your week",
+   "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
   },
@@ -652,6 +652,12 @@
    "kind": "overlap",
    "element": "M / T",
    "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
   },
   {
    "kind": "overlap",
@@ -696,13 +702,13 @@
   },
   {
    "kind": "narrow",
-   "element": "Bent Over Barbell Row: # lb, heaviest ye",
+   "element": "Your week",
    "count": 1,
    "some_days": true
   },
   {
    "kind": "narrow",
-   "element": "Your week",
+   "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
   },
@@ -720,6 +726,12 @@
    "kind": "overlap",
    "element": "More actions for Untitled Workout / · #",
    "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
   },
   {
    "kind": "overlap",
@@ -782,7 +794,7 @@
  "Home - start workout (template picker)": [
   {
    "kind": "cut",
-   "element": "Barbell Bench Press - Medium Grip, Landm",
+   "element": "{lift}, {lift}",
    "count": 1
   },
   {
@@ -824,13 +836,13 @@
   },
   {
    "kind": "narrow",
-   "element": "Bent Over Barbell Row: # lb, heaviest ye",
+   "element": "Your week",
    "count": 1,
    "some_days": true
   },
   {
    "kind": "narrow",
-   "element": "Your week",
+   "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
   },
@@ -843,6 +855,12 @@
    "kind": "overlap",
    "element": "M / T",
    "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
   },
   {
    "kind": "overlap",
@@ -876,13 +894,13 @@
   },
   {
    "kind": "narrow",
-   "element": "Bent Over Barbell Row: # lb, heaviest ye",
+   "element": "Your week",
    "count": 1,
    "some_days": true
   },
   {
    "kind": "narrow",
-   "element": "Your week",
+   "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
   },
@@ -895,6 +913,12 @@
    "kind": "overlap",
    "element": "M / T",
    "count": 1
+  },
+  {
+   "kind": "overlap",
+   "element": "Not now / {lift}: # lb, heaviest yet",
+   "count": 1,
+   "some_days": true
   },
   {
    "kind": "overlap",
@@ -1595,13 +1619,13 @@
  "Recap - last week": [
   {
    "kind": "broken",
-   "element": "Landmine Press, heaviest yet",
+   "element": "Wide-Grip Lat Pulldown",
    "count": 1,
    "some_days": true
   },
   {
    "kind": "broken",
-   "element": "Wide-Grip Lat Pulldown",
+   "element": "{lift}, heaviest yet",
    "count": 1,
    "some_days": true
   }
@@ -1609,7 +1633,7 @@
  "Template picker - template actions menu": [
   {
    "kind": "cut",
-   "element": "Barbell Bench Press - Medium Grip, Landm",
+   "element": "{lift}, {lift}",
    "count": 1
   },
   {
