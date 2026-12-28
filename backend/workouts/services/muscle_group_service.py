@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from .lift_trend_service import lift_trend
-from .muscle_balance_service import MuscleBalanceService, set_shares, strength_rows
+from .muscle_balance_service import MuscleBalanceService, sets_per_window, strength_rows
 from .records_service import best_set_of, compute_records
 
 AREA_WEEKS = 8  # windows of 7 days on the Area page, the last 7 days included
@@ -21,14 +21,6 @@ class MuscleGroupService:
         Weekly Sets in the same windows of 7 days, oldest first; the last one ends on `today` (= recent_sets).
         """
         card = next(row for row in MuscleBalanceService.overview(user, today) if row['muscle_group'] == group)
-        first_day = today - timedelta(weeks=AREA_WEEKS) + timedelta(days=1)
-        sets_per_week = [0.0] * AREA_WEEKS
-        performed = strength_rows(user, today).filter(workout__workout_day__gte=first_day).values_list(
-            'exercise__muscle_group', 'exercise__secondaryMuscles', 'workout__workout_day', 'sets')
-        for muscle_group, secondary_muscles, day, sets in performed:
-            share = set_shares(muscle_group, secondary_muscles).get(group)
-            if share:
-                sets_per_week[(day - first_day).days // 7] += share * sets
         sessions, sessions_total = MuscleGroupService.sessions(user, group, today)
         return {
             'muscle_group': group,
@@ -36,7 +28,7 @@ class MuscleGroupService:
             'recent_sets': card['recent_sets'],
             'usual_sets': card['usual_sets'],
             'weeks': [{'ends_on': today - timedelta(weeks=AREA_WEEKS - 1 - i), 'sets': sets}
-                      for i, sets in enumerate(sets_per_week)],
+                      for i, sets in enumerate(sets_per_window(user, today, AREA_WEEKS)[group])],
             'sessions': sessions,
             'sessions_total': sessions_total,
             'last_vs_previous': MuscleGroupService.last_vs_previous(sessions),

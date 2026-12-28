@@ -4,7 +4,7 @@ from .views import (
     friends_overview, unfriend, send_friend_request, accept_friend_request, decline_friend_request, cancel_friend_request,
     invite_link, reset_invite_link, redeem_invite_link,
     friend_page, feed, feed_workout, feed_workout_kudos, feed_workout_comments, feed_workout_comment, social_badge, social_seen, habit_goal, plan_break, change_break,
-    next_step, dismiss_next_step,
+    next_step, dismiss_next_step, set_goal,
     crew, crew_workout, crew_invited, accept_crew_invitation, decline_crew_invitation, dismiss_crew_start,
     crew_challenge, crew_challenge_me, crew_challenges, hide_crew_challenge,
 )
@@ -30,6 +30,7 @@ urlpatterns = router.urls + [
     path('habit-goal/', habit_goal, name='habit-goal'),
     path('habit-goal/breaks/', plan_break, name='breaks'),
     path('habit-goal/breaks/<int:break_id>/', change_break, name='break'),
+    path('set-goals/<str:group>/', set_goal, name='set-goal'),
     path('next-step/', next_step, name='next-step'),
     path('next-step/dismiss/', dismiss_next_step, name='next-step-dismiss'),
     path('friends/', friends_overview, name='friends'),
