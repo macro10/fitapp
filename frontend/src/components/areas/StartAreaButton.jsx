@@ -18,7 +18,8 @@ export function StartAreaButton({ group, short = false, className }) {
     ? `${draft ? "Add" : "Train"} ${group}`
     : (draft ? `Add ${group} exercises` : `Start ${group === "arms" ? "an" : "a"} ${group} workout`);
   return (
-    <Button className={cn("h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2 text-base font-semibold", className)} onClick={open}>
+    <Button className={cn("h-auto min-h-[48px] w-full whitespace-normal rounded-xl py-2 font-semibold",
+      short ? "text-base" : "text-[length:min(1rem,5.5vw)]", className)} onClick={open}>
       {label}
     </Button>
   );

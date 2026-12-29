@@ -1,6 +1,7 @@
 import { getMuscleBalance, saveSetGoal } from "../api";
 import { toDateKey } from "../utils/bodyWeight";
-import { getKept, keptSince, setKept } from "../utils/keptPages";
+import { dropKept, getKept, keptSince, setKept } from "../utils/keptPages";
+import { areaKey } from "../utils/keptWorkouts";
 import { withLevel } from "../utils/setGoals";
 import { useKeptData, useKeptState } from "./useKeptData";
 
@@ -23,13 +24,22 @@ async function send(group, pick, since) {
     failed = { group, level: pick.level };
   }
   if (loggedOut()) return;
-  if (!failed) setKept(BALANCE, answer);
+  if (!failed) {
+    setKept(BALANCE, answer);
+    dropKept(areaKey(group)); // its Area page would first show the old goal
+  }
   if (getKept(SAVES).waiting[group] !== pick) return; // a newer pick is on its way
   changeSaves((now) => {
     const waiting = { ...now.waiting };
     delete waiting[group];
     return { waiting, failed: failed ?? now.failed };
   });
+}
+
+/** Whether a new Set Goal of the group still waits for the server's answer. */
+export function useGoalSaving(group) {
+  const [{ waiting }] = useKeptState(SAVES, NO_SAVES);
+  return Boolean(waiting[group]);
 }
 
 /**

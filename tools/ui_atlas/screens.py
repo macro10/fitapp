@@ -23,24 +23,6 @@ def next_monday():
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
 
 
-def area_lifts():
-    """The Area page's lifts card with every trend word: rising, steady, easing, a bodyweight lift (with and
-    without added weight) and one not done for months."""
-    import datetime as dt
-    today = dt.date.today()
-
-    def lift(i, name, weight, reps, trend, days_ago, body_weight=False):
-        return {"exercise_id": 9100 + i, "name": name, "is_custom": False, "trend": trend,
-                "last_done": (today - dt.timedelta(days=days_ago)).isoformat(),
-                "best_set": {"weight": weight, "weight_unit": "lb", "reps": reps, "uses_body_weight": body_weight}}
-    return [lift(0, "Barbell Bench Press - Medium Grip", 195, 8, "rising", 2),
-            lift(1, "Incline Dumbbell Press", 65, 10, "stalled", 6),
-            lift(2, "Dips - Chest Version", 25, 8, "unknown", 6, True),
-            lift(3, "Cable Crossover", 40, 12, "falling", 16),
-            lift(4, "Pushups", 0, 20, "stalled", 30, True),
-            lift(5, "Decline Barbell Bench Press", 155, 6, "old", 70)]
-
-
 def strength_lift(eid, name, status, then, now, change=0.0, share=None):
     """One lift of an Area page answer's `strength`. then/now = (weight, reps, days ago)."""
     from datetime import date, timedelta
@@ -73,27 +55,19 @@ def strength_patch(*lifts):
     return {"strength": {"main_lift": {"3m": main, "6m": main, "1y": main}, "lifts": list(lifts)}}
 
 
-def area_patch(state, sets, usual, volumes=(), versus=None, total=None, lifts=None):
-    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first;
-    volumes = the sessions' area volumes (lb), newest first; versus = last_vs_previous;
-    total = sessions_total when older sessions exist beyond the listed ones; lifts = the lifts card's rows
-    (default: area_lifts())."""
-    import datetime as dt
-    today = dt.date.today()
-    weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
-             for i, n in enumerate(sets)]
-    names = ["Chest and Arms Workout", "Chest Workout", "Chest, Shoulders and Arms Workout", "Chest and Back Workout"]
-    sessions = [{"workout_id": 9000 + i, "workout_day": (today - dt.timedelta(days=2 + 4 * i)).isoformat(),
-                 "name": names[i % len(names)], "area_volume": volume}
-                for i, volume in enumerate(volumes)]
-    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks, "sessions": sessions,
-            "sessions_total": total or len(sessions), "last_vs_previous": versus,
-            "lifts": area_lifts() if lifts is None else lifts}
-
-
 LIGHT = ("light",)
 
 SET_GOALS = {"focus": 14, "normal": 10, "maintain": 6, "off": None}
+
+
+def weekly_patch(level, sets):
+    """An Area page answer's `weekly_sets`: sets = the 12 windows of 7 days, oldest first, the last one ending today."""
+    import datetime as dt
+    today, goal = dt.date.today(), SET_GOALS[level]
+    ends = [today - dt.timedelta(days=7 * (len(sets) - 1 - i)) for i in range(len(sets))]
+    return {"weekly_sets": {"level": level, "goal": goal, "met": None if goal is None else sum(n >= goal for n in sets),
+                            "weeks": [{"starts_on": (end - dt.timedelta(days=6)).isoformat(), "ends_on": end.isoformat(), "sets": n}
+                                      for end, n in zip(ends, sets)]}}
 
 
 def balance_patch(next_area, *groups):
@@ -181,14 +155,15 @@ SCREENS = [
         strength_lift(1, "Dips", "counted", (10, 8, 80), (25, 8, 2), 0.083, share=100),
         strength_lift(2, "Pushups", "counted", (0, 12, 80), (0, 20, 5), 0.2, share=70)))]),
     S("Area", "/areas/:group", "/areas/chest", themes=BOTH),
-    S("Area - start button", "/areas/:group", "/areas/legs",
-      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5, [2150, 6840],
-                                                         {"direction": "less", "percent": 69}))]),
-    S("Area - last session the same, older sessions", "/areas/:group", "/areas/chest", steps=[("click", "show latest 20")],
-      mock=[("**/api/analytics/areas/**", area_patch("usual", [4, 5, 4, 5, 4, 5, 4, 5], 4.5,
-                                                         [5010 - 15 * i for i in range(20)], {"direction": "same", "percent": 0}, 37))]),
+    S("Area - goal met most weeks", "/areas/:group", "/areas/chest", themes=BOTH,
+      mock=[("**/api/analytics/areas/**", weekly_patch("normal", [10, 12, 6, 11, 10.5, 13, 8, 10, 12, 14, 4.5, 11]))]),
+    S("Area - goal off", "/areas/:group", "/areas/chest",
+      mock=[("**/api/analytics/areas/**", weekly_patch("off", [4, 6, 0, 5, 3.5, 6, 2, 0, 4, 7, 5, 3]))]),
+    S("Area - weekly sets held", "/areas/:group", "/areas/chest", themes=BOTH,
+      # scrolled first: the bottom bar would lie over the plot and take the finger
+      steps=[("scroll", "section[aria-labelledby=area-weekly-sets-title]"), ("hold", "[data-testid=weekly-sets-plot]", 0.5)]),
     S("Area - not trained", "/areas/:group", "/areas/core",
-      mock=[("**/api/analytics/areas/**", {**area_patch("none", [0] * 8, None, lifts=[]), **strength_patch()})]),
+      mock=[("**/api/analytics/areas/**", {**strength_patch(), **weekly_patch("normal", [0] * 12)})]),
     S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
     # Friends
     S("Feed", "/friends", themes=BOTH),
@@ -488,8 +463,9 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Progress - areas all met": "same page as 'Progress' with a mocked answer",
     "Progress - set goal sheet": "same page as 'Progress' with a mocked answer",
     "Progress - set goal save failed": "same page as 'Progress' with a mocked answer",
-    "Area - start button": "same page as 'Area' with a mocked answer",
-    "Area - last session the same, older sessions": "same page as 'Area' with a mocked answer",
+    "Area - goal met most weeks": "same page as 'Area' with a mocked answer",
+    "Area - goal off": "same page as 'Area' with a mocked answer",
+    "Area - weekly sets held": "same page as 'Area', the chart held",
     "Area - not trained": "same page as 'Area' with a mocked answer",
     "Area - chart held": "same page as 'Area', the chart held",
     "Area - new lift": "same page as 'Area' with a mocked answer",

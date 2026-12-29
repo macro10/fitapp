@@ -6,6 +6,9 @@ import { chartOf, heroOf } from "../../utils/areaLifts";
 import { TrendChart } from "../ui/trend-chart";
 
 const HEIGHT = 232;
+// The caption's room: one line, or two where text is large for the width, so its legend always shows. It depends on the
+// chart's width in rem alone (never on the lift or a held point), so the plot stays where it is.
+const CAPTION_ROOM = "h-4 leading-4 [@container(max-width:17.5rem)]:h-[min(2rem,10vw)] [@container(max-width:17.5rem)]:leading-[min(1rem,5vw)]";
 
 function LiftChart({ lift, period, unit }) {
   const chart = chartOf(lift, period, unit);
@@ -16,9 +19,8 @@ function LiftChart({ lift, period, unit }) {
       </p>
     );
   }
-  // one line high: a legend without room wraps out of sight as a whole
   const caption = (
-    <span data-part="lift-caption" className="flex h-4 flex-wrap items-center gap-x-3 overflow-hidden whitespace-nowrap">
+    <span data-part="lift-caption" className={cn("flex flex-wrap items-center gap-x-3 overflow-hidden whitespace-nowrap", CAPTION_ROOM)}>
       <span>{chart.unit}</span>
       {chart.records > 0 && (
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" />new record</span>
@@ -27,9 +29,8 @@ function LiftChart({ lift, period, unit }) {
   );
   return (
     <TrendChart sessions recordDots data={chart.data} label={lift.name} unit={caption} formatValue={String}
-      // one line at any text size, so the plot stays where it is
-      captionClassName="h-4 text-[length:min(0.75rem,3.5vw)] leading-4"
-      summary={chart.summary} height={HEIGHT} className="border-0 bg-transparent px-0" />
+      captionClassName={cn("text-[length:min(0.75rem,3.5vw)]", CAPTION_ROOM)}
+      summary={chart.summary} height={HEIGHT} className="border-0 bg-transparent px-0 [container-type:inline-size]" />
   );
 }
 

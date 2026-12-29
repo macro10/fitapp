@@ -4,6 +4,9 @@ import AreaPage from '../AreaPage';
 import { getArea } from '../../../api';
 import { NavigationProvider, useBack } from '../../../contexts/NavigationContext';
 
+// the page waits for it; its own tests are in WeeklySets.test.jsx
+const weekly_sets = { level: 'off', goal: null, met: null, weeks: [{ starts_on: '2026-12-10', ends_on: '2026-12-16', sets: 0 }] };
+
 jest.mock('../../../api', () => ({ getArea: jest.fn() }));
 
 const set = (weight, reps, workout_day) => ({
@@ -49,7 +52,7 @@ const row = (name) => screen.findByRole('button', { name: new RegExp(`^${name},`
 
 beforeEach(() => {
   getArea.mockReset();
-  getArea.mockResolvedValue(answer);
+  getArea.mockResolvedValue({ weekly_sets, ...answer });
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -105,7 +108,7 @@ test('a chip replaces the page: one back step returns to where the user came fro
 
 test('an answer kept from before `strength` existed waits for the new one', async () => {
   const { strength, ...old } = answer;
-  getArea.mockResolvedValue(old);
+  getArea.mockResolvedValue({ weekly_sets, ...old });
   await open();
   await screen.findByRole('heading', { level: 1, name: 'Chest' });
   expect(await screen.findByRole('status')).toHaveTextContent('Loading');
@@ -114,7 +117,7 @@ test('an answer kept from before `strength` existed waits for the new one', asyn
 test('the hero and its chart use the same short name as the list', async () => {
   const named = lifts.map((l) => (l.exercise_id === 5 ? { ...l, name: 'Barbell Bench Press - Medium Grip' }
     : l.exercise_id === 1 ? { ...l, name: 'Dumbbell Bench Press' } : l));
-  getArea.mockResolvedValue({ ...answer, strength: { ...answer.strength, lifts: named } });
+  getArea.mockResolvedValue({ weekly_sets, ...answer, strength: { ...answer.strength, lifts: named } });
   await open();
   const hero = await screen.findByRole('region', { name: 'Barbell Bench Press' });
   expect(within(hero).getByRole('img', { name: /^Barbell Bench Press, last 3 months/ })).toBeInTheDocument();

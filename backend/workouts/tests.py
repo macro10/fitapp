@@ -7583,7 +7583,7 @@ class AreaAPITests(APITestCase):
         self.log(-1, self.squat, 7)  # after today: not counted
         area = self.area()
         self.assertEqual(set(area), {'muscle_group', 'state', 'recent_sets', 'usual_sets', 'weeks',
-                                     'sessions', 'sessions_total', 'last_vs_previous', 'lifts', 'strength'})
+                                     'sessions', 'sessions_total', 'last_vs_previous', 'lifts', 'strength', 'weekly_sets'})
         self.assertEqual([week['sets'] for week in area['weeks']], [4, 0, 0, 0, 0, 0, 1.5, 6])
         self.assertEqual([week['ends_on'] for week in area['weeks']], [
             '2026-10-28', '2026-11-04', '2026-11-11', '2026-11-18', '2026-11-25', '2026-12-02', '2026-12-09', '2026-12-16'])
