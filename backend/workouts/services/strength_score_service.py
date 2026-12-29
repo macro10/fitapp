@@ -20,9 +20,8 @@ MIN_WORKOUTS = 3
 OLD_DAYS = 56
 MAX_REPS = 30
 
-# A lift after one of its workouts: its level, the set behind it, how many workouts since its last long break and the
-# row that set was logged in
-Step = namedtuple('Step', 'day level best_set workouts row')
+# A lift after one of its workouts: its level, the set behind it and how many workouts since its last long break
+Step = namedtuple('Step', 'day level best_set workouts')
 
 
 def group_rows(user, group, today):
@@ -53,28 +52,27 @@ class Lift:
         self.exercise = rows[0].exercise
         self.logged_workouts = len({row.workout.id for row in rows})
         self.sets_on = [(row.workout.workout_day, row.sets) for row in rows]
-        best = {}  # workout id -> (order, value, set, row) of its best set
-        self.comparable = comparable_sets(rows)
-        for row, reps, weight, load in self.comparable:
+        best = {}  # workout id -> (order, value, set) of its best set
+        for row, reps, weight, load in comparable_sets(rows):
             if max_reps and reps > max_reps:
                 continue
             workout = row.workout
             value = load * (1 + min(reps, MAX_REPS) / 30)
             if workout.id not in best or value > best[workout.id][1]:
                 best_set = {'reps': reps, 'weight': weight, 'weight_unit': row.weight_unit}
-                best[workout.id] = ((workout.workout_day, workout.date, workout.id), value, best_set, row)
+                best[workout.id] = ((workout.workout_day, workout.date, workout.id), value, best_set)
         self.steps = self._steps(sorted(best.values(), key=lambda entry: entry[0]))
         self._days = [step.day for step in self.steps]
 
     @staticmethod
     def _steps(workouts):
         steps, first = [], 0  # `first`: oldest workout still in the 28 days
-        for index, ((day, *_), *_) in enumerate(workouts):
+        for index, ((day, *_), _, _) in enumerate(workouts):
             while workouts[first][0][0] <= day - timedelta(days=LEVEL_DAYS):
                 first += 1
-            _, level, best_set, row = max(reversed(workouts[first:index + 1]), key=lambda entry: entry[1])
+            _, level, best_set = max(reversed(workouts[first:index + 1]), key=lambda entry: entry[1])
             goes_on = steps and day - steps[-1].day < timedelta(days=OLD_DAYS)
-            steps.append(Step(day, level, best_set, steps[-1].workouts + 1 if goes_on else 1, row))
+            steps.append(Step(day, level, best_set, steps[-1].workouts + 1 if goes_on else 1))
         return steps
 
     def step_at(self, day):

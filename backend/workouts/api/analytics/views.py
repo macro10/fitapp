@@ -51,11 +51,6 @@ def area(request, group):
     lifts: the group's strength exercises done in the last 26 weeks, most recently done first: `[{exercise_id, name,
     is_custom, best_set: {weight, weight_unit, reps, uses_body_weight} (latest session, as entered), last_done,
     trend: rising|stalled|falling|unknown|old (last done 8+ weeks ago)}]`.
-    strength: `{main_lift: {3m, 6m, 1y: exercise_id | null}, lifts: [{exercise_id, name, body_weight_share, status:
-    counted|new|older, sessions, last_day, best_set, best_by_reps: [{reps, set | null, record}], sets: [set],
-    periods: {3m, 6m, 1y: {then, now, change (0.07 = 7% up), sessions, scale: weight|load (lb)|reps, points: [{day,
-    set (place in sets), value, record}]}} | null unless counted}]}`; a set = `{weight, reps, weight_unit (as entered),
-    uses_body_weight, body_weight_used, body_weight_used_unit, workout_day}`.
     """
     if group not in MUSCLE_GROUPS:
         raise NotFound("Unknown muscle group.")
