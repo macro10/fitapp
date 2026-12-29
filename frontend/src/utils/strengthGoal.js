@@ -156,7 +156,7 @@ export function goalChart(goal, unit = 'lb') {
     projection && `At this pace it meets the goal line in ${monthName(end)}`,
   ].filter(Boolean).join('. ')}.`;
   return {
-    points, projection, label,
+    points, projection, label, caption: `Est. 1RM, ${unit}`, formatValue: (v) => formatWeight(v, unit),
     goal: { value, label: `goal ${withoutUnit(target, unit)}` },
     nowLabel: best ? withoutUnit(best, unit) : '',
     firstLabel: formatShortDate(first.x), lastLabel: formatShortDate(last.x),

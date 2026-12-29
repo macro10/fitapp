@@ -1,5 +1,5 @@
 // The exercise detail chart: one dot per session, straight lines, 6M / 1Y / All (kept per history entry),
-// a time axis with long gaps dashed. Read-only. A range without sessions is shown disabled, and the chart falls back
+// a time axis with long gaps dashed. A range without sessions is shown disabled, and the chart falls back
 // to the smallest wider one that has some.
 import { useMemo } from "react";
 import { ChoiceGroup } from "../ui/choice-group";
@@ -15,7 +15,7 @@ export function ProgressChart({ data, label, unit, formatValue, reference, range
   const [ownRange, setOwnRange] = useScreenState("chart-range", DEFAULT_RANGE);
   const wanted = pageRange ?? ownRange;
   const setWanted = onRangeChange ?? setOwnRange;
-  const points = useMemo(() => data.map((p) => ({ x: p.workout_day, value: p.value, label: p.label, spoken: p.spoken })), [data]);
+  const points = useMemo(() => data.map((p) => ({ x: p.workout_day, value: p.value, label: p.label, spoken: p.spoken, held: p.held })), [data]);
   const range = usableRange(points, wanted, today);
   const options = useMemo(() => CHART_RANGES.map((r) => ({
     value: r.key, label: r.label, ariaLabel: capital(r.name),

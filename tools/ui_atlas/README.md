@@ -32,7 +32,8 @@ python tools/ui_atlas/atlas.py --url http://127.0.0.1:8071 --snapshot --changed 
 ## Adding a state
 Add an entry to `screens.py` (name, route, path with `{ids}`, steps such as `("click", "more actions")`). A sheet, dialog
 or menu state also needs `expect="dialog:rename workout"` (role:name regex; menu, alertdialog, tabpanel; no role = heading),
-so a wrong click fails instead of capturing the page behind. `test_coverage.py` fails on a new App.jsx route, or a new
+so a wrong click fails instead of capturing the page behind. `("hold", "[data-part=plot]", 0.5)`
+keeps a finger on a chart, at that share of its width. `test_coverage.py` fails on a new App.jsx route, or a new
 literal `SheetTitle`/`DialogTitle`/`AlertDialogTitle` text, that no state covers (`SKIP_TITLES` for justified exceptions).
 
 ## For a Claude session

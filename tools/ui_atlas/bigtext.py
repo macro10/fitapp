@@ -423,9 +423,9 @@ class Known:
 
 
 def page_name(state, states):
-    """The first state in `states` that shows the same thing: same page and steps, apart from waiting and scrolling.
+    """The first state in `states` that shows the same thing: same page and steps, apart from waiting, scrolling and holding a chart.
     They share one check and one entry in the known list."""
     def key(s):
-        steps = [st for st in s["steps"] if st[0] not in ("wait", "scroll")]
+        steps = [st for st in s["steps"] if st[0] not in ("wait", "scroll", "hold")]
         return json.dumps([steps] + [s.get(k) for k in ("path", "user", "draft", "storage", "nav_state", "mock")], sort_keys=True)
     return next(s["name"] for s in states if key(s) == key(state))
