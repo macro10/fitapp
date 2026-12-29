@@ -435,6 +435,8 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
+    "Exercise detail - chart held": "same page as 'Exercise detail - strength', a point held",
+    "Body weight - chart held": "same page as 'Body weight', a point held",
     "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,
     "Exercise detail - bodyweight": DETAIL_LEAF,
