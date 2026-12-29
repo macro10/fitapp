@@ -22,18 +22,18 @@ MAX_ANSWERS = 40  # endpoints let in one by one; a page that asks for more fails
 # a distance more than the room off; an entry whose jump is gone is reported so it can be removed.
 ROOM = 10  # px
 EXPECTED = {
-    ("Progress", "/api/habit-goal/", "Areas"):
-        (55, "slow answer: the Weekly goal card pushes Areas down"),
-    ("Progress", "/api/strength-goals/", "Areas"):
-        (82, "slow answer: the Strength goals card grows and pushes Areas down"),
-    ("Progress", "/api/strength-goals/reached/", "Areas"):
-        (45, "slow answer: the Reached strength goals row pushes Areas down"),
-    ("Progress - API error", "/api/habit-goal/", "Areas"):
-        (55, "slow answer: the Weekly goal card pushes Areas down"),
-    ("Progress - API error", "/api/strength-goals/", "Areas"):
-        (82, "slow answer: the Strength goals card grows and pushes Areas down"),
-    ("Progress - API error", "/api/strength-goals/reached/", "Areas"):
-        (45, "slow answer: the Reached strength goals row pushes Areas down"),
+    ("Progress", "/api/habit-goal/", "Last 7 days"):
+        (55, "slow answer: the Weekly goal card pushes the Areas card down"),
+    ("Progress", "/api/strength-goals/", "Last 7 days"):
+        (82, "slow answer: the Strength goals card grows and pushes the Areas card down"),
+    ("Progress", "/api/strength-goals/reached/", "Last 7 days"):
+        (45, "slow answer: the Reached strength goals row pushes the Areas card down"),
+    ("Progress - API error", "/api/habit-goal/", "Last 7 days"):
+        (55, "slow answer: the Weekly goal card pushes the Areas card down"),
+    ("Progress - API error", "/api/strength-goals/", "Last 7 days"):
+        (82, "slow answer: the Strength goals card grows and pushes the Areas card down"),
+    ("Progress - API error", "/api/strength-goals/reached/", "Last 7 days"):
+        (45, "slow answer: the Reached strength goals row pushes the Areas card down"),
     ("Feed", "/api/friends/", "Iron Crew"):
         (178, "a friend request card appears above the feed"),
     ("Feed - API error", "/api/friends/", "Iron Crew"):
@@ -130,10 +130,12 @@ def problems_of(answer, jumps):
     return sorted(groups, key=lambda g: -abs(g["px"]))
 
 
-def verdict(name, problems, expected=None, unjudged=()):
-    """(status, index text) of a page: pass | fail | expected-fail | xpass (an expected jump that is gone)."""
-    known = {(answer, element): v for (page, answer, element), v in (EXPECTED if expected is None else expected).items()
-             if page == name}
+def verdict(name, problems, expected=None, unjudged=(), like=None):
+    """(status, index text) of a page: pass | fail | expected-fail | xpass (an expected jump that is gone).
+    `like`: a page whose expected jumps are fine here too; only that page reports them when they are gone."""
+    expected = EXPECTED if expected is None else expected
+    own, borrowed = ({(answer, element): v for (page, answer, element), v in expected.items() if page == p} for p in (name, like))
+    known = {**borrowed, **own}
 
     def entry(p):
         return next((k for k, (px, _, *room) in known.items() if k[0] == p["answer"] and k[1] in p["names"]
@@ -144,7 +146,7 @@ def verdict(name, problems, expected=None, unjudged=()):
         new.append(f"not judged, more than {MAX_ANSWERS} answers: {', '.join(unjudged)}")
     seen = {k for _, k in found}
     gone = [f"expected jump is gone or different, update EXPECTED in jump.py: '{name}', \"{element}\" after {answer}"
-            for answer, element in known if (answer, element) not in seen and answer not in unjudged]
+            for answer, element in own if (answer, element) not in seen and answer not in unjudged]
     if new or gone:
         return "fail" if new else "xpass", "FAIL: " + "; ".join(new + gone)
     if found:

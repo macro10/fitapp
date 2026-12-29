@@ -336,7 +336,7 @@ def run_jump(browser, base, state, width, tokens, ids, seen, states):
     if got["redirect"]:  # judged here: the known jumps are those of the page it lands on
         name = next((jump.page_name(s, SCREENS) for s in SCREENS
                      if jump.same_setting(s, state) and page_path(s, ids) == got["redirect"]), name)
-    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"])
+    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"], like=state.get("like"))
     return f"jump: {text}", status in ("fail", "xpass")
 
 
@@ -404,7 +404,7 @@ def run_bigtext(browser, base, state, tokens, ids, seen, states, known):
     if not any(i["kind"] == "text" for i in got["items"]):
         return "bigtext: FAIL: not judged, no text on the page", True
     others, unopened = on_other_days(browser, base, state, tokens, ids) if known.update else ([], 0)
-    text, failed = known.verdict(name, bigtext.problems_of(got), others)
+    text, failed = known.verdict(name, bigtext.problems_of(got), others, state.get("like"))
     return f"bigtext: {text}" + (f" (not opened on {unopened} other days)" if unopened else ""), failed
 
 
