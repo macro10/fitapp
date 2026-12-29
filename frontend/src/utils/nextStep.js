@@ -33,21 +33,9 @@ function liftWords({ reason, exercise, best, last_trained: last }, unit) {
   };
 }
 
-function muscleWords({ muscle_group: group, last_trained: last, days_since: days, recent_sets: recent, usual_sets: usual }) {
-  const name = group[0].toUpperCase() + group.slice(1);
-  if (days >= 7) {
-    return { title: `${name} could use a visit`, line: `Last trained ${formatShortDate(last)}.`, link: START_WORKOUT };
-  }
-  return {
-    title: `${name} had a lighter week`,
-    line: `${recent} ${recent === 1 ? 'set' : 'sets'} in the last 7 days, usually ${usual}.`,
-    link: START_WORKOUT,
-  };
-}
-
-/** { title, line, link: { to, label } } */
+/** { title, line, link: { to, label } }; null for a kind this version doesn't know. */
 export function nextStepWords(step, unit = 'lb') {
   if (step.kind === 'habit') return habitWords(step);
   if (step.kind === 'lift') return liftWords(step, unit);
-  return muscleWords(step);
+  return null;
 }

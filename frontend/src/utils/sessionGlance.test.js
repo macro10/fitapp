@@ -1,9 +1,9 @@
 import {
   areaName, kindName, hasSummary, isFirstOfKind, changeText, changeIsUp, volumeCaption, barsLabel, barHeights,
-  liftMarks, markIsUp, liftsCaption, marksLabel, ringAreas, ghostGlance, captionRoom, ringNumber, ringFraction, usualCaption, ringLabel,
+  liftMarks, markIsUp, liftsCaption, marksLabel, ringAreas, ghostGlance, captionRoom, ringNumber, ringFraction, goalCaption, ringLabel,
 } from './sessionGlance';
 
-const area = (muscle_group, recent_sets = 6, usual_sets = 10) => ({ muscle_group, recent_sets, usual_sets, state: 'usual' });
+const area = (muscle_group, recent_sets = 6, goal = 10) => ({ muscle_group, recent_sets, usual_sets: 3, goal, level: goal ? 'normal' : 'off' });
 const lift = (kind) => ({ change: { kind } });
 const lifts = (...kinds) => kinds.map(lift);
 const volume = (change_pct, previous_total = 5000, points = 3) => ({
@@ -96,7 +96,7 @@ describe('sessionGlance rings', () => {
     expect(ringAreas([area('chest'), area('back'), area('arms'), area('core')]).map((a) => a.muscle_group)).toEqual(['chest', 'back', 'arms']);
   });
 
-  test('arc is recent against usual, full at most', () => {
+  test('arc is recent against the Set Goal, full at most; empty when Off', () => {
     expect(ringFraction(area('chest', 6, 10))).toBeCloseTo(0.6);
     expect(ringFraction(area('chest', 14, 10))).toBe(1);
     expect(ringFraction(area('chest', 6, null))).toBe(0);
@@ -104,20 +104,14 @@ describe('sessionGlance rings', () => {
   });
 
   test('number and captions', () => {
-    expect(ringNumber(area('chest', 6.5))).toBe('7');
-    expect(ringNumber(area('back', 10.5))).toBe('11');
-    expect(ringNumber(area('back', 10.4))).toBe('10');
-    expect(ringLabel(area('back', 10.5, 8.1))).toBe('Back: 11 sets in the last 7 days, usual 8');
     expect(ringNumber(area('chest', 6))).toBe('6');
-    expect(usualCaption(area('chest', 6, 10))).toBe('usual 10');
-    expect(usualCaption(area('chest', 6, 4.1))).toBe('usual 4');
-    expect(usualCaption(area('chest', 6, 4.5))).toBe('usual 5');
-    expect(usualCaption(area('chest', 6, 0.3))).toBe('usual 1');
-    expect(ringFraction(area('chest', 2.05, 4.1))).toBeCloseTo(0.5);
-    expect(ringLabel(area('chest', 6, 4.1))).toBe('Chest: 6 sets in the last 7 days, usual 4');
-    expect(usualCaption(area('chest', 6, null))).toBe('no usual yet');
-    expect(ringLabel(area('chest', 6, 10))).toBe('Chest: 6 sets in the last 7 days, usual 10');
-    expect(ringLabel(area('arms', 1, null))).toBe('Arms: 1 set in the last 7 days, no usual yet');
+    expect(ringNumber(area('back', 10.5))).toBe('10.5'); // the same number as the Areas card
+    expect(ringNumber({ muscle_group: 'back' })).toBe('0');
+    expect(goalCaption(area('chest', 6, 10))).toBe('goal 10');
+    expect(goalCaption(area('chest', 6, null))).toBe('no goal');
+    expect(ringLabel(area('chest', 6, 10))).toBe('Chest: 6 sets in the last 7 days, goal 10');
+    expect(ringLabel(area('back', 10.5, 14))).toBe('Back: 10.5 sets in the last 7 days, goal 14');
+    expect(ringLabel(area('arms', 1, null))).toBe('Arms: 1 set in the last 7 days, no goal');
   });
 });
 

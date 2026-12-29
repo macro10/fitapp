@@ -305,7 +305,7 @@ describe('lift rows (session-glance 03)', () => {
     series: values.map((value, i) => ({ workout_id: i + 1, value })),
   });
   const glanceOf = (lifts) => ({
-    areas: [{ muscle_group: 'chest', recent_sets: 6, usual_sets: 10, state: 'less' }],
+    areas: [{ muscle_group: 'chest', recent_sets: 6, usual_sets: 3, state: 'above', level: 'normal', goal: 10 }],
     volume: { total: 4980, previous_total: 4570, change_pct: 9, series: [
       { workout_id: 3, workout_day: '2026-11-26', total_volume: 4570 },
       { workout_id: 7, workout_day: '2026-12-03', total_volume: 4980 },
@@ -530,8 +530,8 @@ describe('session glance (summary card)', () => {
   const lift = (id, kind) => ({ performed_exercise_id: id, exercise_id: id, change: { kind, by: null, amount: null, unit: null }, series: [] });
   const glance = {
     areas: [
-      { muscle_group: 'chest', recent_sets: 6, usual_sets: 10, state: 'less' },
-      { muscle_group: 'back', recent_sets: 4, usual_sets: null, state: 'new' },
+      { muscle_group: 'chest', recent_sets: 6, usual_sets: 3, state: 'above', level: 'normal', goal: 10 },
+      { muscle_group: 'back', recent_sets: 4, usual_sets: 8, state: 'less', level: 'off', goal: null },
     ],
     volume: { total: 4980, previous_total: 4570, change_pct: 9, series: [
       { workout_id: 3, workout_day: '2026-11-26', total_volume: 4570 },
@@ -557,14 +557,14 @@ describe('session glance (summary card)', () => {
     const rings = summary.getAllByRole('link');
     expect(rings.map((ring) => ring.getAttribute('href'))).toEqual(['/areas/chest', '/areas/back']);
     expect(rings.map((ring) => ring.getAttribute('aria-label'))).toEqual([
-      'Chest: 6 sets in the last 7 days, usual 10',
-      'Back: 4 sets in the last 7 days, no usual yet',
+      'Chest: 6 sets in the last 7 days, goal 10',
+      'Back: 4 sets in the last 7 days, no goal',
     ]);
-    // the link's name carries the facts; the ring number and the usual are drawn next to it
-    expect(rings[0]).toHaveAccessibleName('Chest: 6 sets in the last 7 days, usual 10');
-    expect(rings[1]).toHaveAccessibleName('Back: 4 sets in the last 7 days, no usual yet');
-    expect(summary.getByText('usual 10')).toBeInTheDocument();
-    expect(summary.getByText('no usual yet')).toBeInTheDocument();
+    // the link's name carries the facts; the ring number and the Set Goal are drawn next to it
+    expect(rings[0]).toHaveAccessibleName('Chest: 6 sets in the last 7 days, goal 10');
+    expect(rings[1]).toHaveAccessibleName('Back: 4 sets in the last 7 days, no goal');
+    expect(summary.getByText('goal 10')).toBeInTheDocument();
+    expect(summary.getByText('no goal')).toBeInTheDocument();
     // calm: green is the only accent; the old meta line and area chips are gone from this page
     expect((await card()).innerHTML).not.toMatch(/red-|destructive|amber-|yellow-|orange-/);
     expect(screen.queryByTestId('workout-meta')).toBeNull();
@@ -604,14 +604,26 @@ describe('session glance (summary card)', () => {
     expect(marks).toHaveTextContent(/^\+2$/);
   });
 
+  test('an Off area has an empty ring; a number with a decimal is set smaller', async () => {
+    const [chest, back] = glance.areas;
+    getWorkoutGlance.mockResolvedValue({ ...glance, areas: [{ ...chest, recent_sets: 10.5 }, back] });
+    renderAt(['/workouts/7']);
+    const summary = within(await card());
+    expect(summary.getByText('10.5')).toHaveClass('text-[0.6875rem]');
+    expect(summary.getByText('4')).not.toHaveClass('text-[0.6875rem]');
+    const arcs = (name) => summary.getByRole('link', { name }).closest('li').querySelectorAll('circle');
+    expect(arcs(/^Chest/)).toHaveLength(2);
+    expect(arcs(/^Back/)).toHaveLength(1);
+  });
+
   test('one area: one ring that says what its number is', async () => {
     getWorkoutGlance.mockResolvedValue({ ...glance, areas: glance.areas.slice(0, 1) });
     renderAt(['/workouts/7']);
     const ring = within(await card()).getByRole('link');
     expect(ring).toHaveAttribute('href', '/areas/chest');
-    expect(ring).toHaveAccessibleName('Chest: 6 sets in the last 7 days, usual 10');
+    expect(ring).toHaveAccessibleName('Chest: 6 sets in the last 7 days, goal 10');
     expect(ring).toHaveTextContent('sets, last 7 days');
-    expect(within(await card()).getByText('usual 10')).toBeInTheDocument();
+    expect(within(await card()).getByText('goal 10')).toBeInTheDocument();
   });
 
   test('a skeleton holds the place while it loads; the lifts are already there', async () => {

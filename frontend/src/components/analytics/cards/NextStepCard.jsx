@@ -64,12 +64,13 @@ export default function NextStepCard({ refresh, quiet, late, onReady }) {
     }
   };
 
-  if (!step || quiet) {
+  const words = step && !quiet && nextStepWords(step, unit); // null for a kind this version doesn't know
+  if (!words) {
     // sr-only is out of the flow, so it leaves no gap
     return notice === "hidden" ? <p ref={hiddenNote} tabIndex={-1} className="sr-only">Hidden for now.</p> : null;
   }
 
-  const { title, line, link } = nextStepWords(step, unit);
+  const { title, line, link } = words;
   return (
     <section aria-labelledby="next-step-title" className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-muted px-5 pb-2 pt-[18px]">
       <h2 id="next-step-title" className="text-[13px] font-medium leading-[18px] tracking-normal text-muted-foreground md:text-[13px]">Worth a look</h2>
