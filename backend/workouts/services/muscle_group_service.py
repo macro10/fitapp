@@ -4,12 +4,14 @@ from datetime import timedelta
 
 from ..models import to_lb
 from .lift_trend_service import lift_trend
-from .muscle_balance_service import MuscleBalanceService, sets_per_window, strength_rows
+from .muscle_balance_service import RECENT_DAYS, sets_per_window, strength_rows
 from .performed_exercise_service import body_weight_share, logged_weight
 from .records_service import beats_weight, best_set_of, compute_records
+from .set_goal_service import SetGoalService
 from .strength_score_service import MAX_REPS, Lift, group_rows, strength_score
 
-AREA_WEEKS = 8  # windows of 7 days on the Area page, the last 7 days included
+WEEKLY_SETS_WEEKS = 12  # windows of 7 days on the Area page, the last 7 days included
+AREA_WEEKS = 8  # of those, in the old `weeks`
 AREA_SESSIONS = 20  # sessions listed on the Area page, newest first
 AREA_LIFT_WEEKS = 26  # a lift done in the last 6 months is listed on the Area page
 OLD_LIFT_WEEKS = 8  # last done this long ago or longer: the row says since when, not a Lift Trend
@@ -130,24 +132,44 @@ class MuscleGroupService:
     @staticmethod
     def area(user, group, today):
         """
-        The Area page: the group as on the Muscle balance card (state, last 7 days against the usual) and its
-        Weekly Sets in the same windows of 7 days, oldest first; the last one ends on `today` (= recent_sets).
+        The Area page: the group's Weekly Sets against its Set Goal, both as in the Muscle balance answer, and the
+        strength of its lifts.
         """
-        card = next(row for row in MuscleBalanceService.overview(user, today) if row['muscle_group'] == group)
+        card = next(row for row in SetGoalService.overview(user, today)['groups'] if row['muscle_group'] == group)
+        weekly_sets = MuscleGroupService.weekly_sets(user, card, today)
         sessions, sessions_total = MuscleGroupService.sessions(user, group, today)
         history = GroupHistory(user, group, today)
         return {
             'muscle_group': group,
+            'weekly_sets': weekly_sets,
+            'strength': MuscleGroupService.strength(history, today),
+            # All below is only for pages still open from the previous release; it can go in the release after this one
             'state': card['state'],
             'recent_sets': card['recent_sets'],
             'usual_sets': card['usual_sets'],
-            'weeks': [{'ends_on': today - timedelta(weeks=AREA_WEEKS - 1 - i), 'sets': sets}
-                      for i, sets in enumerate(sets_per_window(user, today, AREA_WEEKS)[group])],
+            'weeks': [{'ends_on': week['ends_on'], 'sets': week['sets']} for week in weekly_sets['weeks'][-AREA_WEEKS:]],
             'sessions': sessions,
             'sessions_total': sessions_total,
             'last_vs_previous': MuscleGroupService.last_vs_previous(sessions),
             'lifts': MuscleGroupService.lifts(history, today),
-            'strength': MuscleGroupService.strength(history, today),
+        }
+
+    @staticmethod
+    def weekly_sets(user, card, today):
+        """
+        The last 12 windows of 7 days, oldest first; the last one ends on `today` (= the card's recent_sets). `met`:
+        how many reached the goal the group has now, None when it is Off. `card`: the group in SetGoalService.overview.
+        """
+        weeks = []
+        for i, sets in enumerate(sets_per_window(user, today, WEEKLY_SETS_WEEKS)[card['muscle_group']]):
+            ends_on = today - timedelta(weeks=WEEKLY_SETS_WEEKS - 1 - i)
+            weeks.append({'starts_on': ends_on - timedelta(days=RECENT_DAYS - 1), 'ends_on': ends_on, 'sets': sets})
+        goal = card['goal']
+        return {
+            'level': card['level'],
+            'goal': goal,
+            'weeks': weeks,
+            'met': None if goal is None else sum(week['sets'] >= goal for week in weeks),
         }
 
     @staticmethod

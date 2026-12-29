@@ -34,7 +34,7 @@ ENTRIES = {
     "/friends/manage": [C + "friends/FriendsPage.jsx"],
     "/friends/people/:id": [C + "friends/FriendPage.jsx"],
     "/friends/workouts/:id": [C + "friends/FriendWorkoutPage.jsx"],
-    "/areas/:group": [C + "areas/AreaPage.jsx", C + "areas/AreaSessionsCard.jsx", C + "areas/AreaStrength.jsx", C + "areas/LiftHero.jsx", C + "areas/LiftRow.jsx", C + "areas/LiftsList.jsx", C + "areas/MuscleChips.jsx", C + "areas/PeriodSwitch.jsx", C + "analytics/charts/AreaSetsChart.jsx"],
+    "/areas/:group": [C + "areas/AreaPage.jsx", C + "areas/AreaStrength.jsx", C + "areas/LiftHero.jsx", C + "areas/LiftRow.jsx", C + "areas/LiftsList.jsx", C + "areas/MuscleChips.jsx", C + "areas/PeriodSwitch.jsx", C + "areas/StartAreaButton.jsx", C + "areas/WeeklySets.jsx", "frontend/src/utils/weeklySets.js"],
     "/goals/:id": [C + "goals/SetGoalPage.jsx"],
     "/goals/new": [C + "goals/SetGoalPage.jsx"],
     "/goals/reached": [C + "goals/ReachedGoalsPage.jsx"],

@@ -51,6 +51,9 @@ def area(request, group):
     lifts: the group's strength exercises done in the last 26 weeks, most recently done first: `[{exercise_id, name,
     is_custom, best_set: {weight, weight_unit, reps, uses_body_weight} (latest session, as entered), last_done,
     trend: rising|stalled|falling|unknown|old (last done 8+ weeks ago)}]`.
+    weekly_sets: `{level: focus|normal|maintain|off, goal: sets | null (off), weeks: [{starts_on, ends_on, sets}] (12
+    windows of 7 days, oldest first, the last ends today), met: weeks that reached the goal | null (off)}`; level, goal
+    and the last sets as in the muscle balance answer.
     strength: `{main_lift: {3m, 6m, 1y: exercise_id | null}, lifts: [{exercise_id, name, body_weight_share, status:
     counted|new|older, sessions, last_day, best_set, best_by_reps: [{reps, set | null, record}], sets: [set],
     periods: {3m, 6m, 1y: {then, now, change (0.07 = 7% up), sessions, scale: weight|load (lb)|reps, points: [{day,
