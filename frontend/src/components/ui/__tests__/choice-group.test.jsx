@@ -78,3 +78,10 @@ test("groupClassName and groupRef reach the radiogroup", () => {
   expect(group).not.toHaveClass("flex-wrap");
   expect(ref.current).toBe(group);
 });
+
+test("tone neutral: the choice is a gray pill, not green", () => {
+  render(<ChoiceGroup label="Days" options={OPTIONS} value={3} onChange={() => {}} tone="neutral" />);
+  expect(screen.getByRole("radio", { checked: true })).toHaveClass("bg-muted", "text-foreground", "min-h-[44px]");
+  expect(screen.getByRole("radio", { checked: true })).not.toHaveClass("bg-primary");
+  expect(screen.getByRole("radiogroup")).toHaveClass("bg-card");
+});

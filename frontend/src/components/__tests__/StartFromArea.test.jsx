@@ -36,6 +36,7 @@ jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => mockAuthCtx }));
 const NEVER = {
   state: 'none', recent_sets: 0, usual_sets: null,
   weeks: Array.from({ length: 8 }, (_, n) => ({ ends_on: `2026-12-0${n + 1}`, sets: 0 })),
+  strength: { main_lift: {}, lifts: [] },
 };
 const benchEntry = { id: 'x', exercise: 1, sets: 1, reps_per_set: [10], weights_per_set: [100], weight_unit: 'lb' };
 const legsDay = { ...newDraft('d1'), name: 'Leg day', isCustomName: true, exercises: [benchEntry] };

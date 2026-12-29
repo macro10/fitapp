@@ -17,10 +17,10 @@ const TODAY = "2026-12-22";
 const s = (workout_day, value) => ({ workout_day, value });
 const stale = [s("2025-12-26", 180), s("2026-11-20", 177), s("2026-12-01", 170), s("2026-12-15", 177)];
 const chart = (props) => render(<ProgressChart data={stale} label="Est. 1RM" unit="lb" formatValue={fmt} today={TODAY} {...props} />);
-const circles = (c) => [...c.querySelectorAll(".recharts-area circle")];
+const circles = (c) => [...c.querySelectorAll(".recharts-line circle")];
 const num = (el, attr) => Number(el.getAttribute(attr));
 const showAll = () => fireEvent.click(screen.getByRole("radio", { name: "All time" }));
-const curves = (c) => [...c.querySelectorAll(".recharts-area-curve")].map((p) => p.getAttribute("d"));
+const curves = (c) => [...c.querySelectorAll(".recharts-line-curve")].map((p) => p.getAttribute("d"));
 
 test("6M by default: straight segments, one dot per session", () => {
   const { container } = chart();
@@ -29,7 +29,7 @@ test("6M by default: straight segments, one dot per session", () => {
   const d = curves(container);
   expect(d).toHaveLength(1);
   expect(d[0]).toMatch(/^M[\d.,-]+(L[\d.,-]+){2}$/); // no curve commands: the low in the middle is a real session
-  expect(container.querySelectorAll(".recharts-area-dots circle, .recharts-area circle")).toHaveLength(3);
+  expect(container.querySelectorAll(".recharts-line circle")).toHaveLength(3);
 });
 
 test("All shows the long gap dashed with its length; the range names the summary", () => {
@@ -73,7 +73,7 @@ test("without the new props the shared chart keeps its smooth line and single do
   const data = stale.map((p) => ({ x: p.workout_day, value: p.value }));
   const { container } = render(<TrendChart label="Body weight" data={data} formatValue={fmt} />);
   expect(curves(container)[0]).toMatch(/C/);
-  expect(container.querySelectorAll(".recharts-area circle")).toHaveLength(1);
+  expect(container.querySelectorAll(".recharts-line circle")).toHaveLength(1);
   expect(container.querySelector(".recharts-reference-line")).toBeNull();
   expect(screen.getByRole("img", { name: /^Body weight: 4 entries, / })).toBeInTheDocument();
 });
@@ -112,7 +112,7 @@ describe("inside the app's navigation", () => {
 test("a run draws dots only for its own sessions (no stray dot at the top for the other run's last point)", () => {
   const { container } = chart();
   fireEvent.click(screen.getByRole("radio", { name: "All time" }));
-  const circles = [...container.querySelectorAll(".recharts-area circle")];
+  const circles = [...container.querySelectorAll(".recharts-line circle")];
   expect(circles).toHaveLength(4);
   circles.forEach((c) => expect(c.getAttribute("cy")).not.toBeNull());
 });
