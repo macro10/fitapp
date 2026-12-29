@@ -121,7 +121,8 @@ export function liftVerdict(points, { kind = 'strength', unit = 'lb', distanceUn
 /**
  * The exercise page's chart of real sets: one point per session = its best set. Strength: the set's weight.
  * Bodyweight: reps while the added weight stays the same in the `shown` range, else the load.
- * `points` as for liftVerdict (lb); the answer is in the Weight Unit, each point with its dot label and spoken words.
+ * `points` as for liftVerdict (lb); the answer is in the Weight Unit, each point with its dot label, its
+ * spoken words (screen readers) and its short text while `held` ("BW + 25 lb × 8").
  */
 export function bestSetChart(points, shown, { bodyweight = false, unit = 'lb' } = {}) {
   const byReps = bodyweight && shown.every((p) => Math.abs(p.weight - shown[0].weight) < 0.05);
@@ -141,6 +142,7 @@ export function bestSetChart(points, shown, { bodyweight = false, unit = 'lb' } 
       value: byReps ? p.reps : convertWeight(weightOf(p), 'lb', unit),
       label: label(p),
       spoken: spoken(p),
+      held: bestSetText(p, unit, bodyweight),
     })),
     label: byReps ? 'Reps' : bodyweight ? 'Load' : 'Best set',
     unit: byReps ? 'reps' : unit,

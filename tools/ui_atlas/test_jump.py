@@ -71,6 +71,16 @@ def judge(*jumps, answer=API, name="Home", known=KNOWN, unjudged=()):
     return jump.verdict(name, jump.problems_of(answer, list(jumps)), known, unjudged)
 
 
+def test_a_state_like_another_page_shares_its_expected_jumps_and_no_more():
+    known = {("Progress", API, "Row 1"): (60, "rows under the goal card")}
+
+    def like(*jumps, page="Progress"):
+        return jump.verdict("Progress - areas", jump.problems_of(API, list(jumps)), known, like=page)[0]
+    assert like(("Row 1", 60)) == "expected-fail"
+    assert like() == "pass"  # gone: reported by Progress only
+    assert like(("Row 9", 60)) == like(("Row 1", 71)) == like(("Row 1", 60), page=None) == "fail"
+
+
 def test_an_expected_failure_is_the_same_element_direction_request_and_rough_distance():
     assert judge(known={}) == ("pass", "pass")
     assert judge(("Row 1", 60), known={})[0] == "fail"

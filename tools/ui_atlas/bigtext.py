@@ -394,23 +394,26 @@ class Known:
         self.update, self.fixed = update, []
         self.pages = json.loads(KNOWN_FILE.read_text()) if KNOWN_FILE.exists() else {}
 
-    def verdict(self, name, problems, other_days=()):
+    def verdict(self, name, problems, other_days=(), like=None):
         """(text for index.md, failed?) of a page: fails on a problem that is not recorded, or on more of a recorded one (too_many).
-        `other_days`: for an update, the page's problems on other days, which are recorded too."""
+        `other_days`: for an update, the page's problems on other days, which are recorded too.
+        `like`: a page whose known problems are fine here too; only that page reports them as fixed."""
+        borrowed = {(k["kind"], k["element"]): k["count"] for k in self.pages.get(like, [])}
         if self.update:
             days = [collections.Counter((p["kind"], p["element"]) for p in ps) for ps in (problems, *other_days)]
             most = {key: max(d[key] for d in days) for d in days for key in d}
             self.pages[name] = [{"kind": k, "element": e, "count": n, **({"some_days": True} if any(d[k, e] < n for d in days) else {})}
-                                for (k, e), n in sorted(most.items())]
+                                for (k, e), n in sorted(most.items()) if n > borrowed.get((k, e), 0)]
         some_days = {(k["kind"], k["element"]) for k in self.pages.get(name, []) if k.get("some_days")}
-        recorded = {(k["kind"], k["element"]): k["count"] for k in self.pages.get(name, [])}
+        own = {(k["kind"], k["element"]): k["count"] for k in self.pages.get(name, [])}
+        recorded = {**borrowed, **own}
         found = collections.defaultdict(list)
         for p in problems:
             found[p["kind"], p["element"]].append(p["text"])
         loose = {(p["kind"], p["element"]) for p in problems if p["changes"]}
         new = [t for key, texts in found.items() if too_many(len(texts), recorded.get(key, 0), key in loose)
                for t in texts[recorded.get(key, 0):]]
-        self.fixed += [f"'{name}' {kind} \"{element}\" ({n - len(found[kind, element])} fewer)" for (kind, element), n in recorded.items()
+        self.fixed += [f"'{name}' {kind} \"{element}\" ({n - len(found[kind, element])} fewer)" for (kind, element), n in own.items()
                        if len(found[kind, element]) < n and (kind, element) not in some_days]
         if new:
             return "FAIL: " + "; ".join(new), True
@@ -423,9 +426,9 @@ class Known:
 
 
 def page_name(state, states):
-    """The first state in `states` that shows the same thing: same page and steps, apart from waiting and scrolling.
+    """The first state in `states` that shows the same thing: same page and steps, apart from waiting, scrolling and holding a chart.
     They share one check and one entry in the known list."""
     def key(s):
-        steps = [st for st in s["steps"] if st[0] not in ("wait", "scroll")]
+        steps = [st for st in s["steps"] if st[0] not in ("wait", "scroll", "hold")]
         return json.dumps([steps] + [s.get(k) for k in ("path", "user", "draft", "storage", "nav_state", "mock")], sort_keys=True)
     return next(s["name"] for s in states if key(s) == key(state))

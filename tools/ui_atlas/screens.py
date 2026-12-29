@@ -23,43 +23,67 @@ def next_monday():
     return (today + dt.timedelta(days=7 - today.weekday())).isoformat()
 
 
-def area_lifts():
-    """The Area page's lifts card with every trend word: rising, steady, easing, a bodyweight lift (with and
-    without added weight) and one not done for months."""
-    import datetime as dt
-    today = dt.date.today()
+def strength_lift(eid, name, status, then, now, change=0.0, share=None):
+    """One lift of an Area page answer's `strength`. then/now = (weight, reps, days ago)."""
+    from datetime import date, timedelta
 
-    def lift(i, name, weight, reps, trend, days_ago, body_weight=False):
-        return {"exercise_id": 9100 + i, "name": name, "is_custom": False, "trend": trend,
-                "last_done": (today - dt.timedelta(days=days_ago)).isoformat(),
-                "best_set": {"weight": weight, "weight_unit": "lb", "reps": reps, "uses_body_weight": body_weight}}
-    return [lift(0, "Barbell Bench Press - Medium Grip", 195, 8, "rising", 2),
-            lift(1, "Incline Dumbbell Press", 65, 10, "stalled", 6),
-            lift(2, "Dips - Chest Version", 25, 8, "unknown", 6, True),
-            lift(3, "Cable Crossover", 40, 12, "falling", 16),
-            lift(4, "Pushups", 0, 20, "stalled", 30, True),
-            lift(5, "Decline Barbell Bench Press", 155, 6, "old", 70)]
+    def day(ago):
+        return (date.today() - timedelta(days=ago)).isoformat()
+
+    def one(weight, reps, ago):
+        return {"weight": weight, "reps": reps, "weight_unit": "lb", "uses_body_weight": share is not None,
+                "body_weight_used": 170 if share else None, "body_weight_used_unit": "lb" if share else None, "workout_day": day(ago)}
+    a, b = one(*then), one(*now)
+    by_reps = share is not None and then[0] == now[0]
+
+    def height(s):
+        return s["reps"] if by_reps else s["weight"] + (170 * share / 100 if share else 0)
+    period = {"then": a, "now": b, "change": change, "sessions": 4, "scale": "reps" if by_reps else "load" if share else "weight",
+              "points": [{"day": day(then[2]), "set": 0, "value": height(a), "record": False},
+                         {"day": day(now[2]), "set": 1, "value": height(b), "record": change > 0}]}
+    counted = status == "counted"
+    slot = next(i for i, top in enumerate((3, 6, 9, 12, 999)) if now[1] <= top)
+    return {"exercise_id": eid, "name": name, "body_weight_share": share, "status": status, "sessions": 4 if counted else 2,
+            "last_day": day(now[2]), "best_set": b, "sets": [a, b] if counted else [],
+            "best_by_reps": [{"reps": r, "set": b if i == slot else None, "record": i == slot and change > 0}
+                             for i, r in enumerate(("1-3", "4-6", "7-9", "10-12", "13+"))],
+            "periods": {"3m": period, "6m": period, "1y": period} if counted else None}
 
 
-def area_patch(state, sets, usual, volumes=(), versus=None, total=None, lifts=None):
-    """An Area page answer (/api/analytics/areas/<group>/) in the given state: sets = the 8 windows, oldest first;
-    volumes = the sessions' area volumes (lb), newest first; versus = last_vs_previous;
-    total = sessions_total when older sessions exist beyond the listed ones; lifts = the lifts card's rows
-    (default: area_lifts())."""
-    import datetime as dt
-    today = dt.date.today()
-    weeks = [{"ends_on": (today - dt.timedelta(days=7 * (len(sets) - 1 - i))).isoformat(), "sets": n}
-             for i, n in enumerate(sets)]
-    names = ["Chest and Arms Workout", "Chest Workout", "Chest, Shoulders and Arms Workout", "Chest and Back Workout"]
-    sessions = [{"workout_id": 9000 + i, "workout_day": (today - dt.timedelta(days=2 + 4 * i)).isoformat(),
-                 "name": names[i % len(names)], "area_volume": volume}
-                for i, volume in enumerate(volumes)]
-    return {"state": state, "recent_sets": sets[-1], "usual_sets": usual, "weeks": weeks, "sessions": sessions,
-            "sessions_total": total or len(sessions), "last_vs_previous": versus,
-            "lifts": area_lifts() if lifts is None else lifts}
+def strength_patch(*lifts):
+    main = lifts[0]["exercise_id"] if lifts else None
+    return {"strength": {"main_lift": {"3m": main, "6m": main, "1y": main}, "lifts": list(lifts)}}
 
 
 LIGHT = ("light",)
+
+SET_GOALS = {"focus": 14, "normal": 10, "maintain": 6, "off": None}
+
+
+def weekly_patch(level, sets):
+    """An Area page answer's `weekly_sets`: sets = the 12 windows of 7 days, oldest first, the last one ending today."""
+    import datetime as dt
+    today, goal = dt.date.today(), SET_GOALS[level]
+    ends = [today - dt.timedelta(days=7 * (len(sets) - 1 - i)) for i in range(len(sets))]
+    return {"weekly_sets": {"level": level, "goal": goal, "met": None if goal is None else sum(n >= goal for n in sets),
+                            "weeks": [{"starts_on": (end - dt.timedelta(days=6)).isoformat(), "ends_on": end.isoformat(), "sets": n}
+                                      for end, n in zip(ends, sets)]}}
+
+
+def balance_patch(next_area, *groups):
+    """The Areas card's answer (/api/analytics/muscle-balance/): groups = (name, sets, days since, level), what to
+    train first on top."""
+    return {"groups": [{"muscle_group": name, "state": "usual", "recent_sets": sets, "usual_sets": 8, "last_trained": None,
+                        "days_since": days, "level": level, "goal": SET_GOALS[level], "suggested": level == "normal"}
+                       for name, sets, days, level in groups],
+            "order": [name for name, *_ in groups], "next_area": next_area}
+
+
+BALANCE = "**/api/analytics/muscle-balance/**"
+AREAS_MIXED = balance_patch("legs", ("legs", 0, 8, "normal"), ("back", 6.5, 5, "normal"), ("shoulders", 8, 2, "normal"),
+                            ("chest", 14, 2, "focus"), ("arms", 9, 1, "normal"), ("core", 3, None, "off"))
+AREAS_MET = balance_patch(None, ("back", 12, 5, "normal"), ("legs", 10, 4, "normal"), ("chest", 14, 3, "focus"),
+                          ("shoulders", 11, 2, "normal"), ("arms", 10, 1, "normal"), ("core", 6, 0, "maintain"))
 DRAFT_ID = "atlas-draft"
 # once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
 SEEN_SUMMARY_HINT = {"firstSummaryHint:atlas": "1"}
@@ -101,21 +125,45 @@ SCREENS = [
     S("Progress", "/analytics", themes=BOTH),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
     S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:^consistency"),
+    S("Progress - consistency chart held", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("hold", "[data-part=plot]", 0.3)], themes=BOTH, expect="dialog:^consistency"),
     S("Progress - all weeks", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("click", "^all weeks")], expect="dialog:^consistency"),
     S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench.*goal$"),
+    S("Progress - strength goal chart held", "/analytics", steps=[("click", "bench"), ("hold", "[data-part=plot]", 0.4)], themes=BOTH, expect="dialog:bench.*goal$"),
+    # The Areas card ("Last 7 days")
+    S("Progress - areas next", "/analytics", themes=BOTH, mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas goal met", "/analytics", steps=[("click", "^chest, ")], mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas off", "/analytics", steps=[("click", "^core, ")], mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas all met", "/analytics", mock=[(BALANCE, AREAS_MET)], like="Progress"),
+    S("Progress - set goal sheet", "/analytics", steps=[("click", "^set goal")], themes=BOTH, mock=[(BALANCE, AREAS_MIXED)],
+      expect="dialog:^set goal for legs", like="Progress"),
+    S("Progress - set goal save failed", "/analytics", steps=[("click", "^set goal"), ("click", "^focus"), ("wait", 600)],
+      mock=[(BALANCE, AREAS_MIXED), ("**/api/set-goals/**", 500)], like="Progress"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
-    # Area page: the seeded answer with the state under test patched in
-    S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
-      mock=[("**/api/analytics/areas/**", area_patch("above", [3, 3, 3, 3, 3, 6, 6, 6], 4, [5420, 4985, 5010, 4630, 4410, 4275, 3980],
-                                                         {"direction": "more", "percent": 9}))]),
-    S("Area - less than usual", "/areas/:group", "/areas/legs",
-      mock=[("**/api/analytics/areas/**", area_patch("less", [5, 4, 6, 5, 4, 5, 3, 1], 5, [2150, 6840],
-                                                         {"direction": "less", "percent": 69}))]),
-    S("Area - last session the same, older sessions", "/areas/:group", "/areas/chest", steps=[("click", "show latest 20")],
-      mock=[("**/api/analytics/areas/**", area_patch("usual", [4, 5, 4, 5, 4, 5, 4, 5], 4.5,
-                                                         [5010 - 15 * i for i in range(20)], {"direction": "same", "percent": 0}, 37))]),
+    # Area page: the seeded answer, or with the state under test patched in
+    S("Area - chart held", "/areas/:group", "/areas/chest", steps=[("hold", "[data-part=plot]", 0.5)], themes=BOTH),
+    S("Area - new lift", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", strength_patch(
+        strength_lift(1, "Cable Pectoral Flys", "new", (19.5, 15, 9), (19.5, 15, 9))))]),
+    S("Area - one lift", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", strength_patch(
+        strength_lift(1, "Bench Press", "counted", (175, 3, 84), (187.5, 3, 2), 0.0714)))]),
+    S("Area - older open", "/areas/:group", "/areas/chest", steps=[("click", "^older")], mock=[("**/api/analytics/areas/**", strength_patch(
+        strength_lift(1, "Bench Press", "counted", (175, 3, 84), (187.5, 3, 2), 0.0714),
+        strength_lift(2, "Decline Press", "older", (155, 5, 90), (155, 5, 90)),
+        strength_lift(3, "Machine Chest Press", "older", (120, 10, 200), (120, 10, 200))))]),
+    S("Area - a drop", "/areas/:group", "/areas/chest", themes=BOTH, mock=[("**/api/analytics/areas/**", strength_patch(
+        strength_lift(1, "Bench Press", "counted", (200, 3, 80), (190, 3, 2), -0.05)))]),
+    S("Area - bodyweight", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", strength_patch(
+        strength_lift(1, "Dips", "counted", (10, 8, 80), (25, 8, 2), 0.083, share=100),
+        strength_lift(2, "Pushups", "counted", (0, 12, 80), (0, 20, 5), 0.2, share=70)))]),
+    S("Area", "/areas/:group", "/areas/chest", themes=BOTH),
+    S("Area - goal met most weeks", "/areas/:group", "/areas/chest", themes=BOTH,
+      mock=[("**/api/analytics/areas/**", weekly_patch("normal", [10, 12, 6, 11, 10.5, 13, 8, 10, 12, 14, 4.5, 11]))]),
+    S("Area - goal off", "/areas/:group", "/areas/chest",
+      mock=[("**/api/analytics/areas/**", weekly_patch("off", [4, 6, 0, 5, 3.5, 6, 2, 0, 4, 7, 5, 3]))]),
+    S("Area - weekly sets held", "/areas/:group", "/areas/chest", themes=BOTH,
+      # scrolled first: the bottom bar would lie over the plot and take the finger
+      steps=[("scroll", "section[aria-labelledby=area-weekly-sets-title]"), ("hold", "[data-testid=weekly-sets-plot]", 0.5)]),
     S("Area - not trained", "/areas/:group", "/areas/core",
-      mock=[("**/api/analytics/areas/**", area_patch("none", [0] * 8, None, lifts=[]))]),
+      mock=[("**/api/analytics/areas/**", {**strength_patch(), **weekly_patch("normal", [0] * 12)})]),
     S("Area - api error", "/areas/:group", "/areas/chest", mock=[("**/api/analytics/areas/**", 500)]),
     # Friends
     S("Feed", "/friends", themes=BOTH),
@@ -216,6 +264,7 @@ SCREENS = [
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
       steps=[("click", "save as template")], expect="dialog:save as template"),
     S("Exercise detail - strength", "/exercises/:id", "/exercises/{bench}", themes=BOTH),
+    S("Exercise detail - chart held", "/exercises/:id", "/exercises/{bench}", steps=[("hold", "[data-part=plot]", 0.5)], themes=BOTH),
     S("Exercise detail - chart all", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^all$")], themes=BOTH),
     S("Exercise detail - custom with note", "/exercises/:id", "/exercises/{custom}"),
     S("Exercise detail - bodyweight", "/exercises/:id", "/exercises/{pull}"),
@@ -237,6 +286,7 @@ SCREENS = [
     S("Exercise detail - how to sheet", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to do it")],
       expect="dialog:^how to"),
     S("Body weight", "/body-weight", themes=BOTH),
+    S("Body weight - chart held", "/body-weight", steps=[("hold", "[data-part=plot]", 0.5)], themes=BOTH),
     # Goals and recap
     S("New goal", "/goals/new", themes=BOTH),
     # /goals/new opens the lift picker first; the sheet opens from the comparison card of the form
@@ -307,9 +357,9 @@ def F(name, steps, via=(), xfail=None, xfail_bottom=None):
 
 BACK = {
     # Area page (goal-scopes 03): opened from Progress, back returns there where it was
-    "Area - above usual": [
-        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                 ("tap", "css:ul[aria-label='Areas by state'] li:nth-child(2) a"),
+    "Area": [
+        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("tap", "css:section[aria-labelledby=areas-title] li:nth-child(2) button"),
+                                                 ("mark", "p"), ("tap", "css:section[aria-labelledby=areas-title] a[href^='/areas/']"),
                                                  ("at", "^/areas/"), ("back", "p")], via=["/", "/analytics"]),
     ],
     "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
@@ -319,7 +369,7 @@ BACK = {
                  ("backnot", APP_SCREEN)], via=["/auth"])],
     "Progress": [
         F("Progress: muscle group -> area -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                     ("tap", "css:ul[aria-label='Areas by state'] a"),
+                                                     ("tap", "css:section[aria-labelledby=areas-title] a[href^='/areas/']"),
                                                      ("at", "^/areas/"), ("back", "p")],
           via=["/", "/areas/:group"]),
         F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
@@ -407,9 +457,22 @@ GLANCE_MOCKED = ("same page as 'Workout view - two areas' with a mocked glance a
                  "no mocks); its rings and lift rows are covered by the 'Workout view: ...' flows")
 DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
-    "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
-    "Area - last session the same, older sessions": "same page as 'Area - above usual' with a mocked answer",
-    "Area - not trained": "same page as 'Area - above usual' with a mocked answer",
+    "Progress - areas next": "same page as 'Progress' with a mocked answer",
+    "Progress - areas goal met": "same page as 'Progress' with a mocked answer",
+    "Progress - areas off": "same page as 'Progress' with a mocked answer",
+    "Progress - areas all met": "same page as 'Progress' with a mocked answer",
+    "Progress - set goal sheet": "same page as 'Progress' with a mocked answer",
+    "Progress - set goal save failed": "same page as 'Progress' with a mocked answer",
+    "Area - goal met most weeks": "same page as 'Area' with a mocked answer",
+    "Area - goal off": "same page as 'Area' with a mocked answer",
+    "Area - weekly sets held": "same page as 'Area', the chart held",
+    "Area - not trained": "same page as 'Area' with a mocked answer",
+    "Area - chart held": "same page as 'Area', the chart held",
+    "Area - new lift": "same page as 'Area' with a mocked answer",
+    "Area - one lift": "same page as 'Area' with a mocked answer",
+    "Area - older open": "same page as 'Area' with a mocked answer",
+    "Area - a drop": "same page as 'Area' with a mocked answer",
+    "Area - bodyweight": "same page as 'Area' with a mocked answer",
     "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
@@ -431,6 +494,8 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",
+    "Exercise detail - chart held": "same page as 'Exercise detail - strength', a point held",
+    "Body weight - chart held": "same page as 'Body weight', a point held",
     "Exercise detail - chart all": DETAIL_LEAF,
     "Exercise detail - custom with note": DETAIL_LEAF,
     "Exercise detail - bodyweight": DETAIL_LEAF,
@@ -450,3 +515,14 @@ for _s in SCREENS:
         _s["back"] = BACK[_s["name"]]
     if _s["name"] in BACK_NA:
         _s["back_na"] = BACK_NA[_s["name"]]
+
+
+def check_like(states):
+    """`like` = the state whose known problems (bigtext_known.json, EXPECTED in jump.py) also apply to this one."""
+    names = {s["name"] for s in states}
+    for s in states:
+        if s.get("like", s["name"]) not in names:
+            raise ValueError(f"'{s['name']}' is like an unknown state: '{s['like']}'")
+
+
+check_like(SCREENS)

@@ -1,4 +1,4 @@
-// Charts are read-only pictures: the drawn chart is never a tab stop (Recharts 3 turns its keyboard layer on by default).
+// Charts are touched, not focused: the drawn chart is never a tab stop (Recharts 3 turns its keyboard layer on by default).
 // The range control above the exercise chart is the only thing in it the keyboard reaches.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TrendChart } from "../trend-chart";
@@ -20,7 +20,6 @@ const data = [{ x: "2026-07-04", value: 176 }, { x: "2026-08-18", value: 199 }, 
 test("the drawn chart has no tab stop", () => {
   const { container } = render(<TrendChart label="Est. 1RM" data={data} formatValue={fmt} />);
   expect(container.querySelector("svg.recharts-surface")).not.toBeNull();
-  // the svg carries no tabindex; the hidden tooltip box keeps Recharts' -1 (reachable by script only, not by Tab)
   expect(container.querySelectorAll("svg[tabindex], svg [tabindex]")).toHaveLength(0);
   expect([...container.querySelectorAll("[tabindex]")].filter((el) => el.tabIndex >= 0)).toHaveLength(0);
   expect(screen.getByRole("img", { name: /^Est\. 1RM: 3 entries/ })).toBeInTheDocument();

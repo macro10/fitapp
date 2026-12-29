@@ -1,19 +1,27 @@
 // Trend chart: the one look for a value over time (Est. 1RM, cardio distance, body weight, weekly volume).
-// An area under a green line, a dot on the latest value. data [{x: ISO date, value, secondary?}], already in the
+// A green line, a dot on the latest value. data [{x: ISO date, value, secondary?}], already in the
 // unit shown; formatValue(v) gives "185 lb"; `unit` ("lb") is written once above the chart, the ticks are numbers only.
 // Optional average line and a secondary series (muted line, e.g. weekly volume's "Average per workout").
 // Screen readers get a one-line summary; the drawing itself is hidden from them.
+// Press or drag along it (hooks/useChartTouch.js): the caption row shows the nearest point's value (or its own text, `held`, else `spoken`) and date.
+// `recordDots`: dots only on the points with `record` (or a lone one). A point's `day`: the date said while it is held,
+// when it isn't its place on the axis. `summary`: the screen reader's text, when the values are not to be said.
+// `captionClassName`: for a chart whose caption changes but must not move the plot.
 // `sessions` (exercise detail): a time axis (a day is a day wide), straight segments, a dot per point, a gap of 8+ weeks
 // dashed with its length ("11 mo"); `before`: the day of the session before the first one shown ("after 11 mo" in the
 // caption row when that is a long gap); `reference` { value, label }: a dashed line at a value of its own (Current
 // Est. 1RM), named in the caption; `range`: its name for the summary.
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { useRef } from "react";
 import { cn } from "../../lib/utils";
+import { nearestIndex, useChartTouch } from "../../hooks/useChartTouch";
+import { ChartCaption, ChartMarker } from "./chart-touch";
 import { formatShortDate } from "../../utils/formatDate";
 import { dayKey, dayNumber, dayTicks, gapLabel, LONG_GAP_DAYS, longGaps } from "../../utils/chartRange";
 
 const TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 12 };
 const MARGIN = { top: 8, right: 16, left: 4, bottom: 4 };
+const X_AXIS = 30; // px, the height of the date row
 const BOX = "w-full rounded-xl border bg-card px-1 py-3";
 const PRIMARY = "hsl(var(--primary))";
 const MUTED = "hsl(var(--muted-foreground))";
@@ -83,6 +91,9 @@ export function labelsUnder(data) {
   return ends.filter((i) => data[i]?.label && labelPlace(data, i).dy > 0).map((i) => data[i].value);
 }
 
+/** A point in words: its own (`spoken`, "170 lb × 8") or its value. Said in the summary, and while it is held unless it has a shorter `held` text. */
+const pointWords = (d, formatValue) => d.spoken || formatValue(d.value);
+
 export function trendSummary(data, { label, formatValue, formatX = formatShortDate, average, secondaryLabel, range, gaps = [], noun = "entry" }) {
   const nouns = noun === "entry" ? "entries" : `${noun}s`;
   const name = range ? `${label}, ${range}` : label;
@@ -92,7 +103,7 @@ export function trendSummary(data, { label, formatValue, formatX = formatShortDa
   const best = Math.max(...data.map((d) => d.value));
   const n = data.length === 1 ? `1 ${noun}` : `${data.length} ${nouns}`;
   const span = data.length === 1 ? formatX(first.x) : `${formatX(first.x)} to ${formatX(last.x)}`;
-  const say = (d) => d.spoken || formatValue(d.value); // a point may bring its own words ("170 lb × 8")
+  const say = (d) => pointWords(d, formatValue);
   const change = data.length === 1 ? say(first) : `from ${say(first)} to ${say(last)}`;
   return [
     `${name}: ${n}, ${span}, ${change}, best ${formatValue(best)}`,
@@ -113,10 +124,29 @@ function Key({ color, dashed = false, children }) {
   );
 }
 
+/**
+ * The caption row and the plot. Holds the touched point itself, so moving along the chart doesn't draw the chart
+ * (`children`) again. `dots`: a ref to the points' places in the plot, `heldText(i)`: ChartCaption's props for point i.
+ */
+function TouchPlot({ dataId, count, dots, heldText, caption, captionClassName, children }) {
+  const { held, touchProps } = useChartTouch((px) => nearestIndex(dots.current.slice(0, count).map((d) => d?.x), px), dataId);
+  const dot = held != null && held < count ? dots.current[held] : null;
+  return (
+    <>
+      <ChartCaption {...(dot && heldText(held))} className={cn("mx-3 mb-1", captionClassName)}>{caption}</ChartCaption>
+      <div data-part="plot" {...touchProps} className="relative min-h-0 flex-1">
+        {children}
+        {dot && <ChartMarker x={dot.x} y={dot.y} bottom={X_AXIS + MARGIN.bottom} />}
+      </div>
+    </>
+  );
+}
+
 export function TrendChart({
-  data, label, unit, formatValue, formatTick = plainTick, formatX = formatShortDate, formatTooltipX, average, secondary,
-  zero = false, height = 224, loading, empty, className, sessions = false, reference, range, before,
+  data, label, unit, formatValue, formatTick = plainTick, formatX = formatShortDate, average, secondary,
+  zero = false, height = 224, loading, empty, className, sessions = false, reference, range, before, recordDots = false, summary: ownSummary, captionClassName,
 }) {
+  const dots = useRef([]);
   const style = { height };
   if (loading) return <div role="status" aria-label={`Loading ${label}`} style={style} className={cn(BOX, "animate-pulse bg-muted", className)} />;
   if (!data.length) {
@@ -129,7 +159,11 @@ export function TrendChart({
   const lastIndex = data.length - 1;
   // recharts calls these with (value, index): pass the value alone (formatShortDate's 2nd argument is `now`)
   const xTick = (v) => formatX(v);
-  const tooltipX = formatTooltipX ? (v) => formatTooltipX(v) : xTick;
+  const heldText = (i) => ({
+    held: data[i].held || pointWords(data[i], formatValue),
+    date: formatX(data[i].day || data[i].x),
+    more: secondary && data[i].secondary != null && `${secondary.label} ${formatValue(data[i].secondary)}`,
+  });
   const { ticks, domain } = niceScale([...data.flatMap((d) => [d.value, d.secondary]), average, reference?.value], { zero, under: labelsUnder(data) });
   // sessions: the line is cut at every long gap into runs ("run0", "run1"…), the gap itself is a dashed segment
   const gaps = sessions ? longGaps(data) : [];
@@ -149,54 +183,43 @@ export function TrendChart({
   const thousands = Math.max(...ticks) >= 10000; // every tick in k, never "32k" over "16,000"
   const yTick = (v) => formatTick(v, thousands);
   const dot = (p) => {
+    // when the data gets shorter, recharts draws the old dots once more: they have no point here
+    if (!data[p.index]) return <g key={p.index} />;
     if (sessions && p.cy == null) return <g key={p.index} />; // a run draws no dot for another run's point
+    dots.current[p.index] = { x: p.cx, y: p.cy };
     // a point's `label` ("170 × 8") is written over the first and the last dot only
     const place = labelPlace(data, p.index);
     const text = p.payload?.label && (p.index === 0 || p.index === lastIndex) && (
       <text x={p.cx + place.dx} y={p.cy + place.dy} textAnchor={place.anchor} fontSize={11}
         fill="hsl(var(--foreground))" className="tabular-nums">{p.payload.label}</text>
     );
+    if (recordDots && lastIndex > 0 && !data[p.index].record) return <g key={p.index} />;
     if (p.index === lastIndex) return <g key="last"><circle cx={p.cx} cy={p.cy} r={4} fill={PRIMARY} />{text}</g>;
     if (sessions && p.cy != null) return <g key={p.index}><circle cx={p.cx} cy={p.cy} r={3} fill={PRIMARY} />{text}</g>;
     return <g key={p.index} />;
   };
-  const summary = trendSummary(data, {
+  const summary = ownSummary || trendSummary(data, {
     label, formatValue, formatX, average, secondaryLabel: secondary?.label, range, gaps: lead ? [lead, ...gaps] : gaps,
     noun: sessions ? "session" : "entry",
   });
   return (
     <div role="img" aria-label={summary} style={style} className={cn(BOX, "flex flex-col", className)}>
       <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
-        {(unit || secondary || reference) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-xs text-muted-foreground">
+        <TouchPlot dataId={JSON.stringify([data, domain])} count={data.length} dots={dots} heldText={heldText} captionClassName={captionClassName} caption={
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {unit && <span>{unit}</span>}
             {secondary && <Key color={PRIMARY}>{label}</Key>}
             {secondary && <Key color={MUTED}>{secondary.label}</Key>}
             {reference && <Key color={MUTED} dashed>{reference.label}</Key>}
             {lead && <span>{`after ${gapLabel(lead.days)}`}</span>}
           </div>
-        )}
-        <div className="min-h-0 flex-1">
+        }>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart accessibilityLayer={false} data={rows} margin={gaps.length || data.some((d) => d.label) ? { ...MARGIN, top: Math.max(MARGIN.top ?? 0, 22) } : MARGIN}>
-              <defs>
-                <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={PRIMARY} stopOpacity={0.25} />
-                  <stop offset="100%" stopColor={PRIMARY} stopOpacity={0} />
-                </linearGradient>
-              </defs>
               <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="x" tickFormatter={xTick} tick={TICK} interval="preserveStartEnd" minTickGap={28}
-                tickLine={false} axisLine={false} tickMargin={10} padding={{ left: 14, right: 6 }} {...dayAxis} />
+                tickLine={false} axisLine={false} tickMargin={10} height={X_AXIS} padding={{ left: 14, right: 6 }} {...dayAxis} />
               <YAxis tick={TICK} width={44} tickLine={false} axisLine={false} domain={domain} ticks={ticks} interval={0} tickFormatter={yTick} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8,
-                  color: "hsl(var(--popover-foreground))",
-                }}
-                labelFormatter={sessions ? (t) => tooltipX(dayKey(t)) : tooltipX}
-                formatter={(v, key) => [formatValue(v), key === "secondary" ? secondary.label : label]}
-              />
               {average != null && (
                 <ReferenceLine y={average} stroke={MUTED} strokeDasharray="4 4"
                   label={{ value: "avg", position: "insideTopRight", fill: MUTED, fontSize: 11 }} />
@@ -210,15 +233,15 @@ export function TrendChart({
                   label={{ value: gapLabel(g.days), position: "top", fill: MUTED, fontSize: 11 }} />
               ))}
               {areas.map((key) => (
-                <Area key={key} isAnimationActive={false} type={sessions ? "linear" : "monotone"} dataKey={key} stroke={PRIMARY}
-                  strokeWidth={2} fill="url(#trend-fill)" dot={dot} activeDot={{ r: 4 }} />
+                <Line key={key} isAnimationActive={false} type={sessions ? "linear" : "monotone"} dataKey={key} stroke={PRIMARY}
+                  strokeWidth={2} dot={dot} activeDot={false} />
               ))}
               {secondary && (
-                <Line isAnimationActive={false} type="monotone" dataKey="secondary" stroke={MUTED} strokeWidth={1.5} dot={false} />
+                <Line isAnimationActive={false} type="monotone" dataKey="secondary" stroke={MUTED} strokeWidth={1.5} dot={false} activeDot={false} />
               )}
             </ComposedChart>
           </ResponsiveContainer>
-        </div>
+        </TouchPlot>
       </div>
     </div>
   );

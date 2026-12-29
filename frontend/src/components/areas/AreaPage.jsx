@@ -1,27 +1,28 @@
-// Area page (`/areas/:group`): is this muscle group trained enough? Verdict first, then the sets behind it.
+// Area page (`/areas/:group`): am I getting stronger here? One lift in real sets first, then all lifts and the weekly sets.
 import { useParams } from "react-router-dom";
 import { getArea } from "../../api";
 import { Redirect, useBack } from "../../contexts/NavigationContext";
+import { useGoalSaving } from "../../hooks/useAreas";
 import { useKeptData } from "../../hooks/useKeptData";
-import { AREA_GROUPS, areaSubline, areaVerdict, showsStartButton } from "../../utils/areaVerdict";
+import { AREA_GROUPS } from "../../utils/areaVerdict";
 import { toDateKey } from "../../utils/bodyWeight";
-import AreaSetsChart from "../analytics/charts/AreaSetsChart";
+import { areaKey } from "../../utils/keptWorkouts";
+import { BottomActionBar } from "../ui/bottom-action-bar";
 import { LoadError } from "../ui/load-error";
-import { SectionLabel } from "../ui/section-label";
-import { TopBar } from "../ui/top-bar";
-import { AreaLiftsCard } from "./AreaLiftsCard";
-import { AreaSessionsCard } from "./AreaSessionsCard";
+import { AreaStrength } from "./AreaStrength";
+import { MuscleChips } from "./MuscleChips";
 import { StartAreaButton } from "./StartAreaButton";
+import { WeeklySets } from "./WeeklySets";
 
 function Area({ group }) {
-  const goBack = useBack("/analytics");
-  const { data: area, status, error, reload } = useKeptData(`area:${group}`, () => getArea(group, toDateKey()));
+  const saving = useGoalSaving(group); // until it is answered, both the kept page and the server may have the old goal
+  const { data: area, status: kept, error, reload } = useKeptData(areaKey(group), () => getArea(group, toDateKey()), { when: !saving });
+  // an answer kept by an older version lacks one of these: wait for the new one
+  const complete = area?.strength && area.weekly_sets;
+  const status = saving ? "loading" : kept === "ready" && !complete ? (error ? "error" : "loading") : kept;
 
   return (
-    <div className="min-h-screen bg-background pb-[env(safe-area-inset-bottom,0px)]">
-      {/* the title stops growing at 6vw, so a long name ("Shoulders") stays whole on a narrow screen with large text */}
-      <TopBar title={<span className="capitalize text-[length:min(1.125rem,6vw)]">{group}</span>} titleAs={status === "ready" ? "p" : undefined} onBack={goBack} />
-      <main className="mx-auto max-w-3xl px-4 py-4">
+    <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-7 pt-4">
         {status === "loading" && (
           <div className="py-16 text-center text-sm text-muted-foreground" role="status">Loading…</div>
         )}
@@ -29,31 +30,26 @@ function Area({ group }) {
           <LoadError title="Couldn't load this area" error={error} onRetry={reload} className="py-16" />
         )}
         {status === "ready" && (
-          <div className="space-y-4">
-            <header>
-              <h1 className="text-2xl font-semibold leading-tight">{areaVerdict(area.state)}</h1>
-              <p className="mt-1 text-sm text-muted-foreground">{areaSubline(area)}</p>
-            </header>
-            <section aria-labelledby="area-sets-title" className="space-y-2 rounded-2xl border bg-card p-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <SectionLabel id="area-sets-title" className="mb-0">Sets per week</SectionLabel>
-                <span className="text-[13px] text-muted-foreground">last 8 weeks</span>
-              </div>
-              <AreaSetsChart weeks={area.weeks} usualSets={area.usual_sets} />
-            </section>
-            <AreaSessionsCard group={group} sessions={area.sessions} total={area.sessions_total}
-              lastVsPrevious={area.last_vs_previous} />
-            <AreaLiftsCard group={group} lifts={area.lifts} />
-            {showsStartButton(area.state) && <StartAreaButton group={group} />}
+          <div className="space-y-7">
+            <AreaStrength group={group} strength={area.strength} />
+            <WeeklySets group={group} weeklySets={area.weekly_sets} />
           </div>
         )}
       </main>
-    </div>
   );
 }
 
 export default function AreaPage() {
   const { group } = useParams();
+  const goBack = useBack("/analytics");
   if (!AREA_GROUPS.includes(group)) return <Redirect to="/analytics" />;
-  return <Area key={group} group={group} />;
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      <MuscleChips group={group} onBack={goBack} />
+      <h1 className="sr-only">{`${group.charAt(0).toUpperCase()}${group.slice(1)}`}</h1>
+      <Area key={group} group={group} />
+      {/* outside Area: there while it loads, and in the page's flow, so the content always ends above it */}
+      <BottomActionBar className="bg-background backdrop-blur-none" primary={<StartAreaButton group={group} />} />
+    </div>
+  );
 }

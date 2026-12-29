@@ -167,6 +167,14 @@ def run_steps(page, steps):
         elif kind == "scroll":  # ("scroll", "#css-selector"): put that element at the top of the view (and the screenshot is of it)
             page.locator(step[1]).first.evaluate("el => el.scrollIntoView({block: 'start'})")
             page.wait_for_timeout(300)
+        elif kind == "hold":  # ("hold", "css selector", 0.5): a finger on that element, at that share of its width, not let go
+            el = page.locator(step[1]).last
+            el.scroll_into_view_if_needed()
+            box = el.bounding_box()
+            page.mouse.move(0, 0)  # a mouse left on the chart would hold its own point
+            page.context.new_cdp_session(page).send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [
+                {"x": box["x"] + box["width"] * step[2], "y": box["y"] + box["height"] / 2}]})
+            page.wait_for_timeout(200)
 
 
 def check_expect(page, expect):
@@ -328,7 +336,7 @@ def run_jump(browser, base, state, width, tokens, ids, seen, states):
     if got["redirect"]:  # judged here: the known jumps are those of the page it lands on
         name = next((jump.page_name(s, SCREENS) for s in SCREENS
                      if jump.same_setting(s, state) and page_path(s, ids) == got["redirect"]), name)
-    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"])
+    status, text = jump.verdict(name, got["problems"], unjudged=got["unjudged"], like=state.get("like"))
     return f"jump: {text}", status in ("fail", "xpass")
 
 
@@ -396,7 +404,7 @@ def run_bigtext(browser, base, state, tokens, ids, seen, states, known):
     if not any(i["kind"] == "text" for i in got["items"]):
         return "bigtext: FAIL: not judged, no text on the page", True
     others, unopened = on_other_days(browser, base, state, tokens, ids) if known.update else ([], 0)
-    text, failed = known.verdict(name, bigtext.problems_of(got), others)
+    text, failed = known.verdict(name, bigtext.problems_of(got), others, state.get("like"))
     return f"bigtext: {text}" + (f" (not opened on {unopened} other days)" if unopened else ""), failed
 
 
