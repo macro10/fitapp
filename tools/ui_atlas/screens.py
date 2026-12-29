@@ -101,8 +101,10 @@ SCREENS = [
     S("Progress", "/analytics", themes=BOTH),
     S("Progress - habit goal dialog", "/analytics", steps=[("click", "^edit weekly goal")], expect="dialog:how many days"),
     S("Progress - consistency stat sheet", "/analytics", steps=[("click", r"^averaging \d|days a week for \d")], themes=BOTH, expect="dialog:^consistency"),
+    S("Progress - consistency chart held", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("hold", "[data-part=plot]", 0.3)], themes=BOTH, expect="dialog:^consistency"),
     S("Progress - all weeks", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("click", "^all weeks")], expect="dialog:^consistency"),
     S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench.*goal$"),
+    S("Progress - strength goal chart held", "/analytics", steps=[("click", "bench"), ("hold", "[data-part=plot]", 0.4)], themes=BOTH, expect="dialog:bench.*goal$"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
     # Area page: the seeded answer with the state under test patched in
     S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
@@ -216,6 +218,7 @@ SCREENS = [
     S("Workout summary - save template sheet", "/workouts/:id/summary", "/workouts/{workout}/summary",
       steps=[("click", "save as template")], expect="dialog:save as template"),
     S("Exercise detail - strength", "/exercises/:id", "/exercises/{bench}", themes=BOTH),
+    S("Exercise detail - chart held", "/exercises/:id", "/exercises/{bench}", steps=[("hold", "[data-part=plot]", 0.5)], themes=BOTH),
     S("Exercise detail - chart all", "/exercises/:id", "/exercises/{stale}", steps=[("click", "^all$")], themes=BOTH),
     S("Exercise detail - custom with note", "/exercises/:id", "/exercises/{custom}"),
     S("Exercise detail - bodyweight", "/exercises/:id", "/exercises/{pull}"),
@@ -237,6 +240,7 @@ SCREENS = [
     S("Exercise detail - how to sheet", "/exercises/:id", "/exercises/{bench}", steps=[("click", "^how to do it")],
       expect="dialog:^how to"),
     S("Body weight", "/body-weight", themes=BOTH),
+    S("Body weight - chart held", "/body-weight", steps=[("hold", "[data-part=plot]", 0.5)], themes=BOTH),
     # Goals and recap
     S("New goal", "/goals/new", themes=BOTH),
     # /goals/new opens the lift picker first; the sheet opens from the comparison card of the form

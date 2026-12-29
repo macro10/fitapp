@@ -381,6 +381,8 @@ def test_a_long_overlap_is_no_dead_entry_but_one_with_a_dead_half_is():
 def test_states_that_show_the_same_thing_share_one_check():
     a = {"name": "A", "path": "/", "steps": [("click", "More")]}
     assert bigtext.page_name({**a, "name": "B", "steps": [("wait", 9), ("click", "More"), ("scroll", "#x")]}, [a]) == "A"
+    held = {**a, "name": "A held", "steps": [*a["steps"], ("hold", "[data-part=plot]", 0.5)]}
+    assert bigtext.page_name(held, [a, held]) == "A"
     b = {**a, "name": "B", "steps": []}
     assert bigtext.page_name(b, [a, b]) == "B"
 

@@ -167,6 +167,14 @@ def run_steps(page, steps):
         elif kind == "scroll":  # ("scroll", "#css-selector"): put that element at the top of the view (and the screenshot is of it)
             page.locator(step[1]).first.evaluate("el => el.scrollIntoView({block: 'start'})")
             page.wait_for_timeout(300)
+        elif kind == "hold":  # ("hold", "css selector", 0.5): a finger on that element, at that share of its width, not let go
+            el = page.locator(step[1]).last
+            el.scroll_into_view_if_needed()
+            box = el.bounding_box()
+            page.mouse.move(0, 0)  # a mouse left on the chart would hold its own point
+            page.context.new_cdp_session(page).send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [
+                {"x": box["x"] + box["width"] * step[2], "y": box["y"] + box["height"] / 2}]})
+            page.wait_for_timeout(200)
 
 
 def check_expect(page, expect):

@@ -1,4 +1,4 @@
-import { bestSetLabel, liftVerdict, sessionBestSet, spanWords } from '../liftVerdict';
+import { bestSetLabel, liftVerdict, sessionBestSet, spanWords, bestSetChart } from '../liftVerdict';
 
 const TODAY = '2026-12-22';
 // a strength point: the session's best set (weight as logged, load = what Est. 1RM counts, both lb)
@@ -180,8 +180,8 @@ describe('bestSetChart', () => {
   test('strength: the weight of the best set in the Weight Unit, labelled "170 × 8"', () => {
     const chart = bestSetChart(pts, pts, { unit: 'lb' });
     expect(chart.data).toEqual([
-      { workout_day: '2026-11-20', value: 170, label: '170 × 8', spoken: '170 lb × 8' },
-      { workout_day: '2026-12-15', value: 195, label: '195 × 8', spoken: '195 lb × 8' },
+      { workout_day: '2026-11-20', value: 170, label: '170 × 8', spoken: '170 lb × 8', held: '170 lb × 8' },
+      { workout_day: '2026-12-15', value: 195, label: '195 × 8', spoken: '195 lb × 8', held: '195 lb × 8' },
     ]);
     expect([chart.label, chart.unit, chart.formatValue(195)]).toEqual(['Best set', 'lb', '195 lb']);
     expect(bestSetChart(pts, pts, { unit: 'kg' }).data[0].value).toBeCloseTo(77.1, 1);
@@ -195,4 +195,14 @@ describe('bestSetChart', () => {
     expect([load.label, load.unit]).toEqual(['Load', 'lb']);
     expect(load.data.map((d) => [d.value, d.label])).toEqual([[140, 'BW × 8'], [140, 'BW × 10'], [165, 'BW + 25 × 8']]);
   });
+});
+
+test('a held bodyweight point reads in the short form, a screen reader gets the full words', () => {
+  const points = [
+    { x: '2026-11-20', reps: 6, weight: 0, load: 130 },
+    { x: '2026-12-29', reps: 11, weight: 127.5, load: 257.5 },
+  ];
+  const { data } = bestSetChart(points, points, { bodyweight: true, unit: 'lb' });
+  expect(data.map((d) => d.held)).toEqual(['6 reps', 'BW + 127.5 lb × 11']);
+  expect(data.map((d) => d.spoken)).toEqual(['6 reps', 'body weight + 127.5 lb × 11']);
 });

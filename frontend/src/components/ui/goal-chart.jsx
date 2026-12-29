@@ -1,7 +1,13 @@
 // A Strength Goal's line against its goal (Strength goal sheet). Props are `goalChart` of utils/strengthGoal.js:
 // `points` [{ x: Workout Day, value }] oldest first, `goal` { value, label } = the dashed goal line with its name,
 // `projection` { x, label } | null = a dotted line from the latest point to the goal line in the projected month.
-// Read-only: `label` says it in one sentence, the picture itself is one image. Words are HTML, so they grow with the text size.
+// `caption` names the line, `formatValue(v)` gives "185 lb". `label` says it all in one sentence, the picture itself is one image.
+// Press or drag along it (hooks/useChartTouch.js): the caption shows the nearest point. Words are HTML, so they grow with the text size.
+import { cn } from "../../lib/utils";
+import { nearestIndex, useChartTouch } from "../../hooks/useChartTouch";
+import { formatShortDate } from "../../utils/formatDate";
+import { ChartCaption, ChartMarker } from "./chart-touch";
+
 const HEIGHT = "max(140px, 8.75rem)"; // the plot grows with the text size, so the labels keep their room
 const LABEL_ROOM = 20; // % of the plot a label line and its offset take (1rem + 0.5rem of 8.75rem, and some air)
 const PRIMARY = "hsl(var(--primary))";
@@ -22,7 +28,8 @@ export function nowLabelPlace({ lastX, lastY, goalY, prevY }) {
   return lastY - goalY >= LABEL_ROOM ? { under: false, anchor: "end" } : { under: true, anchor: "start" };
 }
 
-export function GoalChart({ points, goal, projection, nowLabel, firstLabel, lastLabel, label }) {
+export function GoalChart({ points, goal, projection, nowLabel, firstLabel, lastLabel, label, caption, formatValue }) {
+  const { held, touchProps } = useChartTouch((px, width) => nearestIndex(points.map((p) => x(p.x)), (px / width) * 100), JSON.stringify(points));
   if (!points?.length) return null;
   const last = points[points.length - 1];
   const start = dayNumber(points[0].x);
@@ -38,9 +45,11 @@ export function GoalChart({ points, goal, projection, nowLabel, firstLabel, last
   const goalY = y(goal.value);
   const place = nowLabelPlace({ lastX, lastY, goalY, prevY: points.length > 1 ? y(points[points.length - 2].value) : null });
   const gap = (percent) => <span aria-hidden="true" style={{ flex: `0 1 calc(${percent}% + 0.5rem)` }} />; // shrinks: the label stays inside
+  const point = points[held];
   return (
     <div role="img" aria-label={label} className="select-none">
-      <div className="relative" style={{ height: HEIGHT }}>
+      <ChartCaption held={point && formatValue(point.value)} date={point && formatShortDate(point.x)}>{caption}</ChartCaption>
+      <div data-part="plot" {...touchProps} className="relative" style={{ ...touchProps.style, height: HEIGHT }}>
         <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
           <line x1="0" x2="100" y1={BASE} y2={BASE} stroke="hsl(var(--border))" vectorEffect="non-scaling-stroke" />
           <line data-part="goal-line" x1="0" x2="100" y1={goalY} y2={goalY} stroke="hsl(var(--foreground))" strokeWidth="1.2" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
@@ -59,7 +68,7 @@ export function GoalChart({ points, goal, projection, nowLabel, firstLabel, last
         {nowLabel && (
           <div
             data-part="now-label" data-place={`${place.under ? "under" : "over"}-${place.anchor}`}
-            className={`pointer-events-none absolute inset-x-0 flex ${place.anchor === "end" ? "justify-end" : ""}`}
+            className={cn("pointer-events-none absolute inset-x-0 flex", place.anchor === "end" && "justify-end", point && "invisible")}
             style={place.under ? { top: `calc(${lastY}% + 0.5rem)` } : { bottom: `calc(${100 - lastY}% + 0.5rem)` }}
           >
             {place.anchor === "start" && gap(lastX)}
@@ -67,6 +76,7 @@ export function GoalChart({ points, goal, projection, nowLabel, firstLabel, last
             {place.anchor === "end" && gap(100 - lastX)}
           </div>
         )}
+        {point && <ChartMarker x={`${x(point.x)}%`} y={`${y(point.value)}%`} bottom={`${100 - BASE}%`} />}
       </div>
       <div className="mt-1 flex justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
         <span>{points.length > 1 || projection ? firstLabel : ""}</span>
