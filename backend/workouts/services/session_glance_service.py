@@ -1,7 +1,7 @@
 """
 The Session Glance of one workout: how it went against the user's earlier ones. Computed on the fly, nothing stored.
 Only workouts up to this one (by Workout Day, then id) count, so a later workout never changes an older answer;
-`areas` alone follow `today`, as the Muscle balance card does.
+`areas` alone follow `today`, as the Areas card does.
 """
 from collections import defaultdict
 
@@ -9,8 +9,9 @@ from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 
 from ..models import PerformedExercise, convert_weight
-from .muscle_balance_service import MUSCLE_GROUPS, MuscleBalanceService, trained_groups
+from .muscle_balance_service import MUSCLE_GROUPS, trained_groups
 from .records_service import compute_records, parse_today
+from .set_goal_service import SetGoalService
 
 GLANCE_POINTS = 6  # workouts in the volume bars and sessions in a lift's line, this workout included
 SAME_WITHIN_PERCENT = 1  # an Est. 1RM this close to last time reads "same"
@@ -37,7 +38,7 @@ def _is_strength(row):
 class SessionGlanceService:
     @staticmethod
     def glance(user, workout, today):
-        """`workout` must be `user`'s own. Queries: 3 plus the Muscle balance card's, whatever the history size."""
+        """`workout` must be `user`'s own. Queries: 3 plus the Areas card's, whatever the history size."""
         rows = list(workout.performed_exercises.select_related('exercise'))
         groups = trained_groups(rows)['main']
         return {
@@ -50,9 +51,9 @@ class SessionGlanceService:
     def _areas(user, groups, today):
         if not groups:
             return []
-        cards = {card['muscle_group']: card for card in MuscleBalanceService.overview(user, today)}
-        return [{key: cards[group][key] for key in ('muscle_group', 'recent_sets', 'usual_sets', 'state')}
-                for group in groups]
+        cards = {card['muscle_group']: card for card in SetGoalService.overview(user, today)['groups']}
+        facts = ('muscle_group', 'recent_sets', 'usual_sets', 'state', 'level', 'goal')
+        return [{key: cards[group][key] for key in facts} for group in groups]
 
     @staticmethod
     def _volume(user, workout, groups):

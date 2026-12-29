@@ -1,6 +1,6 @@
 // The Session Glance: the summary card on top of the workout view (/workouts/:id). Three read-only pictures:
 // volume against the last session of the same kind (bars), how each lift went (marks) and the week of each
-// trained area against its usual (rings, links to the Area pages). All words come from utils/sessionGlance.js.
+// trained area against its Set Goal (rings, links to the Area pages). All words come from utils/sessionGlance.js.
 // The skeleton is the same card drawn from a placeholder glance with its content hidden, so both have one height
 // at every width and text size. Every width in here is rem-based or fixed: no box depends on the answer's words.
 import { ChevronRight } from "lucide-react";
@@ -9,8 +9,9 @@ import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { formatVolumeFull } from "../../utils/weight";
 import {
   SINGLE_RING_CAPTION, areaName, barHeights, barsLabel, captionRoom, changeIsUp, changeText, ghostGlance, liftMarks,
-  liftsCaption, markIsUp, marksLabel, ringAreas, ringFraction, ringLabel, ringNumber, usualCaption, volumeCaption,
+  liftsCaption, markIsUp, marksLabel, ringAreas, ringFraction, ringLabel, ringNumber, goalCaption, volumeCaption,
 } from "../../utils/sessionGlance";
+import { ringTextClass } from "../../utils/ringText";
 import { SurfaceLink, pressClass } from "../ui/link-card";
 
 const BARS = { width: 150, height: 64, bar: 18, gap: 8 };
@@ -46,7 +47,7 @@ function Frame({ areaCount, ghost, top, left, right, ...rest }) {
       <div className="overflow-hidden border-t">
         <div className="-ml-px -mt-px flex flex-wrap">
           <Cell ghost={ghost} className="flex flex-[1_1_8rem] flex-col justify-center gap-2 border-l border-t p-4">{left}</Cell>
-          <Cell ghost={ghost} className={cn("flex items-center border-l border-t p-2", wide ? "basis-full sm:flex-[1_1_8rem]" : "flex-[1_1_8rem]")}>
+          <Cell ghost={ghost} className={cn("flex items-center border-l border-t p-2", areaCount === 2 && "px-1", wide ? "basis-full sm:flex-[1_1_8rem]" : "flex-[1_1_8rem]")}>
             {right}
           </Cell>
         </div>
@@ -113,7 +114,7 @@ function Ring({ area }) {
           />
         )}
       </svg>
-      <span className="relative text-[13px] font-semibold leading-none tabular-nums">{ringNumber(area)}</span>
+      <span className={cn("relative font-semibold leading-none tabular-nums", ringTextClass(ringNumber(area), "text-[13px]"))}>{ringNumber(area)}</span>
     </span>
   );
 }
@@ -141,19 +142,20 @@ function AreaRings({ areas, ghost }) {
         <Ring area={area} />
         <span className="min-w-0 flex-[1_1_4rem]">
           <RingName area={area} ghost={ghost} className="block">{SINGLE_RING_CAPTION}</RingName>
-          <span className="block text-xs text-muted-foreground"><Words ghost={ghost}>{usualCaption(area)}</Words></span>
+          <span className="block text-xs text-muted-foreground"><Words ghost={ghost}>{goalCaption(area)}</Words></span>
         </span>
         <ChevronRight className="absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
+  // min-w-min: a ring is never narrower than its name, so the name stays whole; rings that do not fit go under each other.
   return (
     <ul className="flex w-full flex-wrap">
       {rings.map((area) => (
-        <li key={area.muscle_group} className={cn(ringSurface, "flex flex-[1_1_3.5rem] flex-col items-center gap-1 px-1 text-center")}>
+        <li key={area.muscle_group} className={cn(ringSurface, "flex min-w-min flex-[1_1_3.5rem] flex-col items-center gap-1 text-center", rings.length === 2 ? "px-0" : "px-1")}>
           <Ring area={area} />
-          <RingName area={area} ghost={ghost} className="max-w-full break-words">{areaName(area.muscle_group)}</RingName>
-          <span className="max-w-full text-xs leading-tight text-muted-foreground"><Words ghost={ghost}>{usualCaption(area)}</Words></span>
+          <RingName area={area} ghost={ghost} className="max-w-full">{areaName(area.muscle_group)}</RingName>
+          <span className="max-w-full text-xs leading-tight text-muted-foreground"><Words ghost={ghost}>{goalCaption(area)}</Words></span>
         </li>
       ))}
     </ul>

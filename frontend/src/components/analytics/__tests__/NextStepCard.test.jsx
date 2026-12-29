@@ -12,7 +12,10 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-const LEGS = { kind: 'muscle', topic: 'muscle:legs', muscle_group: 'legs', last_trained: '2026-12-04', days_since: 12, recent_sets: 0, usual_sets: 8 };
+const BENCH = {
+  kind: 'lift', topic: 'lift:7', reason: 'untrained', best: null, last_trained: '2026-12-04', days_since: 12,
+  exercise: { id: 7, name: 'Bench', category: 'strength', body_weight_share: null },
+};
 const card = (refresh = 0) => <MemoryRouter><NextStepCard refresh={refresh} /></MemoryRouter>;
 const show = async () => {
   let view;
@@ -22,10 +25,10 @@ const show = async () => {
 const tapNotNow = () => fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
 
 test('shows one suggestion with one link', async () => {
-  getNextStep.mockResolvedValue(LEGS);
+  getNextStep.mockResolvedValue(BENCH);
   await show();
   expect(getNextStep).toHaveBeenCalledWith('2026-12-16');
-  expect(screen.getByRole('region', { name: 'Worth a look' })).toHaveTextContent('Legs could use a visitLast trained Dec 4.');
+  expect(screen.getByRole('region', { name: 'Worth a look' })).toHaveTextContent('Bench could use a visitLast trained Dec 4.');
   expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
@@ -39,14 +42,14 @@ test('nothing at all while loading, on an error or without a suggestion', async 
 });
 
 test('"Not now" hides it at once and keeps the place for the keyboard', async () => {
-  getNextStep.mockResolvedValue(LEGS);
+  getNextStep.mockResolvedValue(BENCH);
   let saved;
   dismissNextStep.mockReturnValue(new Promise((resolve) => { saved = resolve; }));
   await show();
   tapNotNow();
   expect(screen.queryByRole('region')).not.toBeInTheDocument();
   expect(screen.getByText('Hidden for now.')).toHaveFocus();
-  expect(dismissNextStep).toHaveBeenCalledWith('muscle:legs', '2026-12-16');
+  expect(dismissNextStep).toHaveBeenCalledWith('lift:7', '2026-12-16');
 
   // coming back to the page while it saves must not bring it back
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
@@ -56,7 +59,7 @@ test('"Not now" hides it at once and keeps the place for the keyboard', async ()
 });
 
 test('a failed save brings it back with a quiet line', async () => {
-  getNextStep.mockResolvedValue(LEGS);
+  getNextStep.mockResolvedValue(BENCH);
   dismissNextStep.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce();
   await show();
   await act(async () => { tapNotNow(); });
@@ -67,7 +70,7 @@ test('a failed save brings it back with a quiet line', async () => {
 });
 
 test('loads again when the Habit Goal changed or the page is reopened', async () => {
-  getNextStep.mockResolvedValueOnce(LEGS).mockResolvedValueOnce(null).mockResolvedValueOnce(LEGS);
+  getNextStep.mockResolvedValueOnce(BENCH).mockResolvedValueOnce(null).mockResolvedValueOnce(BENCH);
   const { rerender } = await show();
   await act(async () => { rerender(card(1)); });
   expect(screen.queryByRole('region')).not.toBeInTheDocument();
@@ -76,7 +79,7 @@ test('loads again when the Habit Goal changed or the page is reopened', async ()
 });
 
 test('a first answer after the page is on screen waits for the next visit; a later change still shows', async () => {
-  getNextStep.mockResolvedValue(LEGS);
+  getNextStep.mockResolvedValue(BENCH);
   const late = (refresh) => <MemoryRouter><NextStepCard refresh={refresh} late /></MemoryRouter>;
   let view;
   await act(async () => { view = render(late(0)); });
@@ -87,11 +90,16 @@ test('a first answer after the page is on screen waits for the next visit; a lat
 });
 
 test('quiet: nothing shows, and the answer is ready when it ends', async () => {
-  getNextStep.mockResolvedValue(LEGS);
+  getNextStep.mockResolvedValue(BENCH);
   const at = (quiet) => <MemoryRouter><NextStepCard refresh={0} quiet={quiet} /></MemoryRouter>;
   let view;
   await act(async () => { view = render(at(true)); });
   expect(screen.queryByText('Worth a look')).not.toBeInTheDocument();
   view.rerender(at(false));
   expect(screen.getByText('Worth a look')).toBeInTheDocument();
+});
+
+test('a kind this version does not know shows nothing', async () => {
+  getNextStep.mockResolvedValue({ kind: 'muscle', topic: 'muscle:legs', muscle_group: 'legs' });
+  expect((await show()).container).toBeEmptyDOMElement();
 });

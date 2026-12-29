@@ -160,8 +160,8 @@ test('sets only from helping other muscles: the row says so', async () => {
   await renderCard({ ...BALANCE, groups: BALANCE.groups.map((g) => (
     { arms: { ...g, recent_sets: 8.5, days_since: null }, core: { ...g, recent_sets: 0, days_since: null } }[g.muscle_group] ?? g
   )) });
-  expect(row('Arms')).toHaveAccessibleName('Arms, 8.5 of 10 sets, From other lifts');
-  expect(row('Arms')).toHaveTextContent('From other lifts');
+  expect(row('Arms')).toHaveAccessibleName('Arms, 8.5 of 10 sets, only from other lifts');
+  expect(row('Arms')).toHaveTextContent('Indirect');
   expect(row('Core')).toHaveTextContent('Not yet');
 });
 

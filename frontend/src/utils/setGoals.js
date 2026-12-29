@@ -50,9 +50,13 @@ export function areaTitle(group, nextArea) {
   return short ? `${name}, ${countSets(short)} to go` : `${name} goal met`;
 }
 
-/** "From other lifts": it only helped, and was never the main muscle. */
-export function lastTrainedText({ days_since: days, recent_sets: sets }) {
-  if (days === null) return sets > 0 ? "From other lifts" : "Not yet";
+const isOnlyIndirect = ({ days_since: days, recent_sets: sets }) => days === null && sets > 0;
+
+/** "Indirect": it only helped in other lifts, and was never the main muscle. */
+export function lastTrainedText(group) {
+  const { days_since: days } = group;
+  if (isOnlyIndirect(group)) return "Indirect";
+  if (days === null) return "Not yet";
   if (days === 0) return "Today";
   return days === 1 ? "Yesterday" : `${days} days ago`;
 }
@@ -65,9 +69,9 @@ export function areaSummary(group) {
   return group.recent_sets > 0 ? setsText(group) : `${setsText(group)}, not done yet`;
 }
 
-/** A row for a screen reader: "Legs, 0 of 10 sets, 8 days ago" */
+/** A row for a screen reader: "Legs, 0 of 10 sets, 8 days ago"; "Indirect" is said in full. */
 export const areaRowLabel = (group) => (
-  [areaName(group), setsText(group), !group.goal && "goal off", lastTrainedText(group)].filter(Boolean).join(", ")
+  [areaName(group), setsText(group), !group.goal && "goal off", isOnlyIndirect(group) ? "only from other lifts" : lastTrainedText(group)].filter(Boolean).join(", ")
 );
 
 /** "Normal, 10 a week" */

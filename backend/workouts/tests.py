@@ -4813,33 +4813,26 @@ class NextStepAPITests(HabitGoalTestCase):
         self.now('2026-12-21')
         self.assertEqual(self.topic(), f'lift:{self.bench.id}')
 
-    def test_a_muscle_given_up_long_ago_is_left_alone(self):
-        self.log(Exercise.objects.create(name='Plank', muscle_group='core'), 400)
-        self.log(self.squat, 60, 11)
-        self.assertEqual(self.topic(), 'muscle:legs')
-        self.not_now('muscle:legs')
-        self.assertIsNone(self.step('2026-12-17'))
-
     def test_nothing_on_a_break(self):
         from workouts.models import Break
         self.now('2026-12-19')
         self.had_goal(3)
         self.train('2026-12-14')
         self.log(self.squat, 20)
+        self.aim(self.squat)
         Break.objects.create(user=self.user, starts_on='2026-12-14', weeks=1)
         self.assertIsNone(self.step())
 
-    def test_order_habit_lift_muscle(self):
+    def test_order_habit_lift(self):
         self.now('2026-12-19')
         self.had_goal(3)
         self.log(self.bench, 40, 17, 10, 3)
         self.aim(self.bench)
-        self.log(self.squat, 20)
         self.assertEqual(self.topic(), 'habit')
         self.dismissed('habit', '2026-12-18')
         self.assertEqual(self.topic(), f'lift:{self.bench.id}')
         self.dismissed(f'lift:{self.bench.id}', '2026-12-18')
-        self.assertEqual(self.topic(), 'muscle:legs')
+        self.assertIsNone(self.step())
 
     def test_stalled_lift(self):
         self.log(self.bench, 40, 17, 10, 3)
@@ -4862,7 +4855,7 @@ class NextStepAPITests(HabitGoalTestCase):
         self.aim(self.bench)
         step = self.step()
         self.assertEqual((step['reason'], step['last_trained'], step['days_since']), ('untrained', '2026-12-02', 14))
-        self.assertNotEqual(self.step('2026-12-15')['kind'], 'lift')
+        self.assertIsNone(self.step('2026-12-15'))
 
     def test_a_falling_lift_is_left_alone(self):
         self.log(self.bench, 40, weight=300)
@@ -4877,27 +4870,31 @@ class NextStepAPITests(HabitGoalTestCase):
         self.aim(self.squat)
         self.assertEqual(self.topic(), f'lift:{self.bench.id}')
 
-    def test_the_neglected_muscle_untrained_longest(self):
+    def test_a_neglected_muscle_is_left_to_the_areas_card(self):
         self.log(self.bench, 60, 12)
         self.log(self.squat, 60, 20)
         self.log(self.row, 60, 1)
-        step = self.step()
-        self.assertEqual((step['kind'], step['muscle_group'], step['last_trained'], step['days_since']),
-                         ('muscle', 'legs', '2026-11-26', 20))
-        self.assertIn('usual_sets', step)
-
-    def test_a_resting_week_is_left_alone(self):
-        self.log(self.bench, 15, 8)
         self.assertIsNone(self.step())
+
+    def test_old_muscle_dismissals_do_no_harm(self):
+        self.log(self.bench, 20)
+        self.aim(self.bench)
+        self.dismissed('muscle:chest', '2026-12-01', count=3)
+        self.assertEqual(self.topic(), f'lift:{self.bench.id}')
+        self.not_now('muscle:legs')  # a page opened before the kind went away
+        self.assertIsNone(self.step())  # still quiet for the rest of the day
+        self.assertEqual(self.topic('2026-12-17'), f'lift:{self.bench.id}')
 
     def test_not_now_silences_the_day_and_hides_the_topic_for_14_days(self):
-        self.log(self.squat, 60, 20)
-        self.log(self.bench, 60, 12)
-        self.not_now('muscle:legs')
+        for exercise in (self.squat, self.bench):
+            self.log(exercise, 20)
+            self.aim(exercise)
+        squat, bench = f'lift:{self.squat.id}', f'lift:{self.bench.id}'
+        self.not_now(squat)
         self.assertIsNone(self.step())
-        self.assertEqual(self.topic('2026-12-17'), 'muscle:chest')
-        self.assertEqual(self.topic('2026-12-29'), 'muscle:chest')
-        self.assertEqual(self.topic('2026-12-30'), 'muscle:legs')
+        self.assertEqual(self.topic('2026-12-17'), bench)
+        self.assertEqual(self.topic('2026-12-29'), bench)
+        self.assertEqual(self.topic('2026-12-30'), squat)
 
     def test_a_double_tap_counts_once(self):
         self.not_now('habit')
@@ -4905,11 +4902,12 @@ class NextStepAPITests(HabitGoalTestCase):
         self.assertEqual([d.count for d in self.user.next_step_dismissals.all()], [1])
 
     def test_the_third_not_now_is_for_good(self):
-        self.log(self.squat, 60, 20)
+        self.log(self.squat, 20)
+        self.aim(self.squat)
         for day in ('2026-12-16', '2026-12-30', '2027-01-13'):
             self.now(day)
-            self.assertEqual(self.topic(), 'muscle:legs')
-            self.not_now('muscle:legs')
+            self.assertEqual(self.topic(), f'lift:{self.squat.id}')
+            self.not_now(f'lift:{self.squat.id}')
         self.assertIsNone(self.step('2027-12-01'))
 
     def set_bench_goal(self):
@@ -7923,7 +7921,8 @@ class SessionGlanceAPITests(APITestCase):
         row = workout.performed_exercises.get()
         glance = self.glance(workout)
         self.assertEqual(set(glance), {'areas', 'volume', 'lifts'})
-        self.assertEqual([set(area) for area in glance['areas']], [{'muscle_group', 'recent_sets', 'usual_sets', 'state'}])
+        self.assertEqual([set(area) for area in glance['areas']],
+                         [{'muscle_group', 'recent_sets', 'usual_sets', 'state', 'level', 'goal'}])
         self.assertEqual(glance['volume'], {'total': 1000, 'previous_total': None, 'change_pct': None, 'series': [
             {'workout_id': workout.id, 'workout_day': '2026-12-15', 'total_volume': 1000}]})
         self.assertEqual(glance['lifts'], [{
@@ -7950,9 +7949,47 @@ class SessionGlanceAPITests(APITestCase):
         self.assertEqual([area['muscle_group'] for area in areas], ['chest', 'arms'])
         for area in areas:
             page = self.client.get(f"/api/analytics/areas/{area['muscle_group']}/", {'today': self.today}).json()
-            self.assertEqual(area, {key: page[key] for key in ('muscle_group', 'recent_sets', 'usual_sets', 'state')})
+            for key in ('muscle_group', 'recent_sets', 'usual_sets', 'state'):
+                self.assertEqual(area[key], page[key], key)
         self.assertEqual(areas[0]['recent_sets'], 4)
         self.assertIsNotNone(areas[0]['usual_sets'])
+
+    def areas_card(self):
+        res = self.client.get('/api/analytics/muscle-balance/', {'today': self.today})
+        return {group['muscle_group']: group for group in res.json()['groups']}
+
+    def test_areas_have_the_set_goals_of_the_areas_card(self):
+        from workouts.services.set_goal_service import SetGoalService
+        workout = self.log(2, (self.bench, [5] * 4, 100), (self.curl, [8, 8], 30), (self.pullup, [5], 0))
+        SetGoalService.set_level(self.user, 'chest', 'focus')
+        SetGoalService.set_level(self.user, 'arms', 'off')
+        SetGoalService.set_level(self.other, 'back', 'focus')
+        areas = {area['muscle_group']: area for area in self.glance(workout)['areas']}
+        self.assertEqual({group: (area['level'], area['goal']) for group, area in areas.items()},
+                         {'chest': ('focus', 14), 'arms': ('off', None), 'back': ('normal', 10)})
+        card = self.areas_card()
+        for group, area in areas.items():
+            self.assertEqual(area, {key: card[group][key] for key in area})
+
+    def test_areas_suggest_and_store_set_goals_as_the_areas_card_does(self):
+        from unittest import mock
+        from workouts.models import SetGoal
+        for days_ago in (48, 40, 30, 20, 9):
+            self.log(days_ago, (self.bench, [5] * 6, 100))
+        workout = self.log(2, (self.bench, [5] * 6, 100))
+        with mock.patch('workouts.services.set_goal_service.is_today_somewhere', return_value=True):
+            area = self.glance(workout)['areas'][0]
+            self.assertEqual((area['level'], area['goal']), ('maintain', 6))
+            self.assertEqual(SetGoal.objects.filter(user=self.user, suggested=True).count(), 6)
+            card = self.areas_card()['chest']
+            self.assertEqual(area, {key: card[key] for key in area})
+            with CaptureQueriesContext(connection) as short:
+                self.glance(workout)
+            for days_ago in range(10, 40):
+                self.log(days_ago, (self.bench, [5], 100), (self.curl, [8], 30))
+            with CaptureQueriesContext(connection) as long:
+                self.glance(workout)
+        self.assertEqual(len(long), len(short))
 
     def test_volume_against_the_latest_same_kind_workout_before(self):
         chest = [self.log(90 - 10 * i, (self.bench, [5], 100), volume=100 * (i + 1)) for i in range(8)]  # 100..800

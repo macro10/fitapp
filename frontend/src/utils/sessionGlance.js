@@ -101,27 +101,27 @@ export function marksLabel(lifts) {
 /** The areas that get a ring (three at most). */
 export const ringAreas = (areas) => list(areas).slice(0, MAX_RINGS);
 
-const hasUsual = (area) => area?.usual_sets != null && Number(area.usual_sets) > 0;
+const hasGoal = (area) => Number(area?.goal) > 0;
 
-/** The number inside a ring: sets in the last 7 days, a whole number like the Area page (10.5 → 11); the arc keeps the exact value. */
-export const ringNumber = (area) => `${Math.round(Number(area?.recent_sets) || 0)}`;
+/** The number inside a ring: sets in the last 7 days, as on the Areas card ("6", "10.5"). */
+export const ringNumber = (area) => `${Math.round((Number(area?.recent_sets) || 0) * 10) / 10}`;
 
-/** How much of the ring is filled, 0..1: recent against usual, full at most; nothing without a usual. */
+/** How much of the ring is filled, 0..1: recent sets against the Set Goal, full at most; nothing when the area is Off. */
 export function ringFraction(area) {
-  if (!hasUsual(area)) return 0;
-  return Math.min(1, Math.max(0, Number(area.recent_sets) || 0) / Number(area.usual_sets));
+  if (!hasGoal(area)) return 0;
+  return Math.min(1, Math.max(0, Number(area.recent_sets) || 0) / Number(area.goal));
 }
 
-/** "usual 10" | "no usual yet". A whole number like the Area page (4.1 → 4, never 0); the ring's arc keeps the exact value. */
-export const usualCaption = (area) => (hasUsual(area) ? `usual ${Math.max(1, Math.round(Number(area.usual_sets)))}` : 'no usual yet');
+/** "goal 10" | "no goal" (Off). */
+export const goalCaption = (area) => (hasGoal(area) ? `goal ${area.goal}` : 'no goal');
 
 /** With one area the ring has room for what the number is. */
 export const SINGLE_RING_CAPTION = 'sets, last 7 days';
 
-/** The ring link in words: "Chest: 6 sets in the last 7 days, usual 10". */
+/** The ring link in words: "Chest: 6 sets in the last 7 days, goal 10". */
 export function ringLabel(area) {
   const sets = Number(ringNumber(area));
-  return `${areaName(area?.muscle_group)}: ${sets} ${sets === 1 ? 'set' : 'sets'} in the last 7 days, ${usualCaption(area)}`;
+  return `${areaName(area?.muscle_group)}: ${sets} ${sets === 1 ? 'set' : 'sets'} in the last 7 days, ${goalCaption(area)}`;
 }
 
 /**
@@ -131,7 +131,7 @@ export function ringLabel(area) {
 export function ghostGlance(areas, liftCount) {
   const groups = list(areas).map((area) => (typeof area === 'string' ? area : area?.muscle_group)).filter(Boolean);
   return {
-    areas: groups.map((muscle_group) => ({ muscle_group, recent_sets: 0, usual_sets: 10 })),
+    areas: groups.map((muscle_group) => ({ muscle_group, recent_sets: 0, goal: 10 })),
     lifts: Array.from({ length: Math.max(1, Number(liftCount) || 0) }, () => ({ change: { kind: 'same' } })),
     volume: { total: 0, previous_total: 1, change_pct: 0, series: [] },
   };

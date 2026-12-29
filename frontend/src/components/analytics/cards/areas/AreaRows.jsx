@@ -1,9 +1,9 @@
 // The muscle groups, what to train first on top: a ring with the sets of the last 7 days, and when it was last trained.
 import { cn } from "../../../../lib/utils";
+import { ringTextClass } from "../../../../utils/ringText";
 import { areaName, areaRowLabel, lastTrainedText } from "../../../../utils/setGoals";
 import { ProgressRing } from "../../../ui/progress-ring";
 
-// No vertical padding: a last line that wraps at 320 px ("From other lifts") still fits in the 56 px.
 export default function AreaRows({ groups, selected, onPick }) {
   return (
     <ul aria-label="Muscle groups" className="min-w-0 flex-[1_1_8.75rem]">
@@ -21,14 +21,14 @@ export default function AreaRows({ groups, selected, onPick }) {
                 on && "bg-muted"
               )}
             >
-              <span className="relative grid h-[2.375rem] w-[2.375rem] shrink-0 place-items-center text-sm font-semibold tabular-nums">
+              <span className="relative grid h-[2.375rem] w-[2.375rem] shrink-0 place-items-center font-semibold tabular-nums">
                 <ProgressRing
                   done={group.goal ? group.recent_sets : 0}
                   target={group.goal ?? 1}
                   strokeWidth="8"
                   className={cn("absolute inset-0 h-full w-full", on && "[&_circle:first-child]:stroke-muted-foreground/25")}
                 />
-                {group.recent_sets}
+                <span className={cn("relative leading-none", ringTextClass(group.recent_sets))}>{group.recent_sets}</span>
               </span>
               <span className="min-w-0">
                 <span className="block text-[15px] font-semibold leading-5">{areaName(group)}</span>

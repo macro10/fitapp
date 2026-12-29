@@ -1,7 +1,8 @@
 """Next Step: at most one suggestion on Progress, the first that applies in a fixed order, with "Not now".
 
-A topic ('habit' | 'lift:<exercise id>' | 'muscle:<group>') is what "Not now" hides. The rules for each
-suggestion live in the services it comes from; the wording lives in the frontend.
+A topic ('habit' | 'lift:<exercise id>') is what "Not now" hides. The rules for each suggestion live in the
+services it comes from; the wording lives in the frontend. 'muscle:<group>' is no longer suggested (the Areas card
+says what to train next), but pages opened before that may still dismiss it.
 """
 import re
 from datetime import timedelta
@@ -13,7 +14,7 @@ from rest_framework.exceptions import ValidationError
 
 from ..models import Break, Exercise, NextStepDismissal, PerformedExercise
 from .habit_goal_service import WEEK, HabitGoalService, is_break_week, monday_of
-from .muscle_balance_service import MUSCLE_GROUPS, MuscleBalanceService
+from .muscle_balance_service import MUSCLE_GROUPS
 from .strength_goal_service import StrengthGoalService
 
 HIDDEN_DAYS = 14
@@ -91,17 +92,6 @@ def lift_steps(goals, progress, last_trained, today):
         }
 
 
-def muscle_steps(groups):
-    """
-    `groups`: MuscleBalanceService.overview. Neglected groups trained as a main muscle before, longest ago first.
-    Without any usual sets the user has moved on from that group: not ours to bring up.
-    """
-    neglected = [g for g in groups if g['state'] == 'less' and g['days_since'] is not None and g['usual_sets']]
-    for group in sorted(neglected, key=lambda g: -g['days_since']):
-        facts = ('muscle_group', 'last_trained', 'days_since', 'recent_sets', 'usual_sets')
-        yield {'kind': 'muscle', 'topic': f"muscle:{group['muscle_group']}", **{name: group[name] for name in facts}}
-
-
 # --- Service ---
 
 def _steps(user, today):
@@ -120,7 +110,6 @@ def _steps(user, today):
                     exercise_id__in=[g.exercise_id for g in goals])
             .order_by().values_list('exercise_id').annotate(last=Max('workout__workout_day')))
         yield from lift_steps(goals, StrengthGoalService.progress(user, goals, today), last_trained, today)
-    yield from muscle_steps(MuscleBalanceService.overview(user, today))
 
 
 def _is_topic(user, topic):

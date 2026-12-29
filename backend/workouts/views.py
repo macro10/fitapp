@@ -231,7 +231,8 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def glance(self, request, pk=None):
         """
         The Session Glance of the user's own workout (else 404), `?today=` (local date, required): `{areas:
-        [{muscle_group, recent_sets, usual_sets | null, state}] (its strength groups, numbers as the Area page),
+        [{muscle_group, recent_sets, usual_sets | null, state, level: focus|normal|maintain|off, goal | null}]
+        (its strength groups, numbers as `analytics/muscle-balance/` for the same `today`; goal null = off),
         volume: {total, previous_total | null, change_pct | null, series: [{workout_id, workout_day, total_volume}]}
         (lb; against the workouts before it that trained exactly the same groups, up to 6, oldest first),
         lifts: [{performed_exercise_id, exercise_id, change: {kind: up|same|lower|new|best, by: weight|reps|pct | null,
@@ -575,7 +576,7 @@ def next_step(request):
     """
     `?today=` (local date): `{next_step: null | {kind, topic, ...facts}}`, at most one.
     habit: days_left (1-2). lift: reason untrained|stalled, exercise, best (as a goal's) | null, last_trained,
-    days_since. muscle: muscle_group, last_trained, days_since, recent_sets, usual_sets.
+    days_since.
     """
     return Response({'next_step': NextStepService.get(request.user, parse_today(request.query_params))})
 
