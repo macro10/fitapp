@@ -1,162 +1,142 @@
-// "Areas" on Progress: each muscle group's sets of the last 7 days against the user's own usual week.
-// The groups stand in words under the state they are in; the body map and swatches only repeat it in color.
-import { useRef, useState } from "react";
-import { getMuscleBalance } from "../../../api";
-import { useKeptData } from "../../../hooks/useKeptData";
-import { Link } from "react-router-dom";
-import { useNav } from "../../../contexts/NavigationContext";
-import { cn } from "../../../lib/utils";
-import { toDateKey } from "../../../utils/bodyWeight";
+// Areas on Progress, "what should I train next?": each muscle group's sets of the last 7 days against its Set Goal.
+import { useEffect, useRef } from "react";
+import { useScreenState, useSheetState } from "../../../contexts/NavigationContext";
+import { useAreas } from "../../../hooks/useAreas";
+import { areAllGoalsMet, areaFill, goalsMetText } from "../../../utils/setGoals";
 import { Button } from "../../ui/button";
-import { usePreferences } from "../../../contexts/PreferencesContext";
-import { GENDERS } from "../../../utils/gender";
-import BodyMap, { BodyFigure } from "../charts/BodyMap";
+import AreaFigure from "./areas/AreaFigure";
+import AreaInfo from "./areas/AreaInfo";
+import AreaRows from "./areas/AreaRows";
+import SetGoalSheet from "./areas/SetGoalSheet";
 
-const NEUTRAL = { fill: "fill-muted-foreground/75", dot: "bg-muted-foreground/75" };
-const COLORS = {
-  above: { fill: "fill-primary", dot: "bg-primary" },
-  usual: { fill: "fill-primary/60", dot: "bg-primary/60" },
+const FRONT_ONLY = ["chest", "core"]; // not drawn on the back
+const sideFor = (group, side) => {
+  if (group === "back") return "back";
+  return FRONT_ONLY.includes(group) ? "front" : side;
 };
-const colorOf = (group) => COLORS[group.state] ?? NEUTRAL;
 
-const nameOf = ({ muscle_group: name }) => name[0].toUpperCase() + name.slice(1);
+const BODY_AND_ROWS = "flex flex-wrap items-center px-2.5 py-4";
 
-// The order the states are listed in, with their words
-const STATES = [
-  ["above", "More than usual"],
-  ["usual", "As usual"],
-  ["less", "Less than usual"],
-  ["resting", "Resting"],
-  ["new", "Just started"],
-  ["none", "Not trained yet"],
-];
-const STATE_LABELS = Object.fromEntries(STATES);
-/** "Chest, more than usual": a group's name on the map and in the list. */
-const areaLabel = (group) => [nameOf(group), STATE_LABELS[group.state]?.toLowerCase()].filter(Boolean).join(", ");
+function Areas({ balance, failed, saveLevel }) {
+  const { groups, order, next_area: nextArea } = balance;
+  // Kept with the screen: still there after a look at the Area page. Nothing picked: what to train next.
+  const [picked, setPicked] = useScreenState("area", null);
+  const [pickedSide, setSide] = useScreenState("area-side", null);
+  const [goalOpen, setGoalOpen] = useSheetState("set-goal");
+  const selected = picked ?? nextArea ?? order[0];
+  const side = pickedSide ?? sideFor(selected, "front");
+  const byName = Object.fromEntries(groups.map((g) => [g.muscle_group, g]));
 
-/** The body map; both figures to pick from until the user has chosen one. */
-function Figure({ fills, labels, onPick }) {
-  const { gender, setGender, loadFailed, reload } = usePreferences();
-  const [saveFailed, setSaveFailed] = useState(false);
-  const area = useRef(null);
-
-  const pick = async (value) => {
-    setSaveFailed(false);
-    area.current.focus(); // the tapped button makes way for the map
-    setSaveFailed(!(await setGender(value)));
+  const pick = (group) => {
+    setPicked(group);
+    setSide(sideFor(group, side));
   };
-
-  let content;
-  if (gender) {
-    content = <BodyMap gender={gender} fills={fills} labels={labels} onPick={onPick} />;
-  } else if (gender === null) {
-    content = (
-      <div role="group" aria-labelledby="pick-figure" className="space-y-2">
-        <p id="pick-figure" className="text-center text-sm font-medium">Pick your figure</p>
-        <div className="flex justify-center gap-2">
-          {GENDERS.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => pick(value)}
-              className="flex min-w-0 max-w-[136px] flex-1 flex-col items-center gap-2 rounded-xl border p-3 text-sm font-medium hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <BodyFigure gender={value} view="front" fills={fills} className="w-full" />
-              {label}
-            </button>
-          ))}
-        </div>
-        {saveFailed && (
-          <p role="alert" className="text-center text-sm text-muted-foreground">Couldn't save your figure. Tap it to try again.</p>
-        )}
-      </div>
-    );
-  } else if (loadFailed) {
-    content = (
-      <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-        <p>Couldn't load your figure.</p>
-        <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
-      </div>
-    );
-  } else {
-    content = <div className="mx-auto aspect-[280/296] max-w-[280px] animate-pulse rounded-xl bg-muted" />;
-  }
-  return <div ref={area} tabIndex={-1} role="group" aria-label="Your figure" className="focus:outline-none">{content}</div>;
-}
-
-function Balance({ groups }) {
-  const nav = useNav();
-  const byState = STATES
-    .map(([state, label]) => ({ state, label, members: groups.filter((g) => g.state === state) }))
-    .filter(({ members }) => members.length > 0);
+  const changeLevel = (group, level) => {
+    pick(group); // stays on this group, also when another one is next now
+    saveLevel(group, level);
+  };
 
   return (
     <>
-      <Figure
-        fills={Object.fromEntries(groups.map((g) => [g.muscle_group, colorOf(g).fill]))}
-        labels={Object.fromEntries(groups.map((g) => [g.muscle_group, areaLabel(g)]))}
-        onPick={(group) => nav.go(`/areas/${group}`)}
+      <div className={BODY_AND_ROWS}>
+        <AreaFigure
+          fills={Object.fromEntries(groups.map((g) => [g.muscle_group, g.muscle_group === selected ? "hsl(var(--foreground))" : areaFill(g)]))}
+          side={side}
+          onPick={pick}
+          onSide={setSide}
+        />
+        <AreaRows groups={order.map((name) => byName[name])} selected={selected} onPick={pick} />
+      </div>
+      <AreaInfo
+        group={byName[selected]}
+        nextArea={nextArea}
+        allMet={!picked && areAllGoalsMet(groups)}
+        failed={failed}
+        onOpenGoal={() => setGoalOpen(true)}
+        onLevel={changeLevel}
       />
-      <ul aria-label="Areas by state" className="space-y-1">
-        {byState.map(({ state, label, members }) => (
-          <li key={state}>
-            <p className="flex items-center gap-2 text-[13px] leading-[18px] text-muted-foreground">
-              <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", colorOf({ state }).dot)} />
-              {label}
-            </p>
-            <ul aria-label={label} className="flex flex-wrap gap-x-5 pl-4">
-              {members.map((g) => (
-                <li key={g.muscle_group}>
-                  <Link
-                    to={`/areas/${g.muscle_group}`}
-                    aria-label={areaLabel(g)}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-md text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {nameOf(g)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
+      <SetGoalSheet
+        group={byName[selected]}
+        open={goalOpen}
+        onOpenChange={setGoalOpen}
+        onChoose={(level) => {
+          setGoalOpen(false);
+          changeLevel(selected, level);
+        }}
+      />
     </>
   );
 }
 
-export default function MuscleBalanceCard() {
-  const { data: groups = [], status, reload } = useKeptData("muscle-balance", async () => (
-    (await getMuscleBalance(toDateKey())).groups
-  ), { refreshOnVisible: true }); // a page reopened on another day must show that day's week
+function Header({ titleRef, count }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 px-5">
+      <h2
+        ref={titleRef}
+        id="areas-title"
+        tabIndex={-1}
+        className="rounded text-lg font-semibold leading-6 tracking-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-lg"
+      >
+        Last 7 days
+      </h2>
+      {count && <span className="text-[13px] leading-[18px] tabular-nums text-muted-foreground">{count}</span>}
+    </div>
+  );
+}
 
-  if (status === "loading") {
-    // As tall as the card will be: the map scales with the width, the rest doesn't
-    return (
-      <div role="status" aria-label="Loading muscle balance" className="animate-pulse rounded-2xl bg-muted p-5">
-        <div className="mx-auto aspect-[280/296] max-w-[280px]" />
-        <div className="h-[13.5rem]" />
+const UNKNOWN = ["shoulders", "chest", "back", "arms", "legs", "core"].map((name) => (
+  { muscle_group: name, recent_sets: 0, days_since: 0, level: "normal", goal: 10 }
+));
+
+/** The card's own parts, unseen: exactly as tall as the card will be, at any width and text size. */
+function Loading() {
+  return (
+    <div role="status" aria-label="Loading muscle balance" className="animate-pulse rounded-3xl bg-muted pt-5">
+      <div aria-hidden="true" className="invisible">
+        <Header count={goalsMetText(UNKNOWN)} />
+        <div className={BODY_AND_ROWS}>
+          <AreaFigure fills={{}} side="front" />
+          <AreaRows groups={UNKNOWN} />
+        </div>
+        <AreaInfo group={UNKNOWN[0]} />
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  const trained = status === "ready" && groups.some((g) => g.state !== "none");
+export default function MuscleBalanceCard() {
+  const { data, status, reload, failed, saveLevel } = useAreas();
+  const title = useRef(null);
+  const retried = useRef(false);
+
+  useEffect(() => {
+    if (!retried.current || status === "loading") return;
+    retried.current = false;
+    // The tapped Retry button is gone; whoever moved on meanwhile stays there.
+    if (document.activeElement === document.body) title.current.focus();
+  }, [status]);
+
+  if (status === "loading") return <Loading />;
+
+  const trained = status === "ready" && data.groups.some((g) => g.state !== "none");
+  const retry = () => {
+    retried.current = true;
+    reload();
+  };
 
   return (
-    <section aria-labelledby="areas-title" className="space-y-3 rounded-2xl border bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="areas-title" className="text-lg font-semibold leading-6 tracking-normal md:text-lg">Areas</h2>
-        {trained && <span className="text-[13px] leading-[18px] text-muted-foreground">last 7 days vs your usual</span>}
-      </div>
+    <section aria-labelledby="areas-title" className="rounded-3xl bg-card pt-5">
+      <Header titleRef={title} count={trained && goalsMetText(data.groups)} />
       {status === "error" && (
-        <div role="alert" className="space-y-2 text-sm">
+        <div role="alert" className="space-y-2 px-5 pb-5 pt-3 text-sm">
           <p>Couldn't load your muscle balance.</p>
-          <Button variant="outline" className="h-11" onClick={reload}>Retry</Button>
+          <Button variant="outline" className="h-11" onClick={retry}>Retry</Button>
         </div>
       )}
       {status === "ready" && !trained && (
-        <p className="text-sm leading-5 text-muted-foreground">Your muscle groups show up here after your first strength workout.</p>
+        <p className="px-5 pb-5 pt-3 text-sm leading-5 text-muted-foreground">Your muscle groups show up here after your first strength workout.</p>
       )}
-      {trained && <Balance groups={groups} />}
+      {trained && <Areas balance={data} failed={failed} saveLevel={saveLevel} />}
     </section>
   );
 }

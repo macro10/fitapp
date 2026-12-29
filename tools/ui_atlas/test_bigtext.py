@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import atlas  # noqa: E402
 import bigtext  # noqa: E402
-from screens import SCREENS  # noqa: E402
+from screens import SCREENS, check_like  # noqa: E402
 
 # Some names of the app's exercise list, which a run reads from the app (atlas.lift_names).
 LIFTS = ["Dumbbell Flyes", "Incline Dumbbell Flyes", "Dumbbell Shoulder Press", "Barbell Squat", "Barbell Squat To A Bench", "Deadlift",
@@ -385,6 +385,30 @@ def test_states_that_show_the_same_thing_share_one_check():
     assert bigtext.page_name(held, [a, held]) == "A"
     b = {**a, "name": "B", "steps": []}
     assert bigtext.page_name(b, [a, b]) == "B"
+
+
+def test_a_state_like_another_page_shares_its_known_problems_and_no_more(tmp_path, monkeypatch):
+    monkeypatch.setattr(bigtext, "KNOWN_FILE", tmp_path / "known.json")
+    bigtext.KNOWN_FILE.write_text(json.dumps({"Progress": [{"kind": "cut", "element": "Chest", "count": 1}]}))
+    chest, back = ("cut", "Chest"), ("cut", "Back")
+
+    def like(*found, page="Progress"):
+        return bigtext.Known().verdict("Progress - areas", problems(*found), like=page)
+    assert like(chest) == ("known 1", False)
+    assert like(chest, back) == ("FAIL: cut Back", True)
+    assert like(chest, chest)[1] and like(chest, page=None)[1]
+    known = bigtext.Known()
+    known.verdict("Progress - areas", [], like="Progress")
+    assert known.fixed == []  # reported by Progress only
+    update = bigtext.Known(update=True)
+    update.verdict("Progress - areas", problems(chest, back), like="Progress")
+    assert [e["element"] for e in update.pages["Progress - areas"]] == ["Back"]
+
+
+def test_a_state_like_an_unknown_one_is_an_error():
+    check_like([{"name": "A"}, {"name": "B", "like": "A"}])
+    with pytest.raises(ValueError, match="unknown state: 'C'"):
+        check_like([{"name": "A"}, {"name": "B", "like": "C"}])
 
 
 # --- static pages ---

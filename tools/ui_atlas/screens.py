@@ -60,6 +60,24 @@ def area_patch(state, sets, usual, volumes=(), versus=None, total=None, lifts=No
 
 
 LIGHT = ("light",)
+
+SET_GOALS = {"focus": 14, "normal": 10, "maintain": 6, "off": None}
+
+
+def balance_patch(next_area, *groups):
+    """The Areas card's answer (/api/analytics/muscle-balance/): groups = (name, sets, days since, level), what to
+    train first on top."""
+    return {"groups": [{"muscle_group": name, "state": "usual", "recent_sets": sets, "usual_sets": 8, "last_trained": None,
+                        "days_since": days, "level": level, "goal": SET_GOALS[level], "suggested": level == "normal"}
+                       for name, sets, days, level in groups],
+            "order": [name for name, *_ in groups], "next_area": next_area}
+
+
+BALANCE = "**/api/analytics/muscle-balance/**"
+AREAS_MIXED = balance_patch("legs", ("legs", 0, 8, "normal"), ("back", 6.5, 5, "normal"), ("shoulders", 8, 2, "normal"),
+                            ("chest", 14, 2, "focus"), ("arms", 9, 1, "normal"), ("core", 3, None, "off"))
+AREAS_MET = balance_patch(None, ("back", 12, 5, "normal"), ("legs", 10, 4, "normal"), ("chest", 14, 3, "focus"),
+                          ("shoulders", 11, 2, "normal"), ("arms", 10, 1, "normal"), ("core", 6, 0, "maintain"))
 DRAFT_ID = "atlas-draft"
 # once-only hints already seen by the atlas user (utils/seenOnce.js: "<name>:<username>")
 SEEN_SUMMARY_HINT = {"firstSummaryHint:atlas": "1"}
@@ -105,6 +123,15 @@ SCREENS = [
     S("Progress - all weeks", "/analytics", steps=[("click", r"^averaging \d|days a week for \d"), ("click", "^all weeks")], expect="dialog:^consistency"),
     S("Progress - strength goal stat sheet", "/analytics", steps=[("click", "bench")], themes=BOTH, expect="dialog:bench.*goal$"),
     S("Progress - strength goal chart held", "/analytics", steps=[("click", "bench"), ("hold", "[data-part=plot]", 0.4)], themes=BOTH, expect="dialog:bench.*goal$"),
+    # The Areas card ("Last 7 days")
+    S("Progress - areas next", "/analytics", themes=BOTH, mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas goal met", "/analytics", steps=[("click", "^chest, ")], mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas off", "/analytics", steps=[("click", "^core, ")], mock=[(BALANCE, AREAS_MIXED)], like="Progress"),
+    S("Progress - areas all met", "/analytics", mock=[(BALANCE, AREAS_MET)], like="Progress"),
+    S("Progress - set goal sheet", "/analytics", steps=[("click", "^set goal")], themes=BOTH, mock=[(BALANCE, AREAS_MIXED)],
+      expect="dialog:^set goal for legs", like="Progress"),
+    S("Progress - set goal save failed", "/analytics", steps=[("click", "^set goal"), ("click", "^focus"), ("wait", 600)],
+      mock=[(BALANCE, AREAS_MIXED), ("**/api/set-goals/**", 500)], like="Progress"),
     S("Progress - API error", "/analytics", mock=[("**/api/analytics/**", 500)]),
     # Area page: the seeded answer with the state under test patched in
     S("Area - above usual", "/areas/:group", "/areas/chest", themes=BOTH,
@@ -312,8 +339,8 @@ def F(name, steps, via=(), xfail=None, xfail_bottom=None):
 BACK = {
     # Area page (goal-scopes 03): opened from Progress, back returns there where it was
     "Area - above usual": [
-        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                 ("tap", "css:ul[aria-label='Areas by state'] li:nth-child(2) a"),
+        F("Area: opened from Progress -> back", [HOME, PROGRESS, ("scroll", 600), ("tap", "css:section[aria-labelledby=areas-title] li:nth-child(2) button"),
+                                                 ("mark", "p"), ("tap", "css:section[aria-labelledby=areas-title] a[href^='/areas/']"),
                                                  ("at", "^/areas/"), ("back", "p")], via=["/", "/analytics"]),
     ],
     "Home": [F("Home: card -> workout -> back", [HOME, ("scroll", 900), ("mark", "home"), CARD, ("scroll", 300),
@@ -323,7 +350,7 @@ BACK = {
                  ("backnot", APP_SCREEN)], via=["/auth"])],
     "Progress": [
         F("Progress: muscle group -> area -> back", [HOME, PROGRESS, ("scroll", 600), ("mark", "p"),
-                                                     ("tap", "css:ul[aria-label='Areas by state'] a"),
+                                                     ("tap", "css:section[aria-labelledby=areas-title] a[href^='/areas/']"),
                                                      ("at", "^/areas/"), ("back", "p")],
           via=["/", "/areas/:group"]),
         F("Progress: best lifts show more -> exercise -> back", [HOME, PROGRESS, ("tap?", "^show more$"),
@@ -411,6 +438,12 @@ GLANCE_MOCKED = ("same page as 'Workout view - two areas' with a mocked glance a
                  "no mocks); its rings and lift rows are covered by the 'Workout view: ...' flows")
 DETAIL_LEAF = "same page as 'Exercise detail - strength', whose flows cover header Back, session row and PR history row"
 BACK_NA = {  # page states without a flow, and why (overlays get the close check; API errors and dev have a default)
+    "Progress - areas next": "same page as 'Progress' with a mocked answer",
+    "Progress - areas goal met": "same page as 'Progress' with a mocked answer",
+    "Progress - areas off": "same page as 'Progress' with a mocked answer",
+    "Progress - areas all met": "same page as 'Progress' with a mocked answer",
+    "Progress - set goal sheet": "same page as 'Progress' with a mocked answer",
+    "Progress - set goal save failed": "same page as 'Progress' with a mocked answer",
     "Area - less than usual": "same page as 'Area - above usual' with a mocked answer",
     "Area - last session the same, older sessions": "same page as 'Area - above usual' with a mocked answer",
     "Area - not trained": "same page as 'Area - above usual' with a mocked answer",
@@ -456,3 +489,14 @@ for _s in SCREENS:
         _s["back"] = BACK[_s["name"]]
     if _s["name"] in BACK_NA:
         _s["back_na"] = BACK_NA[_s["name"]]
+
+
+def check_like(states):
+    """`like` = the state whose known problems (bigtext_known.json, EXPECTED in jump.py) also apply to this one."""
+    names = {s["name"] for s in states}
+    for s in states:
+        if s.get("like", s["name"]) not in names:
+            raise ValueError(f"'{s['name']}' is like an unknown state: '{s['like']}'")
+
+
+check_like(SCREENS)
