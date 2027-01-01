@@ -21,7 +21,7 @@ import { ConfirmSheet } from "../ui/sheet";
 import { Skeleton } from "../ui/skeleton";
 import { TopBar } from "../ui/top-bar";
 import { SessionHistory } from "../ui/session-history";
-import { FeedDays } from "./FeedItem";
+import { FeedList, FeedListSkeleton } from "./FeedPost";
 import LoadMore from "./LoadMore";
 import SharedLifts from "./SharedLifts";
 import { useBack, useNav } from "../../contexts/NavigationContext";
@@ -149,7 +149,7 @@ function Friend({ id }) {
       <div role="status" aria-label="Loading friend">
         <Skeleton className="h-[230px] w-full rounded-2xl" />
         <Skeleton className="mb-3 mt-6 h-6 w-24" />
-        <Skeleton className="h-44 w-full rounded-2xl" />
+        <FeedListSkeleton />
       </div>
     );
   } else {
@@ -161,7 +161,7 @@ function Friend({ id }) {
           <h2 id="friend-workouts" className="mb-3 text-[17px] font-semibold leading-6 tracking-normal md:text-[17px]">Workouts</h2>
           {feed.items.length === 0
             ? <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No workouts yet.</p>
-            : <FeedDays items={feed.items} more={!!feed.next} linkPeople={false} />}
+            : <FeedList items={feed.items} more={!!feed.next} linkPeople={false} />}
           <LoadMore more={more} />
         </section>
       </>

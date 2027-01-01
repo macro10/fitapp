@@ -446,34 +446,9 @@
  "Feed": [
   {
    "kind": "broken",
-   "element": "Back + Shoulders",
-   "count": 3
-  },
-  {
-   "kind": "broken",
    "element": "Together # back sets",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "cut",
-   "element": "Barbell Squat",
-   "count": 3
-  },
-  {
-   "kind": "cut",
-   "element": "Bench Press",
-   "count": 2
-  },
-  {
-   "kind": "cut",
-   "element": "Bent Over Barbell Row",
-   "count": 4
-  },
-  {
-   "kind": "cut",
-   "element": "Landmine Press",
-   "count": 3
   },
   {
    "kind": "cut",
@@ -587,6 +562,13 @@
    "kind": "narrow",
    "element": "Nice one!",
    "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# min ago",
+   "count": 1,
+   "some_days": true,
+   "reason": "rebuilt in social-feed 03"
   }
  ],
  "Goal": [
