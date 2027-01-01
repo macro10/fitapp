@@ -178,13 +178,19 @@ def run_steps(page, steps):
 
 
 def check_expect(page, expect):
-    """expect = "role:name regex" (no role = heading); FAILED when it isn't visible within 3 s."""
+    """expect = "role:name regex" (no role = heading); FAILED when it isn't visible within 3 s. "!role:..." = must not be there.
+    A list = every one of them, in order."""
+    if isinstance(expect, (list, tuple)):
+        for one in expect:
+            check_expect(page, one)
+        return
+    gone, expect = expect.startswith("!"), expect.removeprefix("!")
     role, _, name = expect.rpartition(":")
     loc = page.get_by_role(role or "heading", name=re.compile(name, re.I)).first
     try:
-        loc.wait_for(state="visible", timeout=3000)
+        loc.wait_for(state="hidden" if gone else "visible", timeout=3000)
     except Exception:
-        raise AssertionError(f"expected {role or 'heading'} '{name}' not visible")
+        raise AssertionError(f"{'unexpected' if gone else 'expected'} {role or 'heading'} '{name}' {'still' if gone else 'not'} visible")
 
 
 def overlay_box(page):

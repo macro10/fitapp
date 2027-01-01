@@ -9,13 +9,13 @@ export default function Layout() {
   // Home lists drafts itself (DraftWorkoutList), so it shows no second Resume entry
   const draft = useLocation().pathname === "/" ? null : resumable;
   return (
-    // bottom chrome = [resume bar (3.25rem)] + start bar (3.75rem, 3.5rem under the bar) + nav (4rem) + breathing room
+    // bottom chrome = [resume bar (3.25rem)] + one row of tabs and + (4rem) + breathing room (0.75rem)
     <div
       className={cn(
         "min-h-screen pt-[env(safe-area-inset-top,0px)]",
         draft
-          ? "pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]"
-          : "pb-[calc(8.5rem+env(safe-area-inset-bottom,0px))]"
+          ? "pb-[calc(8rem+env(safe-area-inset-bottom,0px))]"
+          : "pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))]"
       )}
     >
       <Outlet />

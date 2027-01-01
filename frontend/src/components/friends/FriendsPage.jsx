@@ -100,7 +100,7 @@ function AddFriendForm({ onSent, listChanged }) {
           id="friend-username"
           value={username}
           onChange={(e) => { setUsername(e.target.value); setResult(null); }}
-          placeholder="Exact username"
+          placeholder="Username"
           autoCapitalize="none"
           autoCorrect="off"
           autoComplete="off"

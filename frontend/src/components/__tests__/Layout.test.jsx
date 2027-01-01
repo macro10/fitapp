@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import Layout from '../Layout';
+import { START_WORKOUT_PATH } from '../ui/BottomNav';
 import { newDraft, saveDraft, deleteDraft } from '../../utils/workoutDrafts';
 import { getSocialBadge, markSocialSeen } from '../../api';
 
@@ -26,6 +27,7 @@ const renderAt = (path) =>
           <Route path="friends" element={<div>friends page</div>} />
         </Route>
         <Route path="/log/:draftId" element={<Logger />} />
+        <Route path={START_WORKOUT_PATH} element={<div>exercise selector</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -109,6 +111,16 @@ test('bottom nav has Home, Progress and Friends tabs; Friends opens the friends 
   expect(screen.getByText('friends page')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Friends' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+});
+
+test.each(['/', '/analytics', '/friends'])('the round + in the tab row of %s starts a workout, also with one in progress', (path) => {
+  startedAgo('d1', 60000);
+  renderAt(path);
+  const start = screen.getByRole('button', { name: 'Start workout' });
+  expect(screen.getByRole('navigation')).toContainElement(start);
+  expect(start).toHaveTextContent(/^$/); // an icon only: the name is for screen readers
+  fireEvent.click(start);
+  expect(screen.getByText('exercise selector')).toBeInTheDocument();
 });
 
 describe('Friends tab badge', () => {

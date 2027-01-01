@@ -8,6 +8,7 @@ state the app would pass when it opens the page itself), mock
 (API answers to fake, for error and empty states: a status code, or a dict of dotted JSON fields to replace in the real answer).
 
 expect: "role:name regex" (no role = heading) that must be visible after the steps, else the state FAILS;
+a leading "!" = must not be there; a list = all of them;
 every sheet, dialog and menu state has one (test_coverage.py checks the titles).
 
 Steps: ("click", "label regex") clicks the first button / menu item / link / tab / text matching it;
@@ -55,6 +56,19 @@ def strength_patch(*lifts):
     return {"strength": {"main_lift": {"3m": main, "6m": main, "1y": main}, "lifts": list(lifts)}}
 
 
+def crew_reached():
+    """Mocks for a Crew that reached its target today: the moment in the Feed, and the same numbers on the Crew's week."""
+    import datetime as dt
+    today = dt.date.today()
+    moment = {"starts_on": (today - dt.timedelta(days=today.weekday())).isoformat(), "day": today.isoformat(),
+              "crew_name": "Iron Crew", "trained_days": 12, "target": 12}
+    return [(FEED_API, {"crew_moments": [moment]}), (CREW_API, {"crew.week.trained_days": 12, "crew.week.target": 12})]
+
+
+FEED_API, CREW_API, FRIENDS_API = "**/api/feed/?*", "**/api/crew/?*", "**/api/friends/"
+NO_CREW = {"crew": None, "invitations": [], "suggest_start": True}
+NO_FRIENDS = {"friends": [], "incoming": [], "outgoing": []}
+NO_MOMENTS = {"crew_moments": [], "challenge_moments": []}  # without a Crew there are none
 LIGHT = ("light",)
 
 SET_GOALS = {"focus": 14, "normal": 10, "maintain": 6, "off": None}
@@ -168,7 +182,17 @@ SCREENS = [
     # Friends
     S("Feed", "/friends", themes=BOTH),
     S("Feed - API error", "/friends", mock=[("**/api/feed/**", 500)]),
+    S("Feed - no friends", "/friends", themes=BOTH, expect="link:^add by username$",
+      mock=[(FEED_API, {"results": [], "next": None, "has_friends": False, **NO_MOMENTS}), (CREW_API, NO_CREW), (FRIENDS_API, NO_FRIENDS)]),
+    S("Feed - crew target reached", "/friends", themes=BOTH, mock=crew_reached(), like="Feed", expect="link:reached its target"),
+    S("Feed - start a crew", "/friends", themes=BOTH, mock=[(FEED_API, NO_MOMENTS), (CREW_API, NO_CREW)], like="Feed",
+      expect="^train as a crew$"),
+    S("Feed - crew invitation", "/friends", themes=BOTH, like="Feed", expect="^sam invited you to morning lifters$",
+      mock=[(FEED_API, NO_MOMENTS), (CREW_API, {**NO_CREW, "invitations": [
+          {"crew": {"id": 999999, "name": "Morning Lifters"}, "from": {"id": 999999, "username": "sam"}}]})]),
     S("Manage friends", "/friends/manage", themes=BOTH),
+    S("Manage friends - no friends", "/friends/manage", mock=[(FRIENDS_API, NO_FRIENDS), (CREW_API, NO_CREW)],
+      expect=["heading:invite", "!button:^(unfriend|retry)"]),
     S("Manage friends - about invite links sheet", "/friends/manage", steps=[("click", "^about invite links")],
       themes=BOTH, expect="dialog:^about invite links"),
     # the confirm opens on top of the about sheet, which stays open behind it
@@ -176,6 +200,7 @@ SCREENS = [
       steps=[("click", "^about invite links"), ("click", "^reset link$")], expect="alertdialog:reset your invite link"),
     S("Manage friends - unfriend confirm", "/friends/manage", steps=[("click", "unfriend")], expect="alertdialog:^unfriend"),
     S("Crew", "/friends/crew", themes=BOTH),
+    S("Crew - no crew", "/friends/crew", mock=[(CREW_API, NO_CREW)], expect="button:^start crew$"),
     S("Crew - leave challenge", "/friends/crew", steps=[("click", "leave challenge")], expect="alertdialog:^leave the challenge"),
     S("Crew - propose challenge", "/friends/crew", mock=[("**/api/crew/?*", {"crew.challenge": None, "crew.can_propose_for": next_monday()})],
       steps=[("click", "propose a challenge")], expect="dialog:propose a challenge"),
@@ -476,7 +501,13 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Area - api error": "error state: no child screen",
     "Home - with draft": "covered by 'Home: card -> workout -> back'",
     "Home - start workout (template picker)": "a page (the selector), covered by 'Exercise selector: Templates tab'",
+    "Feed - no friends": "same page as 'Feed' with a mocked answer",
+    "Feed - crew target reached": "same page as 'Feed' with a mocked answer",
+    "Feed - start a crew": "same page as 'Feed' with a mocked answer",
+    "Feed - crew invitation": "same page as 'Feed' with a mocked answer",
+    "Manage friends - no friends": "same page as 'Manage friends' with a mocked answer",
     "Crew": "leaf: no child screen",
+    "Crew - no crew": "covered by Crew (same page, other mock)",
     "Crew - propose challenge": "covered by Crew (same page, other mock)",
     "Friend workout": "leaf: social mode has no exercise links",
     "Own workout in feed (comments)": "covered by 'Workout: exercise -> back' (same exercise list)",

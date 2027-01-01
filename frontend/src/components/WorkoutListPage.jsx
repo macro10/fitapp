@@ -226,7 +226,9 @@ function EmptyState() {
       </span>
       <p className="font-semibold">No workouts yet</p>
       <p className="max-w-[28ch] text-sm text-muted-foreground">
-        Tap <span className="font-medium text-foreground">Start workout</span> below to log your first session.
+        Tap{" "}
+        <span aria-hidden="true" className="font-medium text-foreground">+</span>
+        <span className="sr-only">Start workout</span> below to log your first session.
       </p>
     </div>
   );

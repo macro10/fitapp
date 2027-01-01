@@ -303,11 +303,15 @@ test('loading state', () => {
   expect(screen.getByRole('status', { name: /loading workouts/i })).toBeInTheDocument();
 });
 
-test('empty state points at Start workout', () => {
+test('empty state hint: "Tap + below", read out as "Start workout"', () => {
   setCtx({ workouts: [] });
   renderAt();
   expect(screen.getByText('No workouts yet')).toBeInTheDocument();
   expect(screen.queryByTestId('end-of-list')).not.toBeInTheDocument();
+  const hint = screen.getByText(/below to log your first session/);
+  expect(hint).toHaveTextContent('Tap +Start workout below to log your first session.');
+  expect(within(hint).getByText('+')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(hint).getByText('Start workout')).toHaveClass('sr-only');
 });
 
 test('error state says the server when it answered with an error', () => {

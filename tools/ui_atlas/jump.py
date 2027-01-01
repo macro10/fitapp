@@ -38,6 +38,10 @@ EXPECTED = {
         (178, "a friend request card appears above the feed"),
     ("Feed - API error", "/api/friends/", "Iron Crew"):
         (178, "a friend request card appears above the feed"),
+    ("Feed - start a crew", "/api/friends/", "Train as a crew"):
+        (178, "a friend request card appears above the feed; rebuilt in social-feed 04"),
+    ("Feed - crew invitation", "/api/friends/", "sam invited you to Morning Lifters"):
+        (178, "a friend request card appears above the feed; rebuilt in social-feed 04"),
     ("Manage friends", "/api/friends/", "Iron Crew"):
         (110, "the Requests section appears above Crews"),
     ("Own workout in feed (comments)", "/api/feed/workouts/:id/comments/", "Write a comment"):
