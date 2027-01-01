@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent, within, waitFor } from '@testing-librar
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
 import { getFeed, setReaction } from '../../api';
+import { trayButton } from '../../testUtils/reactionTray';
 import { FEED_KEY } from '../../utils/keptFriends';
 import { setKept } from '../../utils/keptPages';
 
@@ -50,9 +51,8 @@ afterEach(() => jest.useRealTimers());
 const bench = {
   exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 325, unit: 'lb', gain: 10, set: null, more_records: 5, more_lifts: 3,
 };
-const dayItems = (day) => within(screen.getByRole('list', { name: day })).getAllByTestId('feed-item');
 
-test('a workout with a record is a full post: who, the short title, the value with its gain, then one line naming the lift once', async () => {
+test('a workout with a record is a full post: who, the short title, the record panel with the large value, its gain and the lift once', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: bench, cardio_duration_sec: 1800 })]));
   renderPage();
   const post = within(await screen.findByTestId('feed-item'));
@@ -60,19 +60,21 @@ test('a workout with a record is a full post: who, the short title, the value wi
   expect(post.getByText('NB')).toBeInTheDocument();
   expect(post.getByText('noah_b')).toBeInTheDocument();
   expect(post.getByText('Chest')).toBeInTheDocument();
-  expect(post.getByTestId('record-value')).toHaveTextContent(/^325 lb \+10 lb$/);
-  const line = within(post.getByTestId('headline'));
+  expect(post.getByTestId('record-value')).toHaveTextContent(/^325$/);
+  const line = within(post.getByTestId('record-panel'));
+  expect(line.getByText('lb')).toBeInTheDocument();
+  expect(line.getByTestId('record-gain')).toHaveTextContent(/^up 10 lb$/);
   expect(line.getByTestId('pr-trophy')).toBeInTheDocument();
   expect(line.getByTestId('record-lift')).toHaveTextContent(/^Bench Press$/);
   expect(line.getByTestId('more-records')).toHaveTextContent(/^\+3 more$/);
   // the kind of record and the sizes are read out, not shown
   expect(post.getByRole('link', {
-    name: 'noah_b Chest Workout Bench Press, heaviest yet, 325 lb, 10 lb more than before, records on 3 more lifts 12 sets · 10.0k lb · 30 min cardio',
+    name: 'noah_b Chest Workout today Bench Press, heaviest yet, 325 lb, 10 lb more than before, records on 3 more lifts 12 sets · 10.0k lb · 30 min cardio',
   })).toHaveAttribute('href', '/friends/workouts/1');
   for (const hidden of [/heaviest yet/, /12 sets/]) expect(post.getByText(hidden)).toHaveClass('sr-only');
   expect(post.queryByText(/exercises/)).not.toBeInTheDocument();
   expect(post.queryByTestId('pr-line')).not.toBeInTheDocument();
-  expect(post.getByRole('button', { name: 'Kudos' })).toBeInTheDocument();
+  expect(post.getByRole('button', { name: /^React to/ })).toBeInTheDocument();
   expect(post.queryByText('0')).not.toBeInTheDocument();
 });
 
@@ -81,23 +83,22 @@ test('the chip counts the other lifts with a record, not the records; one is sin
     item(1, { headline: { ...bench, more_records: 4, more_lifts: 1 } }), item(2, { headline: { ...bench, more_records: 2, more_lifts: 0 } }),
   ]));
   renderPage();
-  const [one, none] = await screen.findAllByTestId('headline');
+  const [one, none] = await screen.findAllByTestId('record-panel');
   expect(within(one).getByTestId('more-records')).toHaveTextContent(/^\+1 more$/);
   expect(one.firstChild).toHaveTextContent(/10 lb more than before, records on 1 more lift$/);
   expect(within(none).queryByTestId('more-records')).not.toBeInTheDocument();
   expect(none.firstChild).toHaveTextContent(/10 lb more than before$/);
 });
 
-test('the record line shows the short lift name on one line, the full name is read out; gold only on the trophy', async () => {
+test('the record panel shows the short lift name, the full name is read out; gold only on the trophy', async () => {
   const headline = { ...bench, exercise_name: 'Barbell Bench Press - Medium Grip' };
   const prs = [{ exercise_id: 1, exercise_name: headline.exercise_name, kind: 'heaviest', value: 325, unit: 'lb' },
     { exercise_id: 2, exercise_name: 'Squat', kind: 'heaviest', value: 100, unit: 'lb' }];
   getFeed.mockResolvedValue(page([item(1, { headline, prs })]));
   renderPage();
-  const line = await screen.findByTestId('headline');
+  const line = await screen.findByTestId('record-panel');
   const lift = within(line).getByTestId('record-lift');
   expect(lift).toHaveTextContent(/^Bench Press$/);
-  expect(lift).toHaveClass('truncate');
   expect(lift.className).not.toMatch(/text-pr/);
   expect(within(line).getByTestId('more-records').className).not.toMatch(/text-pr\b/);
   expect(screen.queryByText(/Squat/)).not.toBeInTheDocument(); // no second list of lifts
@@ -109,7 +110,7 @@ test('a pace record reads its gain as it is', async () => {
     headline: { ...bench, exercise_name: 'Running', kind: 'pace', value: 300, unit: 'km', gain: 20, more_records: 0, more_lifts: 0 },
   })]));
   renderPage();
-  expect((await screen.findByTestId('headline')).firstChild).toHaveTextContent(/, 20 sec\/km faster$/);
+  expect((await screen.findByTestId('record-panel')).firstChild).toHaveTextContent(/, 20 sec\/km faster$/);
 });
 
 test('a friend\'s bodyweight estimate names the exercise without any number', async () => {
@@ -117,18 +118,18 @@ test('a friend\'s bodyweight estimate names the exercise without any number', as
     headline: { ...bench, exercise_name: 'Pull Up', kind: 'e1rm', value: null, gain: null, more_records: 0, more_lifts: 0 },
   })]));
   renderPage();
-  const line = await screen.findByTestId('headline');
+  const line = await screen.findByTestId('record-panel');
   expect(within(line).getByTestId('record-lift')).toHaveTextContent(/^Pull Up$/);
   expect(screen.queryByTestId('record-value')).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /^noah_b Chest Workout Pull Up, strongest yet 12 sets/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /^noah_b Chest Workout today Pull Up, strongest yet 12 sets/ })).toBeInTheDocument();
 });
 
 test('a workout without a record or a reaction is one line that opens it, without reaction buttons', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: null }), item(2, { name: ' ', total_sets: 0, cardio_duration_sec: 600 })]));
   renderPage();
   const lines = await screen.findAllByTestId('feed-item');
-  expect(within(lines[0]).getByRole('link', { name: 'noah_b Chest Workout 12 sets' })).toHaveAttribute('href', '/friends/workouts/1');
-  expect(within(lines[1]).getByRole('link', { name: 'noah_b Untitled Workout 10 min cardio' })).toBeInTheDocument();
+  expect(within(lines[0]).getByRole('link', { name: 'noah_b Chest Workout 12 sets today' })).toHaveAttribute('href', '/friends/workouts/1');
+  expect(within(lines[1]).getByRole('link', { name: 'noah_b Untitled Workout 10 min today' })).toBeInTheDocument();
   expect(screen.queryByTestId('headline')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
 });
@@ -136,7 +137,7 @@ test('a workout without a record or a reaction is one line that opens it, withou
 test('an answer without `headline` (older server) reads as a line', async () => {
   getFeed.mockResolvedValue(page([item(1, { prs: [{ exercise_id: 1, exercise_name: 'Bench Press', kind: 'heaviest', value: 225, unit: 'lb' }] })]));
   renderPage();
-  expect(within(await screen.findByTestId('feed-item')).getByRole('link', { name: 'noah_b Chest Workout 12 sets' })).toBeInTheDocument();
+  expect(within(await screen.findByTestId('feed-item')).getByRole('link', { name: 'noah_b Chest Workout 12 sets today' })).toBeInTheDocument();
 });
 
 test('a friend\'s name opens their page, in a post and in a line; your own opens nothing', async () => {
@@ -164,9 +165,9 @@ test("a friend's name takes taps on its own line and above, never on the title b
   const items = await screen.findAllByTestId('feed-item');
   items.forEach((i) => {
     const person = within(i).getByRole('link', { name: 'noah_b' });
-    expect(person).toHaveClass('after:bottom-0');
-    expect(person.className).toMatch(/after:-top-/);
-    expect(person.className).not.toMatch(/after:-bottom-/);
+    const edges = (side) => [...person.classList].filter((c) => new RegExp(`^after:-?${side}-`).test(c));
+    expect(edges('top')).toEqual([expect.stringMatching(/^after:top-\[calc\(-/)]); // above its own line
+    expect(edges('bottom')).toEqual(['after:bottom-0']); // ends at its own bottom, never below
   });
 });
 
@@ -212,8 +213,9 @@ test("the author header is its own way to their page, outside the card's link; o
     const name = within(i).getByRole('link', { name: 'noah_b' });
     expect(name).not.toHaveAttribute('tabindex', '-1'); // its own tab stop
     expect(name.parentElement.closest('a')).toBeNull();
-    expect(name.className).toMatch(/after:absolute/); // tap area >= 44 px: post 16 + 20 + 10, line 12 + 20 + 12
-    expect(name.className).toMatch(/after:bottom-0 after:right-0 after:-top-[34]( |$)/);
+    expect(name.className).toMatch(/after:absolute/); // a tap area larger than the name
+    // up and left only: below the name is the workout's title
+    expect(name).toHaveClass('after:-left-3', 'after:top-[calc(-8px-min(1rem,5vw))]', 'after:bottom-0', 'after:right-0');
   });
   expect(within(items[0]).queryByRole('link', { name: 'Ging' })).toBeNull();
   expect(within(screen.getByTestId('latest-comment')).getByText('Ging').closest('a')).toBe(screen.getByTestId('latest-comment'));
@@ -229,23 +231,24 @@ test('own workouts are by "You"', async () => {
   expect(screen.queryByText('lifter')).not.toBeInTheDocument();
 });
 
-test('days are headings; a day split over two pages has one', async () => {
+test('no day headings: each workout says its own day, newest first, over two pages', async () => {
   const yesterday = { workout_day: '2026-12-07' };
   getFeed
     .mockResolvedValueOnce(page([item(1), item(2, yesterday)], 2))
     .mockResolvedValueOnce(page([item(3, yesterday), item(4, { workout_day: '2026-11-20' })]));
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-  await screen.findByRole('heading', { level: 2, name: 'Nov 20' });
-  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Today', 'Yesterday', 'Nov 20']);
-  expect(dayItems('Yesterday')).toHaveLength(2);
+  await waitFor(() => expect(screen.getAllByTestId('feed-item')).toHaveLength(4));
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+  expect(screen.getAllByTestId('feed-item').map((i) => i.textContent.split(', ').pop())).toEqual(['today', 'yesterday', 'yesterday', 'Nov 20']);
 });
 
 test('weights (lb from the API) are shown in the viewer’s kg', async () => {
   mockUnit = 'kg';
   getFeed.mockResolvedValue(page([item(1, { headline: { ...bench, value: 220.46, gain: 22.05, more_records: 0 } })]));
   renderPage();
-  expect(await screen.findByTestId('feed-item')).toHaveTextContent('100 kg +10 kg');
+  expect(await screen.findByTestId('record-value')).toHaveTextContent(/^100$/);
+  expect(screen.getByTestId('record-gain')).toHaveTextContent(/^up 10 kg$/);
   expect(screen.getByTestId('feed-item-stats')).toHaveTextContent(/^12 sets · 4.5k kg$/);
 });
 
@@ -254,7 +257,7 @@ test('a post without a record has one line of two facts at most: sets and volume
     item(1, { kudos_count: 1, total_volume: 0, total_sets: 0, exercise_count: 1, cardio_duration_sec: 600 }),
   ]));
   renderPage();
-  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^10 min cardio$/);
+  expect(await screen.findByTestId('feed-item-stats')).toHaveTextContent(/^10 min$/);
 });
 
 test('a post without a record shows sets and volume; cardio time on top of them is only read out', async () => {
@@ -262,7 +265,7 @@ test('a post without a record shows sets and volume; cardio time on top of them 
   renderPage();
   const stats = await screen.findByTestId('feed-item-stats');
   expect(stats).toHaveTextContent(/^12 sets · 10.0k lb · 10 min cardio$/);
-  expect(within(stats).getByText(/10 min cardio/)).toHaveClass('sr-only'); // read out, not shown
+  expect(within(stats).getByText(/10 min/)).toHaveClass('sr-only'); // read out, not shown
   expect(stats).not.toHaveClass('sr-only');
 });
 
@@ -270,11 +273,11 @@ test('taking back the only reaction keeps the post open under the finger, withou
   getFeed.mockResolvedValue(page([item(5, reacted({ fire: 1 }, 'fire'))]));
   setReaction.mockResolvedValue(reacted({}));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Fire, 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Fire, your reaction/ }));
   await act(async () => {});
   expect(setReaction).toHaveBeenCalledWith(5, null);
-  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByRole('group', { name: 'Your reaction' })).toHaveTextContent(/^$/);
+  expect(reaction(/^React to/)).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByTestId('people-line')).not.toBeInTheDocument();
 });
 
 test('Load more appends the next page and disappears on the last one', async () => {
@@ -338,14 +341,14 @@ test('reacting shows at once, then the count follows the server; the same one ta
   setReaction.mockResolvedValueOnce(reacted({ kudos: 4 }, 'kudos'));
   setReaction.mockResolvedValueOnce(reacted({ kudos: 1 }));
   renderPage();
-  const kudos = await screen.findByRole('button', { name: 'Kudos, 2' });
+  const kudos = await trayButton('Nice');
   expect(kudos).toHaveAttribute('aria-pressed', 'false');
   fireEvent.click(kudos);
-  expect(reaction('Kudos, 3')).toHaveAttribute('aria-pressed', 'true');
-  expect(await screen.findByRole('button', { name: 'Kudos, 4' })).toHaveTextContent('4');
+  expect(reaction(/^Nice, your reaction/)).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('button', { name: 'Reactions: You and 3 others' })).toBeInTheDocument();
   expect(setReaction).toHaveBeenLastCalledWith(5, 'kudos');
-  fireEvent.click(reaction('Kudos, 4'));
-  expect(await screen.findByRole('button', { name: 'Kudos, 1' })).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(reaction(/^Nice, your reaction/));
+  expect(await screen.findByRole('button', { name: 'Reactions: 1 person' })).toBeInTheDocument();
   expect(setReaction).toHaveBeenLastCalledWith(5, null);
   // reacting doesn't open the workout
   expect(screen.queryByText('friend workout page')).not.toBeInTheDocument();
@@ -355,11 +358,10 @@ test('another reaction replaces the first', async () => {
   getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 2 }, 'kudos'))]));
   setReaction.mockResolvedValue(reacted({ kudos: 1, strong: 1 }, 'strong'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Strong' }));
+  fireEvent.click(await trayButton('Strong'));
   const check = () => {
-    expect(reaction('Kudos, 1')).toHaveAttribute('aria-pressed', 'false');
-    expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
-    expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('people-line')).toHaveTextContent('You and 1 other');
+    expect(reaction(/^Strong, your reaction/)).toHaveAttribute('aria-pressed', 'true');
   };
   check();
   await act(async () => {});
@@ -371,10 +373,9 @@ test('a failed change goes back to the earlier reaction', async () => {
   getFeed.mockResolvedValue(page([item(5, reacted({ kudos: 1 }, 'kudos'))]));
   setReaction.mockRejectedValue(new Error('network'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+  fireEvent.click(await trayButton('Fire'));
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update your reaction");
-  expect(reaction('Kudos, 1')).toHaveAttribute('aria-pressed', 'true');
-  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+  expect(reaction(/^Nice, your reaction/)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('own card has no reaction buttons, just the counts above 0', async () => {
@@ -384,15 +385,15 @@ test('own card has no reaction buttons, just the counts above 0', async () => {
   ]));
   renderPage();
   const cards = await screen.findAllByTestId('feed-item');
-  expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
-  expect(within(cards[0]).getByTestId('reaction-counts')).toHaveTextContent('3 Kudos 1 Fire');
-  expect(within(cards[1]).queryByTestId('reaction-counts')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Choose a reaction' })).not.toBeInTheDocument();
+  expect(within(cards[0]).getByTestId('people-line')).toHaveTextContent('4 people');
+  expect(within(cards[1]).queryByTestId('people-line')).not.toBeInTheDocument();
 });
 
-test('an answer without `reactions` (older server) reads as Kudos', async () => {
+test('an answer without `reactions` (older server) reads as Nice', async () => {
   getFeed.mockResolvedValue(page([item(5, { kudos_count: 2, kudoed_by_me: true })]));
   renderPage();
-  expect(await screen.findByRole('button', { name: 'Kudos, 2' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('button', { name: /^Nice, your reaction/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('rapid taps that both fail roll back to the server state, not an optimistic one', async () => {
@@ -401,13 +402,13 @@ test('rapid taps that both fail roll back to the server state, not an optimistic
   setReaction.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
   setReaction.mockRejectedValueOnce(new Error('network'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Kudos, 2' }));
-  fireEvent.click(reaction('Fire'));
+  fireEvent.click(await trayButton('Nice'));
+  fireEvent.click(await trayButton('Fire'));
   await act(async () => {}); // the first request starts just after the tap
   await act(async () => rejectFirst(new Error('network')));
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update your reaction");
-  expect(reaction('Kudos, 2')).toHaveAttribute('aria-pressed', 'false');
-  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+  expect(reaction(/^React to/)).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByTestId('people-line')).toHaveTextContent('2 people');
 });
 
 test('a failed latest tap keeps what the server confirmed before it', async () => {
@@ -416,13 +417,13 @@ test('a failed latest tap keeps what the server confirmed before it', async () =
   setReaction.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
   setReaction.mockRejectedValueOnce(new Error('network'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Kudos, 2' }));
-  fireEvent.click(reaction('Kudos, 3'));
+  fireEvent.click(await trayButton('Nice'));
+  fireEvent.click(await trayButton('Nice'));
   await act(async () => {}); // the first request starts just after the tap
   await act(async () => resolveFirst(reacted({ kudos: 3 }, 'kudos')));
   // the take-back failed: still given, as the server confirmed
   await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
-  expect(reaction('Kudos, 3')).toHaveAttribute('aria-pressed', 'true');
+  expect(reaction(/^Nice, your reaction/)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('quick taps reach the server one by one, so the last one wins there too', async () => {
@@ -431,16 +432,15 @@ test('quick taps reach the server one by one, so the last one wins there too', a
   setReaction.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
   setReaction.mockResolvedValueOnce(reacted({ kudos: 1, strong: 1 }, 'strong'));
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+  fireEvent.click(await trayButton('Fire'));
   await act(async () => {});
-  fireEvent.click(reaction('Strong'));
+  fireEvent.click(await trayButton('Strong'));
   await act(async () => {});
   expect(setReaction.mock.calls).toEqual([[5, 'fire']]);
-  expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
+  expect(reaction(/^Strong, your reaction/)).toHaveAttribute('aria-pressed', 'true');
   await act(async () => resolveFirst(reacted({ kudos: 1, fire: 1 }, 'fire')));
   expect(setReaction.mock.calls).toEqual([[5, 'fire'], [5, 'strong']]);
-  expect(reaction('Strong, 1')).toHaveAttribute('aria-pressed', 'true');
-  expect(reaction('Fire')).toHaveAttribute('aria-pressed', 'false');
+  expect(reaction(/^Strong, your reaction/)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a comment makes a full post with the latest one, and how many when there are more', async () => {
@@ -452,7 +452,7 @@ test('a comment makes a full post with the latest one, and how many when there a
   renderPage();
   const lines = await screen.findAllByTestId('latest-comment');
   expect(lines[0].textContent.trim()).toBe('Ging: Nice\nwork');
-  expect(lines[1]).toHaveTextContent('Ging: Nice work 3 comments');
+  expect(lines[1]).toHaveTextContent('Ging: Nice work View all 3 comments');
   expect(lines[1]).toHaveAttribute('href', '/friends/workouts/2');
   expect(screen.getByRole('link', { name: "Comment on noah_b's Chest Workout" })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Comment on your Chest Workout' })).toBeInTheDocument();
@@ -462,7 +462,7 @@ test('a comment makes a full post with the latest one, and how many when there a
 test('an older server without comments: no comment button', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: bench })]));
   renderPage();
-  await screen.findByTestId('headline');
+  await screen.findByTestId('record-panel');
   expect(screen.queryByRole('link', { name: /^Comment on/ })).not.toBeInTheDocument();
 });
 
@@ -529,13 +529,14 @@ describe('Crew moments', () => {
     await screen.findAllByTestId('feed-item');
     const [card, ...others] = moments();
     expect(others).toEqual([]);
-    expect(card).toHaveTextContent(/^Iron Crew reached its target 12 of 12 days$/);
+    expect(card).toHaveTextContent(/^Iron Crew reached its target 12 of 12 days, yesterday$/);
     expect(card).toHaveAttribute('href', '/friends/crew');
-    const heading = screen.getByRole('heading', { level: 2, name: 'Yesterday' });
-    const list = screen.getByRole('list', { name: 'Yesterday' });
-    expect(heading.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(dayItems('Yesterday')).toHaveLength(1);
+    const [today, yesterday, ...rest] = screen.getAllByTestId('feed-item');
+    expect(rest).toEqual([]);
+    expect(today).toHaveTextContent(/today$/);
+    expect(yesterday).toHaveTextContent(/yesterday$/);
+    expect(today.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(yesterday) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test('it stays with Load more, and older ones wait until their day is loaded', async () => {
@@ -547,7 +548,10 @@ describe('Crew moments', () => {
     expect(moments()).toHaveLength(1);
     fireEvent.click(more);
     await waitFor(() => expect(moments()).toHaveLength(2)); // no next page: all of them, also below the last item
-    expect(screen.getByRole('heading', { level: 2, name: 'Nov 18' })).toBeInTheDocument();
+    const [first, old] = moments();
+    expect(first).toHaveTextContent(/, today$/);
+    expect(old).toHaveTextContent(/^Old Crew .*, Nov 18$/);
+    expect(screen.getAllByTestId('feed-item')[1].compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test('shown without any workouts too', async () => {
@@ -555,7 +559,7 @@ describe('Crew moments', () => {
     renderPage();
     expect(await screen.findByRole('link', { name: /reached its target/ })).toBeInTheDocument();
     expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Today' })).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('feed-item')).toEqual([]);
   });
 
   test('a reached challenge is the same quiet card, below the target reached that day', async () => {
@@ -570,13 +574,13 @@ describe('Crew moments', () => {
       })
       .mockResolvedValueOnce(page([item(3, { workout_day: '2026-11-20' })]));
     renderPage();
-    const card = await screen.findByRole('link', { name: 'Iron Crew: everyone trained 3 days' });
+    const card = await screen.findByRole('link', { name: 'Iron Crew: everyone trained 3 days Yesterday' });
     expect(card).toHaveAttribute('href', '/friends/crew');
     expect(moments()[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(screen.getByRole('list', { name: 'Yesterday' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(screen.getAllByTestId('feed-item')[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('link', { name: /leg sets/ })).not.toBeInTheDocument(); // its day isn't loaded yet
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(await screen.findByRole('link', { name: 'Iron Crew did 100 leg sets together' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Iron Crew did 100 leg sets together Nov 28' })).toBeInTheDocument();
     expect(card).toBeInTheDocument();
   });
 
@@ -586,7 +590,7 @@ describe('Crew moments', () => {
       challenge_moments: [{ starts_on: '2026-12-07', day: '2026-12-08', crew_name: 'Iron Crew', kind: 'days', amount: 1, muscle_group: null }],
     });
     renderPage();
-    expect(await screen.findByRole('link', { name: 'Iron Crew: everyone trained 1 day' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Iron Crew: everyone trained 1 day Today' })).toBeInTheDocument();
     expect(screen.queryByText(/No workouts yet/)).not.toBeInTheDocument();
   });
 

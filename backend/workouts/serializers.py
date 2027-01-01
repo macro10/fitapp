@@ -10,6 +10,7 @@ from .models import SetGoal, CrewChallenge, Kudos, WorkoutComment, Exercise, Wor
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
+from .services.feed_service import shown_saved_at
 from .services.muscle_balance_service import trained_groups
 from .services.push_client import decode_key, is_public_key, is_push_service
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
@@ -787,6 +788,16 @@ class CommentInputSerializer(serializers.Serializer):
         return text
 
 
+class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
+    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
+    user = PublicUserSerializer(read_only=True)
+    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
+
+    class Meta:
+        model = Kudos
+        fields = ['user', 'kind', 'is_friend']
+
+
 class FeedItemSerializer(serializers.ModelSerializer):
     """
     A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
@@ -794,6 +805,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
     """
     workout_id = serializers.IntegerField(source='id', read_only=True)
     user = PublicUserSerializer(read_only=True)
+    saved_at = serializers.SerializerMethodField()
     exercise_count = serializers.IntegerField(read_only=True)
     total_sets = serializers.IntegerField(read_only=True)
     cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
@@ -805,19 +817,25 @@ class FeedItemSerializer(serializers.ModelSerializer):
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
     my_reaction = serializers.CharField(read_only=True)
+    reacted_by = ReactionSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     latest_comment = LatestCommentSerializer(read_only=True)
     is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
-                  'reactions', 'my_reaction', 'comment_count', 'latest_comment', 'is_own']
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'saved_at', 'name', 'exercise_count', 'total_sets',
+                  'total_volume', 'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
+                  'reactions', 'my_reaction', 'reacted_by', 'comment_count', 'latest_comment', 'is_own']
         read_only_fields = fields
 
     def get_total_volume(self, obj):
         return visible_volume_lb(self.context['request'].user, obj)
+
+    def get_saved_at(self, obj):
+        """To the minute, and only while the workout is fresh (see shown_saved_at)."""
+        saved_at = shown_saved_at(obj, timezone.now())
+        return saved_at and serializers.DateTimeField().to_representation(saved_at)
 
     def get_prs(self, obj):
         """PR badges from `context['records']` (feed_service.workout_records, batched per page)."""
@@ -860,16 +878,6 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
 
     def get_uses_body_weight(self, obj):
         return obj.exercise.body_weight_share is not None  # the exercise, not the snapshot: no weigh-in still reads "10 × BW"
-
-
-class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
-    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
-    user = PublicUserSerializer(read_only=True)
-    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
-
-    class Meta:
-        model = Kudos
-        fields = ['user', 'kind', 'is_friend']
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):

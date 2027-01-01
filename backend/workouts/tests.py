@@ -2126,7 +2126,7 @@ class FeedAPITests(APITestCase):
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "headline", "muscles", "kudos_count", "kudoed_by_me",
-                                     "reactions", "my_reaction", "comment_count", "latest_comment", "is_own"})
+                                     "reactions", "my_reaction", "comment_count", "latest_comment", "is_own", "saved_at", "reacted_by"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2658,8 +2658,9 @@ class ReactionAPITests(APITestCase):
             for data in (item, whole):
                 self.assertEqual(data["reactions"], {"kudos": 0, "strong": 1, "fire": 1})
                 self.assertEqual(data["my_reaction"], own)
-            # the Feed only counts; who reacted is on the workout page, as { id, username }
-            self.assertNotIn("reacted_by", item)
+            # the Feed leaves the viewer out; everyone is on the workout page
+            self.assertEqual([r["user"]["username"] for r in item["reacted_by"]],
+                             [u.username for u in (self.me, self.ana) if u != viewer])
             self.assertEqual(whole["reacted_by"], [
                 {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong", "is_friend": viewer == self.noah},
                 {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire", "is_friend": viewer == self.noah},
@@ -4479,11 +4480,30 @@ class StrengthGoalReachedTests(APITestCase):
     def test_private(self):
         goal = self.set_goal()
         workout = self.log()
-        for payload in (self.call("get", "/api/feed/", 200)["results"][0],
-                        self.call("get", f"/api/feed/workouts/{workout['id']}/", 200),
-                        self.call("get", f"/api/workouts/{workout['id']}/", 200)):
-            self.assertNotIn("goal", str(payload))
-            self.assertNotIn("saved_at", payload)
+        friend = User.objects.create_user(username="friend", password="pw")
+        Friendship.objects.create(user_low=self.user, user_high=friend)
+        # When a workout was saved decides whether it reaches a goal, and is private. Only a Feed Item has the key, for
+        # "5 h ago": null for an older or late-logged workout, to the minute for a fresh one.
+        now = datetime(2026, 12, 16, 18, 0, 30, 5, tzinfo=dt_timezone.utc)
+        for case, saved_at, day, shown in (
+            ("older", now - timedelta(days=2), date(2026, 12, 14), None),
+            ("logged late", now - timedelta(hours=1), date(2026, 12, 9), None),
+            ("fresh", now - timedelta(hours=1), date(2026, 12, 16), datetime(2026, 12, 16, 17, 0, tzinfo=dt_timezone.utc)),
+        ):
+            Workout.objects.filter(pk=workout["id"]).update(saved_at=saved_at, workout_day=day)
+            for viewer in (self.user, friend):
+                with self.subTest(case, viewer=viewer.username), patch("django.utils.timezone.now", return_value=now):
+                    self.client.force_authenticate(viewer)
+                    item = self.call("get", "/api/feed/", 200)["results"][0]
+                    whole = self.call("get", f"/api/feed/workouts/{workout['id']}/", 200)
+                    self.assertEqual(item["saved_at"] and datetime.fromisoformat(item["saved_at"].replace("Z", "+00:00")), shown)
+                    self.assertNotIn("saved_at", whole)
+                    self.assertNotIn("goal", str(item))
+                    self.assertNotIn("goal", str(whole))
+        self.client.force_authenticate(self.user)
+        own = self.call("get", f"/api/workouts/{workout['id']}/", 200)
+        self.assertNotIn("goal", str(own))
+        self.assertNotIn("saved_at", own)
         other = User.objects.create_user(username="other", password="pw")
         self.client.force_authenticate(other)
         self.assertEqual(self.reached(), [])
@@ -5101,7 +5121,8 @@ class FeedHeadlineAPITests(APITestCase):
         workout = self.log((self.bench, 5, 195, {}))
         self.assertEqual(self.headline(workout), {
             'exercise_id': self.bench.id, 'exercise_name': 'Headline Bench', 'is_custom': False, 'kind': 'heaviest',
-            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'set': None, 'more_records': 0, 'more_lifts': 0,
+            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'more_records': 0, 'more_lifts': 0,
+            'set': {'weight': 195.0, 'reps': 5, 'weight_unit': 'lb', 'uses_body_weight': False},
         })
 
     def test_the_biggest_relative_gain_leads_and_the_other_exercises_are_counted(self):
@@ -5533,14 +5554,17 @@ class PrivateBodyWeightTests(APITestCase):
         return items, shared
 
     def test_a_friend_gets_the_same_answers_whatever_the_body_weight(self):
+        # One clock for both owners, on the last session's day: that one is fresh, so its saved_at is compared too
+        now = datetime(2026, 3, 1, 18, 0, tzinfo=dt_timezone.utc)
         for seed in range(6):
-            with self.subTest(seed=seed):
+            with self.subTest(seed=seed), patch("django.utils.timezone.now", return_value=now):
                 Workout.objects.all().delete()
                 for owner in self.owners.values():
                     for week, rows in enumerate(self.random_sessions(seed)):
                         self.log(owner, date(2026, 2, 1) + timedelta(weeks=week), rows)
                 light, heavy = (self.answers(self.viewer, owner) for owner in self.owners.values())
                 self.assertEqual(len(light[0]), 5)
+                self.assertEqual([item["saved_at"] is not None for item in light[0]], [True] + [False] * 4)
                 self.assertEqual(light, heavy)
 
     def test_a_friends_volume_is_reps_times_logged_weight_in_lb(self):

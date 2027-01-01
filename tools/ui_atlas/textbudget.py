@@ -18,7 +18,7 @@ SKIP = "[data-rwp-wrapper], [data-rwp], [role=listbox], [role=spinbutton], [role
 # Surfaces with a budget of their own, found by a selector that is on the surface in every state (never by state
 # name). The first that matches wins.
 SURFACES = {
-    "feed item": "[data-testid=feed-item]",                 # friends/FeedPage.jsx
+    "feed item": "[data-testid=feed-item]",                 # friends/FeedPost.jsx
     "home row": "[data-testid=workout-row] [data-card]",    # WorkoutListPage.jsx
 }
 
