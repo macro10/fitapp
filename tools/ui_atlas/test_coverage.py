@@ -55,9 +55,11 @@ def title_literals():
 
 def covered(title):
     for s in SCREENS:
-        expect = s.get("expect", "").rpartition(":")[2]
-        if expect and expect != "." and re.search(expect, title, re.I):
-            return True
+        expects = s.get("expect", "")
+        for one in [expects] if isinstance(expects, str) else expects:
+            expect = one.rpartition(":")[2]
+            if expect and expect != "." and re.search(expect, title, re.I):
+                return True
     return False
 
 

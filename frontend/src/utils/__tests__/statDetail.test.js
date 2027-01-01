@@ -5,6 +5,10 @@ import { formatShortDate } from '../formatDate';
 
 const now = new Date(2026, 11, 23, 12); // Wed Dec 23
 
+// dates and months are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(now));
+afterEach(() => jest.useRealTimers());
+
 describe('homeWeekStat', () => {
   const workouts = [
     { id: 2, workout_day: '2026-12-22', name: 'Legs Workout', total_volume: 3000 },

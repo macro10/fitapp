@@ -492,11 +492,6 @@
    "element": "# of # day",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
   }
  ],
  "Feed - API error": [
@@ -523,11 +518,20 @@
    "element": "# of # day",
    "count": 1,
    "some_days": true
+  }
+ ],
+ "Feed - crew target reached": [
+  {
+   "kind": "narrow",
+   "element": "Target met",
+   "count": 1,
+   "reason": "rebuilt in social-feed 04"
   },
   {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
+   "kind": "narrow",
+   "element": "Your days count from #",
+   "count": 1,
+   "reason": "rebuilt in social-feed 04"
   }
  ],
  "Friend profile": [
@@ -631,11 +635,6 @@
   },
   {
    "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
    "element": "M / T",
    "count": 1
   },
@@ -655,11 +654,6 @@
   {
    "kind": "cut",
    "element": "Good #, atlas",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
    "count": 1
   }
  ],
@@ -697,11 +691,6 @@
    "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
   },
   {
    "kind": "overlap",
@@ -834,11 +823,6 @@
   },
   {
    "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
    "element": "M / T",
    "count": 1
   },
@@ -889,11 +873,6 @@
    "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
   },
   {
    "kind": "overlap",
@@ -1220,20 +1199,6 @@
    "count": 1
   }
  ],
- "Manage friends": [
-  {
-   "kind": "cut",
-   "element": "Exact username",
-   "count": 1
-  }
- ],
- "Manage friends - API error": [
-  {
-   "kind": "cut",
-   "element": "Exact username",
-   "count": 1
-  }
- ],
  "New goal": [
   {
    "kind": "cut",
@@ -1503,6 +1468,13 @@
    "kind": "narrow",
    "element": "Thanks! Felt strong #.",
    "count": 1
+  },
+  {
+   "kind": "narrow",
+   "element": "# min ago",
+   "count": 3,
+   "some_days": true,
+   "reason": "rebuilt in social-feed 03"
   }
  ],
  "Progress": [
@@ -1534,18 +1506,6 @@
   {
    "kind": "cut",
    "element": "Wide-Grip Lat Pulldown",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  }
- ],
- "Progress - API error": [
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
    "count": 1
   }
  ],

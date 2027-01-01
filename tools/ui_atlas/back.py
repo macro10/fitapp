@@ -113,8 +113,9 @@ def results(flow, probs):
 
 
 def is_overlay(state):
-    role = (state.get("expect") or "").rpartition(":")[0]
-    return role in OVERLAY_ROLES + ("menuitem", "option")  # a menu's item / a listbox's option = that overlay is open
+    expect = state.get("expect") or ""
+    roles = [e.rpartition(":")[0] for e in ([expect] if isinstance(expect, str) else expect)]
+    return any(role in OVERLAY_ROLES + ("menuitem", "option") for role in roles)  # a menu's item / a listbox's option = that overlay is open
 
 
 def na_reason(state):
