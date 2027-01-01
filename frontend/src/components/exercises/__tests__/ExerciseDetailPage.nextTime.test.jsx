@@ -3,6 +3,10 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ExerciseDetailPage from '../ExerciseDetailPage';
 import { getExerciseHistory, getExerciseRecords } from '../../../api';
 
+// dates are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 20, 12)));
+afterEach(() => jest.useRealTimers());
+
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });

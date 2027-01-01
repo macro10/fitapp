@@ -18,12 +18,14 @@ export function dropNotified() {
   dropKeptStartingWith(friendWorkoutKey("")); // their comments too
 }
 
-/** In the Feed and on the friend's page. `change`: the workout's Feed Item → the fields that are different now. */
+/** In the Feed and on the friend's page. `change`: the workout's Feed Item → the fields that are different now, or null. */
 function changeFeedItem(workoutId, change) {
   for (const key of [FEED_KEY, ...keptKeysStartingWith(friendFeedKey(""))]) {
     const feed = getKept(key);
-    if (!feed?.items.some((i) => i.workout_id === workoutId)) continue;
-    const items = feed.items.map((i) => (i.workout_id === workoutId ? { ...i, ...change(i) } : i));
+    const item = feed?.items.find((i) => i.workout_id === workoutId);
+    const changed = item && change(item);
+    if (!changed) continue;
+    const items = feed.items.map((i) => (i.workout_id === workoutId ? { ...i, ...changed } : i));
     setKept(key, { ...feed, items });
   }
 }
@@ -71,17 +73,37 @@ function keepComments(workoutId, comments) {
   }));
 }
 
+/** Comments as just loaded: the Feed may be older. Not for an answer older than a send or delete (startCheck). */
+export function keepLoadedComments(workoutId, comments) {
+  if (!comments) return;
+  const latest = comments[comments.length - 1] ?? null;
+  changeFeedItem(workoutId, ({ comment_count: count, latest_comment: shown }) => {
+    if (count === undefined) return null; // an older server
+    const same = count === comments.length && shown?.created_at === latest?.created_at && shown?.text === latest?.text;
+    return same ? null : { comment_count: comments.length, latest_comment: latest };
+  });
+}
+
 /** A comment the server has taken. */
 export function keepSentComment(workoutId, comment) {
   const comments = getKept(commentsKey(workoutId));
   if (comments) {
     keepComments(workoutId, comments.some((c) => c.id === comment.id) ? comments : [...comments, comment]);
   } else { // the others aren't loaded
+    setKept(commentsKey(workoutId), comments); // an answer under way misses this one
     changeFeedItem(workoutId, (item) => ({ comment_count: (item.comment_count || 0) + 1, latest_comment: comment }));
   }
 }
 
+/** Its replies go with it. */
 export function keepDeletedComment(workoutId, commentId) {
   const comments = getKept(commentsKey(workoutId));
-  if (comments) keepComments(workoutId, comments.filter((c) => c.id !== commentId));
+  if (comments) keepComments(workoutId, comments.filter((c) => c.id !== commentId && c.parent_id !== commentId));
+  else setKept(commentsKey(workoutId), comments); // an answer under way may still have it
+}
+
+/** `likes`: { like_count, liked_by_me } as the server just answered. */
+export function keepCommentLikes(workoutId, commentId, likes) {
+  const comments = getKept(commentsKey(workoutId));
+  if (comments) setKept(commentsKey(workoutId), comments.map((c) => (c.id === commentId ? { ...c, ...likes } : c)));
 }

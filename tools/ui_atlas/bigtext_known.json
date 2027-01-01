@@ -537,16 +537,6 @@
  ],
  "Friend workout": [
   {
-   "kind": "broken",
-   "element": "Nice one!",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "atlas",
-   "count": 1
-  },
-  {
    "kind": "narrow",
    "element": "#",
    "count": 1,
@@ -557,18 +547,6 @@
    "element": "# h ago",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "Nice one!",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "# min ago",
-   "count": 1,
-   "some_days": true,
-   "reason": "rebuilt in social-feed 03"
   }
  ],
  "Goal": [
@@ -1395,36 +1373,6 @@
  ],
  "Own workout in feed (comments)": [
   {
-   "kind": "broken",
-   "element": "Maya",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Noah",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Pull-ups # together?",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Solid session, those rows are moving.",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Thanks! Felt strong #.",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "atlas",
-   "count": 1
-  },
-  {
    "kind": "narrow",
    "element": "#",
    "count": 3,
@@ -1435,28 +1383,6 @@
    "element": "# h ago",
    "count": 3,
    "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "Pull-ups # together?",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "Solid session, those rows are moving.",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "Thanks! Felt strong #.",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "# min ago",
-   "count": 3,
-   "some_days": true,
-   "reason": "rebuilt in social-feed 03"
   }
  ],
  "Progress": [

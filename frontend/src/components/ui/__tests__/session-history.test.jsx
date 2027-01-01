@@ -2,6 +2,10 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionHistory } from '../session-history';
 
+// dates are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 20, 12)));
+afterEach(() => jest.useRealTimers());
+
 const rows = Array.from({ length: 9 }, (_, i) => ({
   id: i, date: `2026-11-${String(28 - i).padStart(2, '0')}`, detail: `detail ${i}`, metrics: { a: 100 + i, b: 1000 + i }, prKinds: i === 0 ? ['heaviest'] : [],
 }));

@@ -17,7 +17,7 @@ from django.utils import timezone
 from ..models import (
     FALLBACK_ZONE, CrewInvitation, FriendRequest, NotificationSettings, PushOutbox, PushSubscription, UserProfile,
 )
-from .comment_service import visible_comments
+from .comment_service import comments_to
 from .feed_service import visible_kudos
 from .push_client import FAILED, GONE, SENT, post_push, public_key
 from .push_service import SWITCH_OF, Kind
@@ -36,7 +36,7 @@ QUIET_FROM, QUIET_UNTIL = 22, 8  # o'clock, where the device is
 def _news(kind, user_id):
     """The rows of this kind that `user_id` sees in the app, from others."""
     if kind == Kind.COMMENT:
-        return visible_comments().filter(workout__user=user_id).exclude(user=user_id).select_related('user', 'workout')
+        return comments_to(user_id).select_related('user', 'workout')
     if kind == Kind.REACTION:
         return visible_kudos().filter(workout__user=user_id).select_related('user', 'workout')
     if kind == Kind.FRIEND_REQUEST:
@@ -67,8 +67,13 @@ def _message(rows):
         return None
     if kind in (Kind.COMMENT, Kind.REACTION):
         workout = news[0].workout
-        did = 'commented on' if kind == Kind.COMMENT else 'reacted to'
-        body = f'{_who(n.user for n in news)} {did} your {workout.name}'
+        if kind == Kind.REACTION:
+            did = f'reacted to your {workout.name}'
+        elif all(n.reply_to_user_id == user_id for n in news):
+            did = 'replied to you'
+        else:
+            did = f'commented on your {workout.name}'
+        body = f'{_who(n.user for n in news)} {did}'
         url = f'/friends/workouts/{workout.pk}'
     elif kind == Kind.FRIEND_REQUEST:
         body = f'{news[0].from_user.username} wants to be friends'

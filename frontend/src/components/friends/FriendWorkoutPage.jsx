@@ -127,7 +127,10 @@ export default function FriendWorkoutPage() {
               <PerformedExerciseList workout={workout} social={!workout.is_own} prs={workout.prs || []} className="mt-3" />
             )}
             <ReactionsSection key={workout.workout_id} workout={workout} />
-            <CommentsSection key={`comments-${workout.workout_id}`} workoutId={workout.workout_id} />
+            <CommentsSection
+              key={`comments-${workout.workout_id}`} workoutId={workout.workout_id}
+              ownerId={workout.user.id} isOwn={workout.is_own}
+            />
           </>
         )}
       </main>

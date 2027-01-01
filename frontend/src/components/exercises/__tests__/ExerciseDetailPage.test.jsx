@@ -5,6 +5,10 @@ import { NavigationProvider, useNav } from '../../../contexts/NavigationContext'
 import PerformedExerciseList from '../../PerformedExerciseList';
 import { getExerciseHistory, getExerciseRecords } from '../../../api';
 
+// dates are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 20, 12)));
+afterEach(() => jest.useRealTimers());
+
 // Recharts' ResponsiveContainer needs ResizeObserver (not in jsdom)
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };

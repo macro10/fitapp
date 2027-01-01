@@ -86,7 +86,9 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/friends/people/2']); // only the owner
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', "React to noah_b's Chest and Back Workout", 'Choose a reaction', null]);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
+    ['Back', "React to noah_b's Chest and Back Workout", 'Choose a reaction', null, null, null, 'Send'] // null: the quick answers
+  );
 });
 
 test('404 shows not available, back to Feed', async () => {

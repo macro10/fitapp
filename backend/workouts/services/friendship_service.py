@@ -39,14 +39,14 @@ def visible_owner_ids(viewer):
     return {viewer.pk, *low, *high}
 
 
-def writer_is_friend_of_owner():
+def writer_is_friend_of_owner(writer='user_id', owner='workout__user_id'):
     """
     Subquery for `Exists` on rows with a `user` and a `workout` (Kudos, comments): is that user currently a friend
-    of the workout's owner?
+    of the workout's owner? Other rows name the fields that hold the two ids.
     """
     return Friendship.objects.filter(
-        Q(user_low_id=OuterRef('user_id'), user_high_id=OuterRef('workout__user_id'))
-        | Q(user_low_id=OuterRef('workout__user_id'), user_high_id=OuterRef('user_id'))
+        Q(user_low_id=OuterRef(writer), user_high_id=OuterRef(owner))
+        | Q(user_low_id=OuterRef(owner), user_high_id=OuterRef(writer))
     )
 
 

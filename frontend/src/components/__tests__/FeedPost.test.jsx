@@ -89,7 +89,8 @@ test('a failed reaction on a line goes back and says so', async () => {
 
 test('own ones have no reaction button, as a line or a post', () => {
   render(list([item({ is_own: true }), item({ workout_id: 2, is_own: true, headline: RECORD })]));
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('button', { name: /react/i })).toBeNull();
+  expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Comment on your Legs Workout' })]); // the post's only
 });
 
 test('a reaction or a comment makes a post without a panel', () => {
@@ -175,7 +176,7 @@ describe('as in the mockup', () => {
       item({ comment_count: 3, latest_comment: latest }), item({ workout_id: 2, comment_count: 1, latest_comment: latest }),
     ]));
     const [comment, single] = screen.getAllByTestId('latest-comment');
-    const button = screen.getAllByRole('link', { name: /^Comment on/ })[0];
+    const button = screen.getAllByRole('button', { name: /^Comment on/ })[0];
     expect(button.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(comment).toHaveTextContent('View all 3 comments');
     expect(single).not.toHaveTextContent('View all');
