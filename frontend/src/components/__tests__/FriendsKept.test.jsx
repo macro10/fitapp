@@ -114,7 +114,7 @@ test('the comment button opens the workout with the field focused; a sent commen
   window.scrollBy = jest.fn();
   api.getFeed.mockResolvedValue({ results: [{ ...item(1, 'Chest Workout'), comment_count: 0, latest_comment: null }], next: null, has_friends: true });
   const { unmount } = open('/friends');
-  fireEvent.click(await screen.findByRole('link', { name: "Comment on sam's Chest Workout" }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Comment on sam's Chest Workout/ }));
   const field = await screen.findByRole('textbox', { name: 'Write a comment' });
   expect(field).toHaveFocus();
   await act(async () => {});

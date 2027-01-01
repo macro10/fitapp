@@ -346,23 +346,38 @@ export const setReaction = async (workoutId, kind) => {
   return response.data;
 };
 
-// Comments on an own or a friend's workout (else 404), oldest first: [{ id, user, text, created_at, can_delete }]
+// Comments on an own or a friend's workout (else 404), oldest first: [{ id, user, text, created_at, can_delete,
+// is_friend, parent_id | null (the comment it is under), reply_to: user | null, like_count, liked_by_me }]
 export const getComments = async (workoutId) => {
   const response = await api.get(`${API_BASE}/api/feed/workouts/${workoutId}/comments/`);
   return response.data.comments;
 };
 
 // → the comment (as getComments). Sending the same `clientId` (a UUID) again gives the comment it made the first time.
+// `replyTo`: the id of the comment or reply it answers; not there any more → 404 comment_gone.
 // Too many in a minute → 429 with a message.
-export const postComment = async (workoutId, text, clientId) => {
+export const postComment = async (workoutId, text, clientId, replyTo = null) => {
   const url = `${API_BASE}/api/feed/workouts/${workoutId}/comments/`;
-  const response = await api.post(url, { text, client_id: clientId }, { timeout: 15000 });
+  const response = await api.post(
+    url, { text, client_id: clientId, ...(replyTo && { reply_to: replyTo }) }, { timeout: 15000 }
+  );
   return response.data;
 };
 
-// One's own, or any on one's own workout. 204; already gone → 404.
+// One's own, or any on one's own workout; its replies go with it. 204; already gone → 404.
 export const deleteComment = async (workoutId, commentId) => {
   await api.delete(`${API_BASE}/api/feed/workouts/${workoutId}/comments/${commentId}/`, { timeout: 15000 });
+};
+
+// Both idempotent → { like_count, liked_by_me }. Own comment → 400, not visible → 404.
+const likeUrl = (workoutId, commentId) => `${API_BASE}/api/feed/workouts/${workoutId}/comments/${commentId}/like/`;
+export const likeComment = async (workoutId, commentId) => {
+  const response = await api.put(likeUrl(workoutId, commentId), {}, { timeout: 10000 });
+  return response.data;
+};
+export const unlikeComment = async (workoutId, commentId) => {
+  const response = await api.delete(likeUrl(workoutId, commentId), { timeout: 10000 });
+  return response.data;
 };
 
 // Friends tab badge: { incoming_requests, crew_invitations, new_kudos, new_comments } (new: since the tab was last opened).

@@ -766,10 +766,19 @@ class LatestCommentSerializer(serializers.ModelSerializer):
 class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
     """A comment on the workout page. `can_delete`: the viewer wrote it or owns the workout."""
     can_delete = serializers.SerializerMethodField()
+    parent_id = serializers.IntegerField(read_only=True)
+    reply_to = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
+    liked_by_me = serializers.BooleanField(read_only=True)
 
     class Meta(LatestCommentSerializer.Meta):
-        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend']
+        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend', 'parent_id', 'reply_to', 'like_count',
+                  'liked_by_me']
         read_only_fields = fields
+
+    def get_reply_to(self, obj):
+        """Whom a reply answers; null once that person isn't shown on this workout any more."""
+        return PublicUserSerializer(obj.reply_to_user).data if obj.names_reply_to else None
 
     def get_can_delete(self, obj):
         return self.context['request'].user.pk in (obj.user_id, obj.workout.user_id)
@@ -778,6 +787,7 @@ class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
 class CommentInputSerializer(serializers.Serializer):
     text = serializers.CharField(allow_blank=True, trim_whitespace=False)
     client_id = serializers.UUIDField()
+    reply_to = serializers.IntegerField(required=False, allow_null=True, min_value=1)
 
     def validate_text(self, value):
         text = clean_comment_text(value)

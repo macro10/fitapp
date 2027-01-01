@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { CommentsSection } from '../friends/Comments';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { CommentsSection, OPEN_COMMENTS } from '../friends/Comments';
 import { FEED_KEY, commentsKey } from '../../utils/keptFriends';
 import { clearKept, getKept, setKept } from '../../utils/keptPages';
+import { afterSlide } from '../../utils/pageMotion';
 import * as api from '../../api';
 
 jest.mock('../../api', () => ({ getComments: jest.fn(), postComment: jest.fn(), deleteComment: jest.fn() }));
+
+jest.mock('../../utils/pageMotion', () => ({ ...jest.requireActual('../../utils/pageMotion'), afterSlide: jest.fn() }));
 
 const ging = { id: 2, username: 'Ging' };
 const me = { id: 1, username: 'me' };
@@ -16,7 +19,7 @@ const never = () => new Promise(() => {});
 
 const open = () => render(<MemoryRouter><CommentsSection workoutId={9} /></MemoryRouter>);
 const field = () => screen.getByRole('textbox', { name: 'Write a comment' });
-const sendButton = () => screen.getByRole('button', { name: /^Send/ });
+const sendButton = () => screen.getByRole('button', { name: /^Send(ing…)?$/ });
 const type = (text) => fireEvent.change(field(), { target: { value: text } });
 const rows = () => within(screen.getByRole('list', { name: 'Comments' })).getAllByRole('listitem');
 const settle = () => act(async () => {});
@@ -83,8 +86,8 @@ test('sends, shows it once the server has it, empties the field, keeps the focus
   fireEvent.keyDown(field(), { key: 'Enter' });
   expect(api.postComment).not.toHaveBeenCalled();
   fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
-  expect(api.postComment).toHaveBeenCalledWith(9, 'Great', expect.stringMatching(/^[0-9a-f-]{36}$/));
-  expect(sendButton()).toHaveTextContent('Sending…');
+  expect(api.postComment).toHaveBeenCalledWith(9, 'Great', expect.stringMatching(/^[0-9a-f-]{36}$/), null);
+  expect(sendButton()).toHaveAccessibleName('Sending…');
   fireEvent.click(sendButton());
   expect(api.postComment).toHaveBeenCalledTimes(1);
   expect(rows()).toHaveLength(2);
@@ -272,4 +275,91 @@ test('only a friend\'s name opens their page: not a stranger\'s, not your own', 
   await screen.findByText('Nice work');
   expect(screen.getAllByRole('link')).toHaveLength(1);
   expect(within(rows()[0]).getByRole('link', { name: 'Ging' })).toHaveAttribute('href', '/friends/people/2');
+});
+
+test('opened at the comments, the page scrolls to them only after the slide, and not once it is left', async () => {
+  const cancel = jest.fn();
+  const scrolled = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(options) { scrolled.push([this, options]); };
+  afterSlide.mockReturnValue(cancel);
+  const { unmount } = render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<Link to="/w" state={OPEN_COMMENTS}>go</Link>} />
+        <Route path="/w" element={<CommentsSection workoutId={9} />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByText('go'));
+  await screen.findByText('Nice work');
+  expect(afterSlide).toHaveBeenCalledTimes(1);
+  expect(scrolled).toEqual([]);
+  act(() => afterSlide.mock.calls[0][0]());
+  expect(scrolled).toEqual([[screen.getByRole('region', { name: 'Comments' }), { block: 'start' }]]);
+  unmount();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  Element.prototype.scrollIntoView = original;
+});
+
+describe('an answer older than a send or delete leaves the Feed post alone', () => {
+  const old = [comment(1, 'Nice work'), comment(2, 'Mine', { user: me, can_delete: true })];
+  const great = comment(3, 'Great', { user: me, can_delete: true });
+  const post = () => getKept(FEED_KEY).items[0];
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+  const send = async () => {
+    api.postComment.mockResolvedValue(great);
+    type('Great');
+    fireEvent.click(sendButton());
+    await settle();
+  };
+  let first;
+
+  beforeEach(() => {
+    first = deferred();
+    api.getComments.mockReset();
+    api.getComments.mockReturnValueOnce(first.promise);
+    setKept(FEED_KEY, { items: [{ workout_id: 9, comment_count: 2, latest_comment: old[1] }] });
+  });
+
+  test('sent during the first load', async () => {
+    const second = deferred();
+    api.getComments.mockReturnValueOnce(second.promise);
+    open();
+    await send();
+    expect(post()).toMatchObject({ comment_count: 3, latest_comment: great });
+    await act(async () => first.resolve(old));
+    expect(post()).toMatchObject({ comment_count: 3, latest_comment: great });
+    expect(getKept(commentsKey(9))).toBeUndefined();
+    await act(async () => second.resolve([...old, great]));
+    expect(rows()).toHaveLength(3);
+    expect(post()).toMatchObject({ comment_count: 3, latest_comment: great });
+  });
+
+  test('sent during a reload, closed before the old answer', async () => {
+    setKept(commentsKey(9), old);
+    const { unmount } = open();
+    await send();
+    unmount();
+    await act(async () => first.resolve(old));
+    expect(post()).toMatchObject({ comment_count: 3, latest_comment: great });
+    expect(getKept(commentsKey(9))).toHaveLength(3);
+  });
+
+  test('deleted during a reload, closed before the old answer', async () => {
+    api.deleteComment.mockResolvedValue();
+    setKept(commentsKey(9), old);
+    const { unmount } = open();
+    fireEvent.click(screen.getByRole('button', { name: /^Delete comment/ }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Delete/ }));
+    await settle();
+    expect(post()).toMatchObject({ comment_count: 1, latest_comment: old[0] });
+    unmount();
+    await act(async () => first.resolve(old));
+    expect(post()).toMatchObject({ comment_count: 1, latest_comment: old[0] });
+  });
 });

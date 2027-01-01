@@ -2,6 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ProgressChart } from "../ProgressChart";
 import { TrendChart } from "../../ui/trend-chart";
 
+// dates are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 20, 12)));
+afterEach(() => jest.useRealTimers());
+
 // jsdom has no layout: give the chart a fixed size so recharts draws it
 jest.mock("recharts", () => {
   const actual = jest.requireActual("recharts");

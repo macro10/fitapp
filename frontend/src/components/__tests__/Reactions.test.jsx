@@ -27,7 +27,7 @@ function Actions({ item: shown }) {
   return <PostActions item={shown} reactions={useReactions(shown.workout_id, shown)} />;
 }
 const show = (shown) => render(<MemoryRouter><Actions item={shown} /></MemoryRouter>);
-const flame = () => screen.getByRole('button', { name: /maya's Legs Workout$/ });
+const flame = () => screen.getByRole('button', { name: /^(React|.+, your reaction) to maya's Legs Workout$/ });
 const tray = () => screen.queryByRole('dialog', { name: 'Choose a reaction' });
 // jsdom has no PointerEvent
 const pointer = (type, x = 0, y = 0) => fireEvent(flame(), new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }));

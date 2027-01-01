@@ -2788,7 +2788,8 @@ class CommentAPITests(APITestCase):
         self.post(self.ana, "Second")
         seen = self.comments(self.ana)
         self.assertEqual([c["text"] for c in seen], ["First", "Second"])  # oldest first
-        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete", "is_friend"})
+        self.assertEqual(set(seen[0]), {"id", "user", "text", "created_at", "can_delete", "is_friend", "parent_id",
+                                        "reply_to", "like_count", "liked_by_me"})
         self.assertEqual(seen[0]["user"], {"id": self.me.id, "username": "lifter"})
         self.assertEqual([c["can_delete"] for c in seen], [False, True])
 

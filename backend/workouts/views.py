@@ -60,7 +60,7 @@ from .services.strength_goal_service import StrengthGoalError, StrengthGoalServi
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.friend_page_service import FriendPageService
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
-from .services.comment_service import CommentError, CommentService
+from .services.comment_service import CommentError, CommentService, lock_comments
 from .services.crew_challenge_service import CrewChallengeService
 from .services.crew_service import CrewError, CrewService
 from .services.social_badge_service import SocialBadgeService
@@ -260,6 +260,7 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
         StrengthGoalService.lock_goals(self.request.user, exercise_ids)
+        lock_comments(workout=instance)
         instance.delete()
         StrengthGoalService.sync_reached(self.request.user, exercise_ids)
 
@@ -853,8 +854,10 @@ def feed_workout_kudos(request, workout_id):
 def feed_workout_comments(request, workout_id):
     """
     Own or a friend's workout only, anyone else's → 404 (ADR 0004).
-    GET `{comments: [{id, user, text, created_at, can_delete, is_friend}]}`, oldest first. POST `{text, client_id}` (a UUID per
-    comment) answers the comment: 201, or 200 when this `client_id` was already sent; too many in a minute → 429.
+    GET `{comments: [{id, user, text, created_at, can_delete, is_friend, parent_id, reply_to, like_count, liked_by_me}]}`,
+    oldest first; a reply has the `parent_id` of its top comment. POST `{text, client_id, reply_to?}` (a UUID per comment,
+    the id of the comment it answers) answers the comment: 201, or 200 when this `client_id` was already sent; too many in
+    a minute → 429; nothing to reply to → 404 `comment_gone`.
     """
     context = {'request': request, 'friend_ids': FriendshipService.friend_ids(request.user)}
     if request.method == 'GET':
@@ -878,10 +881,24 @@ def feed_workout_comments(request, workout_id):
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated])
 def feed_workout_comment(request, workout_id, comment_id):
-    """One's own comment, or any on one's own workout: 204. Every other → 404."""
+    """One's own comment, or any on one's own workout, with its replies: 204. Every other → 404."""
     if CommentService.delete(request.user, workout_id, comment_id) is None:
         return _not_found()
     return Response(status=204)
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def feed_workout_comment_like(request, workout_id, comment_id):
+    """Like a comment / take it back, idempotent: `{like_count, liked_by_me}`. One's own → 400, one that doesn't show → 404."""
+    try:
+        comment = CommentService.like(request.user, workout_id, comment_id, liked=request.method == 'PUT')
+    except CommentError as e:
+        return _error(e.status, e.code, e.message)
+    if comment is None:
+        return _not_found()
+    return Response({'like_count': comment.like_count, 'liked_by_me': comment.liked_by_me})
 
 
 # --- Friends tab badge ---

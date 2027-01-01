@@ -45,7 +45,9 @@ EXPECTED = {
     ("Manage friends", "/api/friends/", "Iron Crew"):
         (110, "the Requests section appears above Crews"),
     ("Own workout in feed (comments)", "/api/feed/workouts/:id/comments/", "Write a comment"):
-        (127, "comments push the comment box down", 40),  # as many as the workout has
+        (255, "comments push the comment box down", 40),  # as many as the workout has
+    ("Friend workout", "/api/feed/workouts/:id/comments/", "Strong!"):
+        (49, "comments push the quick answers and box down"),
     ("Logger - draft", "/api/exercises/", "Add exercise"):
         (8, "the exercise row grows when its name arrives"),
     ("Logger - exercise screen (first time)", "/api/exercises/", "Add exercise"):

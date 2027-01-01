@@ -13,8 +13,10 @@ let clearedAt = 0;
 
 const notify = () => listeners.forEach((listener) => listener());
 
+const tooOld = (key, by) => by < clearedAt || by < (writtenBy.get(key) ?? 0);
+
 function write(key, value, by) {
-  if (by < clearedAt || by < (writtenBy.get(key) ?? 0)) return false;
+  if (tooOld(key, by)) return false;
   writtenBy.set(key, by);
   values.set(key, value);
   notify();
@@ -56,6 +58,12 @@ export const keptDrops = (key) => droppedAt.get(key) ?? 0;
 export function startAnswer(key) {
   const by = ++order;
   return (answer) => write(key, answer, by);
+}
+
+/** As startAnswer, but the returned function only tells whether the answer would still be taken. */
+export function startCheck(key) {
+  const by = ++order;
+  return () => !tooOld(key, by);
 }
 
 export function keepPlace(page, y, now = Date.now()) {

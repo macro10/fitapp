@@ -1,12 +1,12 @@
 import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FeedPage from '../friends/FeedPage';
-import { getFeed, setReaction } from '../../api';
+import { getComments, getFeed, setReaction } from '../../api';
 import { trayButton } from '../../testUtils/reactionTray';
 import { FEED_KEY } from '../../utils/keptFriends';
 import { setKept } from '../../utils/keptPages';
 
-jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setReaction: jest.fn() }));
+jest.mock('../../api', () => ({ getCrew: () => Promise.resolve({ crew: null, invitations: [], suggest_start: false }), getFeed: jest.fn(), setReaction: jest.fn(), getComments: jest.fn() }));
 
 let mockUnit = 'lb';
 let mockGender = 'female';
@@ -218,7 +218,7 @@ test("the author header is its own way to their page, outside the card's link; o
     expect(name).toHaveClass('after:-left-3', 'after:top-[calc(-8px-min(1rem,5vw))]', 'after:bottom-0', 'after:right-0');
   });
   expect(within(items[0]).queryByRole('link', { name: 'Ging' })).toBeNull();
-  expect(within(screen.getByTestId('latest-comment')).getByText('Ging').closest('a')).toBe(screen.getByTestId('latest-comment'));
+  expect(within(screen.getByTestId('latest-comment')).getByText('Ging').closest('button')).toBe(screen.getByTestId('latest-comment'));
 });
 
 test('own workouts are by "You"', async () => {
@@ -453,17 +453,22 @@ test('a comment makes a full post with the latest one, and how many when there a
   const lines = await screen.findAllByTestId('latest-comment');
   expect(lines[0].textContent.trim()).toBe('Ging: Nice\nwork');
   expect(lines[1]).toHaveTextContent('Ging: Nice work View all 3 comments');
-  expect(lines[1]).toHaveAttribute('href', '/friends/workouts/2');
-  expect(screen.getByRole('link', { name: "Comment on noah_b's Chest Workout" })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Comment on your Chest Workout' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Comment on noah_b's Chest Workout/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Comment on your Chest Workout/ })).toBeInTheDocument();
   expect(within(screen.getAllByTestId('feed-item')[2]).getAllByRole('link')).toHaveLength(2); // still one line: who and which workout
+  expect(within(screen.getAllByTestId('feed-item')[2]).queryByRole('button', { name: /^Comment on/ })).not.toBeInTheDocument();
+  getComments.mockResolvedValue([]);
+  expect(getComments).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(lines[1]); });
+  expect(screen.getByRole('dialog', { name: 'Comments' })).toBeInTheDocument();
+  expect(getComments).toHaveBeenCalledWith(2);
 });
 
 test('an older server without comments: no comment button', async () => {
   getFeed.mockResolvedValue(page([item(1, { headline: bench })]));
   renderPage();
   await screen.findByTestId('record-panel');
-  expect(screen.queryByRole('link', { name: /^Comment on/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Comment on/ })).not.toBeInTheDocument();
 });
 
 describe('body map', () => {

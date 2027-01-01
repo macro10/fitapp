@@ -160,6 +160,22 @@ FEED_WHO = [(FEED_API, {**{f"results.0.{k}": v for k, v in WHO_REACTED.items()},
             ("**/api/feed/workouts/*/", {**WHO_REACTED, "reacted_by": REACTED})]
 
 
+def comment_row(n, who, text, parent=None, to=None, likes=0, liked=False, **more):
+    """One comment as the server sends it, `n` days old; parent = id of the comment it is under, to = (id, name) it answers."""
+    from datetime import datetime, timedelta, timezone
+    at = datetime.now(timezone.utc) - timedelta(days=n)
+    return {"id": 99000 - n, "user": {"id": {"Noah": 981, "Maya": 982}[who], "username": who}, "text": text, "created_at": at.isoformat(),
+            "can_delete": False, "is_friend": True, "parent_id": parent, "reply_to": to and {"id": to[0], "username": to[1]},
+            "like_count": likes, "liked_by_me": liked, **more}
+
+
+COMMENTS_API = "**/api/feed/workouts/*/comments/"
+THREAD = [comment_row(6, "Noah", "Those squats looked easy. What is next?", likes=2, liked=True, can_delete=True),
+          comment_row(5, "Maya", "Two more weeks, then a new max.", parent=98994, to=(981, "Noah"), likes=1),
+          comment_row(4, "Noah", "I want to see that!", parent=98994, to=(982, "Maya")),
+          comment_row(3, "Maya", "Same time on Friday?")]
+
+
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
     return {"name": name, "route": route, "path": path or route, "steps": list(steps), "themes": themes, **opts}
 
@@ -396,6 +412,14 @@ SCREENS = [
     # the click on the one who reacted first proves that the sheet lists everyone, not just the post's three
     S("Feed - who reacted", "/friends", like="Feed", mock=FEED_WHO, steps=[("click", "^reactions: you, "), ("wait", 600), ("click", "^priya$")],
       expect="dialog:^reactions$"),
+    S("Feed - comments sheet", "/friends", like="Feed", themes=BOTH, mock=[(COMMENTS_API, {"comments": THREAD})],
+      steps=[("click", "^comment on maya"), ("wait", 600)], expect=["dialog:^comments$", "button:^reply to noah$"]),
+    S("Feed - comments empty", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": []})],
+      steps=[("click", "^comment on noah"), ("wait", 600)], expect=["dialog:^comments$", "!button:^reply to"]),
+    S("Feed - replying", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": THREAD})],
+      steps=[("click", "^comment on maya"), ("wait", 600), ("click", "^reply to noah")], expect=["dialog:^comments$", "button:^cancel"]),
+    S("Feed - delete comment with replies", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": THREAD})],
+      steps=[("click", "^comment on your"), ("wait", 600), ("click", "^delete comment by noah")], expect="alertdialog:^delete this comment"),
     S("Friend workout - API error", "/friends/workouts/:id", "/friends/workouts/{friend_workout}",
       mock=[("**/api/feed/workouts/**", 500)], expect="couldn.t load this workout"),
     S("Exercise selector - API error", "/workout/exercise-selector", mock=[("**/api/exercises/**", 500)],
@@ -492,8 +516,8 @@ BACK = {
                                                    FEED_PANEL, ("at", "^/friends/workouts/"),
                                                    ("scroll", 400), ("back", "f")],
           via=["/", "/friends/workouts/:id"]),
-        F("Feed: comment on -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"),
-                                                         ("back", "f")], via=["/", "/friends/workouts/:id"]),
+        F("Feed: comments sheet closed -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"), ("tap", "^close$"),
+          ("same", "f"), FEED_ITEM, ("back", "f")], via=["/", "/friends/workouts/:id"]),
     ],
     "Friend profile": [F("Friend profile: workout -> back", [
         HOME, FEED, ("tap", "^maya$"), ("scroll", 300), ("mark", "fp"),
@@ -591,6 +615,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
     "Workout view - first of its kind": GLANCE_MOCKED,
     **{f"Feed - {name}": "same page as 'Feed', whose flows open a post and its comments" for name in (
+        "comments sheet", "comments empty", "replying", "delete comment with replies",
         "own post", "cardio", "long texts", "hidden record", "reaction picker", "who reacted")},
     "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",

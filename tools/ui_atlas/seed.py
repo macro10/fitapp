@@ -176,8 +176,9 @@ def main():
         fr["Maya"]("put", f"feed/workouts/{item['workout_id']}/kudos/", {"kind": "kudos"})
     if mine:
         w = mine[0]["workout_id"]
-        fr["Noah"]("post", f"feed/workouts/{w}/comments/", {"text": "Solid session, those rows are moving.", "client_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed-1"))})
-        a("post", f"feed/workouts/{w}/comments/", {"text": "Thanks! Felt strong today.", "client_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed-2"))})
+        first = fr["Noah"]("post", f"feed/workouts/{w}/comments/", {"text": "Solid session, those rows are moving.", "client_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed-1"))})
+        a("post", f"feed/workouts/{w}/comments/", {"text": "Thanks! Felt strong today.", "reply_to": first["id"], "client_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed-2"))})
+        a("put", f"feed/workouts/{w}/comments/{first['id']}/like/")
         fr["Maya"]("post", f"feed/workouts/{w}/comments/", {"text": "Pull-ups next week together?", "client_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed-3"))})
     for item in theirs:
         a("put", f"feed/workouts/{item['workout_id']}/kudos/", {"kind": "fire"})
