@@ -295,6 +295,13 @@ export const getFeed = async (page = 1) => {
   return response.data;
 };
 
+// The friends row, you first: [{ user, is_self, latest_id (of the newest item) | null, latest_day | null,
+// items: [as in getFeed's results], the workouts of the last day, oldest first }]
+export const getStories = async () => {
+  const response = await api.get(`${API_BASE}/api/feed/stories/`);
+  return response.data.people;
+};
+
 // A friend's workouts only, as getFeed without crew_moments and challenge_moments; 404 = not a friend.
 export const getFriendFeed = async (userId, page = 1) => {
   const response = await api.get(`${API_BASE}/api/feed/`, { params: { user: userId, page } });
@@ -381,14 +388,21 @@ export const unlikeComment = async (workoutId, commentId) => {
 };
 
 // Friends tab badge: { incoming_requests, crew_invitations, new_kudos, new_comments } (new: since the tab was last opened).
+/** What friends did, the last 30 days: { requests, invitations, items, unseen }. Asking clears nothing. */
+export const getSocialActivity = async () => {
+  const response = await api.get(`${API_BASE}/api/social/activity/`);
+  return response.data;
+};
+
 export const getSocialBadge = async () => {
   const response = await api.get(`${API_BASE}/api/social/badge/`);
   return response.data;
 };
 
-// The user opened the Friends tab: clears the Kudos and comments part of the badge (pending requests keep counting). 204.
-export const markSocialSeen = async () => {
-  await api.post(`${API_BASE}/api/social/seen/`);
+// The user opened the Activity: clears the Kudos and comments part of the badge (pending requests keep counting). 204.
+// `upTo`: the `as_of` of the list shown, so later news still counts; without it everything until now is seen.
+export const markSocialSeen = async (upTo) => {
+  await api.post(`${API_BASE}/api/social/seen/`, upTo ? { up_to: upTo } : {});
 };
 
 // Habit Goal and this week against it; `today` = the local date (YYYY-MM-DD). All three answer
@@ -461,7 +475,6 @@ export const proposeChallenge = (challenge, today) => crewRequest("post", "chall
 export const joinChallenge = (id, today) => crewRequest("post", `challenges/${id}/me/`, today);
 export const leaveChallenge = (id, today) => crewRequest("delete", `challenges/${id}/me/`, today);
 export const takeBackChallenge = (id, today) => crewRequest("delete", `challenges/${id}/`, today);
-export const hideChallenge = (id, today) => crewRequest("post", `challenges/${id}/hide/`, today);
 
 // Which of the Crew's days this week the user's workout was: { crew: { name }, number, target, reached (by this one) }
 // | null when it wasn't one (no Crew or target, or its day already counted)

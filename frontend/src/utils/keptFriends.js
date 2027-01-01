@@ -4,8 +4,10 @@ import { dropKept, dropKeptStartingWith, getKept, keptKeysStartingWith, setKept 
 import { facesFrom } from './reactions';
 
 export const FRIENDS_KEY = "friends"; // { friends, incoming, outgoing }
-export const REQUEST_COUNT_KEY = "friend-request-count"; // from the badge; null while it is first asked for
+export const BADGE_KEY = "social-badge"; // what waits and the news, as getSocialBadge
+export const ACTIVITY_KEY = "activity"; // { requests, invitations, items }
 export const FEED_KEY = "feed"; // { items, next, hasFriends, crewMoments, challengeMoments, pages }
+export const STORIES_KEY = "stories"; // the friends row, as getStories
 export const friendPageKey = (userId) => `friend-page:${userId}`; // { user, weeks, lifts, today }, or null: not available
 export const friendFeedKey = (userId) => `friend-feed:${userId}`; // as the Feed, with their workouts only
 export const friendLiftsKey = (userId) => `friend-lifts:${userId}`; // true: all the lifts you both do are shown
@@ -14,11 +16,17 @@ export const commentsKey = (id) => `friend-workout:${id}:comments`; // oldest fi
 
 /** For what a notification can lead to, when that page is open already: it loads again. */
 export function dropNotified() {
-  [FRIENDS_KEY, CREW_KEY].forEach(dropKept);
+  [FRIENDS_KEY, CREW_KEY, ACTIVITY_KEY].forEach(dropKept);
   dropKeptStartingWith(friendWorkoutKey("")); // their comments too
 }
 
-/** In the Feed and on the friend's page. `change`: the workout's Feed Item → the fields that are different now, or null. */
+/** Requests answered outside the Activity. `isAnswered(request)`. */
+export function dropActivityRequests(isAnswered) {
+  const activity = getKept(ACTIVITY_KEY); // without one too: an answer under way may still have it
+  setKept(ACTIVITY_KEY, activity && { ...activity, requests: activity.requests.filter((r) => !isAnswered(r)) });
+}
+
+/** In the Feed, the stories and on the friend's page. `change`: the workout's Feed Item → the fields that are different now, or null. */
 function changeFeedItem(workoutId, change) {
   for (const key of [FEED_KEY, ...keptKeysStartingWith(friendFeedKey(""))]) {
     const feed = getKept(key);
@@ -28,12 +36,20 @@ function changeFeedItem(workoutId, change) {
     const items = feed.items.map((i) => (i.workout_id === workoutId ? { ...i, ...changed } : i));
     setKept(key, { ...feed, items });
   }
+  const stories = getKept(STORIES_KEY);
+  if (stories?.some((p) => p.items?.some((i) => i.workout_id === workoutId))) {
+    setKept(STORIES_KEY, stories.map((p) => (
+      { ...p, items: p.items?.map((i) => (i.workout_id === workoutId ? { ...i, ...change(i) } : i)) }
+    )));
+  }
 }
 
 /** After an unfriend, with dropFriendPage. Pages that may be on screen are changed, not dropped: they would flash. */
 export function forgetFriend(userId) {
   const feed = getKept(FEED_KEY);
   if (feed) setKept(FEED_KEY, { ...feed, items: feed.items.filter((i) => i.user.id !== userId) });
+  const stories = getKept(STORIES_KEY);
+  if (stories) setKept(STORIES_KEY, stories.filter((p) => p.user.id !== userId));
   const friends = getKept(FRIENDS_KEY);
   if (friends) setKept(FRIENDS_KEY, { ...friends, friends: friends.friends.filter((f) => f.id !== userId) });
   const overview = getKept(CREW_KEY);

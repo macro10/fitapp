@@ -17,8 +17,8 @@ function reveal(box, row) {
   else if (bottom > view.bottom) box.scrollTop += Math.min(bottom - view.bottom + AIR, top - view.top);
 }
 
-/** `start`: what gets the focus: "show" the title, "write" the field. */
-export function CommentsSheet({ open, onOpenChange, workoutId, ownerId, isOwn, start }) {
+/** `start`: what gets the focus: "show" the title, "write" the field. `withinPath`: see ui/overlay-root. */
+export function CommentsSheet({ open, onOpenChange, workoutId, ownerId, isOwn, start, withinPath }) {
   const titleRef = useRef(null);
   const boxRef = useRef(null);
   const shownRef = useRef(null);
@@ -39,10 +39,16 @@ export function CommentsSheet({ open, onOpenChange, workoutId, ownerId, isOwn, s
   }, [keyboard.inset, keyboard.height]);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange} withinPath={withinPath}>
       <SheetContent
         title="Comments"
         titleRef={titleRef}
+        onOpenAutoFocus={(event) => {
+          // Only when the focus isn't in here yet: over a story, the story took it back from the list
+          event.preventDefault();
+          const field = start === "write" && event.currentTarget.querySelector("textarea");
+          (field || titleRef.current)?.focus({ preventScroll: true });
+        }}
         className={`h-[max(70dvh,22rem)] ${ROOM}`}
         style={keyboard.inset > 0 ? { bottom: keyboard.inset, maxHeight: keyboard.height - AIR } : undefined}
       >

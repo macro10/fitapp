@@ -10,7 +10,7 @@ import { keptSince } from "../../utils/keptPages";
 import { facesFrom, whoseWorkout } from "../../utils/reactions";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover";
 
-const REACTIONS = [
+export const REACTIONS = [
   { kind: "kudos", name: "Nice", Icon: ThumbsUp },
   { kind: "strong", name: "Strong", Icon: Dumbbell },
   { kind: "fire", name: "Fire", Icon: Flame },
@@ -37,9 +37,9 @@ function withMine({ counts, mine, total, others }, next) {
 /**
  * The reactions of one workout, from a Feed Item or the whole workout. A tap shows at once; taps are sent one
  * by one, so the server ends with the last one, and once all are answered its last answer is shown.
- * Every answer also goes to the kept Feed and workout page.
+ * Every answer also goes to the kept Feed, stories and workout page. `onGone(workoutId)`: the workout is not there any more.
  */
-export function useReactions(workoutId, workout) {
+export function useReactions(workoutId, workout, { onGone } = {}) {
   const username = useUsername();
   const fromServer = JSON.stringify(readReactions(workout)); // text: an equal answer is no change
   const [state, setState] = useState(() => JSON.parse(fromServer));
@@ -55,17 +55,20 @@ export function useReactions(workoutId, workout) {
 
   const send = async (kind, since) => {
     let failed = false;
+    let gone = false;
     try {
       const answer = await setReaction(workoutId, kind);
       confirmed.current = readReactions({ ...answer, reacted_by: facesFrom(answer, username) });
       if (since === keptSince()) keepReactions(workoutId, answer, username); // else logged out meanwhile
-    } catch {
+    } catch (reason) {
       failed = true;
+      gone = reason?.response?.status === 404;
     }
     unanswered.current -= 1;
     if (unanswered.current > 0) return;
     setError(failed);
     setState(confirmed.current);
+    if (gone) onGone?.(workoutId);
   };
 
   const tap = (kind) => {

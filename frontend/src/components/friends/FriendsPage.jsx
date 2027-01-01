@@ -9,7 +9,7 @@ import {
   unfriend,
   resetInviteLink,
 } from "../../api";
-import { FRIENDS_KEY, dropFriendPage, forgetFriend } from "../../utils/keptFriends";
+import { FRIENDS_KEY, dropActivityRequests, dropFriendPage, forgetFriend } from "../../utils/keptFriends";
 import { keptSince } from "../../utils/keptPages";
 import CrewLink from "../crew/CrewLink";
 import { Button } from "../ui/button";
@@ -80,6 +80,7 @@ function AddFriendForm({ onSent, listChanged }) {
     setResult(null);
     try {
       const res = await sendFriendRequest(name);
+      if (res.status === "friends") dropActivityRequests((r) => r.from.id === res.user.id); // they had asked already
       setResult({ ok: true, text: sentMessage(res) });
       setUsername("");
       onSent();
@@ -240,6 +241,16 @@ export default function FriendsPage() {
     }
   };
 
+  const answerRequest = async (id, send) => {
+    try {
+      await send(id);
+    } catch (err) {
+      if (err?.response?.status === 404) dropActivityRequests((r) => r.id === id); // no longer open
+      throw err;
+    }
+    dropActivityRequests((r) => r.id === id);
+  };
+
   const doUnfriend = (user) => {
     setConfirmUnfriend(null);
     const since = keptSince();
@@ -327,7 +338,7 @@ export default function FriendsPage() {
                     className="h-11 px-3"
                     disabled={busy.has(`req-${r.id}`)}
                     aria-label={`Accept ${r.from.username}`}
-                    onClick={() => act(`req-${r.id}`, () => acceptFriendRequest(r.id), "Couldn't accept the request")}
+                    onClick={() => act(`req-${r.id}`, () => answerRequest(r.id, acceptFriendRequest), "Couldn't accept the request")}
                   >
                     Accept
                   </Button>
@@ -336,7 +347,7 @@ export default function FriendsPage() {
                     variant="outline"
                     disabled={busy.has(`req-${r.id}`)}
                     aria-label={`Decline ${r.from.username}`}
-                    onClick={() => act(`req-${r.id}`, () => declineFriendRequest(r.id), "Couldn't decline the request")}
+                    onClick={() => act(`req-${r.id}`, () => answerRequest(r.id, declineFriendRequest), "Couldn't decline the request")}
                   >
                     Decline
                   </Button>

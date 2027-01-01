@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { LogOutIcon, Undo2 } from "lucide-react";
-import { hideChallenge, joinChallenge, leaveChallenge, takeBackChallenge } from "../../api";
+import { joinChallenge, leaveChallenge, takeBackChallenge } from "../../api";
 import { useChallengeChange } from "../../hooks/useChallengeChange";
 import { challengeLines, challengeTitle } from "../../utils/crewChallenge";
 import { Button } from "../ui/button";
@@ -37,28 +37,6 @@ function JoinButton({ challenge, busy, run }) {
     >
       Join
     </Button>
-  );
-}
-
-/** In the Crew card, which is one big link: the buttons lie above it. */
-export function CardChallenge({ challenge, weekStartsOn, ...actions }) {
-  const { busy, run } = useChallengeChange(actions);
-  return (
-    <div className="flex flex-col gap-3">
-      <ChallengeText challenge={challenge} weekStartsOn={weekStartsOn} />
-      {!challenge.is_in && (
-        <div className="relative z-10 flex flex-wrap gap-2">
-          <JoinButton challenge={challenge} busy={busy} run={run} />
-          <Button
-            type="button" variant="ghost" className={`${buttonClass} flex-1 text-muted-foreground`}
-            aria-label="Not now, challenge" aria-disabled={busy}
-            onClick={() => run((today) => hideChallenge(challenge.id, today), "Couldn't save that. Try again.")}
-          >
-            Not now
-          </Button>
-        </div>
-      )}
-    </div>
   );
 }
 

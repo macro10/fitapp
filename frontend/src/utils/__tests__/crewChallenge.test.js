@@ -1,4 +1,4 @@
-import { challengeLines, challengeReachedText, challengeTitle, isOnCard, nextAmount, weekText } from '../crewChallenge';
+import { challengeLines, challengeReachedText, challengeTitle, nextAmount, weekText } from '../crewChallenge';
 
 const DAYS = {
   id: 9, kind: 'days', amount: 3, muscle_group: null, starts_on: '2026-12-14', members: 4, is_in: true, hidden: false,
@@ -51,15 +51,6 @@ test('not in it: how many are in, no progress', () => {
 
 test("next week's says when it starts, without progress", () => {
   expect(challengeLines(DAYS, LAST)).toEqual({ lines: ['Starts Monday', '4 are in'], bar: null });
-});
-
-test('on the card: the ones in it, and those who can still join and have not said Not now', () => {
-  expect(isOnCard(DAYS)).toBe(true);
-  expect(isOnCard(OUT)).toBe(true);
-  expect(isOnCard({ ...OUT, hidden: true })).toBe(false);
-  expect(isOnCard({ ...OUT, can_join: false })).toBe(false);
-  expect(isOnCard(null)).toBe(false);
-  expect(isOnCard(undefined)).toBe(false);
 });
 
 test('the stepper stays within what the server takes', () => {

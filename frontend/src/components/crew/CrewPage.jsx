@@ -11,6 +11,7 @@ import { TopBar } from "../ui/top-bar";
 import { PageChallenge } from "./Challenge";
 import CrewInvitations from "./CrewInvitations";
 import CrewNameForm from "./CrewNameForm";
+import CrewWeek from "./CrewWeek";
 import InviteFriends from "./InviteFriends";
 import ProposeChallenge from "./ProposeChallenge";
 import { LoadError } from "../ui/load-error";
@@ -68,7 +69,7 @@ function LeaveCrew({ crew, change }) {
   );
 }
 
-/** The user's Crew: its challenge, invite friends, rename, leave. Without one: start one, or answer an invitation. */
+/** The user's Crew: its week, its challenge, invite friends, rename, leave. Without one: start one, or answer an invitation. */
 export default function CrewPage() {
   const { toast } = useToast();
   const goBack = useBack("/friends");
@@ -105,6 +106,7 @@ export default function CrewPage() {
         <CrewInvitations invitations={data.invitations} change={change} reload={reload} onAnswered={focusMain} />
         {crew ? (
           <>
+            <CrewWeek crew={crew} today={data.today} />
             {crew.challenge && (
               <PageChallenge
                 key={crew.challenge.id} challenge={crew.challenge} weekStartsOn={crew.week_starts_on}

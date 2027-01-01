@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { getSocialBadge, markSocialSeen } from "../api";
-import { FRIENDS_TAB_PATH } from "../constants/tabs";
 import { CREW_KEY } from "../utils/crew";
-import { FRIENDS_KEY, REQUEST_COUNT_KEY } from "../utils/keptFriends";
-import { getKept, startAnswer, subscribeKept } from "../utils/keptPages";
+import { ACTIVITY_KEY, BADGE_KEY, FRIENDS_KEY } from "../utils/keptFriends";
+import { getKept, keptSince, setKept, startAnswer, subscribeKept } from "../utils/keptPages";
 
 const shownInvitations = () => getKept(CREW_KEY)?.invitations.length;
 const shownRequests = () => getKept(FRIENDS_KEY)?.incoming.length;
+const shownActivity = () => {
+  const activity = getKept(ACTIVITY_KEY);
+  return activity && activity.requests.length + activity.invitations.length;
+};
 
 /** Calls `onChange` when a count on the page goes from one number to another (not when it is first loaded). */
 function useCountChange(shownCount, onChange) {
@@ -19,51 +22,51 @@ function useCountChange(shownCount, onChange) {
   }, [count, onChange]);
 }
 
+const badgeCount = () => {
+  const badge = getKept(BADGE_KEY);
+  return (badge?.incoming_requests || 0) + (badge?.crew_invitations || 0) + (badge?.new_kudos || 0) + (badge?.new_comments || 0);
+};
+
+/** The count as last asked for by useSocialBadge: the bell shows the same as the tab. */
+export const useNewsCount = () => useSyncExternalStore(subscribeKept, badgeCount);
+
+/** What waits for an answer as the Activity just loaded it: the badge may be older. Also outdates a count under way. */
+export function keepWaitingCount({ requests, invitations }) {
+  setKept(BADGE_KEY, (badge) => ({ ...badge, incoming_requests: requests.length, crew_invitations: invitations.length }));
+}
+
+/** The Activity is on screen: its news stops counting, up to `asOf`, when it was made. Requests and invitations count until answered. If it fails, all of it still counts. */
+export async function markNewsSeen(asOf) {
+  const since = keptSince();
+  try {
+    await markSocialSeen(asOf);
+  } catch {
+    return;
+  }
+  if (since !== keptSince()) return; // logged out meanwhile
+  const badge = getKept(BADGE_KEY);
+  setKept(BADGE_KEY, badge && { ...badge, new_kudos: 0, new_comments: 0 }); // also without one: a count under way is too old
+}
+
 /**
- * Friends tab badge count: incoming Friend Requests + Crew invitations + Kudos and comments received since the tab was last opened.
- * Refreshed on route change and app focus; while on the Friends tab, it marks those two seen first
- * (their part clears at once, requests and invitations keep counting until handled). Failures keep the last count.
- * The number of Friend Requests is kept for the Feed, which shows them.
+ * Friends tab badge count: incoming Friend Requests + Crew invitations + Kudos and comments received since the Activity was last opened.
+ * Refreshed on route change and app focus. Failures keep the last count.
  */
 export function useSocialBadge(pathname) {
-  const [badge, setBadge] = useState({ incoming_requests: 0, new_kudos: 0, new_comments: 0, crew_invitations: 0 });
-  const onTab = pathname === FRIENDS_TAB_PATH;
   const latest = useRef(0);
-  const pendingSeen = useRef(null);
 
   const refresh = useCallback(async () => {
     const call = ++latest.current;
-    const keepRequestCount = startAnswer(REQUEST_COUNT_KEY);
-    if (getKept(REQUEST_COUNT_KEY) === undefined) keepRequestCount(null);
+    const keep = startAnswer(BADGE_KEY);
+    const since = keptSince();
     try {
-      if (onTab) {
-        let previous;
-        setBadge((b) => {
-          previous = { new_kudos: b.new_kudos, new_comments: b.new_comments };
-          return { ...b, new_kudos: 0, new_comments: 0 };
-        });
-        const seen = markSocialSeen();
-        pendingSeen.current = seen.catch(() => {});
-        try {
-          await seen;
-        } catch (e) {
-          if (call === latest.current) setBadge((b) => ({ ...b, ...previous }));
-          throw e;
-        }
-      } else if (pendingSeen.current) {
-        // a seen POST still in flight: a badge read before it lands would bring what was cleared back
-        await pendingSeen.current;
-      }
-      const data = await getSocialBadge();
-      if (call === latest.current) {
-        setBadge(data);
-        keepRequestCount(data.incoming_requests || 0);
-      }
+      const badge = await getSocialBadge();
+      if (call !== latest.current) return;
+      if (!keep(badge) && since === keptSince()) await refresh(); // seen meanwhile
     } catch {
       // keep the last count; the next route change / focus retries
-      if (call === latest.current && getKept(REQUEST_COUNT_KEY) === null) keepRequestCount(0);
     }
-  }, [onTab]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -72,6 +75,7 @@ export function useSocialBadge(pathname) {
   // One answered (or new) on the Friends tab itself: no route change to refresh on
   useCountChange(shownInvitations, refresh);
   useCountChange(shownRequests, refresh);
+  useCountChange(shownActivity, refresh);
 
   useEffect(() => {
     const onVisible = () => {
@@ -85,7 +89,5 @@ export function useSocialBadge(pathname) {
     };
   }, [refresh]);
 
-  return (
-    (badge.incoming_requests || 0) + (badge.crew_invitations || 0) + (badge.new_kudos || 0) + (badge.new_comments || 0)
-  );
+  return useNewsCount();
 }
