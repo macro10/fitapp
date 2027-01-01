@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useSocialBadge } from '../useSocialBadge';
+import { markNewsSeen, useSocialBadge } from '../useSocialBadge';
 import { CREW_KEY } from '../../utils/crew';
 import { clearKept, setKept } from '../../utils/keptPages';
 import { getSocialBadge, markSocialSeen } from '../../api';
@@ -30,20 +30,32 @@ test('an answered crew invitation stops counting without leaving the tab', async
   await waitFor(() => expect(result.current).toBe(0));
 });
 
-test('counts new comments, and clears them with the Kudos on the Friends tab', async () => {
+test('opening the Friends tab clears nothing', async () => {
   getSocialBadge.mockResolvedValue({ incoming_requests: 1, new_kudos: 2, new_comments: 3 });
   const { result, rerender } = renderHook(({ path }) => useSocialBadge(path), { initialProps: { path: '/' } });
   await waitFor(() => expect(result.current).toBe(6));
-  getSocialBadge.mockReturnValue(new Promise(() => {}));
   rerender({ path: '/friends' });
-  await waitFor(() => expect(result.current).toBe(1));
+  await waitFor(() => expect(getSocialBadge).toHaveBeenCalledTimes(2));
+  expect(result.current).toBe(6);
+  expect(markSocialSeen).not.toHaveBeenCalled();
 });
 
-test('a failed "seen" keeps Kudos and comments counted', async () => {
-  getSocialBadge.mockResolvedValue({ incoming_requests: 0, new_kudos: 2, new_comments: 3 });
+test('a count asked for before the news was seen does not bring it back', async () => {
+  let old;
+  getSocialBadge.mockReturnValueOnce(new Promise((resolve) => { old = resolve; }));
+  const { result } = renderHook(() => useSocialBadge('/friends'));
+  getSocialBadge.mockResolvedValue({ incoming_requests: 1, new_kudos: 0 });
+  await act(async () => { await markNewsSeen(); });
+  await act(async () => old({ incoming_requests: 1, new_kudos: 2 }));
+  await waitFor(() => expect(result.current).toBe(1));
+  expect(getSocialBadge).toHaveBeenCalledTimes(2);
+});
+
+test('a failed refresh keeps the last count', async () => {
   const { result, rerender } = renderHook(({ path }) => useSocialBadge(path), { initialProps: { path: '/' } });
-  await waitFor(() => expect(result.current).toBe(5));
-  markSocialSeen.mockRejectedValue(new Error('offline'));
-  await act(async () => rerender({ path: '/friends' }));
-  expect(result.current).toBe(5);
+  await waitFor(() => expect(result.current).toBe(4));
+  getSocialBadge.mockRejectedValue(new Error('offline'));
+  rerender({ path: '/friends' });
+  await act(async () => {});
+  expect(result.current).toBe(4);
 });

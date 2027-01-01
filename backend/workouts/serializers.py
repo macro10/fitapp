@@ -979,3 +979,7 @@ class PushSubscriptionSerializer(serializers.Serializer):
 
 class PushEndpointSerializer(serializers.Serializer):
     endpoint = serializers.CharField(trim_whitespace=False)
+
+
+class SocialSeenSerializer(serializers.Serializer):
+    up_to = serializers.DateTimeField(required=False)  # `as_of` of the Activity that was shown

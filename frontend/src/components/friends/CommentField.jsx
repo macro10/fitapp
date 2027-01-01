@@ -140,7 +140,7 @@ export function CommentField({ workoutId, fieldRef, showField, onFocus, draft, s
             rows={1}
             dir="auto"
             value={text}
-            placeholder={to ? "Write a reply" : "Write a comment"}
+            placeholder={to ? "Reply" : "Comment"} // short: with large text a small phone has no room for more
             aria-label={to ? `Write a reply to ${to.username}` : "Write a comment"}
             aria-describedby={length >= COUNTER_FROM ? counterId : undefined}
             aria-invalid={length > MAX_COMMENT_LENGTH || undefined}

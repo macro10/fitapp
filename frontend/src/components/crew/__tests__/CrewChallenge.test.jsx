@@ -1,15 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import CrewPage from '../CrewPage';
-import FeedPage from '../../friends/FeedPage';
 import { Toaster } from '../../ui/toaster';
 import { clearFormMemory } from '../../../hooks/useFormMemory';
 import { clearKept } from '../../../utils/keptPages';
 import * as api from '../../../api';
 
 jest.mock('../../../api', () => ({
-  getFeed: jest.fn(), getCrew: jest.fn(), getFriends: jest.fn(), proposeChallenge: jest.fn(), joinChallenge: jest.fn(),
-  leaveChallenge: jest.fn(), takeBackChallenge: jest.fn(), hideChallenge: jest.fn(),
+  getCrew: jest.fn(), getFriends: jest.fn(), proposeChallenge: jest.fn(), joinChallenge: jest.fn(),
+  leaveChallenge: jest.fn(), takeBackChallenge: jest.fn(),
 }));
 
 const TODAY = '2026-12-16';
@@ -32,22 +31,19 @@ const refusal = (status, code, message) => ({ response: { status, data: { error:
 const open = (path) => render(
   <MemoryRouter initialEntries={[path]}>
     <Routes>
-      <Route path="/friends" element={<FeedPage />} />
       <Route path="/friends/crew" element={<CrewPage />} />
     </Routes>
     <Toaster />
   </MemoryRouter>
 );
-const openCard = async (challenge) => {
-  api.getCrew.mockResolvedValue(crewWith(challenge));
-  open('/friends');
-  await screen.findByRole('link', { name: 'Iron Crew' });
-  return screen.getByRole('region', { name: 'Crew' });
-};
 const openPage = async (challenge, canProposeFor) => {
   api.getCrew.mockResolvedValue(crewWith(challenge, canProposeFor));
   open('/friends/crew');
   await screen.findByRole('button', { name: 'Leave crew' });
+};
+const openCard = async (challenge) => {
+  await openPage(challenge);
+  return screen.getByRole('main');
 };
 const button = (name) => screen.getByRole('button', { name });
 const press = (name) => fireEvent.click(button(name));
@@ -63,7 +59,6 @@ beforeEach(() => {
   clearFormMemory();
   jest.useFakeTimers();
   jest.setSystemTime(new Date(2026, 11, 16, 12, 0)); // a Wednesday, local time
-  api.getFeed.mockResolvedValue({ results: [], next: null, has_friends: true });
   api.getFriends.mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
 });
 afterEach(() => {
@@ -71,31 +66,21 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe('on the Crew card', () => {
+describe('its text and Join', () => {
   test('in it: progress and your own part, nothing to press', async () => {
     const card = await openCard(IN);
     expect(card).toHaveTextContent('Everyone trains 3 days');
     expect(card).toHaveTextContent('2 of 4 made it');
     expect(card).toHaveTextContent('You: 2 of 3 days');
     expect(screen.getByTestId('challenge-bar')).toHaveAttribute('aria-hidden', 'true');
-    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join challenge' })).not.toBeInTheDocument();
   });
 
-  test('not in it: the line, how many are in, and buttons above the link, not in it', async () => {
+  test('not in it: how many are in, without a bar', async () => {
     const card = await openCard(OUT);
     expect(card).toHaveTextContent('3 are in');
     expect(screen.queryByTestId('challenge-bar')).not.toBeInTheDocument();
-    for (const name of ['Join challenge', 'Not now, challenge']) {
-      expect(button(name).closest('a')).toBeNull();
-      expect(button(name).closest('.z-10')).not.toBeNull();
-    }
-    expect(within(card).getAllByRole('link')).toHaveLength(1);
-  });
-
-  test.each([['hidden', { ...OUT, hidden: true }], ['none', null], ['an older answer', undefined]])('%s: nothing', async (_, challenge) => {
-    const card = await openCard(challenge);
-    expect(card).not.toHaveTextContent(/Everyone trains|are in/);
-    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(button('Join challenge')).toBeEnabled();
   });
 
   test('two taps on Join join once; then the focus is on the crew', async () => {
@@ -104,21 +89,10 @@ describe('on the Crew card', () => {
     const card = await openCard(OUT);
     press('Join challenge');
     press('Join challenge');
-    press('Not now, challenge');
     await act(async () => answer.resolve(crewWith(IN)));
     expect(api.joinChallenge).toHaveBeenCalledTimes(1);
     expect(api.joinChallenge).toHaveBeenCalledWith(9, TODAY);
-    expect(api.hideChallenge).not.toHaveBeenCalled();
     expect(card).toHaveTextContent('2 of 4 made it');
-    expect(card).toHaveFocus();
-  });
-
-  test('Not now takes it off the card', async () => {
-    api.hideChallenge.mockResolvedValue(crewWith({ ...OUT, hidden: true }));
-    const card = await openCard(OUT);
-    press('Not now, challenge');
-    await waitFor(() => expect(card).not.toHaveTextContent('Everyone trains'));
-    expect(api.hideChallenge).toHaveBeenCalledWith(9, TODAY);
     expect(card).toHaveFocus();
   });
 
@@ -151,7 +125,8 @@ describe('on the Crew card', () => {
     api.getCrew.mockResolvedValue(crewWith({ ...OUT, can_join: false }));
     press('Join challenge');
     expect(await screen.findByText('Joining was open until Thursday')).toBeInTheDocument();
-    await waitFor(() => expect(card).not.toHaveTextContent('Everyone trains'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Join challenge' })).not.toBeInTheDocument());
+    expect(card).toHaveTextContent('Everyone trains 3 days');
   });
 });
 

@@ -50,10 +50,6 @@ export function challengeLines(challenge, weekStartsOn) {
   };
 }
 
-/** The Crew card shows it to those in it and to those it can still ask to join. */
-export const isOnCard = (challenge) =>
-  Boolean(challenge) && (challenge.is_in || (challenge.can_join && !challenge.hidden));
-
 export const weekName = (monday, weekStartsOn) => (monday > weekStartsOn ? 'next week' : 'this week');
 
 export const weekText = (monday, weekStartsOn) => (

@@ -176,6 +176,43 @@ THREAD = [comment_row(6, "Noah", "Those squats looked easy. What is next?", like
           comment_row(3, "Maya", "Same time on Friday?")]
 
 
+STORIES_API, ACTIVITY_API = "**/api/feed/stories/", "**/api/social/activity/"
+
+
+def story_mock(item=None):
+    """Mocks for the row of stories: the viewer without one, and Priya (in no Feed post, so her name finds her story) with `item`."""
+    import datetime as dt
+    old = (dt.date.today() - dt.timedelta(days=9)).isoformat()
+    priya = item["user"] if item else {"id": 901, "username": "Priya"}
+    return [(STORIES_API, {"people": [
+        {"user": {"id": 2, "username": "atlas"}, "is_self": True, "latest_id": None, "latest_day": old, "items": []},
+        {"user": priya, "is_self": False, "latest_id": item and item["workout_id"], "latest_day": item["workout_day"] if item else old,
+         "items": [item] if item else []}]})]
+
+
+OPEN_STORY = [("click", "priya"), ("wait", 600)]
+
+
+def activity_mock(full=True):
+    """Mocks for the Activity sheet. Seen is faked too: a state must not clear the seeded news for the next one."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+
+    def at(hours):
+        return (now - timedelta(hours=hours)).isoformat()
+    people = [{"id": 980 + i, "username": n} for i, n in enumerate(("Priya", "Noah", "Maya"))]
+    work = {"id": 900001, "name": "Back Workout", "workout_day": (now - timedelta(days=2)).date().isoformat()}
+    items = [{"kind": "reaction", "workout": work, "people": [{"user": u, "kind": k} for u, k in zip(people, ("fire", "strong", "kudos"))],
+              "count": 4, "created_at": at(1), "new": True},
+             {"kind": "comment", "workout": work, "user": people[1], "text": "Solid session, those rows are moving.", "comment_id": 99001,
+              "created_at": at(3), "new": True},
+             {"kind": "reply", "workout": work, "user": people[2], "text": "Same time on Friday?", "comment_id": 99002,
+              "created_at": at(50), "new": False, "on_own": False}]
+    return [(ACTIVITY_API, {"requests": [{"id": 99003, "created_at": at(2), "from": {"id": 985, "username": "Sam"}}] if full else [],
+                            "invitations": [], "items": items if full else [], "unseen": 5 if full else 0}),
+            ("**/api/social/seen/", 204)]
+
+
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
     return {"name": name, "route": route, "path": path or route, "steps": list(steps), "themes": themes, **opts}
 
@@ -250,10 +287,10 @@ SCREENS = [
     S("Feed - API error", "/friends", mock=[("**/api/feed/**", 500)]),
     S("Feed - no friends", "/friends", themes=BOTH, expect="link:^add by username$",
       mock=[(FEED_API, {"results": [], "next": None, "has_friends": False, **NO_MOMENTS}), (CREW_API, NO_CREW), (FRIENDS_API, NO_FRIENDS)]),
-    S("Feed - crew target reached", "/friends", themes=BOTH, mock=crew_reached(), like="Feed", expect="link:reached its target"),
-    S("Feed - start a crew", "/friends", themes=BOTH, mock=[(FEED_API, NO_MOMENTS), (CREW_API, NO_CREW)], like="Feed",
-      expect="^train as a crew$"),
-    S("Feed - crew invitation", "/friends", themes=BOTH, like="Feed", expect="^sam invited you to morning lifters$",
+    S("Feed - crew target reached", "/friends", themes=BOTH, mock=crew_reached(), expect="link:reached its target"),
+    S("Feed - start a crew", "/friends", themes=BOTH, mock=[(FEED_API, NO_MOMENTS), (CREW_API, NO_CREW)],
+      expect="link:crew"),
+    S("Feed - crew invitation", "/friends", themes=BOTH, expect="link:morning lifters",
       mock=[(FEED_API, NO_MOMENTS), (CREW_API, {**NO_CREW, "invitations": [
           {"crew": {"id": 999999, "name": "Morning Lifters"}, "from": {"id": 999999, "username": "sam"}}]})]),
     S("Manage friends", "/friends/manage", themes=BOTH),
@@ -397,29 +434,46 @@ SCREENS = [
     S("Friend profile - API error", "/friends/people/:id", "/friends/people/{friend}", mock=[("**/api/friends/**", 500)],
       expect="couldn.t load this page"),
     # The Feed's posts (friends/FeedPost.jsx); a post's link is named by all it says
-    S("Feed - own post", "/friends", like="Feed", steps=[("scroll", "li[data-testid=feed-item]:has([data-testid=record-panel]):not(:has(button[aria-pressed]))")],
+    S("Feed - own post", "/friends", steps=[("scroll", "li[data-testid=feed-item]:has([data-testid=record-panel]):not(:has(button[aria-pressed]))")],
       expect=r"link:^you .*workout.*bent over barbell row, .*185 lb.*10 lb more than before"),
-    S("Feed - cardio", "/friends", like="Feed", mock=feed_mock(
+    S("Feed - cardio", "/friends", mock=feed_mock(
         feed_item(1, "Maya", "Cardio Workout", feed_record("Running, Treadmill", "distance", 8.05, 1.61, "km"), **CARDIO),
         feed_item(2, "Noah", "Cardio Workout", comment=("Maya", "Nice and easy."), **CARDIO), feed_item(3, "Kim", "Cardio Workout", **CARDIO)),
       expect=r"link:^maya cardio workout.*running, treadmill, .*\d (mi|km).*30 min"),
-    S("Feed - long texts", "/friends", like="Feed", themes=BOTH, mock=FEED_LONG, expect="link:^maximiliana_.*everything else.*alternating renegade row, .*11 more lifts"),
-    S("Feed - hidden record", "/friends", like="Feed", mock=feed_mock(
+    S("Feed - long texts", "/friends", themes=BOTH, mock=FEED_LONG, expect="link:^maximiliana_.*everything else.*alternating renegade row, .*11 more lifts"),
+    S("Feed - hidden record", "/friends", mock=feed_mock(
         feed_item(1, "Maya", "Back Workout", feed_record("Pullups", "e1rm", None, None), total_volume=0)),
       expect=r"link:^maya back workout.*pullups, strongest yet(?!, )"),
-    S("Feed - reaction picker", "/friends", like="Feed", themes=BOTH, mock=FEED_PICK, expect="dialog:^choose a reaction$",
+    S("Feed - reaction picker", "/friends", themes=BOTH, mock=FEED_PICK, expect="dialog:^choose a reaction$",
       steps=[("hold", "li:has([data-testid=record-panel]) button[aria-label^='React to']", 0.5), ("wait", 900)]),
     # the click on the one who reacted first proves that the sheet lists everyone, not just the post's three
-    S("Feed - who reacted", "/friends", like="Feed", mock=FEED_WHO, steps=[("click", "^reactions: you, "), ("wait", 600), ("click", "^priya$")],
+    S("Feed - who reacted", "/friends", mock=FEED_WHO, steps=[("click", "^reactions: you, "), ("wait", 600), ("click", "^priya$")],
       expect="dialog:^reactions$"),
-    S("Feed - comments sheet", "/friends", like="Feed", themes=BOTH, mock=[(COMMENTS_API, {"comments": THREAD})],
+    S("Feed - comments sheet", "/friends", themes=BOTH, mock=[(COMMENTS_API, {"comments": THREAD})],
       steps=[("click", "^comment on maya"), ("wait", 600)], expect=["dialog:^comments$", "button:^reply to noah$"]),
-    S("Feed - comments empty", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": []})],
+    S("Feed - comments empty", "/friends", mock=[(COMMENTS_API, {"comments": []})],
       steps=[("click", "^comment on noah"), ("wait", 600)], expect=["dialog:^comments$", "!button:^reply to"]),
-    S("Feed - replying", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": THREAD})],
+    S("Feed - replying", "/friends", mock=[(COMMENTS_API, {"comments": THREAD})],
       steps=[("click", "^comment on maya"), ("wait", 600), ("click", "^reply to noah")], expect=["dialog:^comments$", "button:^cancel"]),
-    S("Feed - delete comment with replies", "/friends", like="Feed", mock=[(COMMENTS_API, {"comments": THREAD})],
+    S("Feed - delete comment with replies", "/friends", mock=[(COMMENTS_API, {"comments": THREAD})],
       steps=[("click", "^comment on your"), ("wait", 600), ("click", "^delete comment by noah")], expect="alertdialog:^delete this comment"),
+    # The stories above the Feed (friends/StoriesRow.jsx, StoryViewer.jsx)
+    S("Feed - story record", "/friends", themes=BOTH, steps=OPEN_STORY, expect="dialog:.",
+      mock=story_mock(feed_item(1, "Priya", "Back Workout", feed_record("Bent Over Barbell Row")))),
+    S("Feed - story muscles", "/friends", steps=OPEN_STORY, expect="dialog:.",
+      mock=story_mock(feed_item(1, "Priya", "Legs Workout", main=("legs",)))),
+    S("Feed - story cardio", "/friends", steps=OPEN_STORY, expect="dialog:.",
+      mock=story_mock(feed_item(1, "Priya", "Cardio Workout", **CARDIO))),
+    S("Feed - story comments", "/friends", steps=[*OPEN_STORY, ("click", "say something nice"), ("wait", 600)], expect="dialog:^comments$",
+      mock=[*story_mock(feed_item(1, "Priya", "Back Workout", feed_record("Bent Over Barbell Row"))), (COMMENTS_API, {"comments": THREAD})]),
+    S("Feed - nobody trained", "/friends", mock=story_mock(), expect="^friends$"),
+    # The bell (friends/ActivitySheet.jsx)
+    S("Feed - activity", "/friends", themes=BOTH, mock=activity_mock(), steps=[("click", "^activity"), ("wait", 600)],
+      expect=["dialog:^activity$", "button:^accept"]),
+    S("Feed - activity empty", "/friends", mock=activity_mock(full=False), steps=[("click", "^activity"), ("wait", 600)],
+      expect=["dialog:^activity$", "!button:^(accept|retry)"]),
+    S("Feed - activity error", "/friends", mock=[(ACTIVITY_API, 500)], steps=[("click", "^activity"), ("wait", 600)],
+      expect=["dialog:^activity$", "button:^retry$"]),
     S("Friend workout - API error", "/friends/workouts/:id", "/friends/workouts/{friend_workout}",
       mock=[("**/api/feed/workouts/**", 500)], expect="couldn.t load this workout"),
     S("Exercise selector - API error", "/workout/exercise-selector", mock=[("**/api/exercises/**", 500)],
@@ -518,6 +572,13 @@ BACK = {
           via=["/", "/friends/workouts/:id"]),
         F("Feed: comments sheet closed -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"), ("tap", "^close$"),
           ("same", "f"), FEED_ITEM, ("back", "f")], via=["/", "/friends/workouts/:id"]),
+        # no scroll before the mark: the run at the bottom waits for a new address, and a story keeps the address
+        F("Feed: story -> back", [HOME, FEED, ("mark", "f"), ("tap", "css:[data-story-of]"), ("back", "f")], via=["/"]),
+        # the sheet is no back step: back from the workout shows it again, closing it leaves the page we marked
+        F("Feed: activity row -> workout -> back", [
+            HOME, FEED, ("mark", "f"), ("tap", "^activity"), ("tap", "css:[role=dialog] a[href*='/workouts/']"),
+            ("at", "^/(friends/)?workouts/"), ("backnot", "^/(friends/)?workouts/"), ("tap", "^close$"), ("same", "f")],
+          via=["/", "/friends/workouts/:id"]),
     ],
     "Friend profile": [F("Friend profile: workout -> back", [
         HOME, FEED, ("tap", "^maya$"), ("scroll", 300), ("mark", "fp"),
@@ -615,6 +676,7 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
     "Workout view - first of its kind": GLANCE_MOCKED,
     **{f"Feed - {name}": "same page as 'Feed', whose flows open a post and its comments" for name in (
+        "story record", "story muscles", "story cardio", "story comments", "nobody trained", "activity", "activity empty", "activity error",
         "comments sheet", "comments empty", "replying", "delete comment with replies",
         "own post", "cardio", "long texts", "hidden record", "reaction picker", "who reacted")},
     "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",

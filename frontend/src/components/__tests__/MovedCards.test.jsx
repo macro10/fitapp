@@ -8,7 +8,7 @@ import OverallProgressTab from '../analytics/tabs/OverallProgressTab';
 import RecapCard from '../recap/RecapCard';
 import RecapWeek from '../recap/RecapWeek';
 import CrewLink from '../crew/CrewLink';
-import CrewWeek from '../crew/CrewWeek';
+import CrewRow from '../crew/CrewRow';
 import { FeedList } from '../friends/FeedPost';
 import TemplatePicker from '../workoutLogger/TemplatePicker';
 import { newDraft, saveDraft } from '../../utils/workoutDrafts';
@@ -146,9 +146,9 @@ test('the crew link and the crew week open the crew page', async () => {
   await tapAndBack(screen.getByRole('link', { name: 'Start a crew' }), '/friends/crew', () => screen.getByText('Start a crew'));
 });
 
-test('the crew week card opens the crew page', async () => {
+test('the crew row opens the crew page', async () => {
   const crew = { id: 5, name: 'Iron Crew', members: [], invited: [], week: null, challenge: null };
-  await show(<CrewWeek crew={crew} today="2026-12-22" challengeActions={{}} />, '/friends');
+  await show(<CrewRow crew={{ data: { crew, invitations: [], suggest_start: false }, status: 'ready' }} />, '/friends');
   await tapAndBack(screen.getByRole('link', { name: 'Iron Crew' }), '/friends/crew', () => screen.getByText('Iron Crew'));
 });
 

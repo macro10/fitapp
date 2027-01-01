@@ -63,9 +63,15 @@ class FeedService:
         """
         owner_ids = visible_owner_ids(viewer) if friend is None else [friend.pk]
         start = (page_number - 1) * FEED_PAGE_SIZE
-        qs = (
-            Workout.objects.filter(user_id__in=owner_ids)
-            .select_related('user')
+        newest_first = Workout.objects.filter(user_id__in=owner_ids).order_by('-date', '-id')
+        workouts = FeedService.items(viewer, newest_first[start:start + FEED_PAGE_SIZE + 1], friend_ids)
+        return workouts[:FEED_PAGE_SIZE], len(workouts) > FEED_PAGE_SIZE
+
+    @staticmethod
+    def items(viewer, workouts, friend_ids):
+        """The queryset's workouts, all visible to the viewer, as a list with everything FeedItemSerializer reads."""
+        workouts = list(
+            workouts.select_related('user')
             .prefetch_related('performed_exercises', Prefetch(
                 'performed_exercises__exercise',  # for the muscle groups trained
                 queryset=Exercise.objects.defer('instructions', 'images', 'primaryMuscles'),
@@ -77,13 +83,10 @@ class FeedService:
                     Sum('performed_exercises__duration_sec'), 0, output_field=IntegerField(),
                 ),
             )
-            .order_by('-date', '-id')
         )
-        rows = list(qs[start:start + FEED_PAGE_SIZE + 1])
-        workouts = rows[:FEED_PAGE_SIZE]
         FeedService._attach_kudos(viewer, workouts, friend_ids)
         attach_comments(workouts)
-        return workouts, len(rows) > FEED_PAGE_SIZE
+        return workouts
 
     @staticmethod
     def _attach_kudos(viewer, workouts, friend_ids):

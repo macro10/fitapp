@@ -142,3 +142,97 @@ test('a crew that fails to load can be retried', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('heading', { name: 'Iron Crew' })).toBeInTheDocument();
 });
+
+describe('the week', () => {
+  const week = { trained_days: 9, target: 12, streak: 6, counts_you: true };
+  const openWeek = async (extra, members = [me, ging]) => {
+    const overview = crewWith(members);
+    api.getCrew.mockResolvedValue({ ...overview, crew: { ...overview.crew, ...extra } });
+    open();
+    return screen.findByRole('list', { name: 'Days trained this week' });
+  };
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 16, 21, 0)); // late Wednesday the 16th, local time
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test("each member's days, You first: only names and trained days", async () => {
+    const list = await openWeek({
+      members: [{ user: me, trained_days: ['2026-12-14', '2026-12-16'] }, { user: ging, trained_days: [] }],
+    });
+    const rows = [...list.children];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('You');
+    expect(rows[0]).toHaveTextContent('trained Monday and Wednesday');
+    expect(rows[1]).toHaveTextContent('ging');
+    expect(rows[1]).toHaveTextContent('no days yet');
+    expect(api.getCrew).toHaveBeenCalledWith('2026-12-16');
+    expect(screen.queryByText(/Invite friends to see their days/)).not.toBeInTheDocument();
+  });
+
+  test('the shared target once, the ring only for the eye', async () => {
+    await openWeek({ week });
+    expect(screen.getAllByText(/9 of 12 days/)).toHaveLength(1);
+    expect(screen.getByText('6-week streak')).toBeInTheDocument();
+    expect(screen.getByTestId('crew-ring')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  test('the first week has no target, so no ring', async () => {
+    await openWeek({ week: { trained_days: 3, target: null, streak: 0, counts_you: false } });
+    expect(screen.getByText('3 days this week')).toBeInTheDocument();
+    expect(screen.getByText('Your first shared week starts Monday')).toBeInTheDocument();
+    expect(screen.queryByTestId('crew-ring')).not.toBeInTheDocument();
+  });
+
+  test('joined in the middle of a week', async () => {
+    await openWeek({ week: { ...week, counts_you: false } });
+    expect(screen.getByText('Your days count from Monday')).toBeInTheDocument();
+  });
+
+  test('alone in the crew: one line about inviting friends', async () => {
+    await openWeek({}, [me]);
+    expect(screen.getByText(/Invite friends to see their days/)).toBeInTheDocument();
+  });
+});
+
+describe('an invitation', () => {
+  const INVITED = { ...NO_CREW, invitations: [{ crew: { id: 5, name: 'Iron Crew' }, from: ging }] };
+  const refusal = (status, message) => ({ response: { status, data: { error: { message } } } });
+  beforeEach(() => api.getCrew.mockResolvedValue(INVITED));
+
+  test('joining shows the crew', async () => {
+    api.acceptCrewInvitation.mockResolvedValue(crewWith([me, ging]));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Join Iron Crew' }));
+    expect(await screen.findByRole('button', { name: 'Leave crew' })).toBeInTheDocument();
+    expect(screen.queryByText(/invited you/)).not.toBeInTheDocument();
+    expect(api.acceptCrewInvitation).toHaveBeenCalledWith(5, toDateKey());
+  });
+
+  test('"Not now" declines it', async () => {
+    api.declineCrewInvitation.mockResolvedValue(NO_CREW);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now, Iron Crew' }));
+    await waitFor(() => expect(screen.queryByText(/invited you/)).not.toBeInTheDocument());
+    expect(api.declineCrewInvitation).toHaveBeenCalledWith(5, toDateKey());
+  });
+
+  test("a full crew: the server's words, and the invitation stays", async () => {
+    api.acceptCrewInvitation.mockRejectedValue(refusal(400, 'Iron Crew is full right now'));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Join Iron Crew' }));
+    expect(await screen.findByText('Iron Crew is full right now')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join Iron Crew' })).toBeEnabled();
+  });
+
+  test('withdrawn meanwhile: it goes away', async () => {
+    api.acceptCrewInvitation.mockRejectedValue(refusal(404, 'Not found.'));
+    open();
+    const join = await screen.findByRole('button', { name: 'Join Iron Crew' });
+    api.getCrew.mockResolvedValue(NO_CREW);
+    fireEvent.click(join);
+    await waitFor(() => expect(screen.queryByText(/invited you/)).not.toBeInTheDocument());
+    expect(screen.queryByText('Not found.')).not.toBeInTheDocument();
+  });
+});
