@@ -787,16 +787,6 @@ class CommentInputSerializer(serializers.Serializer):
         return text
 
 
-class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
-    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
-    user = PublicUserSerializer(read_only=True)
-    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
-
-    class Meta:
-        model = Kudos
-        fields = ['user', 'kind', 'is_friend']
-
-
 class FeedItemSerializer(serializers.ModelSerializer):
     """
     A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
@@ -815,16 +805,15 @@ class FeedItemSerializer(serializers.ModelSerializer):
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
     my_reaction = serializers.CharField(read_only=True)
-    reacted_by = ReactionSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     latest_comment = LatestCommentSerializer(read_only=True)
     is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'workout_day', 'saved_at', 'name', 'exercise_count', 'total_sets',
-                  'total_volume', 'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
-                  'reactions', 'my_reaction', 'reacted_by', 'comment_count', 'latest_comment', 'is_own']
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
+                  'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
+                  'reactions', 'my_reaction', 'comment_count', 'latest_comment', 'is_own']
         read_only_fields = fields
 
     def get_total_volume(self, obj):
@@ -871,6 +860,16 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
 
     def get_uses_body_weight(self, obj):
         return obj.exercise.body_weight_share is not None  # the exercise, not the snapshot: no weigh-in still reads "10 × BW"
+
+
+class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
+    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
+    user = PublicUserSerializer(read_only=True)
+    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
+
+    class Meta:
+        model = Kudos
+        fields = ['user', 'kind', 'is_friend']
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):

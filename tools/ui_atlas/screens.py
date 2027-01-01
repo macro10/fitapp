@@ -108,56 +108,6 @@ SUPERSET = EXERCISE + MORE + [("click", "start a superset"), ("wait", 800), ("se
                               ("click", "bent over barbell row"), ("wait", 600)]
 
 GLANCE = "**/api/workouts/*/glance/**"
-FEED_API = "**/api/feed/?*"
-
-
-def reacted(name, kind, uid, friend=True):
-    return {"user": {"id": uid, "username": name}, "kind": kind, "is_friend": friend}
-
-
-def feed_record(lift, kind="heaviest", value=185.0, gain=10.0, unit="lb", reps=5, **more):
-    """A Feed item's `headline`. value None = a friend's bodyweight estimate, whose numbers the server withholds."""
-    logged = {"weight": value, "weight_unit": "lb", "reps": reps, "uses_body_weight": False} if kind == "heaviest" else None
-    return {"exercise_id": 1, "exercise_name": lift, "is_custom": False, "kind": kind, "value": value, "unit": unit, "gain": gain,
-            "set": logged, "more_records": 0, "more_lifts": 0, **more}
-
-
-def feed_item(n, who, name, headline=None, main=("back",), by=(), comment=None, comments=1, **more):
-    """One item of the Feed's answer, done yesterday; by = those who reacted, comment = (who, text)."""
-    import datetime as dt
-    day = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-    kinds = [r["kind"] for r in by]
-    pr = headline and {k: headline[k] for k in ("exercise_id", "exercise_name", "is_custom", "kind", "value", "unit")}
-    shown = headline and headline["value"] is not None
-    return {"workout_id": 900000 + n, "user": {"id": 900 + n, "username": who}, "date": day + "T12:00:00-05:00", "workout_day": day,
-            "saved_at": day + "T13:00:00-05:00", "name": name, "exercise_count": 1, "total_sets": 3, "total_volume": 4440,
-            "cardio_duration_sec": 0, "prs": [{**pr, "performed_exercise_id": 1 if shown else None, "set_index": 0 if shown else None}] if pr else [],
-            "headline": headline, "muscles": {"main": list(main), "secondary": []}, "kudos_count": len(by), "kudoed_by_me": False,
-            "reactions": {k: kinds.count(k) for k in ("kudos", "strong", "fire")}, "my_reaction": None, "reacted_by": list(by)[:3],
-            "comment_count": comments if comment else 0, "is_own": False,
-            "latest_comment": comment and {"user": {"id": 990, "username": comment[0]}, "text": comment[1], "created_at": day + "T14:00:00-05:00"}, **more}
-
-
-def feed_mock(*items):
-    return [(FEED_API, {"results": list(items), "next": None, "crew_moments": [], "challenge_moments": []})]
-
-
-CARDIO = {"total_sets": 0, "total_volume": 0, "cardio_duration_sec": 1800, "main": ()}
-LONG_NAME, LONG_LIFT = "Maximiliana_Featherstonehaugh_1987", "Single Arm Overhead Kettlebell Squat with Alternating Renegade Row"
-FEED_LONG = feed_mock(
-    feed_item(1, LONG_NAME, "Saturday Morning Shoulders, Chest, Arms and Everything Else I Could Fit In",
-              feed_record(LONG_LIFT, is_custom=True, value=1002.5, gain=12.5, reps=12, more_lifts=11), main=("shoulders", "legs"),
-              by=[reacted(LONG_NAME + "_jr", "strong", 951), reacted("Bartholomew.Montgomery-Cholmondeley", "fire", 952)], comments=128,
-              comment=(LONG_NAME + "_jr", "I have never seen anyone hold that position for so long, let alone with that much weight overhead. "
-                       "Next week you have to show me how you set up for it, because mine falls over every single time!")),
-    feed_item(2, LONG_NAME, "Saturday Morning Shoulders, Chest, Arms and Everything Else I Could Fit In"))
-# a friend's record nobody reacted to, and five people who reacted (the workout page's answer lists everyone, the viewer too)
-FEED_PICK = feed_mock(feed_item(1, "Maya", "Back Workout", feed_record("Bent Over Barbell Row")), feed_item(2, "Noah", "Legs Workout", main=("legs",)))
-REACTED = [reacted("Priya", "kudos", 951, False), reacted("Jonas", "strong", 952, False), reacted("Kim", "fire", 953),
-           reacted("Noah", "strong", 954), reacted("atlas", "fire", 2, False)]
-WHO_REACTED = {"kudos_count": 5, "kudoed_by_me": True, "my_reaction": "fire", "reactions": {"kudos": 1, "strong": 2, "fire": 2}}
-FEED_WHO = [(FEED_API, {**{f"results.0.{k}": v for k, v in WHO_REACTED.items()}, "results.0.reacted_by": [REACTED[3], REACTED[2], REACTED[1]]}),
-            ("**/api/feed/workouts/*/", {**WHO_REACTED, "reacted_by": REACTED})]
 
 
 def S(name, route, path=None, steps=(), themes=LIGHT, **opts):
@@ -380,22 +330,6 @@ SCREENS = [
     S("Crew - API error", "/friends/crew", mock=[("**/api/crew/**", 500)], expect="button:^retry$"),
     S("Friend profile - API error", "/friends/people/:id", "/friends/people/{friend}", mock=[("**/api/friends/**", 500)],
       expect="couldn.t load this page"),
-    # The Feed's posts (friends/FeedPost.jsx); a post's link is named by all it says
-    S("Feed - own post", "/friends", like="Feed", steps=[("scroll", "li[data-testid=feed-item]:has([data-testid=record-panel]):not(:has(button[aria-pressed]))")],
-      expect=r"link:^you .*workout.*bent over barbell row, .*185 lb.*10 lb more than before"),
-    S("Feed - cardio", "/friends", like="Feed", mock=feed_mock(
-        feed_item(1, "Maya", "Cardio Workout", feed_record("Running, Treadmill", "distance", 8.05, 1.61, "km"), **CARDIO),
-        feed_item(2, "Noah", "Cardio Workout", comment=("Maya", "Nice and easy."), **CARDIO), feed_item(3, "Kim", "Cardio Workout", **CARDIO)),
-      expect=r"link:^maya cardio workout.*running, treadmill, .*\d (mi|km).*30 min"),
-    S("Feed - long texts", "/friends", like="Feed", themes=BOTH, mock=FEED_LONG, expect="link:^maximiliana_.*everything else.*alternating renegade row, .*11 more lifts"),
-    S("Feed - hidden record", "/friends", like="Feed", mock=feed_mock(
-        feed_item(1, "Maya", "Back Workout", feed_record("Pullups", "e1rm", None, None), total_volume=0)),
-      expect=r"link:^maya back workout.*pullups, strongest yet(?!, )"),
-    S("Feed - reaction picker", "/friends", like="Feed", themes=BOTH, mock=FEED_PICK, expect="dialog:^choose a reaction$",
-      steps=[("hold", "li:has([data-testid=record-panel]) button[aria-label^='React to']", 0.5), ("wait", 900)]),
-    # the click on the one who reacted first proves that the sheet lists everyone, not just the post's three
-    S("Feed - who reacted", "/friends", like="Feed", mock=FEED_WHO, steps=[("click", "^reactions: you, "), ("wait", 600), ("click", "^priya$")],
-      expect="dialog:^reactions$"),
     S("Friend workout - API error", "/friends/workouts/:id", "/friends/workouts/{friend_workout}",
       mock=[("**/api/feed/workouts/**", 500)], expect="couldn.t load this workout"),
     S("Exercise selector - API error", "/workout/exercise-selector", mock=[("**/api/exercises/**", 500)],
@@ -433,8 +367,6 @@ SCREENS = [
 HOME, PROGRESS, FEED = ("goto", "/"), ("tap", "css:nav a[href='/analytics']"), ("tap", "css:nav a[href='/friends']")
 CARD = ("tap", "^(back|legs|chest|arm)")
 FEED_ITEM = ("tap", "css:a[data-tap='link'][href^='/friends/workouts/']")  # the Feed Item link (named by who + short title + ...)
-# a friend's record panel in its middle: the post's link must lie over it
-FEED_PANEL = ("tap", "point:css:li:has(button[aria-pressed]) [data-testid=record-panel]")
 EXERCISE_LINK = ("tap", "css:main a[href^='/exercises/']")
 LOG_BENCH = [("tap", "^start workout$"), ("fill", "bench press"), ("tap", "^bench press"), ("tap", "^log set"),
              ("tap", "^done$")]
@@ -489,7 +421,7 @@ BACK = {
     ],
     "Feed": [
         F("Feed: item -> friend workout -> back", [HOME, FEED, ("scroll", 800), ("mark", "f"),
-                                                   FEED_PANEL, ("at", "^/friends/workouts/"),
+                                                   FEED_ITEM,
                                                    ("scroll", 400), ("back", "f")],
           via=["/", "/friends/workouts/:id"]),
         F("Feed: comment on -> friend workout -> back", [HOME, FEED, ("mark", "f"), ("tap", "^comment on"),
@@ -590,8 +522,6 @@ BACK_NA = {  # page states without a flow, and why (overlays get the close check
     "Logger - exercise screen (superset)": "covered by 'Logger: exercise -> back -> workout ...' (same page, in a superset)",
     "Logger - exercise screen (first time)": "covered by 'Logger: exercise -> back -> workout ...' (same page, hint shown)",
     "Workout view - first of its kind": GLANCE_MOCKED,
-    **{f"Feed - {name}": "same page as 'Feed', whose flows open a post and its comments" for name in (
-        "own post", "cardio", "long texts", "hidden record", "reaction picker", "who reacted")},
     "Workout view - glance error": GLANCE_MOCKED + "; the lift list under the error is the same list",
     "Workout summary (just finished)": "covered by 'Workout summary Done -> Home' (same page, with the duration)",
     "Workout summary (first time)": "covered by 'Workout summary Done -> Home' (same page, hint shown)",

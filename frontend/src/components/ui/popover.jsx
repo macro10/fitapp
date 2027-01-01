@@ -8,9 +8,6 @@ const Popover = withOverlay(PopoverPrimitive.Root, "Popover")
 
 const PopoverTrigger = PopoverPrimitive.Trigger
 
-/** What the content is placed at, when that is not the trigger. */
-const PopoverAnchor = PopoverPrimitive.Anchor
-
 const PopoverContent = React.forwardRef(({ className, align = "center", sideOffset = 4, ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
@@ -26,4 +23,4 @@ const PopoverContent = React.forwardRef(({ className, align = "center", sideOffs
 ))
 PopoverContent.displayName = PopoverPrimitive.Content.displayName
 
-export { Popover, PopoverTrigger, PopoverAnchor, PopoverContent }
+export { Popover, PopoverTrigger, PopoverContent }

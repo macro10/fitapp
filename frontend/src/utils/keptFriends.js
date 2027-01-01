@@ -1,7 +1,6 @@
 // The Feed, friends' pages and the opened friends' workouts as kept pages, and reactions and comments reaching all of them.
 import { CREW_KEY } from "./crew";
 import { dropKept, dropKeptStartingWith, getKept, keptKeysStartingWith, setKept } from "./keptPages";
-import { facesFrom } from './reactions';
 
 export const FRIENDS_KEY = "friends"; // { friends, incoming, outgoing }
 export const REQUEST_COUNT_KEY = "friend-request-count"; // from the badge; null while it is first asked for
@@ -55,10 +54,9 @@ export function keepName(workoutId, name) {
   if (workout) setKept(friendWorkoutKey(workoutId), { ...workout, name });
 }
 
-/** Reactions as the server just answered, so the Feed and the workout's page agree whichever is opened next. `me`: the viewer's username. */
-export function keepReactions(workoutId, { kudos = [], reacted_by, ...counts }, me) {
-  const faces = reacted_by && { reacted_by: facesFrom({ reacted_by }, me) };
-  changeFeedItem(workoutId, () => ({ ...counts, ...faces }));
+/** Reactions as the server just answered, so the Feed and the workout's page agree whichever is opened next. */
+export function keepReactions(workoutId, { kudos = [], reacted_by, ...counts }) {
+  changeFeedItem(workoutId, () => counts);
   const workout = getKept(friendWorkoutKey(workoutId));
   if (workout) setKept(friendWorkoutKey(workoutId), { ...workout, ...counts, kudos, reacted_by });
 }

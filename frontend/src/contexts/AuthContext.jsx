@@ -77,9 +77,6 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/** The signed-in user's name; null when unknown or without a provider. */
-export const useUsername = () => useContext(AuthContext)?.username ?? null;
-
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");

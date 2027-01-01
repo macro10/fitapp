@@ -11,8 +11,8 @@ export function initials(username) {
   return name.slice(0, 2).toUpperCase();
 }
 
-/** Initials avatar for the public user shape `{ id, username }`. `short`: one letter, for small ones that overlap. */
-export function UserAvatar({ user, short, className }) {
+/** Initials avatar for the public user shape `{ id, username }`. */
+export function UserAvatar({ user, className }) {
   return (
     <div
       aria-hidden="true"
@@ -21,7 +21,7 @@ export function UserAvatar({ user, short, className }) {
         className
       )}
     >
-      {initials(user?.username).slice(0, short ? 1 : 2)}
+      {initials(user?.username)}
     </div>
   );
 }

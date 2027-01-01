@@ -1,6 +1,6 @@
 // Feed Items for display: grouped by Workout Day, and their headline record in plain words.
 // `headline` = { exercise_name, kind, value|null, unit, gain|null, set|null, more_records, more_lifts (other lifts with a record), is_custom }; weights in lb,
-// `set` (Estimated 1RM and heaviest) in the unit it was entered in.
+// `set` (Estimated 1RM only) in the unit it was entered in.
 import { formatDuration } from './cardio';
 import { formatPrValue } from './exerciseDetail';
 import { formatWeight } from './weight';
@@ -33,7 +33,7 @@ const WHAT = {
   e1rm: 'strongest yet',
 };
 
-/** The real set behind a record: "185 lb × 8"; a bodyweight one "8 × BW + 25 lb". */
+/** The real set behind an Estimated 1RM: "185 lb × 8"; a bodyweight one "8 × BW + 25 lb". */
 export function realSet({ weight, reps, weight_unit, uses_body_weight }, unit) {
   const shown = formatWeight(weight, unit, weight_unit);
   if (!uses_body_weight) return `${shown} × ${reps}`;
@@ -42,7 +42,6 @@ export function realSet({ weight, reps, weight_unit, uses_body_weight }, unit) {
 
 function valueText(headline, unit) {
   if (headline.kind === 'e1rm') return headline.set ? realSet(headline.set, unit) : '';
-  if (headline.kind === 'heaviest' && headline.set) return realSet(headline.set, unit);
   const value = formatPrValue(headline, headline.value, unit);
   return headline.kind === 'added' ? `BW + ${value}` : value;
 }

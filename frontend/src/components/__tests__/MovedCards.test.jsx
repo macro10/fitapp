@@ -9,7 +9,7 @@ import RecapCard from '../recap/RecapCard';
 import RecapWeek from '../recap/RecapWeek';
 import CrewLink from '../crew/CrewLink';
 import CrewWeek from '../crew/CrewWeek';
-import { FeedList } from '../friends/FeedPost';
+import { FeedDays } from '../friends/FeedItem';
 import TemplatePicker from '../workoutLogger/TemplatePicker';
 import { newDraft, saveDraft } from '../../utils/workoutDrafts';
 import { clearKept } from '../../utils/keptPages';
@@ -22,7 +22,7 @@ jest.mock('../../api', () => new Proxy({}, {
     : (...args) => (mockApi[name] ? Promise.resolve(mockApi[name](...args)) : new Promise(() => {}))),
 }));
 jest.mock('../../hooks/use-toast', () => ({ useToast: () => ({ toast: jest.fn() }) }));
-jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: 'tok', username: 'noah', logout: jest.fn() }), useUsername: () => 'noah' }));
+jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: 'tok', username: 'noah', logout: jest.fn() }) }));
 const day = '2026-12-08';
 const mockWorkouts = {
   workouts: [{ id: 2, name: 'Arm Workout', date: `${day}T12:00:00Z`, workout_day: day, total_volume: 1900, exercise_count: 3, total_sets: 12 }],
@@ -157,6 +157,6 @@ test('a Feed item opens the workout', async () => {
     workout_id: 7, user: { id: 2, username: 'noah' }, date: `${day}T15:00:00Z`, workout_day: day, name: 'Chest Workout',
     exercise_count: 4, total_sets: 12, total_volume: 10000, cardio_duration_sec: 0, kudos_count: 0, kudoed_by_me: false, is_own: false,
   };
-  await show(<FeedList items={[item]} moments={[]} more={false} />, '/friends');
+  await show(<FeedDays items={[item]} moments={[]} more={false} />, '/friends');
   await tapAndBack(link('/friends/workouts/7'), '/friends/workouts/7', () => screen.getByText('Chest'));
 });

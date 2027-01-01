@@ -1,24 +1,25 @@
 // A Feed Item's whole workout, read-only (/friends/workouts/:id): own or a friend's (ADR 0004).
 // Reuses PerformedExerciseList in its `social` mode: no exercise-detail links, bodyweight sets read
 // "10 × BW + 25 lb" (never a load or body weight); all PR badges listed; the viewer's own workout (`is_own`) renders normally. No delete / edit / template / repeat actions.
-// Reactions: a button on a friend's workout (none on your own), and everyone who can see it sees who reacted.
+// Reactions: buttons on a friend's workout (none on your own), and everyone who can see it sees who reacted.
 // Comments: everyone who can see it reads and writes them (Comments.jsx).
 // 404 (deleted, or no longer friends) → "not available".
 import { useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { getFeedWorkout } from "../../api";
 import { Button } from "../ui/button";
 import { UserAvatar } from "../ui/user-avatar";
 import PerformedExerciseList from "../PerformedExerciseList";
 import { PersonName } from "./PersonName";
-import { useFriendWorkout } from "../../hooks/useFriendWorkout";
-import { everyoneWhoReacted } from "../../utils/reactions";
+import { useKeptData } from "../../hooks/useKeptData";
+import { cn } from "../../lib/utils";
+import { friendWorkoutKey } from "../../utils/keptFriends";
 import { workoutMetaLine, workoutStats } from "../../utils/workoutDetail";
 import { shortWorkoutTitle } from "../../utils/shortNames";
 import { convertWeight } from "../../utils/weight";
 import { useWeightUnit } from "../../contexts/PreferencesContext";
 import { CommentsSection } from "./Comments";
-import { ReactedList } from "./ReactedBy";
-import { ReactionButton, ReactionCounts, useReactions } from "./Reactions";
+import { ReactionButtons, ReactionCounts, ReactionIcon, useReactions } from "./Reactions";
 import { LoadError } from "../ui/load-error";
 import { useBack, useNav } from "../../contexts/NavigationContext";
 
@@ -27,7 +28,8 @@ const FEED_PATH = "/friends";
 /** The viewer's reaction (friend's workout only), and who reacted how. */
 function ReactionsSection({ workout }) {
   const reactions = useReactions(workout.workout_id, workout);
-  const reactedBy = everyoneWhoReacted(workout);
+  // an older server only lists who gave Kudos
+  const reactedBy = workout.reacted_by || (workout.kudos || []).map((user) => ({ user, kind: "kudos" }));
   // nothing to show on your own workout until someone reacts (ui-conventions #7)
   if (workout.is_own && reactedBy.length === 0) return null;
 
@@ -35,14 +37,25 @@ function ReactionsSection({ workout }) {
     <section aria-label="Reactions" className="mt-4 rounded-xl border bg-card px-3 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <h2 className="text-sm font-semibold">Reactions</h2>
-        {workout.is_own ? <ReactionCounts workout={workout} /> : <ReactionButton reactions={reactions} workout={workout} />}
+        {workout.is_own ? <ReactionCounts workout={workout} /> : <ReactionButtons reactions={reactions} />}
       </div>
       {reactedBy.length === 0 ? (
         <p className="mt-1 text-sm text-muted-foreground">
           Be the first to react.
         </p>
       ) : (
-        <ReactedList reactedBy={reactedBy} className="mt-2" />
+        <ul aria-label="Reactions from" className="mt-2 space-y-1.5">
+          {reactedBy.map(({ user, kind, is_friend }) => (
+            <li key={user.id} className={cn("flex items-center gap-2", is_friend && "min-h-[44px]")}>
+              <UserAvatar user={user} className="h-7 w-7 text-xs" />
+              <PersonName
+                user={user} isFriend={is_friend} area="after:-inset-y-3 after:-left-9 after:right-0"
+                className="min-w-0 break-words text-sm"
+              />
+              <ReactionIcon kind={kind} />
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -61,13 +74,24 @@ function DetailSkeleton() {
   );
 }
 
+/** The workout, or null when it isn't there (any more) for the viewer. */
+async function loadWorkout(id) {
+  if (Number.isNaN(id)) return null;
+  try {
+    return await getFeedWorkout(id);
+  } catch (err) {
+    if (err?.response?.status === 404) return null;
+    throw err;
+  }
+}
+
 export default function FriendWorkoutPage() {
   const unit = useWeightUnit();
   const { id: idParam } = useParams();
   const id = /^\d+$/.test(idParam || "") ? Number(idParam) : NaN;
   const nav = useNav();
   const goBack = useBack(FEED_PATH);
-  const { data: workout, status, error, reload } = useFriendWorkout(id);
+  const { data: workout, status, error, reload } = useKeptData(friendWorkoutKey(id), () => loadWorkout(id));
 
   const ready = Boolean(workout);
   const name = (workout?.name || "").trim() || "Untitled Workout";

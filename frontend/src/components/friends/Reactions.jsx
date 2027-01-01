@@ -1,37 +1,29 @@
-// Reactions to a workout: Nice (kind `kudos`), Strong or Fire, one per person. A button on a friend's workout, counts on your own.
+// Reactions to a workout: Kudos, Strong or Fire, one per person. Buttons on a friend's workout, counts on your own.
 import { useEffect, useRef, useState } from "react";
-import { ChevronUp, Dumbbell, Flame, ThumbsUp } from "lucide-react";
+import { Dumbbell, Flame, ThumbsUp } from "lucide-react";
 import { setReaction } from "../../api";
-import { useUsername } from "../../contexts/AuthContext";
-import { useHold } from "../../hooks/useHold";
 import { cn } from "../../lib/utils";
 import { keepReactions } from "../../utils/keptFriends";
 import { keptSince } from "../../utils/keptPages";
-import { facesFrom, whoseWorkout } from "../../utils/reactions";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 const REACTIONS = [
-  { kind: "kudos", name: "Nice", Icon: ThumbsUp },
+  { kind: "kudos", name: "Kudos", Icon: ThumbsUp },
   { kind: "strong", name: "Strong", Icon: Dumbbell },
   { kind: "fire", name: "Fire", Icon: Flame },
 ];
 
-/**
- * A Feed Item or a whole workout as { counts: { kind: n }, mine: kind | null, total, others: [{ user, kind }] }; of a Feed
- * Item, `others` are up to three without the viewer. An older server only knows Kudos.
- */
-function readReactions({ reactions, my_reaction, kudos_count, kudoed_by_me, reacted_by }) {
-  const people = { total: kudos_count || 0, others: reacted_by || [] };
-  if (reactions) return { counts: reactions, mine: my_reaction, ...people };
-  return { counts: { kudos: kudos_count || 0 }, mine: kudoed_by_me ? "kudos" : null, ...people };
+/** A server answer as { counts: { kind: n }, mine: kind | null }; an older server only knows Kudos. */
+function readReactions({ reactions, my_reaction, kudos_count, kudoed_by_me }) {
+  if (reactions) return { counts: reactions, mine: my_reaction };
+  return { counts: { kudos: kudos_count || 0 }, mine: kudoed_by_me ? "kudos" : null };
 }
 
 /** The state after the viewer's reaction becomes `next` (null: taken back). */
-function withMine({ counts, mine, total, others }, next) {
+function withMine({ counts, mine }, next) {
   const changed = { ...counts };
   if (mine) changed[mine] = Math.max(0, (changed[mine] || 0) - 1);
   if (next) changed[next] = (changed[next] || 0) + 1;
-  return { counts: changed, mine: next, others, total: Math.max(0, total - (mine ? 1 : 0) + (next ? 1 : 0)) };
+  return { counts: changed, mine: next };
 }
 
 /**
@@ -40,7 +32,6 @@ function withMine({ counts, mine, total, others }, next) {
  * Every answer also goes to the kept Feed and workout page.
  */
 export function useReactions(workoutId, workout) {
-  const username = useUsername();
   const fromServer = JSON.stringify(readReactions(workout)); // text: an equal answer is no change
   const [state, setState] = useState(() => JSON.parse(fromServer));
   const [error, setError] = useState(false);
@@ -57,8 +48,8 @@ export function useReactions(workoutId, workout) {
     let failed = false;
     try {
       const answer = await setReaction(workoutId, kind);
-      confirmed.current = readReactions({ ...answer, reacted_by: facesFrom(answer, username) });
-      if (since === keptSince()) keepReactions(workoutId, answer, username); // else logged out meanwhile
+      confirmed.current = readReactions(answer);
+      if (since === keptSince()) keepReactions(workoutId, answer); // else logged out meanwhile
     } catch {
       failed = true;
     }
@@ -83,112 +74,31 @@ export function useReactions(workoutId, workout) {
   return { ...state, error, tap };
 }
 
-const QUIET_FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
-
-/**
- * The reaction to a friend's workout. A tap gives Fire or takes back whichever the viewer gave; holding opens a tray with
- * all three. So does a second control, shown when it has the focus, for who can't hold. `compact`: the icon alone.
- */
-export function ReactionButton({ reactions, workout, compact = false }) {
-  const { mine, error, tap } = reactions;
-  const [open, setOpen] = useState(false);
-  const button = useRef(null);
-  const openedByHold = useRef(false);
-  const hold = useHold({
-    onTap: () => (open ? setOpen(false) : tap(mine || "fire")),
-    onHold: () => {
-      openedByHold.current = true;
-      setOpen(true);
-    },
-  });
-  const given = REACTIONS.find(({ kind }) => kind === mine);
-  const Icon = given ? given.Icon : Flame;
-  const whose = whoseWorkout(workout);
-
+/** The three reactions on a friend's workout; tapping the viewer's own takes it back. */
+export function ReactionButtons({ reactions, className }) {
+  const { counts, mine, error, tap } = reactions;
   return (
-    <>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          if (next) openedByHold.current = false;
-          setOpen(next);
-        }}
-      >
-        <PopoverAnchor asChild>
-          <div className="relative flex shrink-0">
-            <button
-              ref={button}
-              type="button"
-              {...hold}
-              aria-pressed={!!given}
-              aria-label={given ? `${given.name}, your reaction to ${whose}` : `React to ${whose}`}
-              style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none" }}
-              className={cn(
-                "inline-flex touch-manipulation select-none items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition-colors",
-                compact ? "h-[48px] w-[48px]" : "h-12 min-w-[44px] px-3",
-                given ? "text-primary" : "text-muted-foreground hover:text-foreground",
-                QUIET_FOCUS
-              )}
-            >
-              <Icon className={cn(compact ? "h-[24px] w-[24px]" : "h-6 w-6", given && "fill-current")} aria-hidden="true" />
-              {!compact && <span>{given ? given.name : "React"}</span>}
-            </button>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label="Choose a reaction"
-                className={cn(
-                  "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-0.5 focus-visible:z-10 focus-visible:flex focus-visible:h-11 focus-visible:w-11 focus-visible:items-center focus-visible:justify-center focus-visible:rounded-full focus-visible:bg-popover",
-                  compact ? "focus-visible:right-full" : "focus-visible:left-full",
-                  QUIET_FOCUS
-                )}
-              >
-                <ChevronUp className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </PopoverTrigger>
-          </div>
-        </PopoverAnchor>
-        <PopoverContent
-          side="top" align={compact ? "end" : "start"} collisionPadding={8} aria-label="Choose a reaction"
-          className="flex max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-16px)] flex-wrap overflow-y-auto rounded-3xl p-[min(0.25rem,1.25vw)] motion-reduce:!animate-none"
-          onOpenAutoFocus={(event) => {
-            const current = event.currentTarget.querySelector('[aria-pressed="true"]');
-            if (!current) return; // the first one
-            event.preventDefault();
-            current.focus({ preventScroll: true });
-          }}
-          onInteractOutside={(event) => {
-            if (button.current?.contains(event.target)) event.preventDefault(); // the end of the hold, or a tap that closes it
-          }}
-          onCloseAutoFocus={(event) => {
-            if (!openedByHold.current) return; // back to the second control
-            event.preventDefault();
-            if (document.activeElement === document.body) button.current?.focus({ preventScroll: true });
-          }}
-        >
-          {REACTIONS.map(({ kind, name, Icon: KindIcon }) => (
-            <button
-              key={kind}
-              type="button"
-              aria-pressed={mine === kind}
-              onClick={() => {
-                tap(kind);
-                setOpen(false);
-              }}
-              className={cn(
-                "inline-flex h-[min(3rem,15vw)] min-h-[44px] min-w-[44px] select-none items-center justify-center gap-[min(0.375rem,1.875vw)] rounded-full px-[min(0.75rem,3.75vw)] text-[length:min(0.875rem,5vw)] font-semibold leading-[1.43]",
-                mine === kind && "bg-primary/10 text-primary",
-                QUIET_FOCUS
-              )}
-            >
-              <KindIcon className={cn("h-[min(1.25rem,6.25vw)] w-[min(1.25rem,6.25vw)] shrink-0", mine === kind && "fill-current")} aria-hidden="true" />
-              {name}
-            </button>
-          ))}
-        </PopoverContent>
-      </Popover>
-      {error && <span role="alert" className="order-last basis-full px-4 pb-2 text-xs text-muted-foreground">Couldn't update your reaction</span>}
-    </>
+    <div className={cn("flex flex-wrap items-center", className)}>
+      <div role="group" aria-label="Your reaction" className="flex flex-wrap">
+        {REACTIONS.map(({ kind, name, Icon }) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => tap(kind)}
+            aria-pressed={mine === kind}
+            aria-label={counts[kind] > 0 ? `${name}, ${counts[kind]}` : name}
+            className={cn(
+              "inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              mine === kind ? "text-primary" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Icon className="h-4 w-4" strokeWidth={mine === kind ? 2.75 : 2} aria-hidden="true" />
+            {counts[kind] > 0 && <span className="num">{counts[kind]}</span>}
+          </button>
+        ))}
+      </div>
+      {error && <span role="alert" className="order-last px-2 text-xs text-muted-foreground">Couldn't update your reaction</span>}
+    </div>
   );
 }
 

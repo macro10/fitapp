@@ -1,12 +1,5 @@
-import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/utils";
-
-/** A username; a long one may wrap after a sign ("maximiliana_|featherstone"), not only inside a word. */
-export function Username({ name, className }) {
-  const parts = name.length > 16 ? name.match(/[^._@+-]*[._@+-]+|[^._@+-]+/g) : [name];
-  return <bdi className={className}>{parts.map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</bdi>;
-}
 
 export const friendPath = (userId) => `/friends/people/${userId}`;
 
@@ -15,7 +8,7 @@ export const friendPath = (userId) => `/friends/people/${userId}`;
  * the avatar beside it. Above a card's own stretched link, never inside it.
  */
 export function PersonName({ user, isFriend, area, className }) {
-  if (!isFriend) return <Username name={user.username} className={className} />;
+  if (!isFriend) return <bdi className={className}>{user.username}</bdi>;
   return (
     <Link
       to={friendPath(user.id)}
@@ -25,7 +18,7 @@ export function PersonName({ user, isFriend, area, className }) {
         className
       )}
     >
-      <Username name={user.username} />
+      <bdi>{user.username}</bdi>
     </Link>
   );
 }

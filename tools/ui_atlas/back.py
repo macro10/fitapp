@@ -7,7 +7,6 @@ Overlay states (sheet, dialog, menu) are only checked to close (Escape) and leav
 overlay rules of ticket 05 land. A flow with `xfail="07: ..."` is a known failure fixed by that ticket: the run stays green.
 
 Flow steps: ("goto", path), ("tap", "label regex" | "css:selector"), ("fill", text) into the search box,
-a "point:css:selector" label taps the middle of that element with the mouse, whatever lies there (a stretched link's surface),
 ("scroll", px), ("mark", name) = the screen to come back to (taken again at the next tap, after the target is scrolled
 into view), ("back", mark) = history back, then judge, ("tapback", label, mark) = tap an in-app Back, then judge
 the same way, ("same", mark) = judge where we are now, without scroll or history entry (a Done that replaces),
@@ -178,7 +177,6 @@ def locate(page, label, wait=True):
 
 
 def _match(page, label):
-    label = label.removeprefix("point:")
     if label.startswith("css:"):
         loc = page.locator(label[4:])
     else:
@@ -277,8 +275,7 @@ def lap(page, steps, low):
         return []
     for step in steps:
         if step[0] in ("tap", "tapback"):
-            point = step[1].startswith("point:")  # the real tap was in the flow itself; here only its link is needed
-            locate(page, step[1]).evaluate("e => e.closest('li').querySelector('.surface-link').click()" if point else "e => e.click()")
+            locate(page, step[1]).evaluate("e => e.click()")
         if step[0] == "tap":
             page.wait_for_url(lambda now: now != url, timeout=4000)
             page.wait_for_timeout(300)
@@ -316,11 +313,7 @@ def run_flow(page, flow):
                 settle_scroll(page)  # smooth scrolling: mark where the page stops, not mid-scroll
                 if pending:
                     marks[pending] = snap(page)
-                if arg.startswith("point:"):  # no click(): it refuses a target that something else lies over
-                    box = target.bounding_box()
-                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-                else:
-                    target.click(timeout=4000)
+                target.click(timeout=4000)
                 if kind == "tapback":
                     probs += [f"{arg} to {step[2]}: {p}" for p in judge_back(page, marks[step[2]])]
                 else:

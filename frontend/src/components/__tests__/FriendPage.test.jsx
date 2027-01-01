@@ -66,7 +66,7 @@ test('four weeks, one sentence each, and the workouts by day', async () => {
   expect(api.getFriendPage).toHaveBeenCalledWith(2, '2026-12-08');
   expect(api.getFriendFeed).toHaveBeenCalledWith(2, 1);
   expect(screen.getByRole('heading', { level: 1, name: 'Noah' })).toBeInTheDocument();
-  expect(within(screen.getByTestId('feed-item')).getByRole('link', { name: /Chest Workout.*\btoday\b/ }))
+  expect(within(screen.getByRole('list', { name: 'Today' })).getByRole('link', { name: /Chest/ }))
     .toHaveAttribute('href', '/friends/workouts/1');
   expect(screen.queryByRole('link', { name: 'Noah' })).not.toBeInTheDocument(); // this page already
 });

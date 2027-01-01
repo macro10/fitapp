@@ -2126,7 +2126,7 @@ class FeedAPITests(APITestCase):
         item = self.get()["results"][0]
         self.assertEqual(set(item), {"workout_id", "user", "date", "workout_day", "name", "exercise_count", "total_sets",
                                      "total_volume", "cardio_duration_sec", "prs", "headline", "muscles", "kudos_count", "kudoed_by_me",
-                                     "reactions", "my_reaction", "comment_count", "latest_comment", "is_own", "saved_at", "reacted_by"})
+                                     "reactions", "my_reaction", "comment_count", "latest_comment", "is_own"})
         self.assertEqual(item["workout_id"], res.data["id"])
         self.assertEqual(item["name"], "Chest and Back Workout")
         self.assertEqual(item["exercise_count"], 3)
@@ -2658,9 +2658,8 @@ class ReactionAPITests(APITestCase):
             for data in (item, whole):
                 self.assertEqual(data["reactions"], {"kudos": 0, "strong": 1, "fire": 1})
                 self.assertEqual(data["my_reaction"], own)
-            # the Feed leaves the viewer out; everyone is on the workout page
-            self.assertEqual([r["user"]["username"] for r in item["reacted_by"]],
-                             [u.username for u in (self.me, self.ana) if u != viewer])
+            # the Feed only counts; who reacted is on the workout page, as { id, username }
+            self.assertNotIn("reacted_by", item)
             self.assertEqual(whole["reacted_by"], [
                 {"user": {"id": self.ana.id, "username": "ana"}, "kind": "strong", "is_friend": viewer == self.noah},
                 {"user": {"id": self.me.id, "username": "lifter"}, "kind": "fire", "is_friend": viewer == self.noah},
@@ -5102,8 +5101,7 @@ class FeedHeadlineAPITests(APITestCase):
         workout = self.log((self.bench, 5, 195, {}))
         self.assertEqual(self.headline(workout), {
             'exercise_id': self.bench.id, 'exercise_name': 'Headline Bench', 'is_custom': False, 'kind': 'heaviest',
-            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'more_records': 0, 'more_lifts': 0,
-            'set': {'weight': 195.0, 'reps': 5, 'weight_unit': 'lb', 'uses_body_weight': False},
+            'value': 195.0, 'unit': 'lb', 'gain': 10.0, 'set': None, 'more_records': 0, 'more_lifts': 0,
         })
 
     def test_the_biggest_relative_gain_leads_and_the_other_exercises_are_counted(self):
