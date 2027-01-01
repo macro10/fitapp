@@ -119,7 +119,8 @@ def draft_json(ids):
 
 def fail_with(status):
     """A mock: a number fails the call with that status; a list is the whole answer (200); a dict answers for real with those fields
-    replaced (dotted paths into the JSON, a number for a place in a list, e.g. {"crew.challenge": None, "results.0.name": "Legs"})."""
+    replaced (dotted paths into the JSON, a number for a place in a list, e.g. {"crew.challenge": None, "results.0.name": "Legs"}),
+    or is the whole answer (200) when the real one is a 404."""
     if isinstance(status, list):
         def answer(route):
             route.fulfill(status=200, content_type="application/json", body=json.dumps(status))
@@ -127,6 +128,9 @@ def fail_with(status):
     if isinstance(status, dict):
         def patch(route):
             resp = route.fetch()
+            if resp.status == 404:  # a mocked item that isn't in the database: nothing real to patch. Other errors (401, 500) stay visible
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(status))
+                return
             body = resp.json()
             for path, value in status.items():
                 *parents, last = path.split(".")

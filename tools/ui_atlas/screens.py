@@ -464,7 +464,8 @@ SCREENS = [
       mock=story_mock(feed_item(1, "Priya", "Legs Workout", main=("legs",)))),
     S("Feed - story cardio", "/friends", steps=OPEN_STORY, expect="dialog:.",
       mock=story_mock(feed_item(1, "Priya", "Cardio Workout", **CARDIO))),
-    S("Feed - story comments", "/friends", steps=[*OPEN_STORY, ("click", "say something nice"), ("wait", 600)], expect="dialog:^comments$",
+    S("Feed - story comments", "/friends", steps=[*OPEN_STORY, ("click", "say something nice"), ("wait", 600)],
+      expect=["dialog:^comments$", "button:^reply to noah$"],
       mock=[*story_mock(feed_item(1, "Priya", "Back Workout", feed_record("Bent Over Barbell Row"))), (COMMENTS_API, {"comments": THREAD})]),
     S("Feed - nobody trained", "/friends", mock=story_mock(), expect="^friends$"),
     # The bell (friends/ActivitySheet.jsx)
