@@ -5,7 +5,6 @@ import { getFeed } from "../../api";
 import { MANAGE_FRIENDS_PATH } from "../../constants/tabs";
 import { Button, buttonVariants } from "../ui/button";
 import { LoadError } from "../ui/load-error";
-import { Skeleton } from "../ui/skeleton";
 import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
 import { useFeed } from "../../hooks/useFeed";
@@ -13,7 +12,7 @@ import { useFriendRequests } from "../../hooks/useFriendRequests";
 import { useInviteLink } from "../../hooks/useInviteLink";
 import { FEED_KEY } from "../../utils/keptFriends";
 import CrewCard from "../crew/CrewCard";
-import { FeedDays } from "./FeedItem";
+import { FeedList, FeedListSkeleton } from "./FeedPost";
 import FriendRequests from "./FriendRequests";
 import LoadMore from "./LoadMore";
 import ShareInvite from "./ShareInvite";
@@ -43,15 +42,8 @@ function NoFriends() {
   );
 }
 
-/** A day with one full post and a card of two lines. */
 function FeedSkeleton() {
-  return (
-    <div aria-label="Loading feed" role="status">
-      <Skeleton className="mb-2 h-5 w-16" />
-      <Skeleton className="h-44 w-full rounded-2xl" />
-      <Skeleton className="mt-2 h-[5.5rem] w-full rounded-2xl" />
-    </div>
-  );
+  return <div aria-label="Loading feed" role="status"><FeedListSkeleton /></div>;
 }
 
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
@@ -98,7 +90,7 @@ export default function FeedPage() {
             </p>
           )
         ) : (
-          <FeedDays items={items} moments={moments} more={!!next} />
+          <FeedList items={items} moments={moments} more={!!next} />
         )}
         <LoadMore more={more} />
       </>
