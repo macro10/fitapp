@@ -725,7 +725,7 @@ def feed(request):
     """
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
-    `headline` = the one record to lead with | null.
+    `headline` = the one record to lead with | null; `reacted_by` = up to 3 others who reacted, friends first, then newest.
     Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments);
     and `challenge_moments`: the challenges the viewer is in that were reached (see CrewChallengeService.moments).
     `?user=` (id): only that friend's workouts, never these two; anyone but a current friend → 404, as for nobody.
@@ -744,10 +744,15 @@ def feed(request):
         page = 0
     if not 1 <= page <= FEED_MAX_PAGE:
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
-    workouts, has_next = FeedService.page(request.user, page, friend)
+    friend_ids = FriendshipService.friend_ids(request.user)
+    workouts, has_next = FeedService.page(request.user, page, friend_ids, friend)
     data = {
         'results': FeedItemSerializer(
-            workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
+            workouts, many=True, context={
+                'request': request,
+                'records': workout_records(request.user, workouts),
+                'friend_ids': friend_ids,
+            },
         ).data,
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),

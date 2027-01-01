@@ -8,10 +8,11 @@ from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout
 from .comment_service import attach_comments
 from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
 from .push_service import notify_reaction
-from .records_service import compute_records
+from .records_service import best_set_of, compute_records
 
 FEED_PAGE_SIZE = 20
 FEED_MAX_PAGE = 100_000  # keeps the offset in range of any DB integer
+FEED_REACTED_BY = 3  # people named on a Feed Item; the workout page lists everyone
 
 
 def visible_kudos():
@@ -35,10 +36,11 @@ class KudosError(Exception):
 
 class FeedService:
     @staticmethod
-    def page(viewer, page_number, friend=None):
+    def page(viewer, page_number, friend_ids, friend=None):
         """
         One Feed page (1-based): the viewer's and their friends' saved workouts, all history,
         newest first (date, then id). Only `friend`'s when given (see FriendshipService.friend).
+        `friend_ids`: the viewer's friends, who come first in `reacted_by`.
         Returns (workouts, has_next).
         """
         owner_ids = visible_owner_ids(viewer) if friend is None else [friend.pk]
@@ -61,18 +63,25 @@ class FeedService:
         )
         rows = list(qs[start:start + FEED_PAGE_SIZE + 1])
         workouts = rows[:FEED_PAGE_SIZE]
-        FeedService._attach_kudos(viewer, workouts)
+        FeedService._attach_kudos(viewer, workouts, friend_ids)
         attach_comments(workouts)
         return workouts, len(rows) > FEED_PAGE_SIZE
 
     @staticmethod
-    def _attach_kudos(viewer, workouts):
-        """Sets the Reaction counts of each (visible) workout, in one query."""
+    def _attach_kudos(viewer, workouts, friend_ids):
+        """
+        Sets the Reaction counts of each (visible) workout, in one query, and `reacted_by`: a few of the
+        others who reacted, the viewer's friends first, then newest.
+        """
         by_workout = defaultdict(list)
-        for k in visible_kudos().filter(workout_id__in=[w.id for w in workouts]):
+        for k in visible_kudos().filter(workout_id__in=[w.id for w in workouts]).select_related('user'):
             by_workout[k.workout_id].append(k)
         for w in workouts:
-            FeedService._set_reactions(viewer, w, by_workout[w.id])
+            kudos = by_workout[w.id]
+            FeedService._set_reactions(viewer, w, kudos)
+            others = [k for k in kudos if k.user_id != viewer.pk]
+            others.sort(key=lambda k: (k.user_id in friend_ids, k.created_at, k.id), reverse=True)
+            w.reacted_by = others[:FEED_REACTED_BY]
 
     @staticmethod
     def _set_reactions(viewer, workout, kudos):
@@ -213,7 +222,8 @@ def _headline(prs):
     return {
         **_public_pr(lead),
         'gain': None if lead['hidden'] else round(abs(lead['value'] - lead['previous_best']), 2),
-        'set': _headline_set(lead),
+        # 'heaviest' is never a Bodyweight Exercise's: nothing about body weight in its set
+        'set': lead['set'] if lead['kind'] == 'heaviest' else _headline_set(lead),
         'more_records': len(records) - 1,
         'more_lifts': len({pr['exercise_id'] for pr in records} - {lead['exercise_id']}),
     }
@@ -293,6 +303,8 @@ def _prs_by_workout(viewer, workouts):
                 'exercise_name': exercise.name,
                 'is_custom': exercise.is_custom,
                 'is_bodyweight': is_bodyweight,
+                **({'set': best_set_of([pe for pe in rows if pe.workout_id == pr['workout_id']])}
+                   if pr['kind'] == 'heaviest' else {}),
                 'hidden': is_bodyweight and pr['kind'] == 'e1rm' and owner_id != viewer.pk,
             })
 
