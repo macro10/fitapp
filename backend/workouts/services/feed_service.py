@@ -1,17 +1,36 @@
 from collections import defaultdict
+from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, IntegerField, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
 
-from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout
+from ..models import Exercise, Friendship, Kudos, PerformedExercise, Workout, fallback_workout_day
 from .comment_service import attach_comments
 from .friendship_service import is_self_or_friend, visible_owner_ids, writer_is_friend_of_owner
 from .push_service import notify_reaction
-from .records_service import compute_records
+from .records_service import best_set_of, compute_records
 
 FEED_PAGE_SIZE = 20
 FEED_MAX_PAGE = 100_000  # keeps the offset in range of any DB integer
+FEED_REACTED_BY = 3  # people named on a Feed Item; the workout page lists everyone
+FRESH_FOR = timedelta(hours=24)
+
+
+def is_fresh(workout, now):
+    """
+    Saved less than 24 hours ago, and not logged late: its Workout Day is at most one day before the day it
+    was saved (New York's, as in fallback_workout_day: the server doesn't know where the user was).
+    """
+    return now - workout.saved_at < FRESH_FOR and fallback_workout_day(workout.saved_at) - workout.workout_day <= timedelta(days=1)
+
+
+def shown_saved_at(workout, now):
+    """
+    `saved_at` as a Feed Item may show it, to the owner too. When a workout was saved is private (it tells who logs
+    late, and when); the Feed needs it only for "5 h ago". So: to the minute while the workout is fresh, else None.
+    """
+    return workout.saved_at.replace(second=0, microsecond=0) if is_fresh(workout, now) else None
 
 
 def visible_kudos():
@@ -35,17 +54,24 @@ class KudosError(Exception):
 
 class FeedService:
     @staticmethod
-    def page(viewer, page_number, friend=None):
+    def page(viewer, page_number, friend_ids, friend=None):
         """
         One Feed page (1-based): the viewer's and their friends' saved workouts, all history,
         newest first (date, then id). Only `friend`'s when given (see FriendshipService.friend).
+        `friend_ids`: the viewer's friends, who come first in `reacted_by`.
         Returns (workouts, has_next).
         """
         owner_ids = visible_owner_ids(viewer) if friend is None else [friend.pk]
         start = (page_number - 1) * FEED_PAGE_SIZE
-        qs = (
-            Workout.objects.filter(user_id__in=owner_ids)
-            .select_related('user')
+        newest_first = Workout.objects.filter(user_id__in=owner_ids).order_by('-date', '-id')
+        workouts = FeedService.items(viewer, newest_first[start:start + FEED_PAGE_SIZE + 1], friend_ids)
+        return workouts[:FEED_PAGE_SIZE], len(workouts) > FEED_PAGE_SIZE
+
+    @staticmethod
+    def items(viewer, workouts, friend_ids):
+        """The queryset's workouts, all visible to the viewer, as a list with everything FeedItemSerializer reads."""
+        workouts = list(
+            workouts.select_related('user')
             .prefetch_related('performed_exercises', Prefetch(
                 'performed_exercises__exercise',  # for the muscle groups trained
                 queryset=Exercise.objects.defer('instructions', 'images', 'primaryMuscles'),
@@ -57,22 +83,26 @@ class FeedService:
                     Sum('performed_exercises__duration_sec'), 0, output_field=IntegerField(),
                 ),
             )
-            .order_by('-date', '-id')
         )
-        rows = list(qs[start:start + FEED_PAGE_SIZE + 1])
-        workouts = rows[:FEED_PAGE_SIZE]
-        FeedService._attach_kudos(viewer, workouts)
+        FeedService._attach_kudos(viewer, workouts, friend_ids)
         attach_comments(workouts)
-        return workouts, len(rows) > FEED_PAGE_SIZE
+        return workouts
 
     @staticmethod
-    def _attach_kudos(viewer, workouts):
-        """Sets the Reaction counts of each (visible) workout, in one query."""
+    def _attach_kudos(viewer, workouts, friend_ids):
+        """
+        Sets the Reaction counts of each (visible) workout, in one query, and `reacted_by`: a few of the
+        others who reacted, the viewer's friends first, then newest.
+        """
         by_workout = defaultdict(list)
-        for k in visible_kudos().filter(workout_id__in=[w.id for w in workouts]):
+        for k in visible_kudos().filter(workout_id__in=[w.id for w in workouts]).select_related('user'):
             by_workout[k.workout_id].append(k)
         for w in workouts:
-            FeedService._set_reactions(viewer, w, by_workout[w.id])
+            kudos = by_workout[w.id]
+            FeedService._set_reactions(viewer, w, kudos)
+            others = [k for k in kudos if k.user_id != viewer.pk]
+            others.sort(key=lambda k: (k.user_id in friend_ids, k.created_at, k.id), reverse=True)
+            w.reacted_by = others[:FEED_REACTED_BY]
 
     @staticmethod
     def _set_reactions(viewer, workout, kudos):
@@ -213,7 +243,8 @@ def _headline(prs):
     return {
         **_public_pr(lead),
         'gain': None if lead['hidden'] else round(abs(lead['value'] - lead['previous_best']), 2),
-        'set': _headline_set(lead),
+        # 'heaviest' is never a Bodyweight Exercise's: nothing about body weight in its set
+        'set': lead['set'] if lead['kind'] == 'heaviest' else _headline_set(lead),
         'more_records': len(records) - 1,
         'more_lifts': len({pr['exercise_id'] for pr in records} - {lead['exercise_id']}),
     }
@@ -293,6 +324,8 @@ def _prs_by_workout(viewer, workouts):
                 'exercise_name': exercise.name,
                 'is_custom': exercise.is_custom,
                 'is_bodyweight': is_bodyweight,
+                **({'set': best_set_of([pe for pe in rows if pe.workout_id == pr['workout_id']])}
+                   if pr['kind'] == 'heaviest' else {}),
                 'hidden': is_bodyweight and pr['kind'] == 'e1rm' and owner_id != viewer.pk,
             })
 

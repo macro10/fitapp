@@ -125,6 +125,15 @@ def test_text_by_nature_is_allowed():
     assert len(textbudget.over("Exercise detail", [card("How many", titled=True, **big)])) == 1
 
 
+def test_comments_are_peoples_own_words(page):
+    words = "<p>" + "word " * 40 + "</p>"
+    page.set_content(STYLE + f'<div class="bg-card border"><ul><li data-comment="1">{words}</li><li>{words}</li></ul></div>')
+    comment, other = textbudget.count(page)
+    assert textbudget.over("Friend workout", [comment]) == []
+    assert len(textbudget.over("Friend workout", [other])) == 1
+    assert "people's own words" in textbudget.report("Friend workout", [comment])[0][1]
+
+
 def test_the_heading_allow_list_is_for_cards_with_a_real_heading_only(page):
     big = dict(lines=LINES + 9, words=WORDS + 90)
     assert len(textbudget.over("Feed", [card("How to", titled=False, **big)])) == 1

@@ -36,7 +36,7 @@ from .serializers import (
     CommentInputSerializer,
     CommentSerializer,
     ReactionSerializer,
-    IncomingFriendRequestSerializer,
+    IncomingFriendRequestSerializer, SocialSeenSerializer,
     OutgoingFriendRequestSerializer,
     FeedItemSerializer,
     SocialWorkoutSerializer,
@@ -59,10 +59,12 @@ from .services.set_goal_service import SetGoalService
 from .services.strength_goal_service import StrengthGoalError, StrengthGoalService
 from .services.friendship_service import FriendshipService, FriendRequestError, InviteLinkService
 from .services.friend_page_service import FriendPageService
+from .services.stories_service import stories
 from .services.feed_service import FeedService, FEED_MAX_PAGE, KudosError, workout_records
-from .services.comment_service import CommentError, CommentService
+from .services.comment_service import CommentError, CommentService, lock_comments
 from .services.crew_challenge_service import CrewChallengeService
-from .services.crew_service import CrewError, CrewService
+from .services.crew_service import CrewError, CrewService, pending_invitations
+from .services.activity_service import activity
 from .services.social_badge_service import SocialBadgeService
 from .services.week_recap_service import WeekRecapService
 from .services.push_service import PushService
@@ -260,6 +262,7 @@ class WorkoutViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         exercise_ids = set(instance.performed_exercises.values_list('exercise_id', flat=True))
         StrengthGoalService.lock_goals(self.request.user, exercise_ids)
+        lock_comments(workout=instance)
         instance.delete()
         StrengthGoalService.sync_reached(self.request.user, exercise_ids)
 
@@ -725,7 +728,7 @@ def feed(request):
     """
     `?page=N` (1-based, 20 per page): the viewer's and friends' workouts, newest first (date, then id).
     `{results: [Feed Item], next: N+1 | null, has_friends}`. Volume in lb; `prs` = PR badges (friend bodyweight e1rm value null);
-    `headline` = the one record to lead with | null.
+    `headline` = the one record to lead with | null; `reacted_by` = up to 3 others who reacted, friends first, then newest.
     Page 1 also has `crew_moments`: the weeks in which the viewer's Crew reached its target (see CrewService.moments);
     and `challenge_moments`: the challenges the viewer is in that were reached (see CrewChallengeService.moments).
     `?user=` (id): only that friend's workouts, never these two; anyone but a current friend → 404, as for nobody.
@@ -744,11 +747,10 @@ def feed(request):
         page = 0
     if not 1 <= page <= FEED_MAX_PAGE:
         return _error(400, 'invalid_page', f'page must be an integer from 1 to {FEED_MAX_PAGE}')
-    workouts, has_next = FeedService.page(request.user, page, friend)
+    friend_ids = FriendshipService.friend_ids(request.user)
+    workouts, has_next = FeedService.page(request.user, page, friend_ids, friend)
     data = {
-        'results': FeedItemSerializer(
-            workouts, many=True, context={'request': request, 'records': workout_records(request.user, workouts)},
-        ).data,
+        'results': _feed_items(request, workouts, friend_ids),
         'next': page + 1 if has_next else None,
         'has_friends': FeedService.has_friends(request.user),
     }
@@ -756,6 +758,39 @@ def feed(request):
         data['crew_moments'] = CrewService.moments(request.user)
         data['challenge_moments'] = CrewChallengeService.moments(request.user)
     return Response(data)
+
+
+def _feed_items(request, workouts, friend_ids):
+    """Workouts from FeedService.items as Feed Items."""
+    return FeedItemSerializer(workouts, many=True, context={
+        'request': request,
+        'records': workout_records(request.user, workouts),
+        'friend_ids': friend_ids,
+    }).data
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def feed_stories(request):
+    """
+    `{people: [{user, is_self, latest_id, latest_day, items: [Feed Item]}]}`: the viewer first, then friends with workouts
+    saved in the last 24 hours (not logged late), newest first, then the others by latest Workout Day. At most 50 people.
+    `items`: up to 5 of those workouts, oldest first; `latest_id` = the last one's | null; `latest_day` over all workouts | null.
+    """
+    friend_ids = FriendshipService.friend_ids(request.user)
+    people = stories(request.user, friend_ids)
+    items = iter(_feed_items(request, [w for p in people for w in p['items']], friend_ids))
+    return Response({'people': [
+        {
+            'user': PublicUserSerializer(p['user']).data,
+            'is_self': p['user'].pk == request.user.pk,
+            'latest_id': p['items'][-1].id if p['items'] else None,
+            'latest_day': p['latest_day'],
+            'items': [next(items) for _ in p['items']],
+        }
+        for p in people
+    ]})
 
 
 # --- Invite Link ---
@@ -848,8 +883,10 @@ def feed_workout_kudos(request, workout_id):
 def feed_workout_comments(request, workout_id):
     """
     Own or a friend's workout only, anyone else's → 404 (ADR 0004).
-    GET `{comments: [{id, user, text, created_at, can_delete, is_friend}]}`, oldest first. POST `{text, client_id}` (a UUID per
-    comment) answers the comment: 201, or 200 when this `client_id` was already sent; too many in a minute → 429.
+    GET `{comments: [{id, user, text, created_at, can_delete, is_friend, parent_id, reply_to, like_count, liked_by_me}]}`,
+    oldest first; a reply has the `parent_id` of its top comment. POST `{text, client_id, reply_to?}` (a UUID per comment,
+    the id of the comment it answers) answers the comment: 201, or 200 when this `client_id` was already sent; too many in
+    a minute → 429; nothing to reply to → 404 `comment_gone`.
     """
     context = {'request': request, 'friend_ids': FriendshipService.friend_ids(request.user)}
     if request.method == 'GET':
@@ -873,10 +910,24 @@ def feed_workout_comments(request, workout_id):
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated])
 def feed_workout_comment(request, workout_id, comment_id):
-    """One's own comment, or any on one's own workout: 204. Every other → 404."""
+    """One's own comment, or any on one's own workout, with its replies: 204. Every other → 404."""
     if CommentService.delete(request.user, workout_id, comment_id) is None:
         return _not_found()
     return Response(status=204)
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(['PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def feed_workout_comment_like(request, workout_id, comment_id):
+    """Like a comment / take it back, idempotent: `{like_count, liked_by_me}`. One's own → 400, one that doesn't show → 404."""
+    try:
+        comment = CommentService.like(request.user, workout_id, comment_id, liked=request.method == 'PUT')
+    except CommentError as e:
+        return _error(e.status, e.code, e.message)
+    if comment is None:
+        return _not_found()
+    return Response({'like_count': comment.like_count, 'liked_by_me': comment.liked_by_me})
 
 
 # --- Friends tab badge ---
@@ -893,9 +944,40 @@ def social_badge(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def social_seen(request):
-    """The user opened the Friends tab: Kudos and comments received until now stop counting. 204."""
-    SocialBadgeService.mark_seen(request.user)
+    """
+    The user saw the Activity: Kudos and comments received up to `up_to` (optional: its `as_of`), or else until now,
+    stop counting. 204.
+    """
+    seen = SocialSeenSerializer(data=request.data)
+    seen.is_valid(raise_exception=True)
+    SocialBadgeService.mark_seen(request.user, seen.validated_data.get('up_to'))
     return Response(status=204)
+
+
+def _activity_item(item):
+    if item['kind'] == 'reaction':
+        people = [{**person, 'user': PublicUserSerializer(person['user']).data} for person in item['people']]
+        return {**item, 'people': people}
+    return {**item, 'user': PublicUserSerializer(item['user']).data}
+
+
+@extend_schema(responses=OpenApiTypes.OBJECT)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def social_activity(request):
+    """
+    `{requests, invitations, items, unseen, as_of}`: everything unanswered, then what friends did (reactions per workout,
+    comments, replies) in the last 30 days, newest first, at most 50. Reading it clears nothing: POST social/seen/.
+    """
+    user = request.user
+    answer = activity(user)
+    return Response({
+        'requests': IncomingFriendRequestSerializer(FriendshipService.incoming(user), many=True).data,
+        'invitations': _crew_invitations(pending_invitations(user)),
+        'items': [_activity_item(item) for item in answer['items']],
+        'unseen': answer['unseen'],
+        'as_of': answer['as_of'],
+    })
 
 
 # --- Social: Crew (ADR 0007: members see each other's username and trained days, nothing else) ---
@@ -908,18 +990,22 @@ def _crew_today(request):
     return parse_today(request.query_params, changing=True)
 
 
+def _crew_invitations(invitations):
+    return [
+        {
+            'crew': {'id': invitation.crew.id, 'name': invitation.crew.name},
+            'from': PublicUserSerializer(invitation.from_user).data,
+        }
+        for invitation in invitations
+    ]
+
+
 def _crew_response(user, today, status=200):
     overview = CrewService.overview(user, today)
     crew = overview['crew'] and {**overview['crew'], **CrewChallengeService.overview(user, today)}
     return Response({
         'crew': crew and CrewSerializer(crew).data,
-        'invitations': [
-            {
-                'crew': {'id': invitation.crew.id, 'name': invitation.crew.name},
-                'from': PublicUserSerializer(invitation.from_user).data,
-            }
-            for invitation in overview['invitations']
-        ],
+        'invitations': _crew_invitations(overview['invitations']),
         'suggest_start': overview['suggest_start'],
     }, status=status)
 

@@ -75,17 +75,17 @@ test.each([
   ['the Feed', '/friends', "the workout's page", '/friends/workouts/1'],
 ])('a reaction given on %s shows on %s', async (_a, from, _b, to) => {
   const other = open(to);
-  await screen.findByRole('button', { name: 'Fire' });
+  await screen.findByRole('button', { name: /^React to/ });
   other.unmount();
   const { unmount } = open(from);
-  fireEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^React to/ }));
   await act(async () => {});
   unmount();
 
   api.getFeed.mockImplementation(never);
   api.getFeedWorkout.mockImplementation(never);
   open(to);
-  expect(screen.getByRole('button', { name: 'Fire, 1' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: /^Fire, your reaction/ })).toHaveAttribute('aria-pressed', 'true');
   if (to !== '/friends') expect(screen.getByRole('list', { name: 'Reactions from' })).toHaveTextContent('meFire');
 });
 
@@ -114,7 +114,7 @@ test('the comment button opens the workout with the field focused; a sent commen
   window.scrollBy = jest.fn();
   api.getFeed.mockResolvedValue({ results: [{ ...item(1, 'Chest Workout'), comment_count: 0, latest_comment: null }], next: null, has_friends: true });
   const { unmount } = open('/friends');
-  fireEvent.click(await screen.findByRole('link', { name: "Comment on sam's Chest Workout" }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Comment on sam's Chest Workout/ }));
   const field = await screen.findByRole('textbox', { name: 'Write a comment' });
   expect(field).toHaveFocus();
   await act(async () => {});

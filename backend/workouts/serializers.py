@@ -10,6 +10,7 @@ from .models import SetGoal, CrewChallenge, Kudos, WorkoutComment, Exercise, Wor
 from .analytics import workout_volume_lb
 from .services.comment_service import clean_comment_text
 from .services.exercise_service import ExerciseService
+from .services.feed_service import shown_saved_at
 from .services.muscle_balance_service import trained_groups
 from .services.push_client import decode_key, is_public_key, is_push_service
 from .services.performed_exercise_service import body_weight_snapshot, snapshot_fields, visible_volume_lb
@@ -765,10 +766,19 @@ class LatestCommentSerializer(serializers.ModelSerializer):
 class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
     """A comment on the workout page. `can_delete`: the viewer wrote it or owns the workout."""
     can_delete = serializers.SerializerMethodField()
+    parent_id = serializers.IntegerField(read_only=True)
+    reply_to = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
+    liked_by_me = serializers.BooleanField(read_only=True)
 
     class Meta(LatestCommentSerializer.Meta):
-        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend']
+        fields = ['id', 'user', 'text', 'created_at', 'can_delete', 'is_friend', 'parent_id', 'reply_to', 'like_count',
+                  'liked_by_me']
         read_only_fields = fields
+
+    def get_reply_to(self, obj):
+        """Whom a reply answers; null once that person isn't shown on this workout any more."""
+        return PublicUserSerializer(obj.reply_to_user).data if obj.names_reply_to else None
 
     def get_can_delete(self, obj):
         return self.context['request'].user.pk in (obj.user_id, obj.workout.user_id)
@@ -777,6 +787,7 @@ class CommentSerializer(IsFriendMixin, LatestCommentSerializer):
 class CommentInputSerializer(serializers.Serializer):
     text = serializers.CharField(allow_blank=True, trim_whitespace=False)
     client_id = serializers.UUIDField()
+    reply_to = serializers.IntegerField(required=False, allow_null=True, min_value=1)
 
     def validate_text(self, value):
         text = clean_comment_text(value)
@@ -787,6 +798,16 @@ class CommentInputSerializer(serializers.Serializer):
         return text
 
 
+class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
+    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
+    user = PublicUserSerializer(read_only=True)
+    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
+
+    class Meta:
+        model = Kudos
+        fields = ['user', 'kind', 'is_friend']
+
+
 class FeedItemSerializer(serializers.ModelSerializer):
     """
     A Feed Item (social, ADR 0004): a workout summary with its owner as the public user shape.
@@ -794,6 +815,7 @@ class FeedItemSerializer(serializers.ModelSerializer):
     """
     workout_id = serializers.IntegerField(source='id', read_only=True)
     user = PublicUserSerializer(read_only=True)
+    saved_at = serializers.SerializerMethodField()
     exercise_count = serializers.IntegerField(read_only=True)
     total_sets = serializers.IntegerField(read_only=True)
     cardio_duration_sec = serializers.IntegerField(source='cardio_total_sec', read_only=True)
@@ -805,19 +827,25 @@ class FeedItemSerializer(serializers.ModelSerializer):
     kudoed_by_me = serializers.BooleanField(read_only=True)
     reactions = serializers.DictField(read_only=True)
     my_reaction = serializers.CharField(read_only=True)
+    reacted_by = ReactionSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     latest_comment = LatestCommentSerializer(read_only=True)
     is_own = serializers.SerializerMethodField()
 
     class Meta:
         model = Workout
-        fields = ['workout_id', 'user', 'date', 'workout_day', 'name', 'exercise_count', 'total_sets', 'total_volume',
-                  'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
-                  'reactions', 'my_reaction', 'comment_count', 'latest_comment', 'is_own']
+        fields = ['workout_id', 'user', 'date', 'workout_day', 'saved_at', 'name', 'exercise_count', 'total_sets',
+                  'total_volume', 'cardio_duration_sec', 'prs', 'headline', 'muscles', 'kudos_count', 'kudoed_by_me',
+                  'reactions', 'my_reaction', 'reacted_by', 'comment_count', 'latest_comment', 'is_own']
         read_only_fields = fields
 
     def get_total_volume(self, obj):
         return visible_volume_lb(self.context['request'].user, obj)
+
+    def get_saved_at(self, obj):
+        """To the minute, and only while the workout is fresh (see shown_saved_at)."""
+        saved_at = shown_saved_at(obj, timezone.now())
+        return saved_at and serializers.DateTimeField().to_representation(saved_at)
 
     def get_prs(self, obj):
         """PR badges from `context['records']` (feed_service.workout_records, batched per page)."""
@@ -860,16 +888,6 @@ class SocialPerformedExerciseSerializer(serializers.ModelSerializer):
 
     def get_uses_body_weight(self, obj):
         return obj.exercise.body_weight_share is not None  # the exercise, not the snapshot: no weigh-in still reads "10 × BW"
-
-
-class ReactionSerializer(IsFriendMixin, serializers.ModelSerializer):
-    """Who reacted to a workout, and how. As input only `kind`; without one it is Kudos."""
-    user = PublicUserSerializer(read_only=True)
-    kind = serializers.ChoiceField(choices=Kudos.Kind.choices, default=Kudos.Kind.KUDOS)
-
-    class Meta:
-        model = Kudos
-        fields = ['user', 'kind', 'is_friend']
 
 
 class SocialWorkoutSerializer(serializers.ModelSerializer):
@@ -961,3 +979,7 @@ class PushSubscriptionSerializer(serializers.Serializer):
 
 class PushEndpointSerializer(serializers.Serializer):
     endpoint = serializers.CharField(trim_whitespace=False)
+
+
+class SocialSeenSerializer(serializers.Serializer):
+    up_to = serializers.DateTimeField(required=False)  # `as_of` of the Activity that was shown

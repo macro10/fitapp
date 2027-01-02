@@ -1,25 +1,25 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { UserPlusIcon, UsersIcon } from "lucide-react";
+import { BellIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import { getFeed } from "../../api";
 import { MANAGE_FRIENDS_PATH } from "../../constants/tabs";
 import { Button, buttonVariants } from "../ui/button";
 import { LoadError } from "../ui/load-error";
-import { Skeleton } from "../ui/skeleton";
 import { useToast } from "../../hooks/use-toast";
 import { useCrew } from "../../hooks/useCrew";
 import { useFeed } from "../../hooks/useFeed";
-import { useFriendRequests } from "../../hooks/useFriendRequests";
 import { useInviteLink } from "../../hooks/useInviteLink";
+import { useNewsCount } from "../../hooks/useSocialBadge";
+import { useStories } from "../../hooks/useStories";
 import { FEED_KEY } from "../../utils/keptFriends";
-import CrewCard from "../crew/CrewCard";
-import { FeedDays } from "./FeedItem";
-import FriendRequests from "./FriendRequests";
+import CrewRow from "../crew/CrewRow";
+import ActivitySheet from "./ActivitySheet";
+import { FeedList, FeedListSkeleton } from "./FeedPost";
 import LoadMore from "./LoadMore";
 import ShareInvite from "./ShareInvite";
-import { useNav } from "../../contexts/NavigationContext";
-
-const CREW_WAIT_MS = 1500;
+import StoriesRow from "./StoriesRow";
+import StoryViewer, { useStoryStep } from "./StoryViewer";
+import { useNav, useSheetState } from "../../contexts/NavigationContext";
 
 function NoFriends() {
   const invite = useInviteLink();
@@ -43,48 +43,37 @@ function NoFriends() {
   );
 }
 
-/** A day with one full post and a card of two lines. */
 function FeedSkeleton() {
-  return (
-    <div aria-label="Loading feed" role="status">
-      <Skeleton className="mb-2 h-5 w-16" />
-      <Skeleton className="h-44 w-full rounded-2xl" />
-      <Skeleton className="mt-2 h-[5.5rem] w-full rounded-2xl" />
-    </div>
-  );
+  return <div aria-label="Loading feed" role="status"><FeedListSkeleton /></div>;
 }
 
 /** Friends tab: the Feed of the user's own and friends' workouts, newest first, paged with Load more. */
 export default function FeedPage() {
   const nav = useNav();
   const { feed, status, error, reload, more } = useFeed(FEED_KEY, getFeed);
+  const story = useStoryStep();
+  const stories = useStories({ viewing: story.storyOf != null });
   const crew = useCrew();
-  const friendRequests = useFriendRequests();
+  const news = useNewsCount();
+  const [activityOpen, setActivityOpen] = useSheetState("activity");
   const { toast } = useToast();
-  // The cards above would push each other and the Feed down, so all come together: not waiting for long, and not
-  // when the Feed is kept. Once shown it stays, also when they load again.
-  const [shown, setShown] = useState(status !== "loading");
-  const [waitedOut, setWaitedOut] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaitedOut(true), CREW_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  const waiting = !shown && !waitedOut && (crew.status === "loading" || friendRequests.status === "loading");
-  const showing = status !== "loading" && !waiting;
-  useEffect(() => { if (showing) setShown(true); }, [showing]);
+  const [shown, setShown] = useState(status !== "loading"); // what comes above the Feed after this comes calmly
+  useEffect(() => { if (status !== "loading") setShown(true); }, [status]);
+  const refresh = () => {
+    stories.reload();
+    return reload();
+  };
   /** `friend`: null when the request was gone, perhaps because an earlier try had worked. */
   const onAccepted = async (friend) => {
     if (friend) toast({ title: `You and ${friend.username} are now friends` });
-    if (!(await reload())) toast({ title: "Couldn't refresh the feed" });
+    if (!(await refresh())) toast({ title: "Couldn't refresh the feed" });
   };
 
   let body;
   if (status === "error") {
-    body = <LoadError title="Couldn't load the feed" error={error} onRetry={reload} />;
-  } else if (!showing) {
-    body = (
-      <FeedSkeleton />
-    );
+    body = <LoadError title="Couldn't load the feed" error={error} onRetry={refresh} />;
+  } else if (status === "loading") {
+    body = <FeedSkeleton />;
   } else {
     const { items, next, hasFriends, crewMoments = [], challengeMoments = [] } = feed;
     const moments = [...crewMoments, ...challengeMoments];
@@ -98,7 +87,7 @@ export default function FeedPage() {
             </p>
           )
         ) : (
-          <FeedDays items={items} moments={moments} more={!!next} />
+          <FeedList items={items} moments={moments} more={!!next} />
         )}
         <LoadMore more={more} />
       </>
@@ -108,24 +97,35 @@ export default function FeedPage() {
   return (
     <div className="container mx-auto max-w-3xl px-4 pt-4 pb-4">
       <header className="mb-5 flex items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-medium text-muted-foreground">FitApp</div>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Friends</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Friends</h1>
+        {/* px: next to the title there is no room for buttons that grow with the text */}
+        <div className="-mr-2 flex shrink-0">
+          <Button
+            variant="ghost" size="icon" className="h-[44px] w-[44px] rounded-full"
+            aria-label="Manage friends" onClick={() => nav.go(MANAGE_FRIENDS_PATH)}
+          >
+            <UserPlusIcon className="h-[22px] w-[22px]" />
+          </Button>
+          <Button
+            variant="ghost" size="icon" className="relative h-[44px] w-[44px] rounded-full"
+            aria-label={news > 0 ? `Activity, ${news} new` : "Activity"} onClick={() => setActivityOpen(true)}
+          >
+            <BellIcon className="h-[22px] w-[22px]" />
+            {news > 0 && (
+              <span aria-hidden="true" className="absolute right-[8px] top-[8px] h-[11px] w-[11px] rounded-full border-2 border-background bg-primary" />
+            )}
+          </Button>
         </div>
-        {/* px: next to the title there is no room for a button that grows with the text */}
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-[44px] w-[44px] shrink-0 rounded-full"
-          aria-label="Manage friends"
-          onClick={() => nav.go(MANAGE_FRIENDS_PATH)}
-        >
-          <UserPlusIcon className="h-[20px] w-[20px]" />
-        </Button>
       </header>
-      <FriendRequests friendRequests={friendRequests} onAccepted={onAccepted} held={waiting} late={shown} />
-      <CrewCard crew={crew} canStart={!!feed?.hasFriends} held={waiting} late={shown} />
+      <StoriesRow stories={stories} hasFriends={feed?.hasFriends} late={shown} onOpen={story.open} />
+      {story.storyOf != null && stories.status !== "loading" && (
+        <StoryViewer userId={story.storyOf} stories={stories} onClose={story.close} />
+      )}
+      <CrewRow crew={crew} canStart={feed ? !!feed.hasFriends : status === "loading" ? undefined : false} late={shown} />
       {body}
+      <ActivitySheet
+        open={activityOpen} onOpenChange={setActivityOpen} crew={crew} onAccepted={onAccepted} onInvitationAnswered={refresh}
+      />
     </div>
   );
 }

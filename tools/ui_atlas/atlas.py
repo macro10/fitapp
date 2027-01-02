@@ -119,7 +119,8 @@ def draft_json(ids):
 
 def fail_with(status):
     """A mock: a number fails the call with that status; a list is the whole answer (200); a dict answers for real with those fields
-    replaced (dotted paths into the JSON, e.g. {"crew.challenge": None})."""
+    replaced (dotted paths into the JSON, a number for a place in a list, e.g. {"crew.challenge": None, "results.0.name": "Legs"}),
+    or is the whole answer (200) when the real one is a 404."""
     if isinstance(status, list):
         def answer(route):
             route.fulfill(status=200, content_type="application/json", body=json.dumps(status))
@@ -127,12 +128,15 @@ def fail_with(status):
     if isinstance(status, dict):
         def patch(route):
             resp = route.fetch()
+            if resp.status == 404:  # a mocked item that isn't in the database: nothing real to patch. Other errors (401, 500) stay visible
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(status))
+                return
             body = resp.json()
             for path, value in status.items():
                 *parents, last = path.split(".")
                 node = body
                 for k in parents:
-                    node = node[k]
+                    node = node[int(k) if isinstance(node, list) else k]
                 node[last] = value
             route.fulfill(response=resp, body=json.dumps(body), content_type="application/json")
         return patch
@@ -178,13 +182,19 @@ def run_steps(page, steps):
 
 
 def check_expect(page, expect):
-    """expect = "role:name regex" (no role = heading); FAILED when it isn't visible within 3 s."""
+    """expect = "role:name regex" (no role = heading); FAILED when it isn't visible within 3 s. "!role:..." = must not be there.
+    A list = every one of them, in order."""
+    if isinstance(expect, (list, tuple)):
+        for one in expect:
+            check_expect(page, one)
+        return
+    gone, expect = expect.startswith("!"), expect.removeprefix("!")
     role, _, name = expect.rpartition(":")
     loc = page.get_by_role(role or "heading", name=re.compile(name, re.I)).first
     try:
-        loc.wait_for(state="visible", timeout=3000)
+        loc.wait_for(state="hidden" if gone else "visible", timeout=3000)
     except Exception:
-        raise AssertionError(f"expected {role or 'heading'} '{name}' not visible")
+        raise AssertionError(f"{'unexpected' if gone else 'expected'} {role or 'heading'} '{name}' {'still' if gone else 'not'} visible")
 
 
 def overlay_box(page):

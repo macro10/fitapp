@@ -18,8 +18,9 @@ SKIP = "[data-rwp-wrapper], [data-rwp], [role=listbox], [role=spinbutton], [role
 # Surfaces with a budget of their own, found by a selector that is on the surface in every state (never by state
 # name). The first that matches wins.
 SURFACES = {
-    "feed item": "[data-testid=feed-item]",                 # friends/FeedPage.jsx
+    "feed item": "[data-testid=feed-item]",                 # friends/FeedPost.jsx
     "home row": "[data-testid=workout-row] [data-card]",    # WorkoutListPage.jsx
+    "comment": "[data-comment]",                            # friends/CommentRow.jsx, its replies included
 }
 
 # (lines, words) a surface may show, just above the largest legitimate one measured on Dec 24 2026 (atlas in
@@ -27,14 +28,15 @@ SURFACES = {
 BUDGET = {
     # max seen 9/34 in "Feed" (Iron Crew) and 6/35 in "Friend profile" (Lifts you both do) on Dec 24 2026
     "card": (10, 40),
-    # max seen 2/12 in "Exercise detail - chart all" (session row) on Dec 24 2026; a comment row (user text) reached
-    # 3/11 in "Own workout in feed (comments)", so rows keep 3 lines
+    # max seen 2/12 in "Exercise detail - chart all" (session row) on Dec 24 2026; rows keep 3 lines
     "row": (3, 14),
     # max seen 7/20 in "Feed" on Dec 24 2026: own item with a record, a comment preview, "3 comments" and reaction
     # counts (5/14 without the comment). The item from before card-text (6/24) fails on words
     "feed item": (8, 23),
     # max seen 2/8 in "Home" (Legs row with cardio minutes) on Dec 24 2026; the old row was 4/19
     "home row": (3, 9),
+    # the row budget, only to list long ones: never failed (ALLOW_SURFACES)
+    "comment": (3, 14),
 }
 
 # Text by nature: never fail these, their counts are still listed.
@@ -46,6 +48,7 @@ ALLOW_HEADINGS = (  # regex on the real heading of a card (never a row, never a 
     r"^how to\b",   # exercise instructions
     r"^comments?\b",
 )
+ALLOW_SURFACES = ("comment",)  # people's own words, up to 200 characters each: the app can't shorten them
 
 # Runs in the page. A line = one row of visible text: boxes of text that sit under each other without overlapping.
 # Only what a sighted user sees counts, so visible aria-hidden text counts (cards show text aria-hidden next to an
@@ -151,6 +154,8 @@ def exempt(state_name, card):
     """Why this card has no budget, or None."""
     if card.get("overlay"):
         return "in a sheet"
+    if card.get("surface") in ALLOW_SURFACES:
+        return "people's own words"
     if any(s in state_name.lower() for s in ALLOW_STATES):
         return "state allowed"
     if card["kind"] == "card" and card.get("titled") and any(re.search(p, card["heading"], re.I) for p in ALLOW_HEADINGS):

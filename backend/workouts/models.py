@@ -554,6 +554,9 @@ class WorkoutComment(models.Model):
   text = models.CharField(max_length=MAX_LENGTH)
   client_id = models.UUIDField()  # made by the client, so that a retried send is not a second comment
   created_at = models.DateTimeField(auto_now_add=True)
+  # A reply: the top comment it is under (never itself a reply), and whom it answers
+  parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, related_name='replies')
+  reply_to_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
 
   class Meta:
     ordering = ['created_at', 'id']
@@ -564,6 +567,21 @@ class WorkoutComment(models.Model):
 
   def __str__(self):
     return f"{self.user.username} on workout {self.workout_id}"
+
+
+class CommentLike(models.Model):
+  """One user's heart on someone else's comment."""
+  user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='comment_likes')
+  comment = models.ForeignKey(WorkoutComment, on_delete=models.CASCADE, related_name='likes')
+  created_at = models.DateTimeField(auto_now_add=True)
+
+  class Meta:
+    constraints = [
+      models.UniqueConstraint(fields=['user', 'comment'], name='unique_like_per_user_comment'),
+    ]
+
+  def __str__(self):
+    return f"{self.user.username} likes comment {self.comment_id}"
 
 
 class NotificationSettings(models.Model):

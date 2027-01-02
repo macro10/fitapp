@@ -72,7 +72,7 @@ export default function AreaInfo({ group, nextArea, allMet, failed, onOpenGoal, 
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {/* Soft green: the page has the solid Start workout bar. Side by side, or stacked when the text is large. */}
+        {/* Soft green: the solid button of the page is the + in the tab row. Side by side, or stacked when the text is large. */}
         <StartAreaButton
           group={group.muscle_group}
           short

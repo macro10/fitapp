@@ -49,9 +49,9 @@ def _notify(user_id, kind, subject, tag):
 
 
 def notify_comment(comment):
-    owner_id = comment.workout.user_id
-    if comment.user_id != owner_id:
-        _notify(owner_id, Kind.COMMENT, comment, f'comments-{comment.workout_id}')
+    """The workout's owner and, for a reply, whom it answers: each once, never the writer."""
+    for user_id in {comment.workout.user_id, comment.reply_to_user_id} - {comment.user_id, None}:
+        _notify(user_id, Kind.COMMENT, comment, f'comments-{comment.workout_id}')
 
 
 def notify_reaction(kudos):

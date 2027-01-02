@@ -652,3 +652,18 @@ def test_the_page_sees_the_shifted_clock(browser):
     now = dt.datetime.now().timestamp() * 1000 + 8 * 86400000
     assert abs(ahead[0] - now) < 60000 and abs(ahead[1] - now) < 60000 and ahead[2] == 2020
     page.close()
+
+
+def test_a_dict_mock_patches_a_real_answer_and_replaces_only_a_404():
+    import json
+    from unittest.mock import Mock
+
+    def answered(status, real):
+        route = Mock()
+        route.fetch.return_value = Mock(status=status, **{"json.return_value": real})
+        atlas.fail_with({"comments": [1]})(route)
+        sent = route.fulfill.call_args.kwargs
+        return sent["status"] if "status" in sent else sent["response"].status, json.loads(sent["body"])
+    assert answered(200, {"comments": [], "total": 3}) == (200, {"comments": [1], "total": 3})
+    assert answered(404, {"detail": "Not found."}) == (200, {"comments": [1]})
+    assert answered(500, {"detail": "Broken."})[0] == 500  # a real error is never hidden

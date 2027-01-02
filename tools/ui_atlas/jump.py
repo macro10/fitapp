@@ -34,14 +34,12 @@ EXPECTED = {
         (82, "slow answer: the Strength goals card grows and pushes the Areas card down"),
     ("Progress - API error", "/api/strength-goals/reached/", "Last 7 days"):
         (45, "slow answer: the Reached strength goals row pushes the Areas card down"),
-    ("Feed", "/api/friends/", "Iron Crew"):
-        (178, "a friend request card appears above the feed"),
-    ("Feed - API error", "/api/friends/", "Iron Crew"):
-        (178, "a friend request card appears above the feed"),
     ("Manage friends", "/api/friends/", "Iron Crew"):
         (110, "the Requests section appears above Crews"),
     ("Own workout in feed (comments)", "/api/feed/workouts/:id/comments/", "Write a comment"):
-        (127, "comments push the comment box down", 40),  # as many as the workout has
+        (255, "comments push the comment box down", 40),  # as many as the workout has
+    ("Friend workout", "/api/feed/workouts/:id/comments/", "Strong!"):
+        (49, "comments push the quick answers and box down"),
     ("Logger - draft", "/api/exercises/", "Add exercise"):
         (8, "the exercise row grows when its name arrives"),
     ("Logger - exercise screen (first time)", "/api/exercises/", "Add exercise"):

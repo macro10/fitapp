@@ -16,8 +16,8 @@ const scrollToTop = () => {
 };
 
 /**
- * Fixed bottom chrome: optional `top` slot (the resume bar), a full-width "Start workout"
- * bar, then the Home / Progress / Friends tabs. Home is their root: the other two share one history entry above it
+ * Fixed bottom chrome: optional `top` slot (the resume bar), then one row: the Home / Progress /
+ * Friends tabs and a round + ("Start workout"). Home is their root: the other two share one history entry above it
  * (`state.fromHome`), so back from either goes Home. Another tab opens its last screen (`state.tab`: shown where it was left); tapping the current tab goes to its root, or scrolls to the top there. Layout pads the page by the chrome's height, so nothing overlaps.
  */
 export function BottomNav({ top = null }) {
@@ -69,23 +69,26 @@ export function BottomNav({ top = null }) {
           </span>
         )}
       </span>
-      <span className="text-xs font-medium">{label}</span>
+      {/* capped by the screen's width: "Progress" fits its quarter of 320 px at 200% text */}
+      <span className="text-[length:min(0.75rem,5vw)] font-medium leading-tight">{label}</span>
     </Link>
   );
 
   return (
     <div ref={ref} className="fixed inset-x-column bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom,0px)]">
       {top && <div className="container mx-auto max-w-3xl px-4 pt-2">{top}</div>}
-      <div className={cn("container mx-auto max-w-3xl px-4", top ? "pt-2" : "pt-3")}>
-        <Button className="h-auto min-h-[48px] w-full whitespace-normal rounded-xl text-base" onClick={() => nav.go(START_WORKOUT_PATH)}>
-          <PlusIcon className="mr-1 h-5 w-5" />
-          Start workout
-        </Button>
-      </div>
-      <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-3 px-4">
+      <nav className="container mx-auto grid h-16 max-w-3xl grid-cols-4 items-center px-[12px]">
         {tab(HOME_PATH, HomeIcon, "Home")}
         {tab(PROGRESS_PATH, BarChart2Icon, "Progress")}
         {tab(FRIENDS_TAB_PATH, UsersIcon, "Friends", friendsCount)}
+        <Button
+          size="icon"
+          aria-label="Start workout"
+          className="h-[52px] w-[52px] justify-self-center rounded-[18px]"
+          onClick={() => nav.go(START_WORKOUT_PATH)}
+        >
+          <PlusIcon aria-hidden="true" className="h-[24px] w-[24px]" strokeWidth={2.6} />
+        </Button>
       </nav>
     </div>
   );

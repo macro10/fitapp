@@ -47,6 +47,21 @@ const DialogContent = React.forwardRef(({ className, children, ...props }, ref) 
 ))
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
+/** Over the whole screen, inside its safe areas; brings its own close button. */
+const DialogFullScreen = React.forwardRef(({ className, ...props }, ref) => (
+  <DialogPortal>
+    <DialogPrimitive.Overlay className="fixed inset-0 z-50" />
+    <DialogPrimitive.Content
+      ref={ref}
+      className={cn(
+        "fixed inset-0 z-50 pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)] focus:outline-none",
+        className
+      )}
+      {...props} />
+  </DialogPortal>
+))
+DialogFullScreen.displayName = "DialogFullScreen"
+
 const DialogHeader = ({
   className,
   ...props
@@ -90,6 +105,7 @@ export {
   DialogClose,
   DialogTrigger,
   DialogContent,
+  DialogFullScreen,
   DialogHeader,
   DialogFooter,
   DialogTitle,

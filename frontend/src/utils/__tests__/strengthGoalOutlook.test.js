@@ -2,6 +2,9 @@
 import { goalCardWords, goalOutlook } from '../strengthGoal';
 
 const TODAY = '2026-12-16';
+// dates and months are worded against today's year
+beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 16, 12)));
+afterEach(() => jest.useRealTimers());
 const goal = (over = {}) => ({
   id: 1, exercise: { id: 1, name: 'Bench Press' }, weight: '225', weight_unit: 'lb', reps: 5,
   deadline: null, deadline_outlook: null, projected_month: null, trend: 'unknown', progress: 50, points: [],

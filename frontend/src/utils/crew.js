@@ -34,6 +34,13 @@ export function crewWeekWords({ trained_days, target, streak, counts_you }) {
   };
 }
 
+/** The same week in one line, for the row above the Feed. */
+export function crewRowText({ trained_days, target }) {
+  if (!target) return `${trained_days} ${daysText(trained_days)} so far, shared week starts Monday`;
+  const count = `${trained_days} of ${target} ${daysText(target)}`;
+  return trained_days >= target ? `Target reached, ${count}` : `${count} this week`;
+}
+
 export const targetReachedText = (crewName) => `${crewName} reached its target`;
 
 /** A workout as one of the Crew's days this week: "Day 10 of 12 for Iron Crew"; past the target without it. */

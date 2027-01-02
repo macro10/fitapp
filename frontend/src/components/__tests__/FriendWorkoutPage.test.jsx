@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import FriendWorkoutPage from '../friends/FriendWorkoutPage';
 import { getFeedWorkout, setReaction } from '../../api';
+import { trayButton } from '../../testUtils/reactionTray';
 
 jest.mock('../../api', () => ({ getFeedWorkout: jest.fn(), setReaction: jest.fn(), getComments: async () => [] }));
 
@@ -85,7 +86,9 @@ test('no exercise-detail links and no delete / template / repeat actions', async
   await screen.findByRole('heading', { name: 'Chest and Back Workout' });
   expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/friends/people/2']); // only the owner
   expect(screen.queryByRole('button', { name: /more actions|delete|template|repeat/i })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Kudos', 'Strong', 'Fire', null]);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
+    ['Back', "React to noah_b's Chest and Back Workout", 'Choose a reaction', null, null, null, 'Send'] // null: the quick answers
+  );
 });
 
 test('404 shows not available, back to Feed', async () => {
@@ -187,10 +190,10 @@ test('lists who reacted and how; the viewer\'s own reaction joins and leaves the
   const list = await screen.findByRole('list', { name: 'Reactions from' });
   const rows = () => within(list).getAllByRole('listitem').map((li) => li.textContent);
   expect(rows()).toEqual(['ANanaFire']);
-  fireEvent.click(screen.getByRole('button', { name: 'Strong' }));
+  fireEvent.click(await trayButton('Strong'));
   await waitFor(() => expect(rows()).toEqual(['ANanaFire', 'LIlifterStrong']));
   expect(setReaction).toHaveBeenLastCalledWith(9, 'strong');
-  fireEvent.click(screen.getByRole('button', { name: 'Strong, 1' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Strong, your reaction/ }));
   await waitFor(() => expect(rows()).toEqual(['ANanaFire']));
   expect(setReaction).toHaveBeenLastCalledWith(9, null);
 });
@@ -202,9 +205,9 @@ test('own workout: who reacted and the counts, but no reaction buttons', async (
   });
   renderAt();
   const list = await screen.findByRole('list', { name: 'Reactions from' });
-  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['NBnoah_bKudos', 'ANanaFire']);
-  expect(screen.getByTestId('reaction-counts')).toHaveTextContent('1 Kudos 1 Fire');
-  expect(screen.queryByRole('button', { name: /Kudos|Strong|Fire/ })).not.toBeInTheDocument();
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['NBnoah_bNice', 'ANanaFire']);
+  expect(screen.getByTestId('reaction-counts')).toHaveTextContent('1 Nice 1 Fire');
+  expect(screen.queryByRole('button', { name: /react/i })).not.toBeInTheDocument();
 });
 
 test('own workout without reactions shows no Reactions section', async () => {
@@ -233,7 +236,7 @@ test('no reaction yet on a friend\'s workout invites the first one', async () =>
 test('an answer without `reacted_by` (older server) lists Kudos', async () => {
   getFeedWorkout.mockResolvedValue({ ...workout, kudos_count: 1, kudos: [ana] });
   renderAt();
-  expect(await screen.findByRole('list', { name: 'Reactions from' })).toHaveTextContent('anaKudos');
+  expect(await screen.findByRole('list', { name: 'Reactions from' })).toHaveTextContent('anaNice');
 });
 
 test('a friend\'s workout without visible volume shows no volume number', async () => {

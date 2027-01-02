@@ -1,8 +1,11 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
 import Layout from '../Layout';
+import { START_WORKOUT_PATH } from '../ui/BottomNav';
 import { newDraft, saveDraft, deleteDraft } from '../../utils/workoutDrafts';
 import { getSocialBadge, markSocialSeen } from '../../api';
+import { markNewsSeen } from '../../hooks/useSocialBadge';
+import { clearKept } from '../../utils/keptPages';
 
 jest.mock('../../api', () => ({
   getSocialBadge: jest.fn(),
@@ -26,11 +29,13 @@ const renderAt = (path) =>
           <Route path="friends" element={<div>friends page</div>} />
         </Route>
         <Route path="/log/:draftId" element={<Logger />} />
+        <Route path={START_WORKOUT_PATH} element={<div>exercise selector</div>} />
       </Routes>
     </MemoryRouter>
   );
 
 beforeEach(() => {
+  clearKept();
   getSocialBadge.mockReset().mockResolvedValue({ incoming_requests: 0, new_kudos: 0 });
   markSocialSeen.mockReset().mockResolvedValue(undefined);
   localStorage.clear();
@@ -111,6 +116,16 @@ test('bottom nav has Home, Progress and Friends tabs; Friends opens the friends 
   expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
 });
 
+test.each(['/', '/analytics', '/friends'])('the round + in the tab row of %s starts a workout, also with one in progress', (path) => {
+  startedAgo('d1', 60000);
+  renderAt(path);
+  const start = screen.getByRole('button', { name: 'Start workout' });
+  expect(screen.getByRole('navigation')).toContainElement(start);
+  expect(start).toHaveTextContent(/^$/); // an icon only: the name is for screen readers
+  fireEvent.click(start);
+  expect(screen.getByText('exercise selector')).toBeInTheDocument();
+});
+
 describe('Friends tab badge', () => {
   beforeEach(() => jest.useRealTimers());
 
@@ -134,26 +149,27 @@ describe('Friends tab badge', () => {
     expect(await screen.findByTestId('friends-badge')).toHaveTextContent('9+');
   });
 
-  test('opening the tab marks seen and clears the Kudos part; requests keep counting', async () => {
+  test('opening the tab clears nothing: only the bell does', async () => {
     getSocialBadge.mockResolvedValue({ incoming_requests: 1, new_kudos: 3 });
     renderAt('/');
     expect(await screen.findByTestId('friends-badge')).toHaveTextContent('4');
-    getSocialBadge.mockResolvedValue({ incoming_requests: 1, new_kudos: 0 });
+    const calls = getSocialBadge.mock.calls.length;
     fireEvent.click(screen.getByRole('link', { name: /Friends/ }));
     expect(screen.getByText('friends page')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('friends-badge')).toHaveTextContent('1'));
-    expect(markSocialSeen).toHaveBeenCalledTimes(1);
-    expect(markSocialSeen.mock.invocationCallOrder[0])
-      .toBeLessThan(getSocialBadge.mock.invocationCallOrder.at(-1));
+    await waitFor(() => expect(getSocialBadge.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(screen.getByTestId('friends-badge')).toHaveTextContent('4');
+    expect(markSocialSeen).not.toHaveBeenCalled();
   });
 
-  test('clears entirely on open when only Kudos were new', async () => {
-    getSocialBadge.mockResolvedValueOnce({ incoming_requests: 0, new_kudos: 2 })
-      .mockResolvedValue({ incoming_requests: 0, new_kudos: 0 });
-    renderAt('/');
-    expect(await screen.findByTestId('friends-badge')).toHaveTextContent('2');
-    fireEvent.click(screen.getByRole('link', { name: /Friends/ }));
-    await waitFor(() => expect(screen.queryByTestId('friends-badge')).not.toBeInTheDocument());
+  test.each([[1, '1'], [0, null]])('the bell clears the Kudos part; %i requests keep counting', async (requests, left) => {
+    getSocialBadge.mockResolvedValue({ incoming_requests: requests, new_kudos: 3 });
+    renderAt('/friends');
+    expect(await screen.findByTestId('friends-badge')).toHaveTextContent(String(requests + 3));
+    await act(() => markNewsSeen());
+    expect(markSocialSeen).toHaveBeenCalledTimes(1);
+    if (left) expect(screen.getByTestId('friends-badge')).toHaveTextContent(new RegExp(`^${left}$`));
+    else expect(screen.queryByTestId('friends-badge')).not.toBeInTheDocument();
   });
 
   test('refreshes on app focus', async () => {
@@ -174,31 +190,29 @@ describe('Friends tab badge', () => {
     expect(screen.getByTestId('friends-badge')).toHaveTextContent('1');
   });
 
-  test('leaving the tab before seen lands waits for it, so cleared Kudos stay cleared', async () => {
+  test('a count asked for before the bell\'s seen lands does not bring cleared Kudos back', async () => {
     getSocialBadge.mockResolvedValue({ incoming_requests: 0, new_kudos: 3 });
-    renderAt('/');
+    renderAt('/friends');
     expect(await screen.findByTestId('friends-badge')).toHaveTextContent('3');
     let landSeen;
+    let landCount;
     markSocialSeen.mockReturnValue(new Promise((resolve) => { landSeen = resolve; }));
-    const calls = getSocialBadge.mock.calls.length;
-    fireEvent.click(screen.getByRole('link', { name: /Friends/ }));
+    const seen = markNewsSeen();
+    getSocialBadge.mockReturnValueOnce(new Promise((resolve) => { landCount = resolve; }))
+      .mockResolvedValue({ incoming_requests: 0, new_kudos: 0 });
     fireEvent.click(screen.getByRole('link', { name: 'Home' }));
-    await act(async () => {});
-    expect(getSocialBadge.mock.calls.length).toBe(calls); // no read before the seen POST lands
-    getSocialBadge.mockResolvedValue({ incoming_requests: 0, new_kudos: 0 });
-    await act(async () => { landSeen(); });
-    await waitFor(() => expect(getSocialBadge.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => { landSeen(); await seen; });
+    await act(async () => { landCount({ incoming_requests: 0, new_kudos: 3 }); });
     expect(screen.queryByTestId('friends-badge')).not.toBeInTheDocument();
   });
 
-  test('a failed seen restores the Kudos count', async () => {
+  test('a failed seen keeps the Kudos count', async () => {
     getSocialBadge.mockResolvedValue({ incoming_requests: 0, new_kudos: 2 });
-    renderAt('/');
+    renderAt('/friends');
     expect(await screen.findByTestId('friends-badge')).toHaveTextContent('2');
     markSocialSeen.mockRejectedValue(new Error('offline'));
-    fireEvent.click(screen.getByRole('link', { name: /Friends/ }));
-    await waitFor(() => expect(markSocialSeen).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByTestId('friends-badge')).toHaveTextContent('2'));
-    expect(getSocialBadge).toHaveBeenCalledTimes(1);
+    await act(() => markNewsSeen());
+    expect(markSocialSeen).toHaveBeenCalled();
+    expect(screen.getByTestId('friends-badge')).toHaveTextContent('2');
   });
 });

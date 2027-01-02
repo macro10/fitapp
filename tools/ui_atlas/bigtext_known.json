@@ -443,93 +443,6 @@
    "count": 1
   }
  ],
- "Feed": [
-  {
-   "kind": "broken",
-   "element": "Back + Shoulders",
-   "count": 3
-  },
-  {
-   "kind": "broken",
-   "element": "Together # back sets",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "cut",
-   "element": "Barbell Squat",
-   "count": 3
-  },
-  {
-   "kind": "cut",
-   "element": "Bench Press",
-   "count": 2
-  },
-  {
-   "kind": "cut",
-   "element": "Bent Over Barbell Row",
-   "count": 4
-  },
-  {
-   "kind": "cut",
-   "element": "Landmine Press",
-   "count": 3
-  },
-  {
-   "kind": "cut",
-   "element": "Maya",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "cut",
-   "element": "Noah",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "# of # day",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  }
- ],
- "Feed - API error": [
-  {
-   "kind": "broken",
-   "element": "Together # back sets",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "cut",
-   "element": "Maya",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "cut",
-   "element": "Noah",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "# of # day",
-   "count": 1,
-   "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  }
- ],
  "Friend profile": [
   {
    "kind": "broken",
@@ -558,16 +471,6 @@
  ],
  "Friend workout": [
   {
-   "kind": "broken",
-   "element": "Nice one!",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "atlas",
-   "count": 1
-  },
-  {
    "kind": "narrow",
    "element": "#",
    "count": 1,
@@ -578,11 +481,6 @@
    "element": "# h ago",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "Nice one!",
-   "count": 1
   }
  ],
  "Goal": [
@@ -631,11 +529,6 @@
   },
   {
    "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
    "element": "M / T",
    "count": 1
   },
@@ -655,11 +548,6 @@
   {
    "kind": "cut",
    "element": "Good #, atlas",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
    "count": 1
   }
  ],
@@ -697,11 +585,6 @@
    "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
   },
   {
    "kind": "overlap",
@@ -834,11 +717,6 @@
   },
   {
    "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
    "element": "M / T",
    "count": 1
   },
@@ -889,11 +767,6 @@
    "element": "{lift}: # lb, heaviest yet",
    "count": 1,
    "some_days": true
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
   },
   {
    "kind": "overlap",
@@ -1220,20 +1093,6 @@
    "count": 1
   }
  ],
- "Manage friends": [
-  {
-   "kind": "cut",
-   "element": "Exact username",
-   "count": 1
-  }
- ],
- "Manage friends - API error": [
-  {
-   "kind": "cut",
-   "element": "Exact username",
-   "count": 1
-  }
- ],
  "New goal": [
   {
    "kind": "cut",
@@ -1448,36 +1307,6 @@
  ],
  "Own workout in feed (comments)": [
   {
-   "kind": "broken",
-   "element": "Maya",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Noah",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Pull-ups # together?",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Solid session, those rows are moving.",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "Thanks! Felt strong #.",
-   "count": 1
-  },
-  {
-   "kind": "broken",
-   "element": "atlas",
-   "count": 1
-  },
-  {
    "kind": "narrow",
    "element": "#",
    "count": 3,
@@ -1488,21 +1317,6 @@
    "element": "# h ago",
    "count": 3,
    "some_days": true
-  },
-  {
-   "kind": "narrow",
-   "element": "Pull-ups # together?",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "Solid session, those rows are moving.",
-   "count": 1
-  },
-  {
-   "kind": "narrow",
-   "element": "Thanks! Felt strong #.",
-   "count": 1
   }
  ],
  "Progress": [
@@ -1534,18 +1348,6 @@
   {
    "kind": "cut",
    "element": "Wide-Grip Lat Pulldown",
-   "count": 1
-  },
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
-   "count": 1
-  }
- ],
- "Progress - API error": [
-  {
-   "kind": "overlap",
-   "element": "Friends / Progress",
    "count": 1
   }
  ],
